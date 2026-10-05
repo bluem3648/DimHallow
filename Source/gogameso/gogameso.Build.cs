@@ -18,7 +18,8 @@ public class gogameso : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
-			"Slate"
+			"Slate",
+			"PCG"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
