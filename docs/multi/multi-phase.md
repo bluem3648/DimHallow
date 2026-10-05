@@ -42,6 +42,15 @@
 
 **목표:** 실제 Steam 환경에서 파티를 만들고 함께 게임 맵으로 이동합니다.
 
+### 현재 진행 기록 (2026-10-05)
+
+- 구현: Steam Online Subsystem·Steam Sockets 설정, `MultiplayerSessionSubsystem`의 방 생성·검색·참가 및 콜백 정리.
+- 테스트 맵: `/Game/Maps/L_Lobby`. H는 4인 방 생성 후 리슨 서버 로비 열기, F는 프로젝트 방 검색, J는 첫 번째 검색 결과에 참가(`JoinRoom(0)`).
+- 확인: Windows Editor Development 빌드 성공, Standalone Game에서 STEAM 서비스 확인, 방 생성 성공, 검색 결과 0개 확인.
+- 예외 처리 확인: 검색 전 J 입력 시 `Search for rooms before joining`, 검색 결과 0개 이후 J 입력 시 `Invalid room index: 0`을 출력하고 참가를 중단.
+- 다음 검증: 서로 다른 PC·Steam 계정으로 H → F → J를 실행하여 실제 참가와 이동 동기화 확인. Mac 빌드·실행은 아직 미검증.
+- 남은 구현: 로비 참가자 표시, 친구 초대, 게임 시작·맵 이동, 방 나가기·세션 종료·재참가, 호스트 종료 안내와 복귀. 따라서 이번 기록은 페이즈 2의 세션 기본 기능 구현이며 페이즈 전체 완료를 의미하지 않습니다.
+
 ### 작업 범위
 
 - Online Subsystem Steam과 Steam Sockets 설정
