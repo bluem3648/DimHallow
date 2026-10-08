@@ -163,6 +163,19 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 
+	if (HasAuthority() && bDisconnectDropPending)
+	{
+		// 배치할 공간이 없으면 소지 데이터를 유지하고 1초마다 다시 시도합니다.
+		DisconnectDropRetrySeconds -= DeltaSeconds;
+		if (DisconnectDropRetrySeconds <= 0.0f && !GetWorld()->bIsTearingDown &&
+			GetWorld()->NextURL.IsEmpty() && !GetWorld()->IsInSeamlessTravel())
+		{
+			DisconnectDropRetrySeconds = 1.0f;
+			if (TryDropRemainingInventory()) Destroy();
+		}
+		return;
+	}
+
 	// 소유권 변경도 처리합니다. 실제 메시 갱신은 표시할 아이템 종류가 바뀔 때만 합니다.
 	RefreshLocalHeldItem();
 
@@ -325,6 +338,7 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 
 void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
 {
+	if (bDisconnectDropPending) return;
 	// 요청이 도착하기 전에 대상이 제거되었을 수도 있습니다.
 	if (!IsValid(Target) || Target->IsActorBeingDestroyed())
 	{
@@ -427,13 +441,20 @@ void AgogamesoCharacter::DropItemInput()
 
 void AgogamesoCharacter::ServerDropSelectedItem_Implementation()
 {
+	if (bDisconnectDropPending) return;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC || PC->GetPawn() != this || PC->IsLookInputIgnored() || IsActorBeingDestroyed() ||
 		!InventorySlots.IsValidIndex(SelectedSlotIndex) || !InventorySlots[SelectedSlotIndex]) return;
 
-	const TSubclassOf<AInteractionTestActor> ItemClass = InventorySlots[SelectedSlotIndex];
+	TryDropInventorySlot(SelectedSlotIndex, false);
+}
+
+bool AgogamesoCharacter::TryDropInventorySlot(int32 SlotIndex, bool bAllowStacking)
+{
+	if (!HasAuthority() || !InventorySlots.IsValidIndex(SlotIndex) || !InventorySlots[SlotIndex]) return false;
+	const TSubclassOf<AInteractionTestActor> ItemClass = InventorySlots[SlotIndex];
 	const UStaticMeshComponent* ItemMesh = ItemClass->GetDefaultObject<AInteractionTestActor>()->GetItemMesh();
-	if (!ItemMesh || !ItemMesh->GetStaticMesh()) return;
+	if (!ItemMesh || !ItemMesh->GetStaticMesh()) return false;
 
 	// 현재 아이템은 물리 시뮬레이션이 없으므로 캐릭터 바로 아래 바닥에 내려놓습니다.
 	// 클래스 기본 메시 크기로 검사하여 바닥이나 벽에 파묻히는 위치는 거부합니다.
@@ -445,10 +466,10 @@ void AgogamesoCharacter::ServerDropSelectedItem_Implementation()
 	const FVector ProbeStart(GetActorLocation().X, GetActorLocation().Y, GetPawnViewLocation().Z);
 	FHitResult FloorHit;
 	if (!GetWorld()->LineTraceSingleByChannel(FloorHit, ProbeStart, ProbeStart - FVector(0, 0, 300), ECC_Visibility, Params) ||
-		FloorHit.ImpactNormal.Z < 0.9f || Cast<AInteractionTestActor>(FloorHit.GetActor()))
+		FloorHit.ImpactNormal.Z < 0.9f || (!bAllowStacking && Cast<AInteractionTestActor>(FloorHit.GetActor())))
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Drop rejected: no suitable floor"));
-		return;
+		return false;
 	}
 
 	const FVector Center = FloorHit.ImpactPoint + FVector(0, 0, Extent.Z + 3.0f);
@@ -459,7 +480,7 @@ void AgogamesoCharacter::ServerDropSelectedItem_Implementation()
 		GetWorld()->OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Visibility, Shape, Params))
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Drop rejected: blocked placement"));
-		return;
+		return false;
 	}
 
 	// 검사한 메시 중심을 실제 액터 원점으로 환산합니다. 생성 실패 시 슬롯은 유지합니다.
@@ -467,15 +488,53 @@ void AgogamesoCharacter::ServerDropSelectedItem_Implementation()
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AInteractionTestActor* DroppedItem = GetWorld()->SpawnActor<AInteractionTestActor>(
 		ItemClass, Center - Bounds.Origin, FRotator::ZeroRotator, SpawnParams);
-	if (!IsValid(DroppedItem) || DroppedItem->IsActorBeingDestroyed()) return;
+	if (!IsValid(DroppedItem) || DroppedItem->IsActorBeingDestroyed()) return false;
 
 	// 생성이 성공한 후에만 소유권을 비웁니다. 연속 G 입력은 빈 슬롯 검사에서 무시됩니다.
-	InventorySlots[SelectedSlotIndex] = nullptr;
+	InventorySlots[SlotIndex] = nullptr;
 	UpdateEquipmentFromInventory();
 	if (IsLocallyControlled()) OnRep_InventorySlots();
 	ForceNetUpdate();
 	UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s dropped slot: %d / actor: %s"),
-		*GetName(), SelectedSlotIndex + 1, *DroppedItem->GetName());
+		*GetName(), SlotIndex + 1, *DroppedItem->GetName());
+	return true;
+}
+
+bool AgogamesoCharacter::DropInventoryOnDisconnect()
+{
+	UWorld* World = GetWorld();
+	// 방장 종료/맵 이동은 월드 자체가 사라지는 과정입니다. 사라질 월드에는 생성하지 않습니다.
+	if (!HasAuthority() || !World || World->bIsTearingDown || !World->NextURL.IsEmpty() || World->IsInSeamlessTravel()) return true;
+	if (!bDisconnectDropPending)
+	{
+		bDisconnectDropPending = true;
+		DisconnectDropRetrySeconds = 1.0f;
+		GetCharacterMovement()->StopMovementImmediately();
+		GetCharacterMovement()->DisableMovement();
+		// 재시도 중인 폰은 플레이어처럼 보이거나 길을 막지 않습니다.
+		SetActorHiddenInGame(true);
+		SetActorEnableCollision(false);
+		SetLifeSpan(0.0f);
+		ForceNetUpdate();
+	}
+	const bool bFinished = TryDropRemainingInventory();
+	if (!bFinished)
+		UE_LOG(Loggogameso, Warning, TEXT("[Inventory][Disconnect] %s retaining unplaced slots for retry"), *GetName());
+	return bFinished;
+}
+
+bool AgogamesoCharacter::TryDropRemainingInventory()
+{
+	bool bFinished = true;
+	for (int32 Index = 0; Index < InventorySlots.Num(); ++Index)
+	{
+		// 선택 여부와 무관하게 두 슬롯 모두 처리합니다. 성공한 슬롯은 이미 비어 있으므로
+		// 중복 호출/재시도에도 다시 생성되지 않습니다. 이탈 시에는 발밑 아이템 위에 쌓을 수 있습니다.
+		if (InventorySlots[Index] && !TryDropInventorySlot(Index, true)) bFinished = false;
+	}
+	if (bFinished)
+		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Disconnect] %s all slots released"), *GetName());
+	return bFinished;
 }
 
 void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -529,6 +588,7 @@ void AgogamesoCharacter::SelectInventorySlot(int32 SlotIndex)
 
 void AgogamesoCharacter::ServerSelectSlot_Implementation(int32 SlotIndex)
 {
+	if (bDisconnectDropPending) return;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	// 메뉴 차단은 로컬에도 적용합니다. 서버에서도 알고 있는 입력 차단 상태를 검사합니다.
 	if (!PC || PC->GetPawn() != this || PC->IsLookInputIgnored() ||

@@ -24,6 +24,7 @@ UCLASS(abstract)
 class AgogamesoCharacter : public ACharacter
 {
 	GENERATED_BODY()
+	friend class FDisconnectInventoryTest;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -53,6 +54,10 @@ protected:
 
 public:
 	AgogamesoCharacter();
+
+	// 서버의 PawnLeavingGame에서 호출합니다. 실패한 슬롯은 숨긴 폰이 보관하며 재시도합니다.
+	// true이면 전부 처리했거나 월드 종료 중이므로 컨트롤러가 폰을 제거해도 됩니다.
+	bool DropInventoryOnDisconnect();
 
 	// 매 프레임 로컬 플레이어가 바라보는 대상을 갱신합니다.
 	virtual void Tick(float DeltaSeconds) override;
@@ -157,6 +162,11 @@ protected:
 
 	UFUNCTION(Server, Reliable)
 	void ServerDropSelectedItem();
+
+	bool TryDropInventorySlot(int32 SlotIndex, bool bAllowStacking);
+	bool TryDropRemainingInventory();
+	bool bDisconnectDropPending = false;
+	float DisconnectDropRetrySeconds = 0.0f;
 
 protected:
 

@@ -52,6 +52,7 @@ protected:
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void PawnLeavingGame() override;
 	// WBP_LobbyMenu를 Designer에서 편집하거나 다른 위젯 클래스로 교체할 수 있습니다.
 	UPROPERTY(EditDefaultsOnly, Category="Multiplayer|UI")
 	TSoftClassPtr<class ULobbyMenuWidget> MultiplayerMenuClass;

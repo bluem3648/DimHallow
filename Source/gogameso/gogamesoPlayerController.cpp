@@ -2,6 +2,7 @@
 
 
 #include "gogamesoPlayerController.h"
+#include "gogamesoCharacter.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
@@ -126,4 +127,20 @@ void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 	if (MultiplayerMenu) MultiplayerMenu->RemoveFromParent();
 	MultiplayerMenu = nullptr;
 	Super::EndPlay(EndPlayReason);
+}
+
+void AgogamesoPlayerController::PawnLeavingGame()
+{
+	// 엔진이 접속 종료된 플레이어의 폰을 제거하기 전에 서버 인벤토리를 내려놓습니다.
+	// 메뉴를 통한 나가기와 연결 끊김 모두 서버가 종료를 감지하면 이 경로를 사용합니다.
+	if (AgogamesoCharacter* LeavingCharacter = Cast<AgogamesoCharacter>(GetPawn()))
+	{
+		if (!LeavingCharacter->DropInventoryOnDisconnect())
+		{
+			// 실패한 아이템을 폰과 함께 삭제하지 않습니다. 숨겨진 폰이 배치를 재시도합니다.
+			UnPossess();
+			return;
+		}
+	}
+	Super::PawnLeavingGame();
 }
