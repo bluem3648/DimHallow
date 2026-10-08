@@ -28,9 +28,6 @@ public:
 	/** Returns the registered light sources */
 	const TArray<TWeakObjectPtr<ULightSourceComponent>>& GetLightSources() const { return LightSources; }
 
-	/** Returns the closest light source currently shining on the actor, or null if it's in the dark */
-	ULightSourceComponent* FindLightShiningOn(const AActor* Actor) const;
-
 	/** Returns true if any light source is shining on the point */
 	bool IsPointLit(const FVector& Point, const AActor* IgnoreActor = nullptr) const;
 };

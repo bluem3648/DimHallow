@@ -15,7 +15,8 @@ enum class EMonsterState : uint8
 	Wander,
 	Chase,
 	Attack,
-	Flee
+	Flee,
+	Linger
 };
 
 /**
@@ -63,9 +64,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0))
 	float AttackDamage = 25.0f;
 
-	/** Radius around the monster hit by an attack */
+	/** How close a target needs to be before we start an attack on it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0, Units = "cm"))
-	float AttackRange = 150.0f;
+	float AttackStartRange = 250.0f;
+
+	/** Radius around the monster that takes damage when an attack lands */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0, Units = "cm"))
+	float AttackHitRadius = 250.0f;
+
+	/** Half angle of the damage arc in front of the monster, measured on the ground plane. 180 hits all around */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0, ClampMax = 180, Units = "deg"))
+	float AttackHitHalfAngle = 60.0f;
 
 	/** Time between starting an attack and dealing its damage */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0, Units = "s"))
@@ -87,7 +96,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
 	float PerceptionInterval = 0.15f;
 
-	/** If true, draws the current state and sight cone */
+	/** If true, draws the current state, the sight cone and the damage arc of each attack */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Debug")
 	bool bShowDebug = true;
 
@@ -99,6 +108,9 @@ private:
 
 	/** If true, an attack is winding up or cooling down */
 	bool bAttacking = false;
+
+	/** Horizontal direction the attack in progress is aimed in. Fixed when the attack starts */
+	FVector AttackDirection = FVector::ForwardVector;
 
 	/** If true, we're walking towards a wander point */
 	bool bWanderMoving = false;
@@ -147,6 +159,9 @@ protected:
 	/** Returns false to reject a candidate wander point */
 	virtual bool IsWanderPointAllowed(const FVector& Point) const { return true; }
 
+	/** Returns false to make this monster blind to a light source, both when it shines on us and when we see it */
+	virtual bool IsLightSourceRelevant(const ULightSourceComponent* LightSource) const { return true; }
+
 protected:
 
 	/** Changes state, stopping any move in progress */
@@ -154,6 +169,9 @@ protected:
 
 	/** Runs the wander behavior: walk to a random point, wait, repeat */
 	void TickWander();
+
+	/** Same as TickWander, but picks points within a radius of a fixed origin */
+	void TickWanderAround(const FVector& Origin, float Radius);
 
 	/**
 	 *  Walks towards the goal at the given speed.
@@ -182,8 +200,11 @@ protected:
 	/** Returns the closest lit light source in sight, or null */
 	ULightSourceComponent* FindVisibleLightSource() const;
 
-	/** Starts an attack: winds up, damages everything in range, then cools down */
-	void StartAttack();
+	/**
+	 *  Starts an attack: turns to face the aim location, winds up, damages everything in the arc in front, then cools down.
+	 *  Only yaw is turned, and the direction stays fixed for the whole attack no matter what the target does
+	 */
+	void StartAttack(const FVector& AimLocation);
 
 	/** Cancels the attack in progress. Damage that hasn't landed yet is discarded */
 	void CancelAttack();
@@ -202,6 +223,6 @@ private:
 	/** Called when the attack cooldown ends */
 	void FinishAttack();
 
-	/** Picks a random reachable wander point */
-	bool PickWanderPoint(FVector& OutPoint) const;
+	/** Picks a random reachable wander point within a radius of the origin */
+	bool PickWanderPoint(const FVector& Origin, float Radius, FVector& OutPoint) const;
 };

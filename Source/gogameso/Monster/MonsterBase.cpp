@@ -107,6 +107,10 @@ void AMonsterBase::Tick(float DeltaTime)
 		Label = TEXT("Flee");
 		Color = FColor::Cyan;
 		break;
+	case EMonsterState::Linger:
+		Label = TEXT("Linger");
+		Color = FColor::Yellow;
+		break;
 	}
 
 	const float Radius = GetCapsuleComponent()->GetScaledCapsuleRadius();
@@ -140,6 +144,11 @@ void AMonsterBase::SetState(EMonsterState NewState)
 
 void AMonsterBase::TickWander()
 {
+	TickWanderAround(GetActorLocation(), WanderRadius);
+}
+
+void AMonsterBase::TickWanderAround(const FVector& Origin, float Radius)
+{
 	const float Now = GetWorld()->GetTimeSeconds();
 
 	// still walking to the last point?
@@ -163,7 +172,7 @@ void AMonsterBase::TickWander()
 
 	FVector WanderPoint;
 
-	if (PickWanderPoint(WanderPoint) && MoveToward(WanderPoint, WanderSpeed))
+	if (PickWanderPoint(Origin, Radius, WanderPoint) && MoveToward(WanderPoint, WanderSpeed))
 	{
 		bWanderMoving = true;
 	}
@@ -174,7 +183,7 @@ void AMonsterBase::TickWander()
 	}
 }
 
-bool AMonsterBase::PickWanderPoint(FVector& OutPoint) const
+bool AMonsterBase::PickWanderPoint(const FVector& Origin, float Radius, FVector& OutPoint) const
 {
 	UNavigationSystemV1* NavSystem = UNavigationSystemV1::GetCurrent(GetWorld());
 
@@ -187,7 +196,7 @@ bool AMonsterBase::PickWanderPoint(FVector& OutPoint) const
 	{
 		FNavLocation NavLocation;
 
-		if (NavSystem->GetRandomReachablePointInRadius(GetActorLocation(), WanderRadius, NavLocation) && IsWanderPointAllowed(NavLocation.Location))
+		if (NavSystem->GetRandomReachablePointInRadius(Origin, Radius, NavLocation) && IsWanderPointAllowed(NavLocation.Location))
 		{
 			OutPoint = NavLocation.Location;
 			return true;
@@ -328,7 +337,33 @@ ULightSourceComponent* AMonsterBase::FindLightShiningOnMe() const
 {
 	const ULightSourceSubsystem* LightSources = GetWorld()->GetSubsystem<ULightSourceSubsystem>();
 
-	return LightSources ? LightSources->FindLightShiningOn(this) : nullptr;
+	if (!LightSources)
+	{
+		return nullptr;
+	}
+
+	ULightSourceComponent* Closest = nullptr;
+	float ClosestDistSq = TNumericLimits<float>::Max();
+
+	for (const TWeakObjectPtr<ULightSourceComponent>& WeakSource : LightSources->GetLightSources())
+	{
+		ULightSourceComponent* Source = WeakSource.Get();
+
+		if (!Source || !IsLightSourceRelevant(Source) || !Source->IsActorLit(this))
+		{
+			continue;
+		}
+
+		const float DistSq = FVector::DistSquared(GetActorLocation(), Source->GetSourceLocation());
+
+		if (DistSq < ClosestDistSq)
+		{
+			ClosestDistSq = DistSq;
+			Closest = Source;
+		}
+	}
+
+	return Closest;
 }
 
 ULightSourceComponent* AMonsterBase::FindVisibleLightSource() const
@@ -347,7 +382,7 @@ ULightSourceComponent* AMonsterBase::FindVisibleLightSource() const
 	{
 		ULightSourceComponent* Source = WeakSource.Get();
 
-		if (!Source || !Source->IsLightOn() || !CanSeePoint(Source->GetSourceLocation(), Source->GetOwner()))
+		if (!Source || !Source->IsLightOn() || !IsLightSourceRelevant(Source) || !CanSeePoint(Source->GetSourceLocation(), Source->GetOwner()))
 		{
 			continue;
 		}
@@ -364,7 +399,7 @@ ULightSourceComponent* AMonsterBase::FindVisibleLightSource() const
 	return Closest;
 }
 
-void AMonsterBase::StartAttack()
+void AMonsterBase::StartAttack(const FVector& AimLocation)
 {
 	if (bAttacking)
 	{
@@ -373,6 +408,16 @@ void AMonsterBase::StartAttack()
 
 	SetState(EMonsterState::Attack);
 	StopMove();
+
+	// face the aim location, turning left and right only. If we're standing right on it, keep facing the way we came
+	AttackDirection = (AimLocation - GetActorLocation()).GetSafeNormal2D();
+
+	if (AttackDirection.IsNearlyZero())
+	{
+		AttackDirection = GetActorForwardVector().GetSafeNormal2D();
+	}
+
+	SetActorRotation(FRotator(0.0f, AttackDirection.Rotation().Yaw, 0.0f));
 
 	bAttacking = true;
 
@@ -388,11 +433,29 @@ void AMonsterBase::CancelAttack()
 
 void AMonsterBase::DealAttackDamage()
 {
-	// damage every pawn with health in range. The attack plays out even if nobody is there
+	// damage every pawn with health in the arc in front. The attack plays out even if nobody is there
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MonsterAttack), false, this);
 
-	GetWorld()->OverlapMultiByObjectType(Overlaps, GetActorLocation(), FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackRange), QueryParams);
+	GetWorld()->OverlapMultiByObjectType(Overlaps, GetActorLocation(), FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackHitRadius), QueryParams);
+
+#if ENABLE_DRAW_DEBUG
+	// flash the damage arc
+	if (bShowDebug)
+	{
+		if (AttackHitHalfAngle < 90.0f)
+		{
+			const float ArcAngle = FMath::DegreesToRadians(AttackHitHalfAngle);
+			DrawDebugCone(GetWorld(), GetActorLocation(), AttackDirection, AttackHitRadius, ArcAngle, ArcAngle, 16, FColor::Red, false, 0.5f, 0, 3.0f);
+		}
+		else
+		{
+			DrawDebugSphere(GetWorld(), GetActorLocation(), AttackHitRadius, 16, FColor::Red, false, 0.5f, 0, 3.0f);
+		}
+	}
+#endif
+
+	const float MinDot = FMath::Cos(FMath::DegreesToRadians(AttackHitHalfAngle));
 
 	TSet<AActor*> DamagedActors;
 
@@ -401,6 +464,14 @@ void AMonsterBase::DealAttackDamage()
 		AActor* HitActor = Overlap.GetActor();
 
 		if (!HitActor || DamagedActors.Contains(HitActor) || !HitActor->FindComponentByClass<UHealthComponent>())
+		{
+			continue;
+		}
+
+		// only hit what's inside the arc. Anything standing right on top of us has no direction, so it always counts
+		const FVector ToTarget = (HitActor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+
+		if (!ToTarget.IsNearlyZero() && FVector::DotProduct(AttackDirection, ToTarget) < MinDot)
 		{
 			continue;
 		}

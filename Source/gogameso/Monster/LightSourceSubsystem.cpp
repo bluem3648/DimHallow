@@ -12,37 +12,6 @@ void ULightSourceSubsystem::UnregisterLightSource(ULightSourceComponent* LightSo
 	LightSources.Remove(LightSource);
 }
 
-ULightSourceComponent* ULightSourceSubsystem::FindLightShiningOn(const AActor* Actor) const
-{
-	if (!Actor)
-	{
-		return nullptr;
-	}
-
-	ULightSourceComponent* Closest = nullptr;
-	float ClosestDistSq = TNumericLimits<float>::Max();
-
-	for (const TWeakObjectPtr<ULightSourceComponent>& WeakSource : LightSources)
-	{
-		ULightSourceComponent* Source = WeakSource.Get();
-
-		if (!Source || !Source->IsActorLit(Actor))
-		{
-			continue;
-		}
-
-		const float DistSq = FVector::DistSquared(Source->GetSourceLocation(), Actor->GetActorLocation());
-
-		if (DistSq < ClosestDistSq)
-		{
-			ClosestDistSq = DistSq;
-			Closest = Source;
-		}
-	}
-
-	return Closest;
-}
-
 bool ULightSourceSubsystem::IsPointLit(const FVector& Point, const AActor* IgnoreActor) const
 {
 	for (const TWeakObjectPtr<ULightSourceComponent>& WeakSource : LightSources)

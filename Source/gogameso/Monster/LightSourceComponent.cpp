@@ -5,10 +5,43 @@
 #include "Components/RectLightComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
+#include "DrawDebugHelpers.h"
+
+static TAutoConsoleVariable<int32> CVarShowLightSources(
+	TEXT("Monster.ShowLightSources"),
+	0,
+	TEXT("If 1, draws the range in which monsters perceive each light source."));
 
 ULightSourceComponent::ULightSourceComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	// only ticks to draw debug info
+	PrimaryComponentTick.bCanEverTick = true;
+}
+
+void ULightSourceComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+#if ENABLE_DRAW_DEBUG
+	if ((!bShowDebug && CVarShowLightSources.GetValueOnGameThread() == 0) || !IsLightOn())
+	{
+		return;
+	}
+
+	// draw exactly the shape IsPointLit tests against
+	float HalfAngle = 0.0f;
+
+	if (GetConeHalfAngle(HalfAngle) && HalfAngle < 90.0f)
+	{
+		const float ConeAngle = FMath::DegreesToRadians(HalfAngle);
+		DrawDebugCone(GetWorld(), GetSourceLocation(), GetSourceDirection(), GetLightRadius(), ConeAngle, ConeAngle, 16, FColor::Yellow, false, -1.0f, 0, 1.0f);
+	}
+	else
+	{
+		DrawDebugSphere(GetWorld(), GetSourceLocation(), GetLightRadius(), 16, FColor::Yellow, false, -1.0f, 0, 1.0f);
+	}
+#endif
 }
 
 void ULightSourceComponent::BeginPlay()

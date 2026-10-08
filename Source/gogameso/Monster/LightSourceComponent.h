@@ -47,6 +47,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Light Source")
 	TEnumAsByte<ECollisionChannel> OcclusionChannel = ECC_Visibility;
 
+	/**
+	 *  If true, a monster that attacks at this light's origin ignores it for a while and moves on.
+	 *  Turn off for lights monsters should keep hunting for as long as they're on, like a player's flashlight
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Light Source")
+	bool bIgnoreAfterAttack = true;
+
+	/** If true, draws the range monsters perceive this light in. Monster.ShowLightSources 1 draws it for every light source */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Light Source")
+	bool bShowDebug = false;
+
 protected:
 
 	/** Light component this source reads its range and cone from */
@@ -56,6 +67,9 @@ public:
 
 	/** Constructor */
 	ULightSourceComponent();
+
+	/** Draws debug info */
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
 

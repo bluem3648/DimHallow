@@ -68,15 +68,15 @@ void ALightFearMonster::UpdateState()
 		{
 			ChaseTarget = nullptr;
 		}
-		else if (FVector::Dist(GetActorLocation(), Target->GetActorLocation()) <= AttackRange)
+		else if (FVector::Dist(GetActorLocation(), Target->GetActorLocation()) <= AttackStartRange)
 		{
-			StartAttack();
+			StartAttack(Target->GetActorLocation());
 			return;
 		}
 		else
 		{
 			SetState(EMonsterState::Chase);
-			MoveToward(Target->GetActorLocation(), ChaseSpeed, AttackRange * 0.5f);
+			MoveToward(Target->GetActorLocation(), ChaseSpeed, AttackStartRange * 0.5f);
 			return;
 		}
 	}

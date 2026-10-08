@@ -9,6 +9,7 @@
 class USpotLightComponent;
 class ULightSourceComponent;
 class UHealthComponent;
+class UHitEffectComponent;
 class UInputAction;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FUpdateSprintMeterDelegate, float, Percentage);
@@ -35,11 +36,23 @@ class GOGAMESO_API AHorrorCharacter : public AgogamesoCharacter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UHealthComponent* Health;
 
+	/** Flashes the screen edges red when the player is hit */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UHitEffectComponent* HitEffect;
+
 protected:
 
 	/** Fire weapon input action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* SprintAction;
+
+	/** Flashlight toggle input action */
+	UPROPERTY(EditAnywhere, Category ="Input")
+	UInputAction* FlashlightAction;
+
+	/** If true, the flashlight is on. Synced to all players */
+	UPROPERTY(ReplicatedUsing="OnRep_FlashlightOn", BlueprintReadOnly, Category="Flashlight")
+	bool bFlashlightOn = true;
 
 	/** If true, we're sprinting */
 	bool bSprinting = false;
@@ -99,6 +112,11 @@ protected:
 	/** Set up input action bindings */
 	virtual void SetupPlayerInputComponent(UInputComponent* InputComponent) override;
 
+public:
+
+	/** Replicated properties */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
 protected:
 
 	/** Starts sprinting behavior */
@@ -111,4 +129,25 @@ protected:
 
 	/** Called while sprinting at a fixed time interval */
 	void SprintFixedTick();
+
+	/** Turns the flashlight on or off */
+	UFUNCTION(BlueprintCallable, Category = "Input")
+	void DoToggleFlashlight();
+
+	/** Asks the server to turn the flashlight on or off */
+	UFUNCTION(Server, Reliable)
+	void ServerSetFlashlightOn(bool bOn);
+
+	/** Called on clients when the flashlight state is replicated */
+	UFUNCTION()
+	void OnRep_FlashlightOn();
+
+	/** Shows or hides the spotlight to match the flashlight state */
+	void UpdateFlashlight();
+
+public:
+
+	/** Returns true if the flashlight is on */
+	UFUNCTION(BlueprintPure, Category="Flashlight")
+	bool IsFlashlightOn() const { return bFlashlightOn; }
 };

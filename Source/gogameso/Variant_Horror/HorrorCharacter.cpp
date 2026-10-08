@@ -11,6 +11,8 @@
 #include "InputAction.h"
 #include "Monster/LightSourceComponent.h"
 #include "Monster/HealthComponent.h"
+#include "Variant_Horror/HitEffectComponent.h"
+#include "Net/UnrealNetwork.h"
 
 AHorrorCharacter::AHorrorCharacter()
 {
@@ -19,22 +21,40 @@ AHorrorCharacter::AHorrorCharacter()
 	SpotLight->SetupAttachment(GetFirstPersonCameraComponent());
 
 	SpotLight->SetRelativeLocationAndRotation(FVector(30.0f, 17.5f, -5.0f), FRotator(-18.6f, -1.3f, 5.26f));
-	SpotLight->Intensity = 0.5;
-	SpotLight->SetIntensityUnits(ELightUnits::Lumens);
+	// bright enough to read clearly against other lights, with a tight falloff
+	// so the visible beam matches the cone monsters perceive
+	SpotLight->SetIntensityUnits(ELightUnits::Candelas);
+	SpotLight->Intensity = 2000.0f;
 	SpotLight->AttenuationRadius = 1050.0f;
-	SpotLight->InnerConeAngle = 18.7f;
-	SpotLight->OuterConeAngle = 45.24f;
+	SpotLight->InnerConeAngle = 27.0f;
+	SpotLight->OuterConeAngle = 30.0f;
 
 	// let monsters perceive the spotlight
 	LightSource = CreateDefaultSubobject<ULightSourceComponent>(TEXT("LightSource"));
 
+	// monsters keep coming for the flashlight for as long as it's on
+	LightSource->bIgnoreAfterAttack = false;
+
 	// create the health component
 	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));
+
+	// create the hit effect component
+	HitEffect = CreateDefaultSubobject<UHitEffectComponent>(TEXT("HitEffect"));
+}
+
+void AHorrorCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(AHorrorCharacter, bFlashlightOn);
 }
 
 void AHorrorCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// match the spotlight to the initial flashlight state
+	UpdateFlashlight();
 
 	// initialize sprint meter to max
 	SprintMeter = SprintTime;
@@ -65,6 +85,12 @@ void AHorrorCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 			// Sprinting
 			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Started, this, &AHorrorCharacter::DoStartSprint);
 			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed, this, &AHorrorCharacter::DoEndSprint);
+
+			// Flashlight
+			if (FlashlightAction)
+			{
+				EnhancedInputComponent->BindAction(FlashlightAction, ETriggerEvent::Started, this, &AHorrorCharacter::DoToggleFlashlight);
+			}
 
 		}
 	}
@@ -148,4 +174,33 @@ void AHorrorCharacter::SprintFixedTick()
 	// broadcast the sprint meter updated delegate
 	OnSprintMeterUpdated.Broadcast(SprintMeter / SprintTime);
 
+}
+
+void AHorrorCharacter::DoToggleFlashlight()
+{
+	// flip locally right away so the owning player doesn't wait on the server
+	bFlashlightOn = !bFlashlightOn;
+	UpdateFlashlight();
+
+	if (!HasAuthority())
+	{
+		ServerSetFlashlightOn(bFlashlightOn);
+	}
+}
+
+void AHorrorCharacter::ServerSetFlashlightOn_Implementation(bool bOn)
+{
+	bFlashlightOn = bOn;
+	UpdateFlashlight();
+}
+
+void AHorrorCharacter::OnRep_FlashlightOn()
+{
+	UpdateFlashlight();
+}
+
+void AHorrorCharacter::UpdateFlashlight()
+{
+	// monsters only perceive the light source while the spotlight is visible
+	SpotLight->SetVisibility(bFlashlightOn);
 }
