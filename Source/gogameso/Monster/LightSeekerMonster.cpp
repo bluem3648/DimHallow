@@ -1,5 +1,6 @@
 #include "Monster/LightSeekerMonster.h"
 #include "Monster/LightSourceComponent.h"
+#include "Monster/LightSourceSubsystem.h"
 #include "Engine/World.h"
 
 void ALightSeekerMonster::UpdateState()
@@ -12,39 +13,104 @@ void ALightSeekerMonster::UpdateState()
 
 	const float Now = GetWorld()->GetTimeSeconds();
 
-	// is light shining on us? rush to where it comes from, no matter what we were doing
-	if (const ULightSourceComponent* Light = FindLightShiningOnMe())
-	{
-		bRushing = true;
-		bLingerAfterAttack = false;
+	TArray<const ULightSourceComponent*> Perceived;
+	TSet<const ULightSourceComponent*> ShiningOnUs;
+	UpdatePerceivedLights(Perceived, ShiningOnUs);
 
-		RushLight = Light;
-		RushGoal = Light->GetSourceLocation();
-		ProjectToNav(RushGoal);
+	// has our light gone out or been destroyed? we still head for where it was, unless another light takes over below
+	const ULightSourceComponent* Target = TargetLight.Get();
+
+	if (!TargetLight.IsExplicitlyNull() && (!Target || !Target->IsLightOn() || !IsLightSourceRelevant(Target)))
+	{
+		DropTargetLight();
+		Target = nullptr;
 	}
 
-	// keep rushing even if we lose the light on the way, then attack on arrival
-	if (bRushing)
+	// no light to go after? take the one we perceived first out of those around right now.
+	// while our light stays on we never get here, so other lights can't pull us away from it
+	if (!Target)
+	{
+		float EarliestTime = TNumericLimits<float>::Max();
+
+		for (const ULightSourceComponent* Light : Perceived)
+		{
+			const float* FirstPerceived = FirstPerceivedTimes.Find(Light);
+
+			if (FirstPerceived && *FirstPerceived < EarliestTime)
+			{
+				EarliestTime = *FirstPerceived;
+				Target = Light;
+			}
+		}
+
+		if (Target)
+		{
+			TargetLight = Target;
+			bTargetLitUs = false;
+			bLingerAfterAttack = false;
+		}
+	}
+
+	// remember where our light is for as long as we can perceive it
+	const bool bTargetPerceived = Target && Perceived.Contains(Target);
+
+	if (bTargetPerceived)
+	{
+		bHasGoal = true;
+
+		GoalLocation = Target->GetSourceLocation();
+		ProjectToNav(GoalLocation);
+
+		if (ShiningOnUs.Contains(Target))
+		{
+			bTargetLitUs = true;
+		}
+	}
+
+	// go to where we remember the light being, then attack there
+	if (bHasGoal)
 	{
 		SetState(EMonsterState::Chase);
+		SetDebugTarget(GoalLocation);
 
-		const bool bArrived = FVector::Dist2D(GetActorLocation(), RushGoal) <= LightArrivalRadius;
+		const float Speed = bTargetLitUs ? LitChaseSpeed : ChaseSpeed;
+		const bool bArrived = FVector::Dist2D(GetActorLocation(), GoalLocation) <= LightArrivalRadius;
 
-		if (bArrived || !MoveToward(RushGoal, LitChaseSpeed, LightArrivalRadius * 0.5f))
+		if (bArrived || !MoveToward(GoalLocation, Speed, LightArrivalRadius * 0.5f))
 		{
-			bRushing = false;
+			bHasGoal = false;
 
-			// don't keep attacking this light for as long as it shines on us
-			IgnoreLight(RushLight.Get());
+			if (!Target)
+			{
+				// the light went out on the way here
+				bLingerAfterAttack = true;
+			}
+			else if (Target->bIgnoreAfterAttack)
+			{
+				// done with this light for a while. Hang around unless it drove us here by shining on us
+				bLingerAfterAttack = !bTargetLitUs;
+
+				IgnoreLight(Target);
+				DropTargetLight();
+			}
+			else if (!bTargetPerceived)
+			{
+				// still on, but it's not where we last perceived it. Give up on it
+				bLingerAfterAttack = true;
+
+				DropTargetLight();
+			}
 
 			// strike at where we remember the light being, even if it has moved or gone out since
-			StartAttack(RushGoal);
+			StartAttack(GoalLocation);
 		}
 
 		return;
 	}
 
-	// just attacked a light we walked to? hang around it
+	ClearDebugTarget();
+
+	// just attacked a light we've lost? hang around where it was
 	if (bLingerAfterAttack)
 	{
 		bLingerAfterAttack = false;
@@ -55,45 +121,75 @@ void ALightSeekerMonster::UpdateState()
 		LingerEndTime = Now + LingerDuration;
 	}
 
-	if (GetState() == EMonsterState::Linger)
+	if (GetState() == EMonsterState::Linger && Now < LingerEndTime)
 	{
-		if (Now < LingerEndTime)
-		{
-			TickWanderAround(LingerCenter, LingerRadius);
-			return;
-		}
-
-		// done lingering, go back to wandering
-		SetState(EMonsterState::Wander);
-	}
-
-	// can we see a light? walk towards it and attack once there, even though it isn't shining on us
-	if (const ULightSourceComponent* Light = FindVisibleLightSource())
-	{
-		SetState(EMonsterState::Chase);
-
-		FVector Goal = Light->GetSourceLocation();
-		ProjectToNav(Goal);
-
-		const bool bArrived = FVector::Dist2D(GetActorLocation(), Goal) <= LightArrivalRadius;
-
-		if (bArrived || !MoveToward(Goal, ChaseSpeed, LightArrivalRadius * 0.5f))
-		{
-			// don't get drawn straight back to this light
-			IgnoreLight(Light);
-
-			// only hang around lights we're about to lose interest in
-			bLingerAfterAttack = Light->bIgnoreAfterAttack;
-
-			StartAttack(Goal);
-		}
-
+		TickWanderAround(LingerCenter, LingerRadius);
 		return;
 	}
 
 	// no light around
 	SetState(EMonsterState::Wander);
 	TickWander();
+}
+
+void ALightSeekerMonster::UpdatePerceivedLights(TArray<const ULightSourceComponent*>& OutPerceived, TSet<const ULightSourceComponent*>& OutShiningOnUs)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	// forget lights that have gone out, been destroyed or that we're ignoring. They start over if they come back
+	for (auto It = FirstPerceivedTimes.CreateIterator(); It; ++It)
+	{
+		const ULightSourceComponent* Light = It.Key().Get();
+
+		if (!Light || !Light->IsLightOn() || !IsLightSourceRelevant(Light))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	const ULightSourceSubsystem* LightSources = GetWorld()->GetSubsystem<ULightSourceSubsystem>();
+
+	if (!LightSources)
+	{
+		return;
+	}
+
+	for (const TWeakObjectPtr<ULightSourceComponent>& WeakSource : LightSources->GetLightSources())
+	{
+		const ULightSourceComponent* Light = WeakSource.Get();
+
+		if (!Light || !Light->IsLightOn() || !IsLightSourceRelevant(Light))
+		{
+			continue;
+		}
+
+		// a light is perceived when it shines on our body or when we can see its origin
+		const bool bShiningOnUs = Light->IsActorLit(this);
+
+		if (!bShiningOnUs && !CanSeePoint(Light->GetSourceLocation(), Light->GetOwner()))
+		{
+			continue;
+		}
+
+		OutPerceived.Add(Light);
+
+		if (bShiningOnUs)
+		{
+			OutShiningOnUs.Add(Light);
+		}
+
+		if (!FirstPerceivedTimes.Contains(Light))
+		{
+			FirstPerceivedTimes.Add(Light, Now);
+		}
+	}
+}
+
+void ALightSeekerMonster::DropTargetLight()
+{
+	FirstPerceivedTimes.Remove(TargetLight);
+
+	TargetLight = nullptr;
 }
 
 bool ALightSeekerMonster::IsLightSourceRelevant(const ULightSourceComponent* LightSource) const

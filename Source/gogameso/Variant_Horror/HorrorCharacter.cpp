@@ -74,6 +74,21 @@ void AHorrorCharacter::EndPlay(EEndPlayReason::Type EndPlayReason)
 	GetWorld()->GetTimerManager().ClearTimer(SprintTimer);
 }
 
+void AHorrorCharacter::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	// the camera only follows the player's view on the machine that owns this character.
+	// everywhere else, aim it by hand so the flashlight attached to it points where that player is looking.
+	// the server needs this for monsters to perceive the light correctly, other players to see the beam
+	if (!IsLocallyControlled())
+	{
+		const FRotator AimRotation = GetController() ? GetControlRotation() : GetBaseAimRotation();
+
+		GetFirstPersonCameraComponent()->SetWorldRotation(AimRotation);
+	}
+}
+
 void AHorrorCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);

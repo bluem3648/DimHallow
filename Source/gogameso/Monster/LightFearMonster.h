@@ -6,7 +6,7 @@
 
 /**
  *  Monster that fears light
- *  Stays out of lit areas while wandering, chases and attacks players it sees,
+ *  Stays out of lit areas while wandering, chases and attacks the first player it sees until it loses them,
  *  and runs away from any light that shines on its body, dropping its attack to do so
  */
 UCLASS()
@@ -32,11 +32,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "s"))
 	float LoseSightTime = 3.0f;
 
-	/** Player currently being chased */
+	/** When a player came into sight, and when we last saw them */
+	struct FSeenPlayer
+	{
+		float FirstSeenTime = 0.0f;
+		float LastSeenTime = 0.0f;
+	};
+
+	/** Player currently being chased. Kept until we lose them, even if other players are closer */
 	TWeakObjectPtr<APawn> ChaseTarget;
 
-	/** World time at which the chase target was last seen */
-	float LastSeenTime = 0.0f;
+	/** Players seen within the last LoseSightTime. The one that came into sight first wins when picking a target */
+	TMap<TWeakObjectPtr<APawn>, FSeenPlayer> SeenPlayers;
 
 	/** World time at which we started fleeing */
 	float FleeStartTime = 0.0f;
@@ -48,6 +55,9 @@ protected:
 	virtual bool IsWanderPointAllowed(const FVector& Point) const override;
 	//~End AMonsterBase interface
 
-	/** Runs away from the passed light origin */
-	void FleeFrom(const FVector& LightLocation);
+	/** Updates the record of which players are in sight and since when */
+	void UpdateSeenPlayers();
+
+	/** Runs away from the lights shining on us, in the average direction pointing away from them */
+	void FleeFrom(const TArray<ULightSourceComponent*>& Lights);
 };

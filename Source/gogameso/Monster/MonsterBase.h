@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Engine/NetSerialization.h"
 #include "MonsterBase.generated.h"
 
 class AAIController;
@@ -96,13 +97,21 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
 	float PerceptionInterval = 0.15f;
 
-	/** If true, draws the current state, the sight cone and the damage arc of each attack */
+	/** If true, draws the current state, the sight cone, a line to the current target and the damage arc of each attack */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Debug")
 	bool bShowDebug = true;
 
 	/** Current behavior state */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category="Monster")
 	EMonsterState State = EMonsterState::Wander;
+
+	/** If true, DebugTargetLocation holds what we're currently going after. Replicated so every player can draw it */
+	UPROPERTY(Replicated)
+	bool bHasDebugTarget = false;
+
+	/** Location of the light or player we're currently going after */
+	UPROPERTY(Replicated)
+	FVector_NetQuantize DebugTargetLocation;
 
 private:
 
@@ -191,14 +200,17 @@ protected:
 	/** Returns true if the point is inside the sight cone with no obstacle in the way */
 	bool CanSeePoint(const FVector& Point, const AActor* IgnoreActor = nullptr) const;
 
-	/** Returns the closest living player in sight, or null */
-	APawn* FindVisiblePlayer() const;
+	/** Returns every living player in sight */
+	void GetVisiblePlayers(TArray<APawn*>& OutPlayers) const;
 
-	/** Returns the closest light source shining on our body, or null */
-	ULightSourceComponent* FindLightShiningOnMe() const;
+	/** Returns every light source shining on our body */
+	void GetLightsShiningOnMe(TArray<ULightSourceComponent*>& OutLights) const;
 
-	/** Returns the closest lit light source in sight, or null */
-	ULightSourceComponent* FindVisibleLightSource() const;
+	/** Sets what the debug target line points at */
+	void SetDebugTarget(const FVector& Location);
+
+	/** Removes the debug target line */
+	void ClearDebugTarget();
 
 	/**
 	 *  Starts an attack: turns to face the aim location, winds up, damages everything in the arc in front, then cools down.
@@ -222,6 +234,10 @@ private:
 
 	/** Called when the attack cooldown ends */
 	void FinishAttack();
+
+	/** Called on every machine when an attack lands, so all players see it */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastAttackLanded(FVector_NetQuantizeNormal Direction);
 
 	/** Picks a random reachable wander point within a radius of the origin */
 	bool PickWanderPoint(const FVector& Origin, float Radius, FVector& OutPoint) const;

@@ -6,10 +6,12 @@
 
 /**
  *  Monster that is drawn to light
- *  Walks towards light sources it can see, attacks once on arrival and lingers there for a while.
- *  When light shines on its body, it rushes to where the light comes from and attacks there.
- *  Attacks play out whether or not a player is present.
- *  A light it has just attacked is ignored for a while so it moves on instead of attacking it forever
+ *  Goes after the first light it perceives, either one shining on its body or one it can see,
+ *  and sticks with it for as long as it stays on, no matter what other lights show up.
+ *  It rushes at lights that shine on it and walks to lights it only sees, attacks at the light's origin
+ *  whether or not a player is there, then moves on.
+ *  When its light goes out it switches to the earliest perceived light still around, or failing that
+ *  attacks where the light used to be, lingers there and goes back to wandering
  */
 UCLASS()
 class GOGAMESO_API ALightSeekerMonster : public AMonsterBase
@@ -26,7 +28,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "cm"))
 	float LightArrivalRadius = 120.0f;
 
-	/** How long to hang around a light we walked to, after attacking it */
+	/** How long to hang around after attacking at a light we've lost interest in */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
 	float LingerDuration = 3.0f;
 
@@ -41,16 +43,19 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
 	float LightIgnoreAfterAttack = 8.0f;
 
-	/** If true, we're rushing at the origin of a light that shone on us */
-	bool bRushing = false;
+	/** The light we're going after. Kept for as long as it stays on */
+	TWeakObjectPtr<const ULightSourceComponent> TargetLight;
 
-	/** Where the light that shone on us came from */
-	FVector RushGoal = FVector::ZeroVector;
+	/** If true, the light we're heading for has shone on us, so we rush at it instead of walking */
+	bool bTargetLitUs = false;
 
-	/** The light we're rushing at */
-	TWeakObjectPtr<const ULightSourceComponent> RushLight;
+	/** If true, GoalLocation holds a light position we still have to reach and attack */
+	bool bHasGoal = false;
 
-	/** If true, the attack in progress was on a light we walked to, so linger once it ends */
+	/** Where we last perceived the light we're going after */
+	FVector GoalLocation = FVector::ZeroVector;
+
+	/** If true, linger where we are once the attack in progress ends */
 	bool bLingerAfterAttack = false;
 
 	/** Where we're lingering */
@@ -58,6 +63,9 @@ protected:
 
 	/** World time at which lingering ends */
 	float LingerEndTime = 0.0f;
+
+	/** World time at which we first perceived each light that is still on. The earliest one wins when picking a target */
+	TMap<TWeakObjectPtr<const ULightSourceComponent>, float> FirstPerceivedTimes;
 
 	/** Lights we attacked recently, and the world time until which each one is ignored */
 	TMap<TWeakObjectPtr<const ULightSourceComponent>, float> IgnoredLights;
@@ -68,6 +76,15 @@ protected:
 	virtual void UpdateState() override;
 	virtual bool IsLightSourceRelevant(const ULightSourceComponent* LightSource) const override;
 	//~End AMonsterBase interface
+
+	/**
+	 *  Updates the record of when each light was first perceived.
+	 *  Outputs the lights perceived right now, and which of those are shining on us
+	 */
+	void UpdatePerceivedLights(TArray<const ULightSourceComponent*>& OutPerceived, TSet<const ULightSourceComponent*>& OutShiningOnUs);
+
+	/** Stops going after the target light and forgets when we first perceived it */
+	void DropTargetLight();
 
 	/** Starts ignoring a light we're about to attack, if it allows that */
 	void IgnoreLight(const ULightSourceComponent* LightSource);

@@ -53,6 +53,8 @@ void AMonsterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AMonsterBase, State);
+	DOREPLIFETIME(AMonsterBase, bHasDebugTarget);
+	DOREPLIFETIME(AMonsterBase, DebugTargetLocation);
 }
 
 void AMonsterBase::BeginPlay()
@@ -119,6 +121,13 @@ void AMonsterBase::Tick(float DeltaTime)
 	// state above the head, body colored by state
 	DrawDebugString(GetWorld(), FVector(0.0f, 0.0f, HalfHeight + 40.0f), Label, this, Color, 0.0f, true, 1.5f);
 	DrawDebugCapsule(GetWorld(), GetActorLocation(), HalfHeight, Radius, FQuat::Identity, Color, false, -1.0f, 0, 2.0f);
+
+	// line to whatever we're going after
+	if (bHasDebugTarget)
+	{
+		DrawDebugLine(GetWorld(), GetActorLocation(), DebugTargetLocation, FColor::Magenta, false, -1.0f, 0, 3.0f);
+		DrawDebugSphere(GetWorld(), DebugTargetLocation, 25.0f, 8, FColor::Magenta, false, -1.0f, 0, 3.0f);
+	}
 
 	// sight cone
 	const float ConeAngle = FMath::DegreesToRadians(SightHalfAngle);
@@ -293,11 +302,8 @@ bool AMonsterBase::CanSeePoint(const FVector& Point, const AActor* IgnoreActor) 
 	return !GetWorld()->LineTraceTestByChannel(Eyes, Point, ECC_Visibility, QueryParams);
 }
 
-APawn* AMonsterBase::FindVisiblePlayer() const
+void AMonsterBase::GetVisiblePlayers(TArray<APawn*>& OutPlayers) const
 {
-	APawn* Closest = nullptr;
-	float ClosestDistSq = TNumericLimits<float>::Max();
-
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		const APlayerController* PC = It->Get();
@@ -316,87 +322,46 @@ APawn* AMonsterBase::FindVisiblePlayer() const
 			continue;
 		}
 
-		if (!CanSeePoint(PlayerPawn->GetActorLocation(), PlayerPawn))
+		if (CanSeePoint(PlayerPawn->GetActorLocation(), PlayerPawn))
 		{
-			continue;
-		}
-
-		const float DistSq = FVector::DistSquared(GetActorLocation(), PlayerPawn->GetActorLocation());
-
-		if (DistSq < ClosestDistSq)
-		{
-			ClosestDistSq = DistSq;
-			Closest = PlayerPawn;
+			OutPlayers.Add(PlayerPawn);
 		}
 	}
-
-	return Closest;
 }
 
-ULightSourceComponent* AMonsterBase::FindLightShiningOnMe() const
+void AMonsterBase::GetLightsShiningOnMe(TArray<ULightSourceComponent*>& OutLights) const
 {
 	const ULightSourceSubsystem* LightSources = GetWorld()->GetSubsystem<ULightSourceSubsystem>();
 
 	if (!LightSources)
 	{
-		return nullptr;
+		return;
 	}
-
-	ULightSourceComponent* Closest = nullptr;
-	float ClosestDistSq = TNumericLimits<float>::Max();
 
 	for (const TWeakObjectPtr<ULightSourceComponent>& WeakSource : LightSources->GetLightSources())
 	{
 		ULightSourceComponent* Source = WeakSource.Get();
 
-		if (!Source || !IsLightSourceRelevant(Source) || !Source->IsActorLit(this))
+		if (Source && IsLightSourceRelevant(Source) && Source->IsActorLit(this))
 		{
-			continue;
-		}
-
-		const float DistSq = FVector::DistSquared(GetActorLocation(), Source->GetSourceLocation());
-
-		if (DistSq < ClosestDistSq)
-		{
-			ClosestDistSq = DistSq;
-			Closest = Source;
+			OutLights.Add(Source);
 		}
 	}
-
-	return Closest;
 }
 
-ULightSourceComponent* AMonsterBase::FindVisibleLightSource() const
+void AMonsterBase::SetDebugTarget(const FVector& Location)
 {
-	const ULightSourceSubsystem* LightSources = GetWorld()->GetSubsystem<ULightSourceSubsystem>();
-
-	if (!LightSources)
+	// only worth replicating while someone can see it
+	if (bShowDebug)
 	{
-		return nullptr;
+		bHasDebugTarget = true;
+		DebugTargetLocation = Location;
 	}
+}
 
-	ULightSourceComponent* Closest = nullptr;
-	float ClosestDistSq = TNumericLimits<float>::Max();
-
-	for (const TWeakObjectPtr<ULightSourceComponent>& WeakSource : LightSources->GetLightSources())
-	{
-		ULightSourceComponent* Source = WeakSource.Get();
-
-		if (!Source || !Source->IsLightOn() || !IsLightSourceRelevant(Source) || !CanSeePoint(Source->GetSourceLocation(), Source->GetOwner()))
-		{
-			continue;
-		}
-
-		const float DistSq = FVector::DistSquared(GetActorLocation(), Source->GetSourceLocation());
-
-		if (DistSq < ClosestDistSq)
-		{
-			ClosestDistSq = DistSq;
-			Closest = Source;
-		}
-	}
-
-	return Closest;
+void AMonsterBase::ClearDebugTarget()
+{
+	bHasDebugTarget = false;
 }
 
 void AMonsterBase::StartAttack(const FVector& AimLocation)
@@ -439,21 +404,8 @@ void AMonsterBase::DealAttackDamage()
 
 	GetWorld()->OverlapMultiByObjectType(Overlaps, GetActorLocation(), FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackHitRadius), QueryParams);
 
-#if ENABLE_DRAW_DEBUG
-	// flash the damage arc
-	if (bShowDebug)
-	{
-		if (AttackHitHalfAngle < 90.0f)
-		{
-			const float ArcAngle = FMath::DegreesToRadians(AttackHitHalfAngle);
-			DrawDebugCone(GetWorld(), GetActorLocation(), AttackDirection, AttackHitRadius, ArcAngle, ArcAngle, 16, FColor::Red, false, 0.5f, 0, 3.0f);
-		}
-		else
-		{
-			DrawDebugSphere(GetWorld(), GetActorLocation(), AttackHitRadius, 16, FColor::Red, false, 0.5f, 0, 3.0f);
-		}
-	}
-#endif
+	// let every player see the attack land
+	MulticastAttackLanded(AttackDirection);
 
 	const float MinDot = FMath::Cos(FMath::DegreesToRadians(AttackHitHalfAngle));
 
@@ -482,6 +434,25 @@ void AMonsterBase::DealAttackDamage()
 	}
 
 	GetWorld()->GetTimerManager().SetTimer(AttackTimer, this, &AMonsterBase::FinishAttack, FMath::Max(AttackCooldown, KINDA_SMALL_NUMBER), false);
+}
+
+void AMonsterBase::MulticastAttackLanded_Implementation(FVector_NetQuantizeNormal Direction)
+{
+#if ENABLE_DRAW_DEBUG
+	// flash the damage arc
+	if (bShowDebug)
+	{
+		if (AttackHitHalfAngle < 90.0f)
+		{
+			const float ArcAngle = FMath::DegreesToRadians(AttackHitHalfAngle);
+			DrawDebugCone(GetWorld(), GetActorLocation(), Direction, AttackHitRadius, ArcAngle, ArcAngle, 16, FColor::Red, false, 0.5f, 0, 3.0f);
+		}
+		else
+		{
+			DrawDebugSphere(GetWorld(), GetActorLocation(), AttackHitRadius, 16, FColor::Red, false, 0.5f, 0, 3.0f);
+		}
+	}
+#endif
 }
 
 void AMonsterBase::FinishAttack()

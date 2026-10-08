@@ -11,8 +11,13 @@ void ALightFearMonster::UpdateState()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
 
+	UpdateSeenPlayers();
+
 	// is light shining on us? drop everything and run, even in the middle of an attack
-	if (const ULightSourceComponent* Light = FindLightShiningOnMe())
+	TArray<ULightSourceComponent*> Lights;
+	GetLightsShiningOnMe(Lights);
+
+	if (Lights.Num() > 0)
 	{
 		if (IsAttacking())
 		{
@@ -26,14 +31,15 @@ void ALightFearMonster::UpdateState()
 			FleeStartTime = Now;
 			ChaseTarget = nullptr;
 
-			FleeFrom(Light->GetSourceLocation());
+			FleeFrom(Lights);
 		}
 		else if (!IsMoving())
 		{
 			// still lit at the end of the run, keep going
-			FleeFrom(Light->GetSourceLocation());
+			FleeFrom(Lights);
 		}
 
+		ClearDebugTarget();
 		return;
 	}
 
@@ -48,51 +54,101 @@ void ALightFearMonster::UpdateState()
 		return;
 	}
 
-	// look for a player to chase
-	if (APawn* VisiblePlayer = FindVisiblePlayer())
+	// keep our target until we've lost them for LoseSightTime, which is when they drop out of the record.
+	// other players coming into sight or getting closer don't change it
+	if (!SeenPlayers.Contains(ChaseTarget))
 	{
-		ChaseTarget = VisiblePlayer;
-		LastSeenTime = Now;
-	}
-	else if (Now - LastSeenTime > LoseSightTime)
-	{
-		// lost them
 		ChaseTarget = nullptr;
+
+		// pick whoever came into sight first out of the players we can see right now
+		float EarliestTime = TNumericLimits<float>::Max();
+
+		for (const TPair<TWeakObjectPtr<APawn>, FSeenPlayer>& Seen : SeenPlayers)
+		{
+			if (Seen.Value.LastSeenTime == Now && Seen.Value.FirstSeenTime < EarliestTime)
+			{
+				EarliestTime = Seen.Value.FirstSeenTime;
+				ChaseTarget = Seen.Key;
+			}
+		}
 	}
 
 	if (const APawn* Target = ChaseTarget.Get())
 	{
-		const UHealthComponent* TargetHealth = Target->FindComponentByClass<UHealthComponent>();
+		SetDebugTarget(Target->GetActorLocation());
 
-		if (TargetHealth && TargetHealth->IsDead())
-		{
-			ChaseTarget = nullptr;
-		}
-		else if (FVector::Dist(GetActorLocation(), Target->GetActorLocation()) <= AttackStartRange)
+		if (FVector::Dist(GetActorLocation(), Target->GetActorLocation()) <= AttackStartRange)
 		{
 			StartAttack(Target->GetActorLocation());
-			return;
 		}
 		else
 		{
 			SetState(EMonsterState::Chase);
 			MoveToward(Target->GetActorLocation(), ChaseSpeed, AttackStartRange * 0.5f);
-			return;
 		}
+
+		return;
 	}
 
 	// nobody to chase
+	ClearDebugTarget();
+
 	SetState(EMonsterState::Wander);
 	TickWander();
 }
 
-void ALightFearMonster::FleeFrom(const FVector& LightLocation)
+void ALightFearMonster::UpdateSeenPlayers()
 {
-	FVector AwayDirection = (GetActorLocation() - LightLocation).GetSafeNormal2D();
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	TArray<APawn*> VisiblePlayers;
+	GetVisiblePlayers(VisiblePlayers);
+
+	for (APawn* Player : VisiblePlayers)
+	{
+		FSeenPlayer* Seen = SeenPlayers.Find(Player);
+
+		// new to the record?
+		if (!Seen)
+		{
+			Seen = &SeenPlayers.Add(Player);
+			Seen->FirstSeenTime = Now;
+		}
+
+		Seen->LastSeenTime = Now;
+	}
+
+	// forget players who are gone, dead, or out of sight for too long. They start over if we see them again
+	for (auto It = SeenPlayers.CreateIterator(); It; ++It)
+	{
+		const APawn* Player = It.Key().Get();
+		const UHealthComponent* Health = Player ? Player->FindComponentByClass<UHealthComponent>() : nullptr;
+
+		if (!Player || (Health && Health->IsDead()) || Now - It.Value().LastSeenTime > LoseSightTime)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void ALightFearMonster::FleeFrom(const TArray<ULightSourceComponent*>& Lights)
+{
+	// average the directions pointing away from each light
+	FVector AwayDirection = FVector::ZeroVector;
+
+	for (const ULightSourceComponent* Light : Lights)
+	{
+		AwayDirection += (GetActorLocation() - Light->GetSourceLocation()).GetSafeNormal2D();
+	}
+
+	AwayDirection = AwayDirection.GetSafeNormal2D();
 
 	if (AwayDirection.IsNearlyZero())
 	{
-		AwayDirection = -GetActorForwardVector();
+		// lights on opposite sides cancel out, so slip out sideways between them
+		const FVector FirstAway = Lights.Num() > 0 ? (GetActorLocation() - Lights[0]->GetSourceLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+
+		AwayDirection = FirstAway.IsNearlyZero() ? -GetActorForwardVector() : FVector::CrossProduct(FirstAway, FVector::UpVector);
 	}
 
 	// run straight away from the light if possible, otherwise try turning to either side
