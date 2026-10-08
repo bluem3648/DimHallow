@@ -9,16 +9,39 @@
 #include "Blueprint/UserWidget.h"
 #include "gogameso.h"
 #include "Widgets/Input/SVirtualJoystick.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Multiplayer/LobbyMenuWidget.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Components/InputComponent.h"
 
 AgogamesoPlayerController::AgogamesoPlayerController()
 {
 	// set the player camera manager class
 	PlayerCameraManagerClass = AgogamesoCameraManager::StaticClass();
+	MultiplayerMenuClass = TSoftClassPtr<ULobbyMenuWidget>(FSoftObjectPath(TEXT("/Game/UI/Multiplayer/WBP_LobbyMenu.WBP_LobbyMenu_C")));
 }
 
 void AgogamesoPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (IsLocalPlayerController() && GetWorld()->GetGameViewport())
+	{
+		auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
+		Sessions->NotifyWorldReady(GetWorld());
+		if (UClass* MenuClass = MultiplayerMenuClass.LoadSynchronous())
+		{
+			MultiplayerMenu = CreateWidget<ULobbyMenuWidget>(this, MenuClass);
+			if (MultiplayerMenu)
+			{
+				MultiplayerMenu->AddToPlayerScreen(100);
+				MultiplayerMenu->SetVisibility(ESlateVisibility::Collapsed);
+				if (Sessions->IsLobbyWorld()) ToggleMultiplayerMenu();
+			}
+		}
+		else UE_LOG(Loggogameso, Error, TEXT("WBP_LobbyMenu could not be loaded. Check MultiplayerMenuClass."));
+	}
 
 	
 	// only spawn touch controls on local player controllers
@@ -44,6 +67,7 @@ void AgogamesoPlayerController::BeginPlay()
 void AgogamesoPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ThisClass::ToggleMultiplayerMenu);
 
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
@@ -73,4 +97,33 @@ bool AgogamesoPlayerController::ShouldUseTouchControls() const
 {
 	// are we on a mobile platform? Should we force touch?
 	return SVirtualJoystick::ShouldDisplayTouchInterface() || bForceTouchControls;
+}
+
+void AgogamesoPlayerController::ToggleMultiplayerMenu()
+{
+	if (!IsLocalPlayerController() || !MultiplayerMenu) return;
+	bMultiplayerMenuOpen = !bMultiplayerMenuOpen;
+	MultiplayerMenu->SetVisibility(bMultiplayerMenuOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	bShowMouseCursor = bMultiplayerMenuOpen;
+	// UI를 조작하는 동안 뒤에서 캐릭터가 움직이거나 회전하지 않게 합니다.
+	SetIgnoreMoveInput(bMultiplayerMenuOpen);
+	SetIgnoreLookInput(bMultiplayerMenuOpen);
+	if (bMultiplayerMenuOpen)
+	{
+		FInputModeGameAndUI Mode;
+		MultiplayerMenu->RefreshMenu();
+		Mode.SetWidgetToFocus(MultiplayerMenu->TakeWidget());
+		Mode.SetHideCursorDuringCapture(false);
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		SetInputMode(Mode);
+	}
+	else SetInputMode(FInputModeGameOnly());
+}
+
+void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// 레벨 이동 시 이전 월드의 메뉴와 콜백이 남지 않게 제거합니다.
+	if (MultiplayerMenu) MultiplayerMenu->RemoveFromParent();
+	MultiplayerMenu = nullptr;
+	Super::EndPlay(EndPlayReason);
 }

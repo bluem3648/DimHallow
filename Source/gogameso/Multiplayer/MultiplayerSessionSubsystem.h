@@ -3,34 +3,90 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Interfaces/OnlineSessionInterface.h"
+#include "OnlineSessionSettings.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Containers/Ticker.h"
 #include "MultiplayerSessionSubsystem.generated.h"
 
+// UI에는 Steam 검색 객체 대신 표시할 정보만 전달합니다.
+struct FMultiplayerRoomInfo
+{
+    FString Host;
+    int32 Players = 0;
+    int32 Capacity = 4;
+    int32 Ping = 0;
+};
+
+// 맵이 바뀌어도 유지되는 세션 상태와 비동기 요청을 관리합니다.
 UCLASS()
 class GOGAMESO_API UMultiplayerSessionSubsystem : public UGameInstanceSubsystem
 {
-	GENERATED_BODY()
-
+    GENERATED_BODY()
 public:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
-	UFUNCTION(BlueprintCallable, Category = "Multiplayer")
-	void CheckOnlineService();
-	UFUNCTION(BlueprintCallable, Category = "Multiplayer")
-	void CreateRoom();
-	UFUNCTION(BlueprintCallable, Category = "Multiplayer")
-	void FindRooms();
-	UFUNCTION(BlueprintCallable, Category = "Multiplayer")
-	void JoinRoom(int32 RoomIndex);
+    virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+    virtual void Deinitialize() override;
+    UFUNCTION(BlueprintCallable, Category="Multiplayer") void CheckOnlineService();
+    UFUNCTION(BlueprintCallable, Category="Multiplayer") void CreateRoom();
+    UFUNCTION(BlueprintCallable, Category="Multiplayer") void FindRooms();
+    UFUNCTION(BlueprintCallable, Category="Multiplayer") void JoinRoom(int32 RoomIndex);
+    UFUNCTION(BlueprintCallable, Category="Multiplayer") void LeaveRoom();
+    UFUNCTION(BlueprintCallable, Category="Multiplayer") void InviteFriends();
+    UFUNCTION(BlueprintCallable, Category="Multiplayer") void StartGame();
+
+    bool IsBusy() const;
+    bool IsInRoom() const;
+    bool IsHost() const;
+    FString GetHostPlayerId() const;
+    bool CanStartGame() const;
+    bool IsLobbyWorld() const;
+    bool IsGameStarted() const { return bGameStarted; }
+    bool CanAcceptPlayer(const FString& UniqueId) const;
+    void ConfirmPlayerArrival(const FString& UniqueId);
+    const FString& GetStatus() const { return Status; }
+    const TArray<FMultiplayerRoomInfo>& GetRooms() const { return Rooms; }
+    int32 GetSearchRevision() const { return SearchRevision; }
+    void NotifyWorldReady(UWorld* World);
+    static constexpr int32 MaxRoomPlayers = 4;
+    static const TCHAR* LobbyMap;
+    static const TCHAR* GameMap;
 
 private:
-	IOnlineSessionPtr SessionInterface; // 방 생성, 검색, 참가 기능에 접근하는 객체
-	FDelegateHandle CreateSessionDelegateHandle; // 등록한 콜백을 나중에 해제하기 위한 핸들
-	TSharedPtr<class FOnlineSessionSearch> SessionSearch; // 방 검색 조건과 검색 결과 저장
-	FDelegateHandle FindSessionsDelegateHandle; // 방 검색 콜백 등록
-	void OnFindSessionsComplete(bool bWasSuccessful); // 검색이 끝나면 언리얼 온라인 서브시스템 호출
-	void OnCreateSessionComplete(FName SessionName, bool bWasSuccessful);
-	FDelegateHandle JoinSessionDelegateHandle; // 참가 완료 콜백 등록을 해제하기 위한 핸들
-	void OnJoinSessionComplete( // 참가 결과는 성공 여부뿐 아니라 방 가득 참 등의 원인도 전달
-	FName SessionName,
-	EOnJoinSessionCompleteResult::Type Result);
+    // 중복 요청과 맵 이동 중의 입력을 막기 위한 상태입니다.
+    enum class EOperation : uint8 { Idle, Create, Search, Join, Start, Destroy, Travel };
+    EOperation Operation = EOperation::Idle;
+    double OperationDeadline = 0;
+    bool bGameStarted = false;
+    bool bReturnToMenu = false;
+    bool bShuttingDown = false;
+    bool bOperationTimedOut = false;
+    FString Status = TEXT("방을 만들거나 검색해 주세요.");
+    FString ExpectedMap;
+    ENetMode ExpectedNetMode = NM_Standalone;
+    TSet<FString> TravellingPlayers;
+    IOnlineSessionPtr SessionInterface;
+    TSharedPtr<FOnlineSessionSearch> SessionSearch;
+    TOptional<FOnlineSessionSearchResult> PendingInvite;
+    TArray<FMultiplayerRoomInfo> Rooms;
+    int32 SearchRevision = 0;
+    FDelegateHandle CreateHandle, FindHandle, JoinHandle, DestroyHandle, StartHandle, InviteHandle;
+    FDelegateHandle NetworkFailureHandle, TravelFailureHandle;
+    FTSTicker::FDelegateHandle TickHandle;
+
+    bool EnsureOnline(bool bReportError = true);
+    void SetStatus(const FString& Message);
+    void BeginOperation(EOperation Next, double Timeout = 30.0);
+    void ClearOperationDelegates();
+    void ResetSearch();
+    void JoinResult(const FOnlineSessionSearchResult& Result);
+    void BeginCleanup(const FString& Message, bool bKeepInvite = false);
+    void FinishCleanup(bool bSuccess);
+    bool Tick(float DeltaTime);
+    void OnCreateSessionComplete(FName Name, bool bSuccess);
+    void OnFindSessionsComplete(bool bSuccess);
+    void OnJoinSessionComplete(FName Name, EOnJoinSessionCompleteResult::Type Result);
+    void OnDestroySessionComplete(FName Name, bool bSuccess);
+    void OnStartSessionComplete(FName Name, bool bSuccess);
+    void OnInviteAccepted(bool bSuccess, int32 ControllerId, FUniqueNetIdPtr UserId, const FOnlineSessionSearchResult& Result);
+    void OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Error);
+    void OnTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Error);
 };
