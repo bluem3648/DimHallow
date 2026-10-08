@@ -6,6 +6,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/InputComponent.h"
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
@@ -45,6 +46,26 @@ AgogamesoCharacter::AgogamesoCharacter()
 	FirstPersonCameraComponent->FirstPersonFieldOfView = 70.0f;
 	FirstPersonCameraComponent->FirstPersonScale = 0.6f;
 
+	// 표현 전용 컴포넌트입니다. 월드 아이템을 재생성하거나 네트워크에 복제하지 않습니다.
+	LocalHeldMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LocalHeldMesh"));
+	LocalHeldMesh->SetupAttachment(FirstPersonMesh);
+	LocalHeldMesh->SetOnlyOwnerSee(true);
+	LocalHeldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	LocalHeldMesh->SetGenerateOverlapEvents(false);
+	LocalHeldMesh->SetCastShadow(false);
+	LocalHeldMesh->SetVisibility(false);
+	LocalHeldMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+
+	// 각 컴퓨터가 복제된 장착 종류로 외형을 구성합니다. 컴포넌트 자체는 복제하지 않습니다.
+	ThirdPersonHeldMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ThirdPersonHeldMesh"));
+	ThirdPersonHeldMesh->SetupAttachment(GetMesh());
+	ThirdPersonHeldMesh->SetOwnerNoSee(true);
+	ThirdPersonHeldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ThirdPersonHeldMesh->SetGenerateOverlapEvents(false);
+	ThirdPersonHeldMesh->SetCastShadow(false);
+	ThirdPersonHeldMesh->SetVisibility(false);
+	ThirdPersonHeldMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+
 	// configure the character comps
 	GetMesh()->SetOwnerNoSee(true);
 	GetMesh()->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
@@ -75,6 +96,8 @@ void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		// 누르는 순간 한 번만 실행합니다. 키를 누르고 있어도 매 프레임 요청하지 않습니다.
 		// EnhancedInputComponent는 직접 BindKey 호출을 숨기므로 기본 입력 인터페이스를 사용합니다.
 		PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &AgogamesoCharacter::InteractInput);
+		PlayerInputComponent->BindKey(EKeys::One, IE_Pressed, this, &AgogamesoCharacter::SelectFirstSlot);
+		PlayerInputComponent->BindKey(EKeys::Two, IE_Pressed, this, &AgogamesoCharacter::SelectSecondSlot);
 	}
 	else
 	{
@@ -138,6 +161,9 @@ void AgogamesoCharacter::DoJumpEnd()
 void AgogamesoCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+
+	// 소유권 변경도 처리합니다. 실제 메시 갱신은 표시할 아이템 종류가 바뀔 때만 합니다.
+	RefreshLocalHeldItem();
 
     // 내 화면에서 조작하는 캐릭터만 검사합니다.
     // 다른 플레이어의 캐릭터가 내 시선 탐지를 실행하면 안 됩니다.
@@ -386,6 +412,7 @@ void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
 	UE_LOG(Loggogameso, Log, TEXT("[Interaction][Server] Picked up: %s / Slot: %d"),
 		*ItemName, EmptySlot + 1);
 	// 방장 자신의 슬롯은 복제 수신 알림이 없으므로 직접 표시를 갱신합니다.
+	UpdateEquipmentFromInventory();
 	if (IsLocallyControlled()) OnRep_InventorySlots();
 	ForceNetUpdate();
 }
@@ -393,12 +420,15 @@ void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
 void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	// 인벤토리 내용은 소유자에게만 전달합니다. 외부 장착 표시는 별도 구현합니다.
+	// 인벤토리와 선택 슬롯은 소유자에게만, 장착 외형은 모든 관련 클라이언트에게 전달합니다.
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, InventorySlots, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AgogamesoCharacter, SelectedSlotIndex, COND_OwnerOnly);
+	DOREPLIFETIME(AgogamesoCharacter, EquippedItemClass);
 }
 
 void AgogamesoCharacter::OnRep_InventorySlots()
 {
+	RefreshLocalHeldItem();
 	for (int32 Index = 0; Index < InventorySlots.Num(); ++Index)
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Inventory] Slot %d: %s"),
@@ -413,6 +443,111 @@ FText AgogamesoCharacter::GetInventorySlotText(int32 SlotIndex) const
 	const FText ItemName = InventorySlots[SlotIndex] != nullptr
 		? NSLOCTEXT("Inventory", "TestItem", "테스트 아이템")
 		: NSLOCTEXT("Inventory", "EmptySlot", "비어 있음");
-	return FText::Format(NSLOCTEXT("Inventory", "SlotLabel", "{0} : {1}"),
+	const FText Format = IsInventorySlotSelected(SlotIndex)
+		? NSLOCTEXT("Inventory", "SelectedSlotLabel", "[선택] {0} : {1}")
+		: NSLOCTEXT("Inventory", "SlotLabel", "{0} : {1}");
+	return FText::Format(Format,
 		FText::AsNumber(SlotIndex + 1), ItemName);
+}
+
+bool AgogamesoCharacter::IsInventorySlotSelected(int32 SlotIndex) const
+{
+	return InventorySlots.IsValidIndex(SlotIndex) && SlotIndex == SelectedSlotIndex;
+}
+
+void AgogamesoCharacter::SelectFirstSlot() { SelectInventorySlot(0); }
+void AgogamesoCharacter::SelectSecondSlot() { SelectInventorySlot(1); }
+
+void AgogamesoCharacter::SelectInventorySlot(int32 SlotIndex)
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!IsLocallyControlled() || !PC || PC->IsLookInputIgnored() || !InventorySlots.IsValidIndex(SlotIndex)) return;
+	// 로컬에서 먼저 바꾸지 않습니다. 서버 응답이 UI와 외형에 반영됩니다.
+	ServerSelectSlot(SlotIndex);
+}
+
+void AgogamesoCharacter::ServerSelectSlot_Implementation(int32 SlotIndex)
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	// 메뉴 차단은 로컬에도 적용합니다. 서버에서도 알고 있는 입력 차단 상태를 검사합니다.
+	if (!PC || PC->GetPawn() != this || PC->IsLookInputIgnored() ||
+		IsActorBeingDestroyed() || !InventorySlots.IsValidIndex(SlotIndex))
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Equipment][Server] %s rejected slot: %d"), *GetName(), SlotIndex);
+		return;
+	}
+	SelectedSlotIndex = SlotIndex;
+	UpdateEquipmentFromInventory();
+	ForceNetUpdate();
+	UE_LOG(Loggogameso, Log, TEXT("[Equipment][Server] %s slot: %d / item: %s"),
+		*GetName(), SlotIndex + 1, *GetNameSafe(EquippedItemClass.Get()));
+}
+
+void AgogamesoCharacter::UpdateEquipmentFromInventory()
+{
+	if (!HasAuthority()) return;
+	// 클라이언트가 보내는 아이템 종류를 받지 않고 서버 인벤토리에서 직접 결정합니다.
+	EquippedItemClass = InventorySlots.IsValidIndex(SelectedSlotIndex)
+		? InventorySlots[SelectedSlotIndex] : nullptr;
+	// 서버에는 복제 수신 알림이 없으므로 방장 화면을 직접 갱신합니다.
+	OnRep_EquippedItemClass();
+}
+
+void AgogamesoCharacter::OnRep_EquippedItemClass()
+{
+	RefreshLocalHeldItem();
+	UE_LOG(Loggogameso, Log, TEXT("[Equipment] %s applied: %s"),
+		*GetName(), *GetNameSafe(EquippedItemClass.Get()));
+}
+
+void AgogamesoCharacter::RefreshLocalHeldItem()
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+	// 인벤토리 수신 순서와 무관하게 서버가 확정한 장착 종류만 사용합니다.
+	RefreshHeldMesh(LocalHeldMesh, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
+		IsLocallyControlled() ? EquippedItemClass : nullptr, DisplayedItemClass, true);
+	// 소유자 화면에서는 OwnerNoSee로 숨기고 다른 플레이어에게는 3인칭 몸에 표시합니다.
+	RefreshHeldMesh(ThirdPersonHeldMesh, GetMesh(), ThirdPersonHeldItemSocket, ThirdPersonHeldItemOffset,
+		EquippedItemClass, ThirdPersonDisplayedItemClass, false);
+}
+
+void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,
+	FName Socket, const FTransform& ItemOffset, TSubclassOf<AInteractionTestActor> ItemClass,
+	TSubclassOf<AInteractionTestActor>& CachedClass, bool bFirstPerson)
+{
+	if (CachedClass == ItemClass) return;
+	CachedClass = ItemClass;
+	HeldMeshComponent->SetVisibility(false);
+	HeldMeshComponent->SetStaticMesh(nullptr);
+	HeldMeshComponent->EmptyOverrideMaterials();
+	if (!ItemClass) return;
+
+	const AInteractionTestActor* Defaults = ItemClass->GetDefaultObject<AInteractionTestActor>();
+	const UStaticMeshComponent* SourceMesh = Defaults->GetItemMesh();
+	if (!SourceMesh || !SourceMesh->GetStaticMesh()) return;
+	HeldMeshComponent->SetStaticMesh(SourceMesh->GetStaticMesh());
+	for (int32 Index = 0; Index < SourceMesh->GetNumMaterials(); ++Index)
+	{
+		HeldMeshComponent->SetMaterial(Index, SourceMesh->GetMaterial(Index));
+	}
+
+	const bool bHasHandSocket = ParentMesh->DoesSocketExist(Socket);
+	USceneComponent* AttachParent = ParentMesh;
+	FTransform Offset = ItemOffset;
+	if (!bHasHandSocket && bFirstPerson)
+	{
+		AttachParent = FirstPersonCameraComponent;
+		Offset.AddToTranslation(FVector(40.0f, 20.0f, -20.0f));
+	}
+	else if (!bHasHandSocket)
+	{
+		// 잘못된 소켓 설정을 몸 중심의 아이템으로 감추지 않고 로그로 알려줍니다.
+		UE_LOG(Loggogameso, Warning, TEXT("[Equipment] %s missing third-person socket: %s"), *GetName(), *Socket.ToString());
+		return;
+	}
+	HeldMeshComponent->AttachToComponent(AttachParent,
+		FAttachmentTransformRules::SnapToTargetNotIncludingScale, bHasHandSocket ? Socket : NAME_None);
+	Offset.SetScale3D(Offset.GetScale3D() * SourceMesh->GetRelativeScale3D());
+	HeldMeshComponent->SetRelativeTransform(Offset);
+	HeldMeshComponent->SetVisibility(true);
 }

@@ -22,6 +22,9 @@ public:
 	// 원래 함수 이름 뒤에 _Implementation을 붙입니다.
 	virtual FText GetInteractionText_Implementation() const override;
 
+	// 장착 미리보기는 월드 액터를 생성하지 않고 기본 메시와 재질만 가져옵니다.
+	const UStaticMeshComponent* GetItemMesh() const { return ItemMesh; }
+
 protected:
 	// 에디터에서 아이템의 모양을 지정할 컴포넌트입니다.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")

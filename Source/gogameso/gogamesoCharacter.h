@@ -12,6 +12,7 @@ class USkeletalMeshComponent;
 class UCameraComponent;
 class UInputAction;
 class AInteractionTestActor;
+class UStaticMeshComponent;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -65,6 +66,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	FText GetInventorySlotText(int32 SlotIndex) const;
 
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	bool IsInventorySlotSelected(int32 SlotIndex) const;
+
 protected:
 	// 언리얼 기본 거리 단위는 cm입니다. 250 = 2.5m.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction",
@@ -79,6 +83,56 @@ protected:
 	// 소유 클라이언트가 슬롯 변경을 수신하면 호출합니다. 지금은 로그로 확인합니다.
 	UFUNCTION()
 	void OnRep_InventorySlots();
+
+	// 선택은 서버에서 확정하며 UI에 필요한 슬롯 번호는 소유자에게만 전달합니다.
+	UPROPERTY(Replicated)
+	int32 SelectedSlotIndex = 0;
+
+	// 외부 플레이어는 인벤토리 전체 대신 현재 장착한 종류만 받습니다.
+	UPROPERTY(ReplicatedUsing = OnRep_EquippedItemClass)
+	TSubclassOf<AInteractionTestActor> EquippedItemClass;
+
+	UFUNCTION()
+	void OnRep_EquippedItemClass();
+
+	UFUNCTION(Server, Reliable)
+	void ServerSelectSlot(int32 SlotIndex);
+
+	// 획득이나 슬롯 전환이 성공한 뒤 서버의 슬롯 데이터로 장착 상태를 계산합니다.
+	void UpdateEquipmentFromInventory();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TObjectPtr<UStaticMeshComponent> LocalHeldMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TObjectPtr<UStaticMeshComponent> ThirdPersonHeldMesh;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
+	FName ThirdPersonHeldItemSocket = TEXT("hand_r");
+
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
+	FTransform ThirdPersonHeldItemOffset = FTransform::Identity;
+
+	// 1인칭 팔의 오른손 본/소켓에 장착합니다. 없으면 카메라 오른쪽 아래에 표시합니다.
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
+	FName HeldItemSocket = TEXT("hand_r");
+
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
+	FTransform HeldItemOffset = FTransform::Identity;
+
+	UPROPERTY(Transient)
+	TSubclassOf<AInteractionTestActor> DisplayedItemClass;
+
+	UPROPERTY(Transient)
+	TSubclassOf<AInteractionTestActor> ThirdPersonDisplayedItemClass;
+
+	void SelectFirstSlot();
+	void SelectSecondSlot();
+	void SelectInventorySlot(int32 SlotIndex);
+	void RefreshLocalHeldItem();
+	void RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,
+		FName Socket, const FTransform& Offset, TSubclassOf<AInteractionTestActor> ItemClass,
+		TSubclassOf<AInteractionTestActor>& CachedClass, bool bFirstPerson);
 
 	// 대상을 강제로 유지하지 않는 약한 참조입니다.
 	// 대상이 파괴되면 IsValid()로 확인할 수 있습니다.
