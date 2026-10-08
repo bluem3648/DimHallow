@@ -152,6 +152,12 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void ServerRequestPickup(AActor* Target);
 
+	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.
+	void DropItemInput();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDropSelectedItem();
+
 protected:
 
 	/** Called from Input Actions for movement input */

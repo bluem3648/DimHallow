@@ -98,6 +98,7 @@ void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &AgogamesoCharacter::InteractInput);
 		PlayerInputComponent->BindKey(EKeys::One, IE_Pressed, this, &AgogamesoCharacter::SelectFirstSlot);
 		PlayerInputComponent->BindKey(EKeys::Two, IE_Pressed, this, &AgogamesoCharacter::SelectSecondSlot);
+		PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &AgogamesoCharacter::DropItemInput);
 	}
 	else
 	{
@@ -415,6 +416,66 @@ void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
 	UpdateEquipmentFromInventory();
 	if (IsLocallyControlled()) OnRep_InventorySlots();
 	ForceNetUpdate();
+}
+
+void AgogamesoCharacter::DropItemInput()
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!IsLocallyControlled() || !PC || PC->IsLookInputIgnored()) return;
+	ServerDropSelectedItem();
+}
+
+void AgogamesoCharacter::ServerDropSelectedItem_Implementation()
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || PC->GetPawn() != this || PC->IsLookInputIgnored() || IsActorBeingDestroyed() ||
+		!InventorySlots.IsValidIndex(SelectedSlotIndex) || !InventorySlots[SelectedSlotIndex]) return;
+
+	const TSubclassOf<AInteractionTestActor> ItemClass = InventorySlots[SelectedSlotIndex];
+	const UStaticMeshComponent* ItemMesh = ItemClass->GetDefaultObject<AInteractionTestActor>()->GetItemMesh();
+	if (!ItemMesh || !ItemMesh->GetStaticMesh()) return;
+
+	// 현재 아이템은 물리 시뮬레이션이 없으므로 캐릭터 바로 아래 바닥에 내려놓습니다.
+	// 클래스 기본 메시 크기로 검사하여 바닥이나 벽에 파묻히는 위치는 거부합니다.
+	const FVector ItemScale = ItemMesh->GetRelativeScale3D();
+	const FBoxSphereBounds Bounds = ItemMesh->CalcBounds(FTransform(FQuat::Identity, FVector::ZeroVector, ItemScale));
+	const FVector Extent = Bounds.BoxExtent.ComponentMax(FVector(1.0f));
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DropItem), false, this);
+	// 카메라나 바라보는 방향 대신 캡슐 중심의 X/Y를 사용합니다. 자신은 검사에서 제외합니다.
+	const FVector ProbeStart(GetActorLocation().X, GetActorLocation().Y, GetPawnViewLocation().Z);
+	FHitResult FloorHit;
+	if (!GetWorld()->LineTraceSingleByChannel(FloorHit, ProbeStart, ProbeStart - FVector(0, 0, 300), ECC_Visibility, Params) ||
+		FloorHit.ImpactNormal.Z < 0.9f || Cast<AInteractionTestActor>(FloorHit.GetActor()))
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Drop rejected: no suitable floor"));
+		return;
+	}
+
+	const FVector Center = FloorHit.ImpactPoint + FVector(0, 0, Extent.Z + 3.0f);
+	const FCollisionShape Shape = FCollisionShape::MakeBox(Extent);
+	FHitResult PathHit;
+	// 경로 검사로 벽 너머에 생성되는 것을 막고, 최종 부피 검사로 겹침을 막습니다.
+	if (GetWorld()->SweepSingleByChannel(PathHit, ProbeStart, Center, FQuat::Identity, ECC_Visibility, Shape, Params) ||
+		GetWorld()->OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Visibility, Shape, Params))
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Drop rejected: blocked placement"));
+		return;
+	}
+
+	// 검사한 메시 중심을 실제 액터 원점으로 환산합니다. 생성 실패 시 슬롯은 유지합니다.
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AInteractionTestActor* DroppedItem = GetWorld()->SpawnActor<AInteractionTestActor>(
+		ItemClass, Center - Bounds.Origin, FRotator::ZeroRotator, SpawnParams);
+	if (!IsValid(DroppedItem) || DroppedItem->IsActorBeingDestroyed()) return;
+
+	// 생성이 성공한 후에만 소유권을 비웁니다. 연속 G 입력은 빈 슬롯 검사에서 무시됩니다.
+	InventorySlots[SelectedSlotIndex] = nullptr;
+	UpdateEquipmentFromInventory();
+	if (IsLocallyControlled()) OnRep_InventorySlots();
+	ForceNetUpdate();
+	UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s dropped slot: %d / actor: %s"),
+		*GetName(), SelectedSlotIndex + 1, *DroppedItem->GetName());
 }
 
 void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
