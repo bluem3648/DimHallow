@@ -405,3 +405,14 @@ void AgogamesoCharacter::OnRep_InventorySlots()
 			Index + 1, *GetNameSafe(InventorySlots[Index].Get()));
 	}
 }
+
+FText AgogamesoCharacter::GetInventorySlotText(int32 SlotIndex) const
+{
+	if (!InventorySlots.IsValidIndex(SlotIndex)) return FText::GetEmpty();
+	// 테스트 아이템용 문구입니다. 아이템 종류 확장 시 정의 데이터의 이름으로 교체합니다.
+	const FText ItemName = InventorySlots[SlotIndex] != nullptr
+		? NSLOCTEXT("Inventory", "TestItem", "테스트 아이템")
+		: NSLOCTEXT("Inventory", "EmptySlot", "비어 있음");
+	return FText::Format(NSLOCTEXT("Inventory", "SlotLabel", "{0} : {1}"),
+		FText::AsNumber(SlotIndex + 1), ItemName);
+}

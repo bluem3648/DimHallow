@@ -61,6 +61,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	FText GetInteractionPrompt() const;
 
+	// 소유 플레이어의 위젯이 슬롯 문구를 읽습니다. 내부 슬롯 번호는 0부터 시작합니다.
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	FText GetInventorySlotText(int32 SlotIndex) const;
+
 protected:
 	// 언리얼 기본 거리 단위는 cm입니다. 250 = 2.5m.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction",
