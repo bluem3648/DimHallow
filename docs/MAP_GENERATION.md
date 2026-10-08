@@ -123,7 +123,43 @@
 
 ---
 
-## 6. 멀티플레이 연동
+## 6. 조명·안개·포스트 프로세스
+
+> 기준 레벨: `/Game/MapGen/Level/Lv_NightPreview`. 메인 맵을 만들 때 아래 액터와 값을 그대로 옮긴다. [확정]
+
+### 원칙
+- **Directional Light, Sky Light, Sky Atmosphere를 두지 않는다.** 화면의 빛은 플레이어 손전등과 맵 안의 국소 광원(필요할 때)만으로 만든다.
+- 모든 설정은 맵에 둔다. 플레이어 카메라의 포스트 프로세스는 건드리지 않는다.
+
+### 맵에 넣을 액터
+| 액터 | 핵심 설정 |
+|---|---|
+| 검은 하늘 (`SM_SkySphere` + `M_Sky_Black`) | Unlit 검정. 그림자와 충돌 끔. 맵 전체를 덮는 크기로 배치 |
+| Exponential Height Fog | Density 0.06, Height Falloff 0.05, Inscattering 약 (0.0015, 0.002, 0.0026), Start Distance 0, Max Opacity 1. 두 번째 층(땅안개): Density 0.12, Falloff 1.2, Offset 0. **Volumetric Fog 끔** |
+| Post Process Volume (Unbound) | 노출 Manual, Bias +2 / Motion Blur 0 / Lens Flare 0 / Bloom 0.2 / Vignette 0.6 / Film Grain 0 / Chromatic Aberration 0 / Blendables: `MI_PP_LoFi` (Weight 1) |
+
+### 로우파이 필터 `M_PP_LoFi` / `MI_PP_LoFi`
+- 경로: `/Game/MapGen/Materials/PostProcess/`. Post Process 머티리얼이고 톤매핑 이후에 적용된다. Custom HLSL 노드 하나로 구현했다.
+- 처리 순서: 저해상도 픽셀화 → 채도 감소와 그림자 틴트 → 4×4 Bayer 디더 → 색 단계 축소
+- 파라미터(MI에서 조절)
+
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `TargetHeight` | 360 | 세로 해상도(px). 낮을수록 픽셀이 커진다 |
+| `Levels` | 12 | 채널당 색 단계 수 |
+| `DitherStrength` | 1 | 디더 세기. 0이면 띠(banding)가 그대로 보인다 |
+| `Saturation` | 0.75 | 1이면 원래 채도 |
+| `ShadowTint` | (0.8, 0.9, 1.1) | 어두운 부분에 곱하는 색. 차가운 그림자 |
+
+- 텍스처 반복 무늬나 그레이박스 소품의 깨끗함은 이 필터로 상당 부분 가려진다.
+
+### 미리보기용 액터 (메인 맵에는 넣지 않음)
+- `Night/Preview_Flashlight`: 바깥에서 오두막을 비추는 손전등 대용 스포트라이트
+- `Night/Preview_Flashlight_Interior`: 실내 확인용. 기본은 꺼져 있고, 라이트 컴포넌트의 Visible을 켜서 쓴다
+
+---
+
+## 7. 멀티플레이 연동
 
 - 멀티플레이 구현 정도와 동기화 방식은 **멀티플레이 담당의 진행 상황을 확인한 뒤 협의**해서 정한다.
 - 맵 생성 쪽에서는 지금 멀티플레이 동기화나 테스트를 고려해 설계를 바꾸지 않는다.
@@ -131,7 +167,7 @@
 
 ---
 
-## 7. 구현 순서 (제안)
+## 8. 구현 순서 (제안)
 
 1. 지형(Landscape) 제작 (앵커 슬롯 자리는 평탄하게)과 앵커 슬롯 액터 배치
 2. 임시(박스 형태) 모듈 3~4종으로 배치 파이프라인 구현 (랜덤 시드 → 필수 배정 → 빈 슬롯 → 일반 배정)
@@ -143,7 +179,7 @@
 
 ---
 
-## 8. 미결정 항목 요약
+## 9. 미결정 항목 요약
 
 - [ ] 시드 공유 방식 (멀티플레이 담당과 협의)
 - [ ] 도달 가능성 검증을 쓸지, 쓴다면 어떤 방식으로 쓸지 (선택 사항)
@@ -157,7 +193,7 @@
 
 ---
 
-## 9. Claude Code 사용 안내
+## 10. Claude Code 사용 안내
 
 > 보류: 공용 프로젝트라 다른 팀원에게 혼동을 줄 수 있어 **당분간 `CLAUDE.md`는 만들지 않는다.** 아래 내용은 나중에 도입할 때 쓸 안내 문구다.
 
@@ -169,7 +205,7 @@
 
 ---
 
-## 10. 커밋 메시지 규칙
+## 11. 커밋 메시지 규칙
 
 커밋 메시지는 `타입: 설명` 형식으로 작성한다. (예: `feat: 앵커 슬롯 액터 추가`)
 
