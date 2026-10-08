@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "gogamesoCharacter.h"
+#include "Net/UnrealNetwork.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -14,9 +15,12 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "Interaction/InteractionTestActor.h"
 
 AgogamesoCharacter::AgogamesoCharacter()
 {
+	// 두 슬롯 모두 빈 상태로 시작합니다. 슬롯 변경은 서버만 수행합니다.
+	InventorySlots.SetNum(2);
 	// Tick에서 바라보는 대상을 계속 갱신할 수 있도록 합니다.
 	PrimaryActorTick.bCanEverTick = true;
 
@@ -242,8 +246,17 @@ void AgogamesoCharacter::InteractInput()
 		return;
 	}
 
-	// 3-1은 입력 확인까지만 합니다. 서버 획득 요청과 인벤토리는 다음 단계입니다.
-	UE_LOG(Loggogameso, Log, TEXT("[Interaction] E pressed on: %s"), *Target->GetName());
+	// 이 로그는 E키를 누른 플레이어 쪽에서 출력합니다.
+	UE_LOG(
+		Loggogameso,
+		Log,
+		TEXT("[Interaction] Sending pickup request: %s"),
+		*Target->GetName()
+	);
+
+	// 호출은 내 캐릭터에서 하지만, 함수 본문은 서버에서 실행됩니다.
+	// _Implementation을 직접 호출하지 않습니다.
+	ServerRequestPickup(Target);
 }
 
 FText AgogamesoCharacter::GetInteractionPrompt() const
@@ -281,4 +294,114 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 		NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"),
 		ActionText
 	);
+}
+
+void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
+{
+	// 요청이 도착하기 전에 대상이 제거되었을 수도 있습니다.
+	if (!IsValid(Target) || Target->IsActorBeingDestroyed())
+	{
+		UE_LOG(Loggogameso, Warning,
+			TEXT("[Interaction][Server] Rejected: invalid target"));
+		return;
+	}
+
+	// 현재 획득 대상으로 허용한 테스트 아이템인지 확인합니다.
+	AInteractionTestActor* Item = Cast<AInteractionTestActor>(Target);
+
+	if (!IsValid(Item))
+	{
+		UE_LOG(Loggogameso, Warning,
+			TEXT("[Interaction][Server] Rejected: not a pickup item"));
+		return;
+	}
+
+	// 클라이언트가 보내준 좌표를 사용하지 않습니다.
+	// 서버에 있는 캐릭터의 눈 위치와 아이템 위치로 검사합니다.
+	const FVector Start = GetPawnViewLocation();
+	const FVector End = Item->GetActorLocation();
+
+	FCollisionQueryParams QueryParams;
+
+	// 검사하는 캐릭터 자신의 몸은 제외합니다.
+	// 아이템은 제외하면 안 됩니다. 아이템에 닿는지 확인해야 합니다.
+	QueryParams.AddIgnoredActor(this);
+
+	FHitResult Hit;
+
+	const bool bHit = GetWorld()->LineTraceSingleByChannel(
+		Hit,
+		Start,
+		End,
+		ECC_Visibility,
+		QueryParams
+	);
+
+	// 선이 가장 먼저 맞힌 물체가 요청한 아이템이어야 합니다.
+	// 벽이나 다른 물체가 먼저 맞으면 획득을 거부합니다.
+	if (!bHit || Hit.GetActor() != Item)
+	{
+		UE_LOG(Loggogameso, Warning,
+			TEXT("[Interaction][Server] Rejected: item not reachable"));
+		return;
+	}
+
+	// 아이템 중심이 아니라 실제 충돌 표면까지의 거리를 계산합니다.
+	const float Distance = FVector::Distance(Start, Hit.ImpactPoint);
+
+	if (Distance > InteractionDistance)
+	{
+		UE_LOG(Loggogameso, Warning,
+			TEXT("[Interaction][Server] Rejected: too far (%.1f cm)"),
+			Distance);
+		return;
+	}
+
+	// 빈 슬롯은 클라이언트의 주장이 아닌 서버 데이터로 검사합니다.
+	int32 EmptySlot = INDEX_NONE;
+	for (int32 Index = 0; Index < InventorySlots.Num(); ++Index)
+	{
+		if (InventorySlots[Index] == nullptr)
+		{
+			EmptySlot = Index;
+			break;
+		}
+	}
+	if (EmptySlot == INDEX_NONE)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Interaction][Server] Rejected: inventory full"));
+		return;
+	}
+
+	// 제거 전에 종류와 로그용 이름을 보관합니다. 제거 실패 시 슬롯을 되돌립니다.
+	const FString ItemName = Item->GetName();
+	InventorySlots[EmptySlot] = Item->GetClass();
+	if (!Item->Destroy())
+	{
+		InventorySlots[EmptySlot] = nullptr;
+		UE_LOG(Loggogameso, Warning, TEXT("[Interaction][Server] Rejected: destroy failed"));
+		return;
+	}
+
+	UE_LOG(Loggogameso, Log, TEXT("[Interaction][Server] Picked up: %s / Slot: %d"),
+		*ItemName, EmptySlot + 1);
+	// 방장 자신의 슬롯은 복제 수신 알림이 없으므로 직접 표시를 갱신합니다.
+	if (IsLocallyControlled()) OnRep_InventorySlots();
+	ForceNetUpdate();
+}
+
+void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	// 인벤토리 내용은 소유자에게만 전달합니다. 외부 장착 표시는 별도 구현합니다.
+	DOREPLIFETIME_CONDITION(AgogamesoCharacter, InventorySlots, COND_OwnerOnly);
+}
+
+void AgogamesoCharacter::OnRep_InventorySlots()
+{
+	for (int32 Index = 0; Index < InventorySlots.Num(); ++Index)
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Inventory] Slot %d: %s"),
+			Index + 1, *GetNameSafe(InventorySlots[Index].Get()));
+	}
 }

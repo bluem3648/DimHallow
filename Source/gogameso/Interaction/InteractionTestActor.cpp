@@ -1,4 +1,4 @@
-﻿#include "InteractionTestActor.h"
+#include "InteractionTestActor.h"
 #include "Components/StaticMeshComponent.h"
 
 AInteractionTestActor::AInteractionTestActor()
@@ -6,6 +6,14 @@ AInteractionTestActor::AInteractionTestActor()
 	// 아이템 자체는 매 프레임 처리할 일이 없습니다.
 	// 바라보는 대상 탐지는 이후 플레이어 쪽에서 처리합니다.
 	PrimaryActorTick.bCanEverTick = false;
+
+	// 서버가 이 액터의 생성·삭제와 복제 대상 상태를 관리합니다.
+	// 이후 서버에서 Destroy()하면 클라이언트에서도 제거됩니다.
+	bReplicates = true;
+
+	// 현재 테스트 아이템은 고정되어 있으므로 이동 복제는 사용하지 않습니다.
+	// 나중에 버리기나 물리 이동을 구현할 때 다시 결정합니다.
+	SetReplicateMovement(false);
 
 	// 모양과 대상 탐지용 충돌을 담당합니다.
 	ItemMesh = CreateDefaultSubobject<UStaticMeshComponent>(
