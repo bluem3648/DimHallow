@@ -104,7 +104,7 @@
 - 레벨 원점(0,0,0)이 슬롯 중심이자 지면 높이다. 모듈 전체가 슬롯 크기 등급 안에 들어가야 한다.
 - 모듈 레벨에는 지면, 조명, 하늘, 안개를 넣지 않는다. 지면은 Landscape가, 조명은 메인 레벨이 담당한다.
 - 미리보기는 `Lv_Modules`에 Level Instance로 배치해서 확인한다.
-- 모델 원본(.blend)과 FBX는 `SourceArt/MapGen/<모듈명>/`에 둔다. Blender에서는 1 단위 = 1m이고 UE의 +Y가 Blender의 -Y가 되도록 만든다. UE 충돌은 `UCX_<메시명>_##` 박스로 넣는다.
+- 모델 원본(.blend)과 FBX는 `SourceArt/MapGen/<모듈명>/`에 둔다. Blender 공용 도우미(메시 빌더, 텍스처 생성, FBX 내보내기)는 `SourceArt/MapGen/Tools/mapgen_blender.py`에 있다. Blender에서는 1 단위 = 1m이고 UE의 +Y가 Blender의 -Y가 되도록 만든다. UE 충돌은 `UCX_<메시명>_##` 박스로 넣는다.
 
 ### 공용 공포 머티리얼 `M_MapGen_Horror`
 
@@ -120,6 +120,7 @@
 | 모듈 | 등급 | 경로 | 상태 | 비고 |
 |---|---|---|---|---|
 | 오두막 | S | `/Game/MapGen/Modules/Cabin/Lv_Cabin_S01` | 1차 모델 | 통나무 오두막(본체 6×8m, 30° 박공지붕, 용마루 약 4.1m). 문은 +X 방향이고 따로 분리된 메시(`SM_Cabin_Door`, 경첩이 원점)라 열린 상태로 배치. 메시는 `Modules/Cabin/Meshes`에 있고 UCX 충돌 포함. 머티리얼은 `M_MapGen_Horror` 기반(아래 참고). 실내 가구와 외부 소품은 아직 그레이박스 |
+| 쓰레기장 | M | `/Game/MapGen/Modules/Junkyard/Lv_Junkyard_M01` | 1차 모델 | 둘레 ±17m에 함석·판자 울타리를 두르고 각 면에 틈 2~3곳(쓰러진 패널 포함). 안쪽: 컨테이너(문 열림, 내부 진입 가능), 폐차 5대(1대는 겹쳐 쌓임, 1대는 옆으로 누움), 고철 더미 3, 드럼통 10, 타이어 11, 냉장고 2, 팔레트 6. 소품 메시 10종은 `Modules/Junkyard/Meshes`에 있고 다른 모듈에서도 재사용 가능. 칠한 금속은 `MI_Junk_Paint*` 색상 인스턴스로 액터별로 바꿈 |
 
 ---
 
