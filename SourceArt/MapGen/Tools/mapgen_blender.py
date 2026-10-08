@@ -1,0 +1,286 @@
+"""MapGen Blender helpers.
+
+Load inside Blender with:
+    exec(open(r"<repo>/SourceArt/MapGen/Tools/mapgen_blender.py", encoding="utf-8").read())
+
+All builder coordinates are in **UE space (cm, UE +Y)**. `Builder.finish()` converts to
+Blender metres with UE +Y -> Blender -Y, so a default FBX export imports into UE 1:1.
+"""
+import bpy, bmesh, math, random, os
+import numpy as np
+from mathutils import Vector, Matrix
+
+
+# ---------------------------------------------------------------- materials
+def ensure_material(name, color=(0.5, 0.5, 0.5), rough=0.8):
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (*color, 1)
+    bsdf.inputs["Roughness"].default_value = rough
+    return m
+
+
+def preview_texture(mat_name, png_path, tint=None):
+    """Hook a base-colour PNG into a Blender material for viewport checks."""
+    mat = bpy.data.materials[mat_name]
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    for n in [n for n in nt.nodes if n.type in ("TEX_IMAGE", "MIX_RGB", "MIX")]:
+        nt.nodes.remove(n)
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(png_path, check_existing=True)
+    if tint:
+        mix = nt.nodes.new("ShaderNodeMixRGB")
+        mix.blend_type = "MULTIPLY"
+        mix.inputs[0].default_value = 1
+        mix.inputs[2].default_value = (*tint, 1)
+        nt.links.new(tex.outputs[0], mix.inputs[1])
+        nt.links.new(mix.outputs[0], bsdf.inputs["Base Color"])
+    else:
+        nt.links.new(tex.outputs[0], bsdf.inputs["Base Color"])
+
+
+# ---------------------------------------------------------------- mesh builder
+def _rot(rot):
+    if rot is None:
+        return Matrix.Identity(4)
+    p, y, r = rot  # UE degrees: pitch (Y), yaw (Z), roll (X)
+    return (Matrix.Rotation(math.radians(y), 4, "Z")
+            @ Matrix.Rotation(math.radians(-p), 4, "Y")
+            @ Matrix.Rotation(math.radians(r), 4, "X"))
+
+
+class Builder:
+    """Accumulates primitives into one bmesh with per-face materials and metre-scale UVs."""
+
+    def __init__(self, name, mats):
+        self.name, self.mats = name, list(mats)
+        self.bm = bmesh.new()
+        self.uv = self.bm.loops.layers.uv.new("UVMap")
+
+    def _add(self, verts, faces, uvs, mats, M):
+        vs = [self.bm.verts.new(M @ Vector(v)) for v in verts]
+        for f, fu, mi in zip(faces, uvs, mats):
+            try:
+                face = self.bm.faces.new([vs[i] for i in f])
+            except ValueError:
+                continue
+            face.material_index = self.mats.index(mi)
+            for loop, uv in zip(face.loops, fu):
+                loop[self.uv].uv = uv
+
+    def _M(self, c, rot):
+        return Matrix.Translation(Vector(c)) @ _rot(rot)
+
+    def box(self, c, d, mat, rot=None):
+        """Box centred at c with size d. UV grain follows the longest side."""
+        hx, hy, hz = d[0] / 2, d[1] / 2, d[2] / 2
+        v = [(-hx, -hy, -hz), (hx, -hy, -hz), (hx, hy, -hz), (-hx, hy, -hz),
+             (-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz)]
+        f = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+        nax = [2, 2, 1, 0, 1, 0]
+        g = max(range(3), key=lambda i: d[i])
+        ou, ov = random.random() * 3, random.random() * 3
+        uvs = []
+        for fi, face in zip(nax, f):
+            rest = [a for a in range(3) if a != fi]
+            if g in rest:
+                ua, va = g, [a for a in rest if a != g][0]
+            else:
+                ua, va = rest
+            uvs.append([(v[i][ua] / 100 + ou, v[i][va] / 100 + ov) for i in face])
+        self._add(v, f, uvs, [mat] * 6, self._M(c, rot))
+
+    def cyl(self, c, r, L, axis, mat, seg=12, rot=None, taper=1.0, endmat=None, jitter=0.04, r2=None):
+        """Cylinder along local axis X/Y/Z. Side UV: u along length, v around (metres)."""
+        endmat = endmat or mat
+        r2 = r if r2 is None else r2
+        v = []
+        for e, rr0 in ((-L / 2, r), (L / 2, r2 * taper)):
+            for i in range(seg):
+                a = 2 * math.pi * i / seg
+                rr = rr0 * (1 + random.uniform(-jitter, jitter))
+                v.append((e, rr * math.cos(a), rr * math.sin(a)))
+        ou, ov = random.random() * 3, random.random() * 3
+        circ = 2 * math.pi * r / 100
+        f, uvs, mis = [], [], []
+        for i in range(seg):
+            j = i + 1
+            jj = j % seg
+            f.append((i, jj, seg + jj, seg + i))
+            vi, vj = i / seg * circ + ov, j / seg * circ + ov
+            u0, u1 = -L / 200 + ou, L / 200 + ou
+            uvs.append([(u0, vi), (u0, vj), (u1, vj), (u1, vi)])
+            mis.append(mat)
+        for idx in (list(reversed(range(seg))), list(range(seg, 2 * seg))):
+            f.append(tuple(idx))
+            mis.append(endmat)
+            uvs.append([(0.5 + v[k][1] / (2.1 * r), 0.5 + v[k][2] / (2.1 * r)) for k in idx])
+        R = Matrix.Identity(4)
+        if axis == "Y":
+            R = Matrix.Rotation(math.radians(90), 4, "Z")
+        if axis == "Z":
+            R = Matrix.Rotation(math.radians(-90), 4, "Y")
+        self._add(v, f, uvs, mis, self._M(c, rot) @ R)
+
+    def torus(self, c, R, r, mat, seg=16, ring=8, rot=None):
+        """Torus lying in the XY plane (e.g. a tyre lying flat)."""
+        v, f, uvs = [], [], []
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            for j in range(ring):
+                b = 2 * math.pi * j / ring
+                rr = R + r * math.cos(b)
+                v.append((rr * math.cos(a), rr * math.sin(a), r * math.sin(b)))
+        for i in range(seg):
+            for j in range(ring):
+                i2, j2 = (i + 1) % seg, (j + 1) % ring
+                f.append((i * ring + j, i2 * ring + j, i2 * ring + j2, i * ring + j2))
+                u0, u1 = i / seg * 2 * math.pi * R / 100, (i + 1) / seg * 2 * math.pi * R / 100
+                w0, w1 = j / ring * 2 * math.pi * r / 100, (j + 1) / ring * 2 * math.pi * r / 100
+                uvs.append([(u0, w0), (u1, w0), (u1, w1), (u0, w1)])
+        self._add(v, f, uvs, [mat] * len(f), self._M(c, rot))
+
+    def corrugated(self, c, w, h, mat, amp=2.0, pitch=12.0, rot=None, thick=0.6):
+        """Corrugated sheet: width w along Y, height h along Z, waves across Y, thin in X."""
+        n = max(2, int(w / (pitch / 4)))
+        ys = [-w / 2 + w * i / n for i in range(n + 1)]
+        xs = [amp * math.sin(2 * math.pi * y / pitch) for y in ys]
+        v = []
+        for side in (-thick / 2, thick / 2):
+            for y, x in zip(ys, xs):
+                v.append((x + side, y, -h / 2))
+                v.append((x + side, y, h / 2))
+        f, uvs = [], []
+        off = 2 * (n + 1)
+        ou = random.random() * 3
+        for i in range(n):
+            a, b = 2 * i, 2 * (i + 1)
+            for base, flip in ((0, False), (off, True)):
+                q = (base + a, base + b, base + b + 1, base + a + 1)
+                f.append(tuple(reversed(q)) if flip else q)
+                uvs.append([(ys[i] / 100 + ou, -h / 200), (ys[i + 1] / 100 + ou, -h / 200),
+                            (ys[i + 1] / 100 + ou, h / 200), (ys[i] / 100 + ou, h / 200)])
+                if flip:
+                    uvs[-1] = list(reversed(uvs[-1]))
+        # Close the rims so the sheet is a solid. An open double sheet confuses
+        # recalc_face_normals and leaves one side facing the wrong way (invisible from inside).
+        for i in range(n):
+            a, b = 2 * i, 2 * (i + 1)
+            for z0 in (0, 1):  # bottom rim (even verts), top rim (odd verts)
+                q = (a + z0, off + a + z0, off + b + z0, b + z0)
+                f.append(q if z0 else tuple(reversed(q)))
+                uvs.append([(0, 0), (0.01, 0), (0.01, 0.01), (0, 0.01)])
+        for a in (0, 2 * n):  # side rims
+            q = (a, a + 1, off + a + 1, off + a)
+            f.append(q if a else tuple(reversed(q)))
+            uvs.append([(0, 0), (0, 0.01), (0.01, 0.01), (0.01, 0)])
+        self._add(v, f, uvs, [mat] * len(f), self._M(c, rot))
+
+    def finish(self, location=None):
+        S = Matrix.Diagonal((0.01, -0.01, 0.01, 1.0))
+        bmesh.ops.transform(self.bm, matrix=S, verts=self.bm.verts)
+        bmesh.ops.reverse_faces(self.bm, faces=self.bm.faces)
+        bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+        old = bpy.data.objects.get(self.name)
+        if old:
+            me = old.data
+            bpy.data.objects.remove(old)
+            bpy.data.meshes.remove(me)
+        me = bpy.data.meshes.new(self.name)
+        self.bm.to_mesh(me)
+        self.bm.free()
+        for m in self.mats:
+            me.materials.append(bpy.data.materials.get(m) or ensure_material(m))
+        ob = bpy.data.objects.new(self.name, me)
+        bpy.context.scene.collection.objects.link(ob)
+        if location is not None:
+            ob.location = (location[0] / 100, -location[1] / 100, location[2] / 100)
+        return ob
+
+
+def ucx(mesh_name, idx, c, d, rot=None):
+    """Simple box collision for UE (UCX_<mesh>_<nn>), in UE coordinates relative to the mesh origin."""
+    b = Builder("UCX_%s_%02d" % (mesh_name, idx), ["UCX"])
+    b.box(c, d, "UCX", rot=rot)
+    o = b.finish()
+    o.display_type = "WIRE"
+    return o
+
+
+def export_fbx(mesh_name, out_dir):
+    """Export one mesh + its UCX_ collision objects, with the mesh temporarily at the origin."""
+    ob = bpy.data.objects[mesh_name]
+    loc, rot = ob.location.copy(), ob.rotation_euler.copy()
+    ob.location, ob.rotation_euler = (0, 0, 0), (0, 0, 0)
+    for o in bpy.data.objects:
+        o.hide_set(False)
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    for u in bpy.data.objects:
+        if u.name.startswith("UCX_" + mesh_name + "_"):
+            u.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    os.makedirs(out_dir, exist_ok=True)
+    bpy.ops.export_scene.fbx(filepath=os.path.join(out_dir, mesh_name + ".fbx"), use_selection=True,
+                             object_types={"MESH"}, mesh_smooth_type="FACE", apply_unit_scale=True,
+                             apply_scale_options="FBX_SCALE_NONE", axis_forward="-Z", axis_up="Y",
+                             add_leaf_bones=False)
+    ob.location, ob.rotation_euler = loc, rot
+
+
+# ---------------------------------------------------------------- texture generation (tileable, numpy)
+TEX_N = 1024
+_fy = np.fft.fftfreq(TEX_N)[:, None]
+_fx = np.fft.fftfreq(TEX_N)[None, :]
+
+
+def noise(beta=2.0, sx=1.0, sy=1.0, seed=0):
+    """Tileable 1/f^beta noise; sx>1 stretches features along image X."""
+    w = np.random.default_rng(seed).standard_normal((TEX_N, TEX_N))
+    k = np.sqrt((_fx * sx) ** 2 + (_fy * sy) ** 2)
+    k[0, 0] = 1
+    F = np.fft.fft2(w) / k ** (beta / 2)
+    F[0, 0] = 0
+    n = np.real(np.fft.ifft2(F))
+    return (n - n.mean()) / (n.std() + 1e-8)
+
+
+def norm01(a):
+    return (a - a.min()) / (a.max() - a.min() + 1e-8)
+
+
+def sstep(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def normal_from_height(h, strength):
+    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5 * strength
+    dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 0.5 * strength
+    n = np.dstack([-dx, dy, np.ones_like(h)])  # DirectX-style for UE
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    return n * 0.5 + 0.5
+
+
+def save_png(name, rgb, out_dir, srgb=True):
+    """Write an RGB (or grey) float array to <out_dir>/<name>.png. Colour space is set BEFORE pixels."""
+    old = bpy.data.images.get(name)
+    if old:
+        bpy.data.images.remove(old)
+    img = bpy.data.images.new(name, TEX_N, TEX_N, alpha=False)
+    img.colorspace_settings.name = "sRGB" if srgb else "Non-Color"
+    a = np.ones((TEX_N, TEX_N, 4), np.float32)
+    if rgb.ndim == 2:
+        rgb = np.dstack([rgb] * 3)
+    a[:, :, :3] = np.clip(rgb, 0, 1)
+    img.pixels.foreach_set(np.ascontiguousarray(a[::-1]).ravel())
+    os.makedirs(out_dir, exist_ok=True)
+    img.filepath_raw = os.path.join(out_dir, name + ".png")
+    img.file_format = "PNG"
+    img.save()
+    return img
+
+
+print("mapgen_blender helpers loaded")
