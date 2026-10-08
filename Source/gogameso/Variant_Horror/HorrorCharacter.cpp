@@ -9,6 +9,8 @@
 #include "Components/SpotLightComponent.h"
 #include "EnhancedInputComponent.h"
 #include "InputAction.h"
+#include "Monster/LightSourceComponent.h"
+#include "Monster/HealthComponent.h"
 
 AHorrorCharacter::AHorrorCharacter()
 {
@@ -22,6 +24,12 @@ AHorrorCharacter::AHorrorCharacter()
 	SpotLight->AttenuationRadius = 1050.0f;
 	SpotLight->InnerConeAngle = 18.7f;
 	SpotLight->OuterConeAngle = 45.24f;
+
+	// let monsters perceive the spotlight
+	LightSource = CreateDefaultSubobject<ULightSourceComponent>(TEXT("LightSource"));
+
+	// create the health component
+	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));
 }
 
 void AHorrorCharacter::BeginPlay()

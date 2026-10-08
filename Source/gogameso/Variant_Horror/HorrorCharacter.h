@@ -7,6 +7,8 @@
 #include "HorrorCharacter.generated.h"
 
 class USpotLightComponent;
+class ULightSourceComponent;
+class UHealthComponent;
 class UInputAction;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FUpdateSprintMeterDelegate, float, Percentage);
@@ -24,7 +26,15 @@ class GOGAMESO_API AHorrorCharacter : public AgogamesoCharacter
 	/** Player light source */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	USpotLightComponent* SpotLight;
-	
+
+	/** Lets monsters perceive the player light source */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	ULightSourceComponent* LightSource;
+
+	/** Player health */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UHealthComponent* Health;
+
 protected:
 
 	/** Fire weapon input action */

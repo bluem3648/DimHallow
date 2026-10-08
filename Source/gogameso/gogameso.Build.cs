@@ -15,6 +15,7 @@ public class gogameso : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
+			"NavigationSystem",
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
@@ -25,6 +26,7 @@ public class gogameso : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[] {
 			"gogameso",
+			"gogameso/Monster",
 			"gogameso/Variant_Horror",
 			"gogameso/Variant_Horror/UI",
 			"gogameso/Variant_Shooter",
