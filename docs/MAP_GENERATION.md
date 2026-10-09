@@ -57,6 +57,38 @@
 - 필수 모듈이 먼저 배정되므로, 비율을 높여도 탈출구와 중간 조건이 사라지지 않는다.
 - 비율이 극단적으로 높을 때를 대비해 **최소 모듈 수**를 보장하는 하한을 둔다.
 
+### 시드 배치 `AMapGenDirector` [확정]
+- C++: `Source/gogameso/MapGen/MapGenDirector.h/.cpp`(배치 담당 액터), `MapGenModuleSet.h`(모듈 목록 데이터 에셋)
+- 메인 맵의 `Gameplay/MapGenDirector`가 `/Game/MapGen/Data/DA_MapGen_Modules`를 읽는다.
+- 모듈 항목(`FMapGenModuleEntry`): `Id`, `Level`(Level Instance 원본), `Size`(S/M/L), `Role`(Normal / Exit / Generator), `MaxCount`(일반 모듈의 한 맵 최대 개수), `Weight`(가중치)
+
+| Id | 등급 | 역할 | MaxCount | 레벨 |
+|---|---|---|---|---|
+| Cabin | S | Normal | 3 | `Modules/Cabin/Lv_Cabin_S01` |
+| Junkyard | M | Normal | 2 | `Modules/Junkyard/Lv_Junkyard_M01` |
+| Exit | L | Exit | - | `Modules/Exit/Lv_Exit_L01` (임시 그레이박스: 대문, 울타리, 초소) |
+| Generator | M | Generator | - | `Modules/Generator/Lv_Generator_M01` (임시 그레이박스: 발전기, 헛간, 드럼통) |
+
+- 배치 순서 (같은 시드 → 항상 같은 결과)
+  1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
+  2. 필수 모듈: 탈출구 `ExitCount`(1)개, 발전기 `GeneratorCount`(3)개를 `bCanHostRequired` 슬롯 중 등급이 맞는 곳에 무작위로 넣는다. 자리가 모자라면 경고 로그를 남긴다.
+  3. 빈 슬롯: 남은 슬롯 중 `EmptySlotRatio`(0.25)만큼 비운다. 단 필수 포함 총 모듈 수가 `MinModuleCount`(6) 아래로 내려가지 않게 한다.
+  4. 일반 모듈: 나머지 슬롯을 순서대로 같은 등급의 Normal 모듈로 채운다(가중치, `MaxCount` 적용). 맞는 모듈이 없으면 빈 슬롯으로 남는다.
+- 실행
+  - 게임: `bGenerateOnBeginPlay`가 켜져 있으면 서버가 BeginPlay에서 배치한다. `Seed`가 0이면 무작위 시드를 고른다. 모듈은 `ULevelStreamingDynamic`으로 스트리밍한다.
+  - 멀티플레이: 서버의 `ActiveSeed`가 복제되면 클라이언트가 같은 시드로 같은 배치를 만든다. 시드를 누가 정할지는 여전히 미결정이고, 지금은 서버가 정하는 최소 구현이다.
+  - 에디터: 디테일 패널의 **GeneratePreview**(Seed가 0이면 무작위)와 **ClearPreview** 버튼. 미리보기 액터는 `MapGenPreview` 폴더에 임시(저장 안 됨)로 생긴다.
+- 결과: `GetAssignments()`가 슬롯 번호, 모듈 Id, 역할, 등급, 위치를 돌려준다. 지도 UI는 이 데이터를 쓴다.
+- 확인한 결과 (시뮬레이트 실행)
+
+| 시드 | 배치 |
+|---|---|
+| 1001 (2회) | 탈출구@0, 발전기@2·4·5, 쓰레기장@3·6, 오두막@8·9·10 (두 번 모두 같음) |
+| 2002 | 탈출구@0, 발전기@2·3·4, 쓰레기장@5·6, 오두막@7·9·10 |
+| 3003 | 탈출구@1, 발전기@3·4·5, 쓰레기장@6, 오두막@7·8·9 |
+
+- 현재 한계: L 등급 일반 모듈이 없어서 탈출구가 안 들어간 L 슬롯은 항상 비고, S 슬롯은 오두막 `MaxCount` 3 때문에 최대 3곳만 찬다. 모듈 종류가 늘면 자연히 풀린다.
+
 ---
 
 ## 4. 도달 가능성 검증 (선택 사항)
@@ -209,7 +241,7 @@
 ## 8. 구현 순서 (제안)
 
 1. ~~지형(Landscape) 제작과 앵커 슬롯 액터 배치~~ → 임시 평면 위에 슬롯 액터 12개 배치 완료. 가장자리 들판·안개 벽·투명 벽 완료. Landscape는 남음
-2. 임시(박스 형태) 모듈 3~4종으로 배치 파이프라인 구현 (랜덤 시드 → 필수 배정 → 빈 슬롯 → 일반 배정)
+2. ~~임시 모듈로 배치 파이프라인 구현~~ → `AMapGenDirector` 완료 (오두막·쓰레기장 + 임시 탈출구·발전기 그레이박스)
 3. PCG로 숲 채우기와 모듈 주변 제외 영역/전환 구간 구성
 4. 지도 UI에 생성된 배치 데이터 연동
 5. 실제 모듈(쓰레기장, 발전소, 오두막)을 교체하며 밸런싱
