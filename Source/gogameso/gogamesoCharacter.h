@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
+#include "Interaction/RepairSkillCheck.h"
 #include "gogamesoCharacter.generated.h"
 
 class UInputComponent;
@@ -13,6 +14,7 @@ class UCameraComponent;
 class UInputAction;
 class AInteractionTestActor;
 class UStaticMeshComponent;
+class AGeneratorActor;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -25,6 +27,10 @@ class AgogamesoCharacter : public ACharacter
 {
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
+	friend class FGeneratorInteractionTest;
+	friend class FGeneratorRepairTest;
+	friend class FEscapeTest;
+	friend class AExitGateActor;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -54,6 +60,17 @@ protected:
 
 public:
 	AgogamesoCharacter();
+	UFUNCTION(BlueprintPure, Category="Escape") bool HasEscaped() const { return bEscaped; }
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetRepairGenerator() const { return RepairGenerator; }
+	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetDisplayGenerator() const;
+	UFUNCTION(BlueprintPure, Category="Generator") FRepairSkillCheck GetSkillCheck() const { return SkillCheck; }
+	UFUNCTION(BlueprintPure, Category="Generator") double GetRepairClock() const;
+	void BeginRepairOnServer(AGeneratorActor* Generator);
+	void ClearRepairOnServer();
+	void StopRepairOnServer();
+	void TickRepairOnServer();
+	void CancelRepair();
 
 	// 서버의 PawnLeavingGame에서 호출합니다. 실패한 슬롯은 숨긴 폰이 보관하며 재시도합니다.
 	// true이면 전부 처리했거나 월드 종료 중이므로 컨트롤러가 폰을 제거해도 됩니다.
@@ -75,6 +92,16 @@ public:
 	bool IsInventorySlotSelected(int32 SlotIndex) const;
 
 protected:
+	UPROPERTY(ReplicatedUsing=OnRep_Escaped) bool bEscaped = false;
+	UFUNCTION() void OnRep_Escaped();
+	void EscapeOnServer();
+	UPROPERTY(Replicated) TObjectPtr<AGeneratorActor> RepairGenerator;
+	UPROPERTY(Replicated) FRepairSkillCheck SkillCheck;
+	double NextSkillCheckTime = 0;
+	int32 LastSubmittedSkillId = INDEX_NONE;
+	UFUNCTION(Server, Reliable) void ServerStopRepair();
+	UFUNCTION(Server, Reliable) void ServerSubmitSkillCheck(int32 CheckId, double InputServerTime);
+	void ResolveSkillCheck(int32 Result);
 	// 언리얼 기본 거리 단위는 cm입니다. 250 = 2.5m.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction",
 		meta = (ClampMin = "0.0"))
@@ -147,7 +174,7 @@ protected:
 	// 카메라 앞을 검사하고 상호작용 대상을 갱신합니다.
 	void UpdateInteractionTarget();
 
-	// E키 입력 시 현재 대상을 다시 검사하고 서버에 획득을 요청합니다.
+	// E키 입력 시 현재 대상을 다시 검사하고 서버에 상호작용을 요청합니다.
 	void InteractInput();
 
 	// Server: 이 함수의 본문은 서버에서 실행합니다.
@@ -155,7 +182,8 @@ protected:
 	//
 	// 클라이언트는 자신이 소유한 캐릭터를 통해 서버에 요청합니다.
 	UFUNCTION(Server, Reliable)
-	void ServerRequestPickup(AActor* Target);
+	void ServerRequestInteract(AActor* Target);
+	bool ProcessInteractionRequest(AActor* Target);
 
 	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.
 	void DropItemInput();

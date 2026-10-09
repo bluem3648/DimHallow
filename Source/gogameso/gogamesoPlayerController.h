@@ -58,6 +58,7 @@ protected:
 	TSoftClassPtr<class ULobbyMenuWidget> MultiplayerMenuClass;
 	UPROPERTY(Transient)
 	TObjectPtr<class ULobbyMenuWidget> MultiplayerMenu;
+	UPROPERTY(Transient) TObjectPtr<class UGeneratorRepairWidget> GeneratorRepairUI;
 	bool bMultiplayerMenuOpen = false;
 
 	/** Input mapping context setup */

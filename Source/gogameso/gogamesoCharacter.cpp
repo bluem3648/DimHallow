@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "gogamesoCharacter.h"
+#include "Interaction/ExitGateActor.h"
 #include "Net/UnrealNetwork.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
@@ -17,6 +18,9 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Interaction/InteractionTestActor.h"
+#include "Interaction/GeneratorActor.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerState.h"
 
 AgogamesoCharacter::AgogamesoCharacter()
 {
@@ -139,6 +143,7 @@ void AgogamesoCharacter::DoAim(float Yaw, float Pitch)
 
 void AgogamesoCharacter::DoMove(float Right, float Forward)
 {
+	if (bEscaped) return;
 	if (GetController())
 	{
 		// pass the move inputs
@@ -149,6 +154,17 @@ void AgogamesoCharacter::DoMove(float Right, float Forward)
 
 void AgogamesoCharacter::DoJumpStart()
 {
+	if (bEscaped) return;
+	if (RepairGenerator)
+	{
+		// 수리 중에는 스페이스바가 점프 대신 스킬 체크 입력입니다. 한 체크당 한 번만 전송합니다.
+		if (IsLocallyControlled() && SkillCheck.bActive && LastSubmittedSkillId != SkillCheck.Id)
+		{
+			LastSubmittedSkillId = SkillCheck.Id;
+			ServerSubmitSkillCheck(SkillCheck.Id, GetRepairClock());
+		}
+		return;
+	}
 	// pass Jump to the character
 	Jump();
 }
@@ -271,6 +287,7 @@ void AgogamesoCharacter::UpdateInteractionTarget()
 
 void AgogamesoCharacter::InteractInput()
 {
+	if (bEscaped) return;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	// 내 캐릭터만 처리하며, 메뉴가 열려 시점 입력이 차단된 동안은 무시합니다.
 	if (!IsLocallyControlled() || !PC || PC->IsLookInputIgnored())
@@ -278,6 +295,7 @@ void AgogamesoCharacter::InteractInput()
 		return;
 	}
 
+	if (RepairGenerator) { CancelRepair(); return; }
 	// 이전 프레임의 대상을 신뢰하지 않고, 키를 누른 시점의 거리와 시선을 재검사합니다.
 	UpdateInteractionTarget();
 	AActor* Target = FocusedInteractable.Get();
@@ -290,17 +308,18 @@ void AgogamesoCharacter::InteractInput()
 	UE_LOG(
 		Loggogameso,
 		Log,
-		TEXT("[Interaction] Sending pickup request: %s"),
+		TEXT("[Interaction] Sending interaction request: %s"),
 		*Target->GetName()
 	);
 
 	// 호출은 내 캐릭터에서 하지만, 함수 본문은 서버에서 실행됩니다.
 	// _Implementation을 직접 호출하지 않습니다.
-	ServerRequestPickup(Target);
+	ServerRequestInteract(Target);
 }
 
 FText AgogamesoCharacter::GetInteractionPrompt() const
 {
+	if (bEscaped) return FText::GetEmpty();
 	const APlayerController* PC =
 		Cast<APlayerController>(GetController());
 
@@ -310,6 +329,7 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 		return FText::GetEmpty();
 	}
 
+	if (RepairGenerator) return NSLOCTEXT("Generator", "StopRepair", "E: 수리 중단 / SPACE: 스킬 체크");
 	AActor* Target = FocusedInteractable.Get();
 
 	// 바라보는 대상이 없거나 파괴되었으면 빈 문구를 반환합니다.
@@ -336,31 +356,40 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 	);
 }
 
-void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
+void AgogamesoCharacter::ServerRequestInteract_Implementation(AActor* Target)
 {
-	if (bDisconnectDropPending) return;
+	ProcessInteractionRequest(Target);
+}
+
+bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!HasAuthority() || bEscaped || bDisconnectDropPending || IsActorBeingDestroyed() || !PC ||
+		PC->GetPawn() != this || PC->IsLookInputIgnored()) return false;
 	// 요청이 도착하기 전에 대상이 제거되었을 수도 있습니다.
 	if (!IsValid(Target) || Target->IsActorBeingDestroyed())
 	{
 		UE_LOG(Loggogameso, Warning,
 			TEXT("[Interaction][Server] Rejected: invalid target"));
-		return;
+		return false;
 	}
 
-	// 현재 획득 대상으로 허용한 테스트 아이템인지 확인합니다.
+	// 서버에서 지원하는 대상만 허용합니다. 안내 인터페이스만 구현한 액터는 실행하지 않습니다.
 	AInteractionTestActor* Item = Cast<AInteractionTestActor>(Target);
 
-	if (!IsValid(Item))
+	AGeneratorActor* Generator = Cast<AGeneratorActor>(Target);
+	AExitGateActor* Exit = Cast<AExitGateActor>(Target);
+	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit))
 	{
 		UE_LOG(Loggogameso, Warning,
-			TEXT("[Interaction][Server] Rejected: not a pickup item"));
-		return;
+			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
+		return false;
 	}
 
 	// 클라이언트가 보내준 좌표를 사용하지 않습니다.
-	// 서버에 있는 캐릭터의 눈 위치와 아이템 위치로 검사합니다.
+	// 서버에 있는 캐릭터의 눈 위치와 대상 위치로 검사합니다.
 	const FVector Start = GetPawnViewLocation();
-	const FVector End = Item->GetActorLocation();
+	const FVector End = Target->GetActorLocation();
 
 	FCollisionQueryParams QueryParams;
 
@@ -378,13 +407,14 @@ void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
 		QueryParams
 	);
 
-	// 선이 가장 먼저 맞힌 물체가 요청한 아이템이어야 합니다.
-	// 벽이나 다른 물체가 먼저 맞으면 획득을 거부합니다.
-	if (!bHit || Hit.GetActor() != Item)
+	// 선이 가장 먼저 맞힌 물체가 요청한 대상이어야 합니다.
+	// 벽이나 다른 물체가 먼저 맞으면 상호작용을 거부합니다.
+	if (!bHit || Hit.GetActor() != Target)
 	{
 		UE_LOG(Loggogameso, Warning,
-			TEXT("[Interaction][Server] Rejected: item not reachable"));
-		return;
+			TEXT("[Interaction][Server] Rejected: target not reachable / Target: %s / Hit: %s"),
+			*GetNameSafe(Target), *GetNameSafe(Hit.GetActor()));
+		return false;
 	}
 
 	// 아이템 중심이 아니라 실제 충돌 표면까지의 거리를 계산합니다.
@@ -395,8 +425,12 @@ void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
 		UE_LOG(Loggogameso, Warning,
 			TEXT("[Interaction][Server] Rejected: too far (%.1f cm)"),
 			Distance);
-		return;
+		return false;
 	}
+
+	// 발전기는 인벤토리에 넣지 않습니다. 같은 검사 뒤 서버 발전기 처리로 분기합니다.
+	if (Generator) return Generator->HandleInteractionRequest(this);
+	if (Exit) return Exit->TryEscape(this);
 
 	// 빈 슬롯은 클라이언트의 주장이 아닌 서버 데이터로 검사합니다.
 	int32 EmptySlot = INDEX_NONE;
@@ -411,7 +445,7 @@ void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
 	if (EmptySlot == INDEX_NONE)
 	{
 		UE_LOG(Loggogameso, Warning, TEXT("[Interaction][Server] Rejected: inventory full"));
-		return;
+		return false;
 	}
 
 	// 제거 전에 종류와 로그용 이름을 보관합니다. 제거 실패 시 슬롯을 되돌립니다.
@@ -421,7 +455,7 @@ void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
 	{
 		InventorySlots[EmptySlot] = nullptr;
 		UE_LOG(Loggogameso, Warning, TEXT("[Interaction][Server] Rejected: destroy failed"));
-		return;
+		return false;
 	}
 
 	UE_LOG(Loggogameso, Log, TEXT("[Interaction][Server] Picked up: %s / Slot: %d"),
@@ -430,6 +464,7 @@ void AgogamesoCharacter::ServerRequestPickup_Implementation(AActor* Target)
 	UpdateEquipmentFromInventory();
 	if (IsLocallyControlled()) OnRep_InventorySlots();
 	ForceNetUpdate();
+	return true;
 }
 
 void AgogamesoCharacter::DropItemInput()
@@ -441,7 +476,7 @@ void AgogamesoCharacter::DropItemInput()
 
 void AgogamesoCharacter::ServerDropSelectedItem_Implementation()
 {
-	if (bDisconnectDropPending) return;
+	if (bEscaped || bDisconnectDropPending) return;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC || PC->GetPawn() != this || PC->IsLookInputIgnored() || IsActorBeingDestroyed() ||
 		!InventorySlots.IsValidIndex(SelectedSlotIndex) || !InventorySlots[SelectedSlotIndex]) return;
@@ -502,6 +537,9 @@ bool AgogamesoCharacter::TryDropInventorySlot(int32 SlotIndex, bool bAllowStacki
 
 bool AgogamesoCharacter::DropInventoryOnDisconnect()
 {
+	// 탈출에 성공한 소지품은 월드에 다시 떨어뜨리지 않습니다.
+	if (bEscaped) return true;
+	StopRepairOnServer();
 	UWorld* World = GetWorld();
 	// 방장 종료/맵 이동은 월드 자체가 사라지는 과정입니다. 사라질 월드에는 생성하지 않습니다.
 	if (!HasAuthority() || !World || World->bIsTearingDown || !World->NextURL.IsEmpty() || World->IsInSeamlessTravel()) return true;
@@ -544,6 +582,9 @@ void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, InventorySlots, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, SelectedSlotIndex, COND_OwnerOnly);
 	DOREPLIFETIME(AgogamesoCharacter, EquippedItemClass);
+	DOREPLIFETIME(AgogamesoCharacter, bEscaped);
+	DOREPLIFETIME_CONDITION(AgogamesoCharacter, RepairGenerator, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AgogamesoCharacter, SkillCheck, COND_OwnerOnly);
 }
 
 void AgogamesoCharacter::OnRep_InventorySlots()
@@ -588,7 +629,7 @@ void AgogamesoCharacter::SelectInventorySlot(int32 SlotIndex)
 
 void AgogamesoCharacter::ServerSelectSlot_Implementation(int32 SlotIndex)
 {
-	if (bDisconnectDropPending) return;
+	if (bEscaped || bDisconnectDropPending) return;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	// 메뉴 차단은 로컬에도 적용합니다. 서버에서도 알고 있는 입력 차단 상태를 검사합니다.
 	if (!PC || PC->GetPawn() != this || PC->IsLookInputIgnored() ||
@@ -632,6 +673,101 @@ void AgogamesoCharacter::RefreshLocalHeldItem()
 		EquippedItemClass, ThirdPersonDisplayedItemClass, false);
 }
 
+double AgogamesoCharacter::GetRepairClock() const
+{
+	const AGameStateBase* State = GetWorld()->GetGameState();
+	return State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+}
+
+AGeneratorActor* AgogamesoCharacter::GetDisplayGenerator() const
+{
+	return RepairGenerator ? RepairGenerator.Get() : Cast<AGeneratorActor>(FocusedInteractable.Get());
+}
+
+void AgogamesoCharacter::BeginRepairOnServer(AGeneratorActor* Generator)
+{
+	if (!HasAuthority() || !IsValid(Generator) || bDisconnectDropPending) return;
+	RepairGenerator = Generator;
+	SkillCheck.bActive = false;
+	SkillCheck.Result = 0;
+	NextSkillCheckTime = GetRepairClock() + FMath::FRandRange(2.0f, 4.0f);
+	ForceNetUpdate();
+}
+
+void AgogamesoCharacter::ClearRepairOnServer()
+{
+	if (!HasAuthority()) return;
+	RepairGenerator = nullptr;
+	SkillCheck.bActive = false;
+	ForceNetUpdate();
+}
+
+void AgogamesoCharacter::StopRepairOnServer()
+{
+	if (!HasAuthority()) return;
+	if (RepairGenerator) RepairGenerator->StopRepair(this);
+	else ClearRepairOnServer();
+}
+
+void AgogamesoCharacter::CancelRepair() { if (IsLocallyControlled()) ServerStopRepair(); }
+void AgogamesoCharacter::ServerStopRepair_Implementation() { StopRepairOnServer(); }
+
+void AgogamesoCharacter::TickRepairOnServer()
+{
+	if (!HasAuthority() || !RepairGenerator) return;
+	const double Now = GetRepairClock();
+	if (SkillCheck.bActive)
+	{
+		// 최대 250ms의 패킷 도착 여유를 둡니다. 실제 판정 구간 자체를 늘리지는 않습니다.
+		if (Now > SkillCheck.StartTime + SkillCheck.Duration + 0.25) ResolveSkillCheck(3);
+	}
+	else if (Now >= NextSkillCheckTime)
+	{
+		++SkillCheck.Id;
+		SkillCheck.bActive = true;
+		SkillCheck.Result = 0;
+		SkillCheck.StartTime = Now + 0.75; // 클라이언트가 UI를 받을 준비 시간
+		SkillCheck.GoodStart = FMath::FRandRange(0.45f, 0.72f);
+		ForceNetUpdate();
+	}
+}
+
+void AgogamesoCharacter::ServerSubmitSkillCheck_Implementation(int32 CheckId, double InputServerTime)
+{
+	if (!RepairGenerator || !SkillCheck.bActive || CheckId != SkillCheck.Id) return;
+	if (!RepairGenerator->CanRepair(this)) { StopRepairOnServer(); return; }
+	const double Now = GetRepairClock();
+	// 성공 여부는 받지 않습니다. 체크 ID와 입력 시각만 받아 서버가 구간을 판정합니다.
+	// 시각 조작 범위는 서버가 아는 왕복 핑의 절반+50ms, 최대 200ms로 제한합니다.
+	const APlayerState* State = GetPlayerState();
+	const double Allowance = FMath::Clamp(State ? State->GetPingInMilliseconds() * 0.0005 + 0.05 : 0.05, 0.05, 0.20);
+	if (!FMath::IsFinite(InputServerTime) || InputServerTime > Now + 0.05 || InputServerTime < Now - 0.25 ||
+		Now > SkillCheck.StartTime + SkillCheck.Duration + 0.25) { ResolveSkillCheck(3); return; }
+	const double EffectiveTime = FMath::Clamp(InputServerTime, Now - Allowance, Now);
+	const double Phase = (EffectiveTime - SkillCheck.StartTime) / SkillCheck.Duration;
+	const double End = SkillCheck.GoodStart + SkillCheck.GoodWidth;
+	const int32 Result = Phase >= SkillCheck.GoodStart && Phase <= End
+		? (Phase >= End - SkillCheck.GreatWidth ? 2 : 1) : 3;
+	ResolveSkillCheck(Result);
+}
+
+void AgogamesoCharacter::ResolveSkillCheck(int32 Result)
+{
+	if (!HasAuthority() || !RepairGenerator || !SkillCheck.bActive) return;
+	SkillCheck.bActive = false; // 보너스 처리 전에 닫아 중복 입력/재전송을 막습니다.
+	SkillCheck.Result = Result;
+	NextSkillCheckTime = GetRepairClock() + FMath::FRandRange(3.0f, 6.0f);
+	RepairGenerator->ApplySkillResult(Result);
+	ForceNetUpdate();
+	UE_LOG(Loggogameso, Log, TEXT("[Generator][Skill] %s check=%d result=%d"), *GetName(), SkillCheck.Id, Result);
+}
+
+void AgogamesoCharacter::EndPlay(const EEndPlayReason::Type Reason)
+{
+	StopRepairOnServer();
+	Super::EndPlay(Reason);
+}
+
 void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,
 	FName Socket, const FTransform& ItemOffset, TSubclassOf<AInteractionTestActor> ItemClass,
 	TSubclassOf<AInteractionTestActor>& CachedClass, bool bFirstPerson)
@@ -671,4 +807,24 @@ void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent
 	Offset.SetScale3D(Offset.GetScale3D() * SourceMesh->GetRelativeScale3D());
 	HeldMeshComponent->SetRelativeTransform(Offset);
 	HeldMeshComponent->SetVisibility(true);
+}
+
+// 출구의 서버 검증을 통과했을 때만 상태를 확정합니다. 세션은 유지해 동료를 기다립니다.
+void AgogamesoCharacter::EscapeOnServer()
+{
+    if (!HasAuthority() || bEscaped || bDisconnectDropPending) return;
+    StopRepairOnServer();
+    bEscaped = true;
+    OnRep_Escaped();
+    ForceNetUpdate();
+    UE_LOG(Loggogameso, Log, TEXT("[Escape][Server] Escaped: %s"), *GetName());
+}
+void AgogamesoCharacter::OnRep_Escaped()
+{
+    if (!bEscaped) return;
+    GetCharacterMovement()->StopMovementImmediately();
+    GetCharacterMovement()->DisableMovement();
+    SetActorEnableCollision(false);
+    SetActorHiddenInGame(true);
+    FocusedInteractable.Reset();
 }

@@ -3,6 +3,7 @@
 
 #include "gogamesoPlayerController.h"
 #include "gogamesoCharacter.h"
+#include "Interaction/GeneratorRepairWidget.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
@@ -29,6 +30,8 @@ void AgogamesoPlayerController::BeginPlay()
 
 	if (IsLocalPlayerController() && GetWorld()->GetGameViewport())
 	{
+		GeneratorRepairUI = CreateWidget<UGeneratorRepairWidget>(this, UGeneratorRepairWidget::StaticClass());
+		if (GeneratorRepairUI) GeneratorRepairUI->AddToPlayerScreen(20);
 		auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
 		Sessions->NotifyWorldReady(GetWorld());
 		if (UClass* MenuClass = MultiplayerMenuClass.LoadSynchronous())
@@ -104,6 +107,8 @@ void AgogamesoPlayerController::ToggleMultiplayerMenu()
 {
 	if (!IsLocalPlayerController() || !MultiplayerMenu) return;
 	bMultiplayerMenuOpen = !bMultiplayerMenuOpen;
+	if (bMultiplayerMenuOpen)
+		if (AgogamesoCharacter* PawnCharacter = Cast<AgogamesoCharacter>(GetPawn())) PawnCharacter->CancelRepair();
 	MultiplayerMenu->SetVisibility(bMultiplayerMenuOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	bShowMouseCursor = bMultiplayerMenuOpen;
 	// UI를 조작하는 동안 뒤에서 캐릭터가 움직이거나 회전하지 않게 합니다.
@@ -125,6 +130,8 @@ void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 {
 	// 레벨 이동 시 이전 월드의 메뉴와 콜백이 남지 않게 제거합니다.
 	if (MultiplayerMenu) MultiplayerMenu->RemoveFromParent();
+	if (GeneratorRepairUI) GeneratorRepairUI->RemoveFromParent();
+	GeneratorRepairUI = nullptr;
 	MultiplayerMenu = nullptr;
 	Super::EndPlay(EndPlayReason);
 }
