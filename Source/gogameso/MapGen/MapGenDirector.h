@@ -1,0 +1,144 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "MapGenModuleSet.h"
+#include "MapGenDirector.generated.h"
+
+class ULevelStreamingDynamic;
+
+/** Result of assigning one slot. Also the source data for the map UI */
+USTRUCT(BlueprintType)
+struct FMapGenSlotAssignment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	int32 SlotIndex = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	FName ModuleId;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	EMapGenModuleRole Role = EMapGenModuleRole::Normal;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	EMapGenSlotSize Size = EMapGenSlotSize::S;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	FTransform Transform;
+
+	/** Index into the module set, used to spawn the level */
+	int32 ModuleIndex = INDEX_NONE;
+};
+
+/**
+ *  Assigns modules to the anchor slots of the level from a seed and spawns them as Level Instances.
+ *  The same seed always gives the same layout, so only the seed has to be shared between players.
+ */
+UCLASS()
+class GOGAMESO_API AMapGenDirector : public AActor
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Modules to choose from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
+	TObjectPtr<UMapGenModuleSet> ModuleSet;
+
+	/** Seed to generate with. 0 picks a random seed when the game starts */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
+	int32 Seed = 0;
+
+	/** Share of the non-required slots left empty (filled with forest later) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen", meta = (ClampMin = 0, ClampMax = 1))
+	float EmptySlotRatio = 0.25f;
+
+	/** Lower bound on placed modules, required ones included, however high EmptySlotRatio is */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen", meta = (ClampMin = 0))
+	int32 MinModuleCount = 6;
+
+	/** Number of escape exits to place */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
+	int32 ExitCount = 1;
+
+	/** Number of generators to place */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
+	int32 GeneratorCount = 3;
+
+	/** If true, the server generates on BeginPlay and clients follow the replicated seed */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
+	bool bGenerateOnBeginPlay = true;
+
+protected:
+
+	/** Seed of the current layout. Replicated so clients build the same map */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, ReplicatedUsing = OnRep_ActiveSeed, Category="MapGen")
+	int32 ActiveSeed = 0;
+
+	/** Current layout */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="MapGen")
+	TArray<FMapGenSlotAssignment> Assignments;
+
+	/** Streamed module levels spawned in game */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ULevelStreamingDynamic>> SpawnedLevels;
+
+	/** Transient Level Instance actors spawned for the editor preview */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> PreviewActors;
+
+public:
+
+	/** Constructor */
+	AMapGenDirector();
+
+	/** Computes the layout for a seed without spawning anything */
+	UFUNCTION(BlueprintCallable, Category="MapGen")
+	TArray<FMapGenSlotAssignment> ComputeAssignments(int32 InSeed) const;
+
+	/** Clears the current layout, then computes and spawns the layout for a seed */
+	UFUNCTION(BlueprintCallable, Category="MapGen")
+	void Generate(int32 InSeed);
+
+	/** Removes all spawned modules */
+	UFUNCTION(BlueprintCallable, Category="MapGen")
+	void Clear();
+
+	/** Returns the current layout */
+	UFUNCTION(BlueprintPure, Category="MapGen")
+	const TArray<FMapGenSlotAssignment>& GetAssignments() const { return Assignments; }
+
+	/** Returns the seed of the current layout */
+	UFUNCTION(BlueprintPure, Category="MapGen")
+	int32 GetActiveSeed() const { return ActiveSeed; }
+
+	/** Editor: spawns a preview of the layout for Seed (a random seed if Seed is 0) */
+	UFUNCTION(CallInEditor, Category="MapGen")
+	void GeneratePreview();
+
+	/** Editor: removes the preview */
+	UFUNCTION(CallInEditor, Category="MapGen")
+	void ClearPreview();
+
+protected:
+
+	/** Gameplay initialization */
+	virtual void BeginPlay() override;
+
+	/** Gameplay cleanup */
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Replication setup */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Clients rebuild the layout when the seed arrives */
+	UFUNCTION()
+	void OnRep_ActiveSeed();
+
+	/** Spawns the modules in Assignments */
+	void SpawnAssignments();
+};

@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "MapGenAnchorSlot.h"
+#include "MapGenModuleSet.generated.h"
+
+/** What a module is used for when assigning slots */
+UENUM(BlueprintType)
+enum class EMapGenModuleRole : uint8
+{
+	/** Optional area (cabin, junkyard, ...). Fills the slots left after required modules */
+	Normal,
+	/** Escape exit. Placed first, always present */
+	Exit,
+	/** Generator the players must power up. Placed first, always present */
+	Generator
+};
+
+/** One hand-made module that the map generator can place in a slot */
+USTRUCT(BlueprintType)
+struct FMapGenModuleEntry
+{
+	GENERATED_BODY()
+
+	/** Unique name used in assignment results and the map UI */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module")
+	FName Id;
+
+	/** Level Instance source level */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module")
+	TSoftObjectPtr<UWorld> Level;
+
+	/** Only slots of the same grade can hold this module */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module")
+	EMapGenSlotSize Size = EMapGenSlotSize::S;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module")
+	EMapGenModuleRole Role = EMapGenModuleRole::Normal;
+
+	/** How many times a Normal module may appear in one map. Ignored for required roles */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module", meta = (ClampMin = 1))
+	int32 MaxCount = 2;
+
+	/** Relative chance when several modules fit the same slot */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module", meta = (ClampMin = 0))
+	float Weight = 1.0f;
+};
+
+/**
+ *  Pool of modules the map generator chooses from
+ */
+UCLASS(BlueprintType)
+class GOGAMESO_API UMapGenModuleSet : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Modules")
+	TArray<FMapGenModuleEntry> Modules;
+};
