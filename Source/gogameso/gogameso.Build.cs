@@ -26,6 +26,7 @@ public class gogameso : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[] {
 			"gogameso",
+			"gogameso/MapGen",
 			"gogameso/Variant_Horror",
 			"gogameso/Variant_Horror/UI",
 			"gogameso/Variant_Shooter",
