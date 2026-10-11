@@ -17,7 +17,8 @@ enum class EMonsterState : uint8
 	Chase,
 	Attack,
 	Flee,
-	Linger
+	Linger,
+	Calm
 };
 
 /**

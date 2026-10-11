@@ -113,13 +113,21 @@ void AMonsterBase::Tick(float DeltaTime)
 		Label = TEXT("Linger");
 		Color = FColor::Yellow;
 		break;
+	case EMonsterState::Calm:
+		Label = TEXT("Calm");
+		Color = FColor::Blue;
+		break;
 	}
 
 	const float Radius = GetCapsuleComponent()->GetScaledCapsuleRadius();
 	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 
-	// state above the head, body colored by state
-	DrawDebugString(GetWorld(), FVector(0.0f, 0.0f, HalfHeight + 40.0f), Label, this, Color, 0.0f, true, 1.5f);
+	// monster type and state above the head, body colored by state
+	FString TypeName = GetClass()->GetName();
+	TypeName.RemoveFromEnd(TEXT("_C"));
+	TypeName.RemoveFromEnd(TEXT("Monster"));
+
+	DrawDebugString(GetWorld(), FVector(0.0f, 0.0f, HalfHeight + 40.0f), FString::Printf(TEXT("%s: %s"), *TypeName, *Label), this, Color, 0.0f, true, 1.5f);
 	DrawDebugCapsule(GetWorld(), GetActorLocation(), HalfHeight, Radius, FQuat::Identity, Color, false, -1.0f, 0, 2.0f);
 
 	// line to whatever we're going after

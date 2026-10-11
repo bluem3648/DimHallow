@@ -10,6 +10,8 @@
 #include "EnhancedInputComponent.h"
 #include "InputAction.h"
 #include "Monster/LightSourceComponent.h"
+#include "Monster/FootstepNoiseComponent.h"
+#include "Monster/SoundSourceSubsystem.h"
 #include "Monster/HealthComponent.h"
 #include "Variant_Horror/HitEffectComponent.h"
 #include "Net/UnrealNetwork.h"
@@ -34,6 +36,9 @@ AHorrorCharacter::AHorrorCharacter()
 
 	// monsters keep coming for the flashlight for as long as it's on
 	LightSource->bIgnoreAfterAttack = false;
+
+	// let monsters hear us run
+	FootstepNoise = CreateDefaultSubobject<UFootstepNoiseComponent>(TEXT("FootstepNoise"));
 
 	// create the health component
 	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));
@@ -93,6 +98,9 @@ void AHorrorCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 
+	// test only: stands in for the music box item until it exists
+	PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &AHorrorCharacter::DoToggleCalmingSounds);
+
 	{
 		// Set up action bindings
 		if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
@@ -108,6 +116,19 @@ void AHorrorCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 			}
 
 		}
+	}
+}
+
+void AHorrorCharacter::DoToggleCalmingSounds()
+{
+	ServerToggleCalmingSounds();
+}
+
+void AHorrorCharacter::ServerToggleCalmingSounds_Implementation()
+{
+	if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
+	{
+		Subsystem->ToggleCalmingSounds();
 	}
 }
 

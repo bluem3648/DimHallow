@@ -8,6 +8,7 @@
 
 class USpotLightComponent;
 class ULightSourceComponent;
+class UFootstepNoiseComponent;
 class UHealthComponent;
 class UHitEffectComponent;
 class UInputAction;
@@ -31,6 +32,10 @@ class GOGAMESO_API AHorrorCharacter : public AgogamesoCharacter
 	/** Lets monsters perceive the player light source */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	ULightSourceComponent* LightSource;
+
+	/** Lets monsters hear the player running */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UFootstepNoiseComponent* FootstepNoise;
 
 	/** Player health */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -140,6 +145,13 @@ protected:
 	/** Asks the server to turn the flashlight on or off */
 	UFUNCTION(Server, Reliable)
 	void ServerSetFlashlightOn(bool bOn);
+
+	/** Test only: turns every calming sound source on or off with the G key, standing in for the music box item until it exists */
+	void DoToggleCalmingSounds();
+
+	/** Asks the server to turn every calming sound source on or off */
+	UFUNCTION(Server, Reliable)
+	void ServerToggleCalmingSounds();
 
 	/** Called on clients when the flashlight state is replicated */
 	UFUNCTION()
