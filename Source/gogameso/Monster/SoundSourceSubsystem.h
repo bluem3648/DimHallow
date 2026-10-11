@@ -17,7 +17,7 @@ struct FMonsterSound
 	/** How far the noise carries */
 	float Radius = 0.0f;
 
-	/** Who made the noise, if anyone. Monsters use it to keep following the same source */
+	/** Who made the noise, if anyone. Monsters use it to keep following the same source, and ignore noises made by monsters */
 	TWeakObjectPtr<AActor> Instigator;
 };
 
@@ -56,6 +56,7 @@ public:
 	/**
 	 *  Lets monsters within the radius hear a one-off noise. Call it again for as long as the noise goes on,
 	 *  for example on every footstep or at a fixed interval while a player is talking.
+	 *  Pass the monster as the instigator for noises a monster makes, so other monsters ignore them.
 	 *  Does nothing on clients
 	 */
 	UFUNCTION(BlueprintCallable, Category="Sound Source")

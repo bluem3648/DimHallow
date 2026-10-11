@@ -119,8 +119,8 @@ void ASoundSeekerMonster::UpdateState()
 
 void ASoundSeekerMonster::HearSound(const FMonsterSound& Sound)
 {
-	// our own noises don't count
-	if (Sound.Instigator == this)
+	// monsters are deaf to the noises they and other monsters make. Those are for players to hear
+	if (Cast<AMonsterBase>(Sound.Instigator.Get()))
 	{
 		return;
 	}

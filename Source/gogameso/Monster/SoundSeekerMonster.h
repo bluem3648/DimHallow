@@ -9,7 +9,7 @@
  *  Monster that hunts by sound
  *  Goes to where it last heard a noise and attacks there, whether or not anyone is still around.
  *  It sticks with whoever it heard first, following their noises and ignoring everyone else's until it has attacked,
- *  then lingers and goes back to wandering.
+ *  then lingers and goes back to wandering. Noises made by monsters, itself included, are ignored.
  *  While it's within range of a calming sound such as a music box it loses all aggression: it drops what it was
  *  going after, cancels any attack and wanders deaf to every other noise. Once the calming sound stops
  *  or is out of range, it starts hunting noises again

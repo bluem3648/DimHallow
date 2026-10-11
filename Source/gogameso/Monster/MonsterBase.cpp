@@ -428,6 +428,12 @@ void AMonsterBase::DealAttackDamage()
 			continue;
 		}
 
+		// monsters never hurt each other
+		if (HitActor->IsA<AMonsterBase>())
+		{
+			continue;
+		}
+
 		// only hit what's inside the arc. Anything standing right on top of us has no direction, so it always counts
 		const FVector ToTarget = (HitActor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 
