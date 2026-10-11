@@ -15,6 +15,9 @@
 #include "Monster/HealthComponent.h"
 #include "Variant_Horror/HitEffectComponent.h"
 #include "Net/UnrealNetwork.h"
+#include "GameFramework/DamageType.h"
+#include "Kismet/GameplayStatics.h"
+#include "DrawDebugHelpers.h"
 
 AHorrorCharacter::AHorrorCharacter()
 {
@@ -101,6 +104,9 @@ void AHorrorCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	// test only: stands in for the music box item until it exists
 	PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &AHorrorCharacter::DoToggleCalmingSounds);
 
+	// test only: stands in for the shotgun until it exists
+	PlayerInputComponent->BindKey(EKeys::T, IE_Pressed, this, &AHorrorCharacter::DoTestShoot);
+
 	{
 		// Set up action bindings
 		if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
@@ -129,6 +135,40 @@ void AHorrorCharacter::ServerToggleCalmingSounds_Implementation()
 	if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
 	{
 		Subsystem->ToggleCalmingSounds();
+	}
+}
+
+void AHorrorCharacter::DoTestShoot()
+{
+	ServerTestShoot();
+}
+
+void AHorrorCharacter::ServerTestShoot_Implementation()
+{
+	const float TestShotRange = 5000.0f;
+
+	const FVector Start = GetPawnViewLocation();
+	const FVector Direction = GetBaseAimRotation().Vector();
+	const FVector End = Start + Direction * TestShotRange;
+
+	// pawn capsules ignore the visibility channel, so trace by object type to hit monsters
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TestShot), false, this);
+
+	FHitResult Hit;
+	const bool bHit = GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, ObjectParams, QueryParams);
+
+#if ENABLE_DRAW_DEBUG
+	DrawDebugLine(GetWorld(), Start, bHit ? Hit.ImpactPoint : End, FColor::Red, false, 0.5f, 0, 2.0f);
+#endif
+
+	if (bHit && Hit.GetActor())
+	{
+		UGameplayStatics::ApplyPointDamage(Hit.GetActor(), 1.0f, Direction, Hit, GetController(), this, UDamageType::StaticClass());
 	}
 }
 

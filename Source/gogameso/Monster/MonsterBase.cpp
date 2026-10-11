@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -141,6 +142,19 @@ void AMonsterBase::Tick(float DeltaTime)
 	const float ConeAngle = FMath::DegreesToRadians(SightHalfAngle);
 	DrawDebugCone(GetWorld(), GetPawnViewLocation(), GetActorForwardVector(), SightRange, ConeAngle, ConeAngle, 12, Color, false, -1.0f, 0, 0.5f);
 #endif
+}
+
+float AMonsterBase::TakeDamage(float Damage, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
+{
+	const float ActualDamage = Super::TakeDamage(Damage, DamageEvent, EventInstigator, DamageCauser);
+
+	// monsters never hurt each other
+	if (HasAuthority() && Damage > 0.0f && !Cast<AMonsterBase>(DamageCauser))
+	{
+		OnHit(Damage, EventInstigator, DamageCauser);
+	}
+
+	return ActualDamage;
 }
 
 void AMonsterBase::SetState(EMonsterState NewState)

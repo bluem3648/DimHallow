@@ -21,7 +21,7 @@
 
 ## 코드 구조
 
-- `Monster/` — 괴물. `AMonsterBase`의 서버 FSM(`UpdateState`)을 상속해서 종류별로 구현. 빛 감지는 `LightSourceComponent` + `LightSourceSubsystem`
+- `Monster/` — 괴물. `AMonsterBase`의 서버 FSM(`UpdateState`)을 상속해서 종류별로 구현. 빛 감지는 `LightSourceComponent` + `LightSourceSubsystem`, 소리 감지는 `SoundSourceComponent` + `SoundSourceSubsystem`. 괴물별 동작과 다른 파트 연동 방법은 [Docs/MonsterPart.md](Docs/MonsterPart.md)
 - `Variant_Horror/` — 실제 게임에 쓰는 캐릭터·게임모드·UI
 - `Variant_Shooter/` — 엔진 템플릿 코드. 참고용이며 게임 기능을 여기에 추가하지 않음
 - `Content/`의 `.uasset`/`.umap`은 바이너리라 직접 편집 불가 — unreal-mcp로만 수정

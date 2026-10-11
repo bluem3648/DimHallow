@@ -153,6 +153,13 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void ServerToggleCalmingSounds();
 
+	/** Test only: fires a single hitscan shot where we're looking with the T key, standing in for the shotgun until it exists */
+	void DoTestShoot();
+
+	/** Asks the server to fire the test shot */
+	UFUNCTION(Server, Reliable)
+	void ServerTestShoot();
+
 	/** Called on clients when the flashlight state is replicated */
 	UFUNCTION()
 	void OnRep_FlashlightOn();

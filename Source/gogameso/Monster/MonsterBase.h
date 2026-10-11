@@ -151,6 +151,9 @@ public:
 	/** Replicated properties */
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+	/** Passes hits on to OnHit. Monsters have no health, so the damage amount is never applied */
+	virtual float TakeDamage(float Damage, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
+
 	/** Returns the current behavior state */
 	UFUNCTION(BlueprintPure, Category="Monster")
 	EMonsterState GetState() const { return State; }
@@ -165,6 +168,9 @@ protected:
 
 	/** Called at a fixed interval on the server. Subclasses decide and run their state here */
 	virtual void UpdateState() PURE_VIRTUAL(AMonsterBase::UpdateState, );
+
+	/** Called on the server when anything other than a monster damages us, such as a gunshot. Subclasses react here */
+	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) {}
 
 	/** Returns false to reject a candidate wander point */
 	virtual bool IsWanderPointAllowed(const FVector& Point) const { return true; }
