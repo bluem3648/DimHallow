@@ -178,11 +178,60 @@ class Builder:
             uvs.append([(0, 0), (0, 0.01), (0.01, 0.01), (0.01, 0)])
         self._add(v, f, uvs, [mat] * len(f), self._M(c, rot))
 
-    def finish(self, location=None):
+    def tube(self, points, radii, mat, seg=8, cap_mat=None, close_end=True, ring_scale=None):
+        """Tapered tube along a polyline (trunks, branches). UV: u around (m), v along length (m).
+        points: list of (x, y, z) in UE cm, radii: one radius per point.
+        ring_scale: optional fn(point_index, angle) -> radius multiplier (root flare, bark ridges)."""
+        pts = [Vector(p) for p in points]
+        n = len(pts)
+        # tangents and a parallel-transported frame so rings don't twist
+        tans = []
+        for i in range(n):
+            a = pts[max(i - 1, 0)]
+            b = pts[min(i + 1, n - 1)]
+            tans.append((b - a).normalized())
+        up = Vector((0, 0, 1)) if abs(tans[0].z) < 0.9 else Vector((1, 0, 0))
+        nrm = tans[0].cross(up).normalized()
+        frames = []
+        for i in range(n):
+            if i > 0:
+                nrm = (nrm - tans[i] * nrm.dot(tans[i])).normalized()
+            frames.append((nrm.copy(), tans[i].cross(nrm).normalized()))
+        circ = 2 * math.pi * max(radii[0], 1) / 100
+        ou, ov = random.random() * 3, random.random() * 3
+        v, vlen = [], [0.0]
+        for i in range(1, n):
+            vlen.append(vlen[-1] + (pts[i] - pts[i - 1]).length / 100)
+        for i in range(n):
+            nx, bx = frames[i]
+            for k in range(seg):
+                a = 2 * math.pi * k / seg
+                r = radii[i] * (ring_scale(i, a) if ring_scale else 1.0)
+                p = pts[i] + (nx * math.cos(a) + bx * math.sin(a)) * r
+                v.append(tuple(p))
+        f, uvs, mis = [], [], []
+        for i in range(n - 1):
+            for k in range(seg):
+                k2 = (k + 1) % seg
+                f.append((i * seg + k, i * seg + k2, (i + 1) * seg + k2, (i + 1) * seg + k))
+                u0, u1 = k / seg * circ + ou, (k + 1) / seg * circ + ou
+                uvs.append([(u0, vlen[i] + ov), (u1, vlen[i] + ov), (u1, vlen[i + 1] + ov), (u0, vlen[i + 1] + ov)])
+                mis.append(mat)
+        if close_end:
+            last = list(range((n - 1) * seg, n * seg))
+            f.append(tuple(last))
+            uvs.append([(0.5 + 0.5 * math.cos(2 * math.pi * k / seg), 0.5 + 0.5 * math.sin(2 * math.pi * k / seg)) for k in range(seg)])
+            mis.append(cap_mat or mat)
+        self._add(v, f, uvs, mis, Matrix.Identity(4))
+
+    def finish(self, location=None, recalc_normals=True):
+        """recalc_normals=False keeps the built winding; use it for open meshes (tubes) where
+        recalc_face_normals can flip whole pieces."""
         S = Matrix.Diagonal((0.01, -0.01, 0.01, 1.0))
         bmesh.ops.transform(self.bm, matrix=S, verts=self.bm.verts)
         bmesh.ops.reverse_faces(self.bm, faces=self.bm.faces)
-        bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+        if recalc_normals:
+            bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
         old = bpy.data.objects.get(self.name)
         if old:
             me = old.data
