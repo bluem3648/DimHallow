@@ -71,6 +71,7 @@
 | Barn | L | Normal | 1 | `Modules/Barn/Lv_Barn_L01` |
 | Well | S | Normal | 2 | `Modules/Well/Lv_Well_S01` |
 | Logging | M | Normal | 2 | `Modules/Logging/Lv_Logging_M01` |
+| Church | L | Normal | 1 | `Modules/Church/Lv_Church_L01` |
 
 - 배치 순서 (같은 시드 → 항상 같은 결과)
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
@@ -191,6 +192,7 @@
 | 헛간 | L | `/Game/MapGen/Modules/Barn/Lv_Barn_L01` | 1차 모델 | 꺾인 박공지붕(갬브럴) 헛간, 20×12m, 용마루 9.6m, 1층. 정면(+X) 큰 미닫이문 개구부(한 짝은 열림, 한 짝은 떨어져 누움)와 건초 반입구, 뒤쪽 쪽문. 바랜 붉은 판자벽에 빠진 판자, 녹슨 함석지붕에 빠진 함석. 안쪽은 통로 양옆 가축 칸막이와 사각 건초 더미. 바깥: 사일로(14m), 울타리 우리(문 하나 쓰러짐)와 물통, 원형 건초, 트랙터, 건초 수레, 쓰레기장 소품 재사용. 메시 9종은 `Modules/Barn/Meshes`, 생성 스크립트 `SourceArt/MapGen/Barn/build_barn.py` |
 | 우물 | S | `/Game/MapGen/Modules/Well/Lv_Well_S01` | 1차 모델 | 돌을 쌓은 우물(지름 약 1.8m, 높이 0.9m). 안쪽은 새까만 구멍, 깨진 판자 뚜껑, 두 기둥 위 박공지붕(판자 한 장 빠짐)과 손잡이 달린 도르래 축, 우물 속으로 늘어진 밧줄. 주변: 넘어진 두레박, 반지름 5.2m 말뚝 울타리(+X 입구와 무너진 틈 2곳, 기운 칸과 쓰러진 칸), 디딤돌 길, 쓰러진 통나무, 그루터기, 드럼통, 바위. 메시 5종은 `Modules/Well/Meshes`, 생성 스크립트 `SourceArt/MapGen/Well/build_well.py` |
 | 벌목장 | M | `/Game/MapGen/Modules/Logging/Lv_Logging_M01` | 1차 모델 | 숲을 베어 낸 빈터에 잘린 그루터기 30개(3종: 평평하게 잘림, 부러져 쪼개진 조각이 남은 굵은 것, 비스듬히 잘림. 숲 나무 굵기에 맞춘 반지름 0.65~1m, 뿌리가 땅을 움켜쥠)를 흩뿌림. 앞이 트인 연장 헛간(작업대, 톱날), 녹슨 원형톱 작업대와 톱밥 더미, 통나무 더미 2, 긴 통나무 4, 통나무 실은 트레일러, 통나무 받침대, 도끼가 꽂힌 장작 받침. +X 쪽 통로는 비워 둠. 메시 11종은 `Modules/Logging/Meshes`, 생성 스크립트 `SourceArt/MapGen/Logging/build_logging.py` |
+| 폐교회 | L | `/Game/MapGen/Modules/Church/Lv_Church_L01` | 1차 모델 | 돌로 쌓은 본당(22×11m, 처마 7.8m, 용마루 13.5m)과 정면(+X) 종탑(20m, 첨탑과 철 십자가, 꼭대기 30m). 양옆 벽에 뾰족 아치 창 5개씩, 제단 쪽 박공에 큰 창. 남쪽(-Y) 벽 일부가 들쭉날쭉 무너졌고 지붕은 절반 이상 내려앉아 서까래만 남음. 종탑 아래 정문(문짝 하나 열림, 하나 떨어져 누움)과 계단. 내부: 신도석 10개(일부 쓰러지고 부서짐), 제단과 나무 십자가, 무너진 벽 아래 돌무더기와 들보, 떨어진 종. 바깥: 묘지(비석 3종 40기, 기울어진 것 포함), 철제 울타리 둘레(+X 입구, 빠지거나 쓰러진 칸), 자갈길, 고사목. 메시 11종은 `Modules/Church/Meshes`, 생성 스크립트 `SourceArt/MapGen/Church/build_church.py` |
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
