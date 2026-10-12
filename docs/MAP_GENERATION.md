@@ -175,6 +175,25 @@
 | 오두막 | S | `/Game/MapGen/Modules/Cabin/Lv_Cabin_S01` | 1차 모델 | 통나무 오두막(본체 6×8m, 30° 박공지붕, 용마루 약 4.1m). 문은 +X 방향이고 따로 분리된 메시(`SM_Cabin_Door`, 경첩이 원점)라 열린 상태로 배치. 메시는 `Modules/Cabin/Meshes`에 있고 UCX 충돌 포함. 머티리얼은 `M_MapGen_Horror` 기반(아래 참고). 실내 가구와 외부 소품은 아직 그레이박스 |
 | 쓰레기장 | M | `/Game/MapGen/Modules/Junkyard/Lv_Junkyard_M01` | 1차 모델 | 둘레 ±17m에 함석·판자 울타리를 두르고 각 면에 틈 2~3곳(쓰러진 패널 포함). 안쪽: 컨테이너(문 열림, 내부 진입 가능), 폐차 5대(1대는 겹쳐 쌓임, 1대는 옆으로 누움), 고철 더미 3, 드럼통 10, 타이어 11, 냉장고 2, 팔레트 6. 소품 메시 10종은 `Modules/Junkyard/Meshes`에 있고 다른 모듈에서도 재사용 가능. 칠한 금속은 `MI_Junk_Paint*` 색상 인스턴스로 액터별로 바꿈 |
 
+### 숲 나무 에셋 (잎 없음)
+- 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
+
+| 메시 | 높이 | 삼각형 | 특징 |
+|---|---|---|---|
+| `SM_Forest_Spruce_A` | 42m | 8.3k | 기본 가문비. 9m부터 층층이 처진 마른 가지 |
+| `SM_Forest_Broken_B` | 29m | 7.7k | 27m에서 부러진 꼭대기, 쪼개진 나무 조각. 8m부터 가지 |
+| `SM_Forest_Pine_C` | 40m | 4.6k | 아래 27m는 맨줄기, 위쪽만 가지(소나무형) |
+| `SM_Forest_Snag_D` | 22m | 2.1k | 아주 굵은 고사목(밑동 지름 약 2.2m), 가지 없이 그루터기만 |
+| `SM_Forest_Stump_E` | 3m | 0.2k | 부러진 그루터기 |
+
+- 가지를 높이 달아서, 눈높이에서 올려다보면 가지와 꼭대기가 어둠과 안개에 묻혀 끝이 보이지 않는다. 손전등 범위(약 10m) 안에는 줄기와 마른 가지 그루터기만 들어온다.
+- 생성 스크립트: `SourceArt/MapGen/Forest/build_trees.py`. `TREES` 목록의 높이(H), 밑동 반지름(R0), 가지 시작 높이(br_from), 가지 길이(lmax)를 바꾸고 Blender에서 다시 실행하면 같은 모양으로 다시 만들어진다.
+- 줄기는 밑동 지름 약 1.7~2.2m이고, 밑동이 뿌리 쪽으로 넓게 퍼진다. 충돌은 줄기에만 UCX 박스로 넣었다(가지는 충돌 없음).
+- 머티리얼: `MI_Forest_Bark`(세로 골이 깊은 어두운 회갈색 껍질, 지면 1.6m까지 이끼·습기), `MI_Forest_EndGrain`(부러진 단면의 나이테). 둘 다 `M_MapGen_Horror` 기반
+- 시험 숲: `Lv_NightPreview`의 `ForestTest` 폴더에 45그루를 손으로 흩뿌렸다(최소 간격 3.5m). 확인용 손전등 `Night/Preview_Flashlight_Grove`
+- 잎(침엽)은 아직 없다. 추가할 때는 가지 끝에 카드 메시를 붙이는 방식을 검토한다.
+- 다음 단계: 이 5종으로 숲 PCG를 만들어 메인 맵에서 슬롯·들판을 피해 채운다.
+
 ---
 
 ## 6. 조명·안개·포스트 프로세스
@@ -182,13 +201,16 @@
 > 기준 레벨: `/Game/MapGen/Level/Lv_NightPreview`. 메인 맵을 만들 때 아래 액터와 값을 그대로 옮긴다. [확정]
 
 ### 원칙
-- **Directional Light, Sky Light, Sky Atmosphere를 두지 않는다.** 화면의 빛은 플레이어 손전등과 맵 안의 국소 광원(필요할 때)만으로 만든다.
+- 태양, Sky Light, Sky Atmosphere를 두지 않는다.
+- **달빛은 들판에만 내린다.** Directional Light `Moonlight`에 위치 마스크(Light Function)를 걸어, 숲 안쪽은 달빛이 차단돼 어둡고 가장자리 들판만 푸르게 밝다. 숲 안에서는 손전등과 국소 광원만 빛이 된다.
+- 하늘에 달은 두지 않는다(검은 하늘 유지). 달빛만 들판에 내린다.
 - 모든 설정은 맵에 둔다. 플레이어 카메라의 포스트 프로세스는 건드리지 않는다.
 
 ### 맵에 넣을 액터
 | 액터 | 핵심 설정 |
 |---|---|
 | 검은 하늘 (`SM_SkySphere` + `M_Sky_Black`) | Unlit 검정. 그림자와 충돌 끔. 맵 전체를 덮는 크기로 배치 |
+| 달빛 `Moonlight` (Directional Light) | 회전 (pitch -28, yaw 135), 4 lux, 푸른빛 (0.62, 0.72, 1.0). Light Function `MI_LF_FieldMask_Main`, DisabledBrightness 0, LightFunctionFadeDistance 3km |
 | Exponential Height Fog | Density 0.06, Height Falloff 0.05, Inscattering 약 (0.0015, 0.002, 0.0026), Start Distance 0, Max Opacity 1. 두 번째 층(땅안개): Density 0.12, Falloff 1.2, Offset 0. **Volumetric Fog 끔** |
 | Post Process Volume (Unbound) | 노출 Manual, Bias +2 / Motion Blur 0 / Lens Flare 0 / Bloom 0.2 / Vignette 0.6 / Film Grain 0 / Chromatic Aberration 0 / Blendables: `MI_PP_LoFi` (Weight 1) |
 
@@ -206,6 +228,13 @@
 | `ShadowTint` | (0.8, 0.9, 1.1) | 어두운 부분에 곱하는 색. 차가운 그림자 |
 
 - 텍스처 반복 무늬나 그레이박스 소품의 깨끗함은 이 필터로 상당 부분 가려진다.
+
+### 들판 달빛
+- 에셋 위치: `/Game/MapGen/Sky/`
+- **들판 마스크 `M_LF_FieldMask`(Light Function):** 사각형 박스 바깥만 밝게 한다. 밝기 = smoothstep(-Softness, Softness, 박스 경계까지 거리)
+  - `MI_LF_FieldMask_Main`: 중심 (0, 0), 반 크기 455m. 445~465m에서 서서히 밝아진다
+  - `MI_LF_FieldMask_NightPreview`: 중심 (-15, 28.5)m, 반 크기 (85, 61.5)m. 숲·모듈 구역은 어둡고 남쪽 들판 시험 구간만 밝다
+- 레벨마다 들판 위치가 다르면 MI를 하나 더 만들어 박스만 바꾼다.
 
 ### 맵 가장자리 들판
 - 1km 영역의 바깥 40m를 들판 띠로 둔다. 숲 PCG는 이 띠를 제외하고, 들판 PCG가 풀 무더기를 흩뿌린다.
@@ -226,7 +255,7 @@
 - `Night/Preview_Flashlight`: 바깥에서 오두막을 비추는 손전등 대용 스포트라이트
 - `Night/Preview_Flashlight_Interior`: 실내 확인용. 기본은 밝기 0이고, Intensity를 300으로 올려서 쓴다
 - `Night/Preview_Flashlight_Junkyard`, `Night/Preview_Flashlight_Edge`: 쓰레기장, 가장자리 들판 확인용
-- `Night/Preview_Moonlight`: 맵 전체를 둘러보기 위한 약한 푸른 달빛(Directional Light, 3 lux). 손전등만으로 볼 때는 끈다. 개발 중에는 `Lv_MapGen_Main`의 `Preview` 폴더에도 같은 달빛을 두지만, **출시 전에 반드시 지운다**
+- 예전 `Preview_Moonlight`(마스크 없는 확인용 달빛)는 들판 전용 `Moonlight`로 바뀌었다. 숲을 밝게 둘러보고 싶으면 `Moonlight`의 Light Function을 잠시 비우면 된다.
 
 ---
 
