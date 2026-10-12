@@ -68,6 +68,7 @@
 | Junkyard | M | Normal | 2 | `Modules/Junkyard/Lv_Junkyard_M01` |
 | Exit | L | Exit | - | `Modules/Exit/Lv_Exit_L01` (임시 그레이박스: 대문, 울타리, 초소) |
 | Generator | M | Generator | - | `Modules/Generator/Lv_Generator_M01` (임시 그레이박스: 발전기, 헛간, 드럼통) |
+| Barn | L | Normal | 1 | `Modules/Barn/Lv_Barn_L01` |
 
 - 배치 순서 (같은 시드 → 항상 같은 결과)
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
@@ -87,7 +88,7 @@
 | 2002 | 탈출구@0, 발전기@2·3·4, 쓰레기장@5·6, 오두막@7·9·10 |
 | 3003 | 탈출구@1, 발전기@3·4·5, 쓰레기장@6, 오두막@7·8·9 |
 
-- 현재 한계: L 등급 일반 모듈이 없어서 탈출구가 안 들어간 L 슬롯은 항상 비고, S 슬롯은 오두막 `MaxCount` 3 때문에 최대 3곳만 찬다. 모듈 종류가 늘면 자연히 풀린다.
+- 현재 한계: (헛간 추가 전에는 L 등급 일반 모듈이 없어 탈출구가 안 들어간 L 슬롯이 항상 비었다. 이제 헛간이 그 자리를 채운다.) S 슬롯은 오두막 `MaxCount` 3 때문에 최대 3곳만 찬다. 모듈 종류가 늘면 자연히 풀린다.
 
 ---
 
@@ -174,6 +175,7 @@
 |---|---|---|---|---|
 | 오두막 | S | `/Game/MapGen/Modules/Cabin/Lv_Cabin_S01` | 1차 모델 | 통나무 오두막(본체 6×8m, 30° 박공지붕, 용마루 약 4.1m). 문은 +X 방향이고 따로 분리된 메시(`SM_Cabin_Door`, 경첩이 원점)라 열린 상태로 배치. 메시는 `Modules/Cabin/Meshes`에 있고 UCX 충돌 포함. 머티리얼은 `M_MapGen_Horror` 기반(아래 참고). 실내 가구와 외부 소품은 아직 그레이박스 |
 | 쓰레기장 | M | `/Game/MapGen/Modules/Junkyard/Lv_Junkyard_M01` | 1차 모델 | 둘레 ±17m에 함석·판자 울타리를 두르고 각 면에 틈 2~3곳(쓰러진 패널 포함). 안쪽: 컨테이너(문 열림, 내부 진입 가능), 폐차 5대(1대는 겹쳐 쌓임, 1대는 옆으로 누움), 고철 더미 3, 드럼통 10, 타이어 11, 냉장고 2, 팔레트 6. 소품 메시 10종은 `Modules/Junkyard/Meshes`에 있고 다른 모듈에서도 재사용 가능. 칠한 금속은 `MI_Junk_Paint*` 색상 인스턴스로 액터별로 바꿈 |
+| 헛간 | L | `/Game/MapGen/Modules/Barn/Lv_Barn_L01` | 1차 모델 | 꺾인 박공지붕(갬브럴) 헛간, 20×12m, 용마루 9.6m, 1층. 정면(+X) 큰 미닫이문 개구부(한 짝은 열림, 한 짝은 떨어져 누움)와 건초 반입구, 뒤쪽 쪽문. 바랜 붉은 판자벽에 빠진 판자, 녹슨 함석지붕에 빠진 함석. 안쪽은 통로 양옆 가축 칸막이와 사각 건초 더미. 바깥: 사일로(14m), 울타리 우리(문 하나 쓰러짐)와 물통, 원형 건초, 트랙터, 건초 수레, 쓰레기장 소품 재사용. 메시 9종은 `Modules/Barn/Meshes`, 생성 스크립트 `SourceArt/MapGen/Barn/build_barn.py` |
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
