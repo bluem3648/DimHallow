@@ -162,6 +162,17 @@
 - 미리보기는 `Lv_Modules`에 Level Instance로 배치해서 확인한다.
 - 모델 원본(.blend)과 FBX는 `SourceArt/MapGen/<모듈명>/`에 둔다. Blender 공용 도우미(메시 빌더, 텍스처 생성, FBX 내보내기)는 `SourceArt/MapGen/Tools/mapgen_blender.py`에 있다. Blender에서는 1 단위 = 1m이고 UE의 +Y가 Blender의 -Y가 되도록 만든다. UE 충돌은 `UCX_<메시명>_##` 박스로 넣는다.
 
+### 바닥 머티리얼 `M_MapGen_Ground`
+- 경로: `/Game/MapGen/Materials/M_MapGen_Ground`. 숲 바닥과 들판 바닥을 한 머티리얼에서 섞는다.
+- 텍스처(2m 타일, Blender 생성, 원본 `SourceArt/MapGen/Ground/`, 스크립트 `build_ground.py`)
+  - 숲 바닥 `T_Ground_Forest_*`: 짙은 흙 위에 붉은 갈색 솔잎, 이끼 덩어리, 잔가지, 작은 돌, 젖은 얼룩
+  - 들판 바닥 `T_Ground_Field_*`: 밝고 건조한 회갈색 흙에 누운 마른 풀잎, 갈라진 틈, 자갈
+- 월드 좌표(XY)로 텍스처를 입히므로 바닥판이 여러 개여도 이음매가 없다. Landscape를 만들어도 그대로 쓴다.
+- 박스 마스크로 박스 바깥은 들판, 안쪽은 숲 바닥이 된다(들판 달빛 마스크와 같은 원리). 경계는 노이즈로 들쭉날쭉하게 섞인다.
+- 파라미터: `TileSize`(200cm), `BoxCenter`, `BoxHalfExtent`, `Softness`(500cm), `EdgeNoise`(1500cm, 경계 흔들림), `VariationScale`·`VariationStrength`(큰 얼룩으로 반복 무늬 완화), `Tint`
+- 인스턴스: `MI_Ground_Main`(중심 0, 반 크기 460m. 들판 PCG 띠와 일치), `MI_Ground_NightPreview`(야간 미리보기 숲 구역)
+- 적용: 메인 맵 `Ground_Placeholder`, 야간 미리보기의 모든 바닥판
+
 ### 공용 공포 머티리얼 `M_MapGen_Horror`
 
 - 경로: `/Game/MapGen/Materials/M_MapGen_Horror`. 모듈 머티리얼은 이것의 인스턴스로 만든다.
