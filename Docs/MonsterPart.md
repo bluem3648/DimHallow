@@ -32,6 +32,7 @@
 | 총 피격 시 도주 속도 / 최대 시간 | 650 cm/s / 10 s | `ShotFearMonster` |
 | 발소리가 나는 최소 속도 | 400 cm/s (걷기 250, 달리기 600) | `FootstepNoiseComponent` |
 | 발소리 반경 / 간격 | 1500 cm / 0.4 s | `FootstepNoiseComponent` |
+| 걷는 발소리 (괴물은 못 들음) | 50 cm/s 이상, 플레이어에게 800 cm까지, 0.6 s 간격 | `FootstepNoiseComponent` |
 
 ## 2. 감지 시스템
 
@@ -129,4 +130,4 @@
 
 - 멀티플레이: 소리 괴물, 총 피격 괴물, G·T 키는 1인 PIE에서만 확인했습니다. 서버 RPC로 만들어 두었지만 클라이언트 2인 이상으로 돌려 보지는 않았습니다.
 - `MusicBox_Test`는 리플리케이트되지 않는 일반 큐브라, 클라이언트 화면에서는 G를 눌러도 음악이 켜지거나 꺼지지 않습니다. 괴물 반응은 서버 기준으로 정상입니다.
-- 발소리·오르골 음색과 음량은 직접 합성한 임시 사운드입니다. 원본 wav는 `SourceAssets/Audio/Monster/`에 있습니다.
+- 발소리(달리기 `SW_Footstep`, 걷기 `SW_FootstepWalk`)와 오르골은 직접 합성한 임시 사운드입니다. 발소리는 숲 바닥을 조용히 밟는 느낌으로 맞췄고 에셋 `Volume`은 0.25입니다. 원본 wav는 `SourceAssets/Audio/Monster/`에 있습니다.

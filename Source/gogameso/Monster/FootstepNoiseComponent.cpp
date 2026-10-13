@@ -18,6 +18,12 @@ UFootstepNoiseComponent::UFootstepNoiseComponent()
 	{
 		FootstepSound = DefaultSound.Object;
 	}
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultWalkSound(TEXT("/Game/Audio/Monster/SW_FootstepWalk.SW_FootstepWalk"));
+	if (DefaultWalkSound.Succeeded())
+	{
+		WalkSound = DefaultWalkSound.Object;
+	}
 }
 
 void UFootstepNoiseComponent::BeginPlay()
@@ -25,7 +31,7 @@ void UFootstepNoiseComponent::BeginPlay()
 	Super::BeginPlay();
 
 	// every machine works out the footsteps for itself from the owner's movement, so the sound needs no networking
-	GetWorld()->GetTimerManager().SetTimer(NoiseTimer, this, &UFootstepNoiseComponent::ReportFootstep, NoiseInterval, true);
+	GetWorld()->GetTimerManager().SetTimer(NoiseTimer, this, &UFootstepNoiseComponent::ReportFootstep, IdleCheckInterval, false);
 }
 
 void UFootstepNoiseComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -39,47 +45,70 @@ void UFootstepNoiseComponent::ReportFootstep()
 {
 	AActor* Owner = GetOwner();
 
-	// too slow to be heard?
-	if (Owner->GetVelocity().SizeSquared2D() < FMath::Square(MinSpeed))
+	// walking and running step at their own pace, so the next step is scheduled from here every time
+	float NextStepDelay = IdleCheckInterval;
+
+	if (CanMakeFootsteps())
 	{
-		return;
+		const float SpeedSquared = Owner->GetVelocity().SizeSquared2D();
+
+		if (SpeedSquared >= FMath::Square(MinSpeed))
+		{
+			NextStepDelay = NoiseInterval;
+
+			// let players hear it
+			PlayStep(AudioComponent, FootstepSound, NoiseRadius, SoundVolume);
+
+			// monsters only listen on the server
+			if (Owner->HasAuthority())
+			{
+				if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
+				{
+					Subsystem->ReportSound(Owner->GetActorLocation(), NoiseRadius, Owner);
+				}
+			}
+		}
+		else if (SpeedSquared >= FMath::Square(WalkMinSpeed))
+		{
+			NextStepDelay = WalkInterval;
+
+			// walking is only for players to hear. Monsters are never told about it
+			PlayStep(WalkAudioComponent, WalkSound, WalkSoundRadius, WalkSoundVolume);
+		}
 	}
+
+	GetWorld()->GetTimerManager().SetTimer(NoiseTimer, this, &UFootstepNoiseComponent::ReportFootstep, FMath::Max(NextStepDelay, 0.05f), false);
+}
+
+bool UFootstepNoiseComponent::CanMakeFootsteps() const
+{
+	const AActor* Owner = GetOwner();
 
 	// no footsteps in the air
 	const ACharacter* Character = Cast<ACharacter>(Owner);
 
 	if (Character && !Character->GetCharacterMovement()->IsMovingOnGround())
 	{
-		return;
+		return false;
 	}
 
 	// the dead make no noise
 	const UHealthComponent* Health = Owner->FindComponentByClass<UHealthComponent>();
 
-	if (Health && Health->IsDead())
+	return !Health || !Health->IsDead();
+}
+
+void UFootstepNoiseComponent::PlayStep(UAudioComponent*& Audio, USoundBase* Sound, float Radius, float Volume)
+{
+	if (!Audio)
 	{
-		return;
+		Audio = USoundSourceSubsystem::CreateAudioComponent(GetOwner(), Sound, Radius);
 	}
 
-	// let players hear it
-	if (!AudioComponent)
+	if (Audio)
 	{
-		AudioComponent = USoundSourceSubsystem::CreateAudioComponent(Owner, FootstepSound, NoiseRadius);
-	}
-
-	if (AudioComponent)
-	{
-		AudioComponent->SetVolumeMultiplier(SoundVolume);
-		AudioComponent->SetPitchMultiplier(1.0f + FMath::FRandRange(-PitchVariation, PitchVariation));
-		AudioComponent->Play();
-	}
-
-	// monsters only listen on the server
-	if (Owner->HasAuthority())
-	{
-		if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
-		{
-			Subsystem->ReportSound(Owner->GetActorLocation(), NoiseRadius, Owner);
-		}
+		Audio->SetVolumeMultiplier(Volume);
+		Audio->SetPitchMultiplier(1.0f + FMath::FRandRange(-PitchVariation, PitchVariation));
+		Audio->Play();
 	}
 }
