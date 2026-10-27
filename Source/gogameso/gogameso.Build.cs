@@ -28,6 +28,7 @@ public class gogameso : ModuleRules
 		{
 			"OnlineSubsystem", //세션 생성, 검색, 참가에 사용할 인터페이스
 			"OnlineSubsystemUtils", //현재 게임 월드에 맞는 온라인 기능을 가져오는 보조 도구
+			"Synthesis", // 무전기 음성의 필터·비트크러셔 이펙트
 			"SlateCore"
 		});
 

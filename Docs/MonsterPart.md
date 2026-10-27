@@ -96,7 +96,11 @@
   - 다른 플레이어의 목소리는 그 캐릭터 위치에서 3D로 재생되고 `VoiceRadius`(기본 15m)에서 들리지 않게 됩니다. `VoiceAttenuation` 에셋을 지정하면 반경 대신 그 감쇠를 씁니다.
   - 말하는 동안 서버가 `NoiseInterval`(기본 0.5초)마다 `NoiseRadius`(기본 15m)로 `ReportSound`를 호출합니다. 죽은 캐릭터는 보고하지 않습니다.
   - `IsTalking()`과 `OnTalkingChanged`는 모든 머신에서 쓸 수 있습니다(말하는 중 아이콘 등).
-  - 무전기는 `GetTalker()`로 받은 `UVOIPTalker`의 `Settings`(위치·감쇠·이펙트 체인)를 바꾸는 방식으로 붙입니다. 엔진은 바뀐 설정을 **다음에 말을 시작할 때** 적용합니다.
+  - 무전기(`ARadioItem`, `/Game/Items/BP_Item_Radio`): 손에 들고 좌클릭을 누르는 동안 송신합니다. 인벤토리에 무전기를 가진 플레이어가 근접 음성 범위(`VoiceRadius`) 밖에 있으면, 그 목소리를 위치와 상관없이 같은 크기로, 기계음(대역 통과 필터 + 비트크러셔)을 입혀 듣습니다. 범위 안에 있으면 원래 목소리로 듣습니다.
+  - 기계음 수치는 `UVoiceChatComponent`의 `Voice Chat|Radio` 카테고리에 있습니다(`RadioFilterFrequency`, `RadioFilterQ`, `RadioSampleRate`, `RadioBitDepth`, `RadioVolume`). `RadioEffectChain`에 이펙트 체인 에셋을 지정하면 이 수치 대신 그 에셋을 씁니다.
+  - 엔진은 음성 설정을 **말이 끊겼다가 다시 시작될 때** 적용합니다. 말하는 도중에 송신을 시작하거나 끝내면, 다음에 말이 끊길 때까지 그 목소리가 음소거됩니다. 무전이 끝난 뒤에도 목소리가 맵 전체에 들리는 것을 막기 위해서입니다.
+  - 받는 쪽 무전기에서 나는 목소리도 괴물이 듣게 하려면 `ReceiverNoiseRadius`를 0보다 크게 설정합니다. 기본값은 0이라 꺼져 있습니다. 송신 시작·끝 효과음(`TransmitStartSound`/`TransmitEndSound`)도 비어 있습니다.
+  - 테스트 레벨 `/Game/Levels/Item_test`에 무전기 2개가 있습니다(x 450, y 300 / 450).
   - 음성은 한 프로세스 PIE에서는 확인하기 어렵습니다. 서로 다른 PC·Steam 계정으로 테스트합니다.
 
 ### 그 밖의 기믹 (발전기, 문, 함정 등)

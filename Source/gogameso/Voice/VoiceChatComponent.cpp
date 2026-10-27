@@ -1,6 +1,9 @@
 #include "Voice/VoiceChatComponent.h"
+#include "Voice/VoiceTalker.h"
+#include "Items/RadioItem.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/SoundSourceSubsystem.h"
+#include "Components/AudioComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -8,10 +11,12 @@
 #include "GameFramework/PlayerState.h"
 #include "Interfaces/VoiceInterface.h"
 #include "Net/UnrealNetwork.h"
-#include "Net/VoiceConfig.h"
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemUtils.h"
 #include "Sound/SoundAttenuation.h"
+#include "Sound/SoundEffectSource.h"
+#include "SourceEffects/SourceEffectBitCrusher.h"
+#include "SourceEffects/SourceEffectFilter.h"
 #include "TimerManager.h"
 
 UVoiceChatComponent::UVoiceChatComponent()
@@ -84,6 +89,7 @@ void UVoiceChatComponent::Update()
 	else if (GetNetMode() != NM_DedicatedServer)
 	{
 		UpdateTalker();
+		UpdateRadio();
 	}
 }
 
@@ -100,18 +106,82 @@ void UVoiceChatComponent::UpdateTalker()
 
 	if (!Talker)
 	{
-		Talker = NewObject<UVOIPTalker>(GetOwner());
+		Talker = NewObject<UVoiceTalker>(GetOwner());
+		Talker->OnTalkingBeginNative.AddUObject(this, &UVoiceChatComponent::OnTalkingBegin);
 		Talker->RegisterComponent();
 
-		// play the voice from the character, fading out with distance
-		Talker->Settings.ComponentToAttachTo = GetOwner()->GetRootComponent();
-		Talker->Settings.AttenuationSettings = GetAttenuation();
+		ApplyTalkerSettings();
 	}
 
 	// the engine keeps one talker per player, and the talker on a player's old character drops ours from it when it goes away
 	if (UVOIPStatics::GetVOIPTalkerForPlayer(PlayerState->GetUniqueId()) != Talker)
 	{
 		Talker->RegisterWithPlayerState(PlayerState);
+	}
+}
+
+void UVoiceChatComponent::UpdateRadio()
+{
+	if (!Talker)
+	{
+		return;
+	}
+
+	const bool bShouldHearOverRadio = ShouldHearOverRadio();
+
+	if (bShouldHearOverRadio != bOverRadio)
+	{
+		bOverRadio = bShouldHearOverRadio;
+		ApplyTalkerSettings();
+	}
+
+	if (UAudioComponent* Audio = ActiveAudio.Get())
+	{
+		// an utterance that started the other way can't be switched, so silence the rest of it.
+		// This also stops a voice that started over the radio from carrying on everywhere after the transmission ends
+		const float Volume = bActiveOverRadio != bOverRadio ? 0.0f : (bActiveOverRadio ? RadioVolume : 1.0f);
+		Audio->SetVolumeMultiplier(Volume);
+	}
+}
+
+bool UVoiceChatComponent::ShouldHearOverRadio() const
+{
+	const APawn* Speaker = GetOwner<APawn>();
+
+	if (!ARadioItem::IsPawnTransmitting(Speaker))
+	{
+		return false;
+	}
+
+	// only a player carrying a radio picks up the transmission
+	const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
+	const APawn* Listener = PlayerController ? PlayerController->GetPawn() : nullptr;
+
+	if (!ARadioItem::DoesPawnCarryRadio(Listener))
+	{
+		return false;
+	}
+
+	// players close enough hear the voice itself
+	return FVector::DistSquared(Listener->GetActorLocation(), Speaker->GetActorLocation()) > FMath::Square(VoiceRadius);
+}
+
+void UVoiceChatComponent::ApplyTalkerSettings()
+{
+	// the engine only replaces the attenuation and effects when given new ones, so both voices always set both
+	Talker->Settings.ComponentToAttachTo = GetOwner()->GetRootComponent();
+	Talker->Settings.AttenuationSettings = bOverRadio ? GetRadioAttenuation() : GetAttenuation();
+	Talker->Settings.SourceEffectChain = bOverRadio ? GetRadioEffectChain() : GetEmptyEffectChain();
+}
+
+void UVoiceChatComponent::OnTalkingBegin(UAudioComponent* AudioComponent)
+{
+	ActiveAudio = AudioComponent;
+	bActiveOverRadio = bOverRadio;
+
+	if (AudioComponent)
+	{
+		AudioComponent->SetVolumeMultiplier(bActiveOverRadio ? RadioVolume : 1.0f);
 	}
 }
 
@@ -196,6 +266,67 @@ USoundAttenuation* UVoiceChatComponent::GetAttenuation()
 	}
 
 	return RadiusAttenuation;
+}
+
+USoundAttenuation* UVoiceChatComponent::GetRadioAttenuation()
+{
+	if (!RadioAttenuation)
+	{
+		// the voice comes out of the listener's own radio, so it's the same volume wherever the speaker is
+		RadioAttenuation = NewObject<USoundAttenuation>(this);
+		RadioAttenuation->Attenuation.bAttenuate = false;
+		RadioAttenuation->Attenuation.bSpatialize = false;
+	}
+
+	return RadioAttenuation;
+}
+
+USoundEffectSourcePresetChain* UVoiceChatComponent::GetRadioEffectChain()
+{
+	if (RadioEffectChain)
+	{
+		return RadioEffectChain;
+	}
+
+	if (!DefaultRadioEffectChain)
+	{
+		// keep only the middle of the voice, like a small speaker
+		USourceEffectFilterPreset* Filter = NewObject<USourceEffectFilterPreset>(this);
+		FSourceEffectFilterSettings FilterSettings;
+		FilterSettings.FilterType = ESourceEffectFilterType::BandPass;
+		FilterSettings.CutoffFrequency = RadioFilterFrequency;
+		FilterSettings.FilterQ = RadioFilterQ;
+		Filter->SetSettings(FilterSettings);
+
+		// then make it rough and grainy
+		USourceEffectBitCrusherPreset* BitCrusher = NewObject<USourceEffectBitCrusherPreset>(this);
+		FSourceEffectBitCrusherBaseSettings BitCrusherSettings;
+		BitCrusherSettings.SampleRate = RadioSampleRate;
+		BitCrusherSettings.BitDepth = RadioBitDepth;
+		BitCrusher->SetSettings(BitCrusherSettings);
+
+		DefaultRadioEffectChain = NewObject<USoundEffectSourcePresetChain>(this);
+
+		FSourceEffectChainEntry FilterEntry;
+		FilterEntry.Preset = Filter;
+		DefaultRadioEffectChain->Chain.Add(FilterEntry);
+
+		FSourceEffectChainEntry BitCrusherEntry;
+		BitCrusherEntry.Preset = BitCrusher;
+		DefaultRadioEffectChain->Chain.Add(BitCrusherEntry);
+	}
+
+	return DefaultRadioEffectChain;
+}
+
+USoundEffectSourcePresetChain* UVoiceChatComponent::GetEmptyEffectChain()
+{
+	if (!EmptyEffectChain)
+	{
+		EmptyEffectChain = NewObject<USoundEffectSourcePresetChain>(this);
+	}
+
+	return EmptyEffectChain;
 }
 
 void UVoiceChatComponent::OnRep_Talking()
