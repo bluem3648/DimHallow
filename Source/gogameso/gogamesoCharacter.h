@@ -16,6 +16,7 @@ class AItemBase;
 class UStaticMeshComponent;
 class AGeneratorActor;
 class UInventoryComponent;
+class UTexture2D;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -89,6 +90,14 @@ public:
 	// 소유 플레이어의 위젯이 슬롯 문구를 읽습니다. 내부 슬롯 번호는 0부터 시작합니다.
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	FText GetInventorySlotText(int32 SlotIndex) const;
+
+	// 슬롯 칸 안에 작게 표시할 아이템 상태(이름, 탄약 등). 빈 슬롯은 빈 문구입니다.
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	FText GetInventorySlotItemLabel(int32 SlotIndex) const;
+
+	// 슬롯 칸에 표시할 아이템 이미지. 빈 슬롯이나 이미지가 없는 아이템은 null입니다.
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	UTexture2D* GetInventorySlotIcon(int32 SlotIndex) const;
 
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	bool IsInventorySlotSelected(int32 SlotIndex) const;

@@ -6,6 +6,7 @@
 
 class AItemBase;
 class APawn;
+class UTexture2D;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FInventoryChangedDelegate);
 
@@ -99,6 +100,14 @@ public:
 	/** Returns the slot label shown by the inventory widget */
 	UFUNCTION(BlueprintPure, Category="Inventory")
 	FText GetSlotText(int32 SlotIndex) const;
+
+	/** Returns the item's own label in a slot, such as its name and ammo count. Empty for an empty slot */
+	UFUNCTION(BlueprintPure, Category="Inventory")
+	FText GetSlotItemLabel(int32 SlotIndex) const;
+
+	/** Returns the picture of the item in a slot, or null */
+	UFUNCTION(BlueprintPure, Category="Inventory")
+	UTexture2D* GetSlotIcon(int32 SlotIndex) const;
 
 	/** Returns true if the slot is the selected one */
 	UFUNCTION(BlueprintPure, Category="Inventory")

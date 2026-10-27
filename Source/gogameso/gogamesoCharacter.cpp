@@ -532,6 +532,16 @@ FText AgogamesoCharacter::GetInventorySlotText(int32 SlotIndex) const
 	return Inventory->GetSlotText(SlotIndex);
 }
 
+FText AgogamesoCharacter::GetInventorySlotItemLabel(int32 SlotIndex) const
+{
+	return Inventory->GetSlotItemLabel(SlotIndex);
+}
+
+UTexture2D* AgogamesoCharacter::GetInventorySlotIcon(int32 SlotIndex) const
+{
+	return Inventory->GetSlotIcon(SlotIndex);
+}
+
 bool AgogamesoCharacter::IsInventorySlotSelected(int32 SlotIndex) const
 {
 	return Inventory->IsSlotSelected(SlotIndex);

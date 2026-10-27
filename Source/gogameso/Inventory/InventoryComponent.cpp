@@ -252,6 +252,18 @@ FText UInventoryComponent::GetSlotText(int32 SlotIndex) const
 	return FText::Format(Format, FText::AsNumber(SlotIndex + 1), ItemName);
 }
 
+FText UInventoryComponent::GetSlotItemLabel(int32 SlotIndex) const
+{
+	const AItemBase* Item = GetSlotItem(SlotIndex);
+	return Item ? Item->GetSlotLabel() : FText::GetEmpty();
+}
+
+UTexture2D* UInventoryComponent::GetSlotIcon(int32 SlotIndex) const
+{
+	const AItemBase* Item = GetSlotItem(SlotIndex);
+	return Item ? Item->GetIcon() : nullptr;
+}
+
 bool UInventoryComponent::IsSlotSelected(int32 SlotIndex) const
 {
 	return Slots.IsValidIndex(SlotIndex) && SlotIndex == SelectedSlotIndex;

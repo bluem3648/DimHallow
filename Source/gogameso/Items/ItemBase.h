@@ -7,6 +7,7 @@
 
 class APawn;
 class UStaticMeshComponent;
+class UTexture2D;
 
 /**
  *  An item that lies in the world and can be carried in a player's inventory.
@@ -34,6 +35,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	FText DisplayName;
 
+	/** Picture of the item shown in the inventory slot */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	TObjectPtr<UTexture2D> Icon;
+
 	/** Offset from the holder's camera while carried. Lights and muzzles on the item point along its forward axis */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	FTransform HeldOffset = FTransform(FVector(30.0f, 17.5f, -5.0f));
@@ -59,6 +64,9 @@ public:
 
 	/** Returns the label shown in the inventory slot, such as the name and ammo count */
 	virtual FText GetSlotLabel() const;
+
+	/** Returns the picture shown in the inventory slot, or null */
+	UTexture2D* GetIcon() const { return Icon; }
 
 	/** Returns the floor mesh */
 	const UStaticMeshComponent* GetItemMesh() const { return ItemMesh; }
