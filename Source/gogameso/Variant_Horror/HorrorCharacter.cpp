@@ -10,6 +10,7 @@
 #include "Monster/FootstepNoiseComponent.h"
 #include "Monster/HealthComponent.h"
 #include "Variant_Horror/HitEffectComponent.h"
+#include "Voice/VoiceChatComponent.h"
 
 AHorrorCharacter::AHorrorCharacter()
 {
@@ -17,6 +18,9 @@ AHorrorCharacter::AHorrorCharacter()
 
 	// let monsters hear us run
 	FootstepNoise = CreateDefaultSubobject<UFootstepNoiseComponent>(TEXT("FootstepNoise"));
+
+	// let nearby players and monsters hear us talk
+	VoiceChat = CreateDefaultSubobject<UVoiceChatComponent>(TEXT("VoiceChat"));
 
 	// create the health component
 	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));

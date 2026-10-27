@@ -92,6 +92,12 @@
 ### 무전기·음성 채팅
 
 - 말하는 동안 일정 간격으로 서버에서 `ReportSound(말하는 캐릭터 위치, 반경, 캐릭터)`를 호출하면 소리 괴물이 인식합니다. 블루프린트에서도 호출할 수 있습니다.
+- 근접 음성채팅은 `AHorrorCharacter`의 `UVoiceChatComponent`(`Source/gogameso/Voice/`)가 처리합니다. 엔진 VoIP(Steam OSS)를 쓰며, 기본은 상시 마이크입니다(`DefaultGame.ini`의 `bRequiresPushToTalk=false`).
+  - 다른 플레이어의 목소리는 그 캐릭터 위치에서 3D로 재생되고 `VoiceRadius`(기본 15m)에서 들리지 않게 됩니다. `VoiceAttenuation` 에셋을 지정하면 반경 대신 그 감쇠를 씁니다.
+  - 말하는 동안 서버가 `NoiseInterval`(기본 0.5초)마다 `NoiseRadius`(기본 15m)로 `ReportSound`를 호출합니다. 죽은 캐릭터는 보고하지 않습니다.
+  - `IsTalking()`과 `OnTalkingChanged`는 모든 머신에서 쓸 수 있습니다(말하는 중 아이콘 등).
+  - 무전기는 `GetTalker()`로 받은 `UVOIPTalker`의 `Settings`(위치·감쇠·이펙트 체인)를 바꾸는 방식으로 붙입니다. 엔진은 바뀐 설정을 **다음에 말을 시작할 때** 적용합니다.
+  - 음성은 한 프로세스 PIE에서는 확인하기 어렵습니다. 서로 다른 PC·Steam 계정으로 테스트합니다.
 
 ### 그 밖의 기믹 (발전기, 문, 함정 등)
 

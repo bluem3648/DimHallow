@@ -10,6 +10,7 @@ class UFootstepNoiseComponent;
 class UHealthComponent;
 class UHitEffectComponent;
 class UInputAction;
+class UVoiceChatComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FUpdateSprintMeterDelegate, float, Percentage);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSprintStateChangedDelegate, bool, bSprinting);
@@ -26,6 +27,10 @@ class GOGAMESO_API AHorrorCharacter : public AgogamesoCharacter
 	/** Lets monsters hear the player running */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UFootstepNoiseComponent* FootstepNoise;
+
+	/** Plays the player's voice to nearby players and lets monsters hear it */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UVoiceChatComponent* VoiceChat;
 
 	/** Player health */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))

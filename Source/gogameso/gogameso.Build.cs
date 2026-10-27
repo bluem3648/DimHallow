@@ -41,7 +41,8 @@ public class gogameso : ModuleRules
 			"gogameso/Variant_Shooter",
 			"gogameso/Variant_Shooter/AI",
 			"gogameso/Variant_Shooter/UI",
-			"gogameso/Variant_Shooter/Weapons"
+			"gogameso/Variant_Shooter/Weapons",
+			"gogameso/Voice"
 		});
 
 		// Uncomment if you are using Slate UI
