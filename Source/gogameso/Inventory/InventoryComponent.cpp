@@ -1,5 +1,5 @@
 #include "Inventory/InventoryComponent.h"
-#include "Interaction/InteractionTestActor.h"
+#include "Items/ItemBase.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -22,10 +22,11 @@ void UInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	// 인벤토리와 선택 슬롯은 소유자에게만, 장착 외형은 모든 관련 클라이언트에게 전달합니다.
+	// 인벤토리·선택 슬롯·예비탄은 소유자에게만, 장착 아이템은 모든 관련 클라이언트에게 전달합니다.
 	DOREPLIFETIME_CONDITION(UInventoryComponent, Slots, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UInventoryComponent, SelectedSlotIndex, COND_OwnerOnly);
-	DOREPLIFETIME(UInventoryComponent, EquippedItemClass);
+	DOREPLIFETIME_CONDITION(UInventoryComponent, ReserveShells, COND_OwnerOnly);
+	DOREPLIFETIME(UInventoryComponent, EquippedItem);
 }
 
 void UInventoryComponent::InitializeComponent()
@@ -49,27 +50,41 @@ bool UInventoryComponent::CanOwnerUseInventory() const
 	return PC && PC->GetPawn() == Pawn && !PC->IsLookInputIgnored() && !Pawn->IsActorBeingDestroyed();
 }
 
-int32 UInventoryComponent::TryAddItem(TSubclassOf<AInteractionTestActor> ItemClass)
+int32 UInventoryComponent::TryAddItem(AItemBase* Item)
 {
-	if (!GetOwner()->HasAuthority() || bLocked || !ItemClass) return INDEX_NONE;
+	APawn* Pawn = GetOwnerPawn();
+	if (!GetOwner()->HasAuthority() || bLocked || !Pawn || !IsValid(Item) || Item->GetHolder()) return INDEX_NONE;
 
 	// 빈 슬롯은 클라이언트의 주장이 아닌 서버 데이터로 검사합니다.
-	const int32 EmptySlot = Slots.IndexOfByPredicate([](const TSubclassOf<AInteractionTestActor>& Slot) { return !Slot; });
+	const int32 EmptySlot = Slots.IndexOfByPredicate([](const TObjectPtr<AItemBase>& Slot) { return !Slot; });
 	if (EmptySlot == INDEX_NONE)
 	{
 		UE_LOG(Loggogameso, Warning, TEXT("[Interaction][Server] Rejected: inventory full"));
 		return INDEX_NONE;
 	}
 
-	Slots[EmptySlot] = ItemClass;
+	// 월드 액터를 제거하지 않고 숨겨서 보관합니다. 탄약 같은 아이템 상태가 그대로 유지됩니다.
+	Slots[EmptySlot] = Item;
+	Item->OnPickedUp(Pawn);
 	CommitSlotsChange();
 	return EmptySlot;
 }
 
-void UInventoryComponent::RemoveItemAt(int32 SlotIndex)
+int32 UInventoryComponent::TakeReserveShells(int32 Count)
 {
-	if (!GetOwner()->HasAuthority() || !Slots.IsValidIndex(SlotIndex)) return;
-	Slots[SlotIndex] = nullptr;
+	if (!GetOwner()->HasAuthority() || Count <= 0) return 0;
+
+	const int32 Taken = FMath::Min(Count, ReserveShells);
+	ReserveShells -= Taken;
+	CommitSlotsChange();
+	return Taken;
+}
+
+void UInventoryComponent::AddReserveShells(int32 Count)
+{
+	if (!GetOwner()->HasAuthority() || Count <= 0) return;
+
+	ReserveShells += Count;
 	CommitSlotsChange();
 }
 
@@ -90,11 +105,9 @@ void UInventoryComponent::ServerSelectSlot_Implementation(int32 SlotIndex)
 		return;
 	}
 	SelectedSlotIndex = SlotIndex;
-	UpdateEquipment();
-	OnInventoryChanged.Broadcast();
-	GetOwner()->ForceNetUpdate();
+	CommitSlotsChange();
 	UE_LOG(Loggogameso, Log, TEXT("[Equipment][Server] %s slot: %d / item: %s"),
-		*GetNameSafe(GetOwner()), SlotIndex + 1, *GetNameSafe(EquippedItemClass.Get()));
+		*GetNameSafe(GetOwner()), SlotIndex + 1, *GetNameSafe(EquippedItem.Get()));
 }
 
 void UInventoryComponent::RequestDropSelected()
@@ -115,22 +128,23 @@ bool UInventoryComponent::TryDropSlot(int32 SlotIndex, bool bAllowStacking)
 {
 	APawn* Pawn = GetOwnerPawn();
 	if (!Pawn || !Pawn->HasAuthority() || !Slots.IsValidIndex(SlotIndex) || !Slots[SlotIndex]) return false;
-	const TSubclassOf<AInteractionTestActor> ItemClass = Slots[SlotIndex];
-	const UStaticMeshComponent* ItemMesh = ItemClass->GetDefaultObject<AInteractionTestActor>()->GetItemMesh();
+	AItemBase* Item = Slots[SlotIndex];
+	const UStaticMeshComponent* ItemMesh = Item->GetItemMesh();
 	if (!ItemMesh || !ItemMesh->GetStaticMesh()) return false;
 
 	// 현재 아이템은 물리 시뮬레이션이 없으므로 캐릭터 바로 아래 바닥에 내려놓습니다.
-	// 클래스 기본 메시 크기로 검사하여 바닥이나 벽에 파묻히는 위치는 거부합니다.
+	// 메시 크기로 검사하여 바닥이나 벽에 파묻히는 위치는 거부합니다.
 	const FVector ItemScale = ItemMesh->GetRelativeScale3D();
-	const FBoxSphereBounds Bounds = ItemMesh->CalcBounds(FTransform(FQuat::Identity, FVector::ZeroVector, ItemScale));
+	const FBoxSphereBounds Bounds = ItemMesh->GetStaticMesh()->GetBounds().TransformBy(FTransform(FQuat::Identity, FVector::ZeroVector, ItemScale));
 	const FVector Extent = Bounds.BoxExtent.ComponentMax(FVector(1.0f));
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(DropItem), false, Pawn);
+	Params.AddIgnoredActor(Item);
 	// 카메라나 바라보는 방향 대신 캡슐 중심의 X/Y를 사용합니다. 자신은 검사에서 제외합니다.
 	const FVector ProbeStart(Pawn->GetActorLocation().X, Pawn->GetActorLocation().Y, Pawn->GetPawnViewLocation().Z);
 	UWorld* World = GetWorld();
 	FHitResult FloorHit;
 	if (!World->LineTraceSingleByChannel(FloorHit, ProbeStart, ProbeStart - FVector(0, 0, DropFloorSearchDistance), ECC_Visibility, Params) ||
-		FloorHit.ImpactNormal.Z < 0.9f || (!bAllowStacking && Cast<AInteractionTestActor>(FloorHit.GetActor())))
+		FloorHit.ImpactNormal.Z < 0.9f || (!bAllowStacking && Cast<AItemBase>(FloorHit.GetActor())))
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Drop rejected: no suitable floor"));
 		return false;
@@ -139,7 +153,7 @@ bool UInventoryComponent::TryDropSlot(int32 SlotIndex, bool bAllowStacking)
 	const FVector Center = FloorHit.ImpactPoint + FVector(0, 0, Extent.Z + 3.0f);
 	const FCollisionShape Shape = FCollisionShape::MakeBox(Extent);
 	FHitResult PathHit;
-	// 경로 검사로 벽 너머에 생성되는 것을 막고, 최종 부피 검사로 겹침을 막습니다.
+	// 경로 검사로 벽 너머에 놓이는 것을 막고, 최종 부피 검사로 겹침을 막습니다.
 	if (World->SweepSingleByChannel(PathHit, ProbeStart, Center, FQuat::Identity, ECC_Visibility, Shape, Params) ||
 		World->OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Visibility, Shape, Params))
 	{
@@ -147,18 +161,12 @@ bool UInventoryComponent::TryDropSlot(int32 SlotIndex, bool bAllowStacking)
 		return false;
 	}
 
-	// 검사한 메시 중심을 실제 액터 원점으로 환산합니다. 생성 실패 시 슬롯은 유지합니다.
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AInteractionTestActor* DroppedItem = World->SpawnActor<AInteractionTestActor>(
-		ItemClass, Center - Bounds.Origin, FRotator::ZeroRotator, SpawnParams);
-	if (!IsValid(DroppedItem) || DroppedItem->IsActorBeingDestroyed()) return false;
-
-	// 생성이 성공한 후에만 소유권을 비웁니다. 연속 G 입력은 빈 슬롯 검사에서 무시됩니다.
+	// 검사한 메시 중심을 액터 원점으로 환산해 그 자리에 다시 보이게 합니다.
 	Slots[SlotIndex] = nullptr;
+	Item->OnDropped(Center - Bounds.Origin);
 	CommitSlotsChange();
 	UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s dropped slot: %d / actor: %s"),
-		*Pawn->GetName(), SlotIndex + 1, *DroppedItem->GetName());
+		*Pawn->GetName(), SlotIndex + 1, *Item->GetName());
 	return true;
 }
 
@@ -168,7 +176,7 @@ bool UInventoryComponent::DropAllItems()
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
 	{
 		// 선택 여부와 무관하게 모든 슬롯을 처리합니다. 성공한 슬롯은 이미 비어 있으므로
-		// 중복 호출/재시도에도 다시 생성되지 않습니다. 이탈 시에는 발밑 아이템 위에 쌓을 수 있습니다.
+		// 중복 호출/재시도에도 다시 놓이지 않습니다. 이탈 시에는 발밑 아이템 위에 쌓을 수 있습니다.
 		if (Slots[Index] && !TryDropSlot(Index, true)) bFinished = false;
 	}
 	if (bFinished)
@@ -179,10 +187,15 @@ bool UInventoryComponent::DropAllItems()
 void UInventoryComponent::UpdateEquipment()
 {
 	if (!GetOwner()->HasAuthority()) return;
-	// 클라이언트가 보내는 아이템 종류를 받지 않고 서버 인벤토리에서 직접 결정합니다.
-	EquippedItemClass = Slots.IsValidIndex(SelectedSlotIndex) ? Slots[SelectedSlotIndex] : nullptr;
+	// 클라이언트가 보내는 아이템을 받지 않고 서버 인벤토리에서 직접 결정합니다.
+	AItemBase* NewEquipped = Slots.IsValidIndex(SelectedSlotIndex) ? Slots[SelectedSlotIndex].Get() : nullptr;
+	if (NewEquipped == EquippedItem) return;
+
+	if (EquippedItem && EquippedItem->GetHolder() == GetOwner()) EquippedItem->SetEquipped(false);
+	EquippedItem = NewEquipped;
+	if (EquippedItem) EquippedItem->SetEquipped(true);
 	// 서버에는 복제 수신 알림이 없으므로 방장 화면을 직접 갱신합니다.
-	OnRep_EquippedItemClass();
+	OnRep_EquippedItem();
 }
 
 void UInventoryComponent::CommitSlotsChange()
@@ -204,19 +217,19 @@ void UInventoryComponent::OnRep_Slots()
 	OnInventoryChanged.Broadcast();
 }
 
-void UInventoryComponent::OnRep_EquippedItemClass()
+void UInventoryComponent::OnRep_EquippedItem()
 {
 	UE_LOG(Loggogameso, Log, TEXT("[Equipment] %s applied: %s"),
-		*GetNameSafe(GetOwner()), *GetNameSafe(EquippedItemClass.Get()));
+		*GetNameSafe(GetOwner()), *GetNameSafe(EquippedItem.Get()));
 	OnInventoryChanged.Broadcast();
 }
 
 FText UInventoryComponent::GetSlotText(int32 SlotIndex) const
 {
 	if (!Slots.IsValidIndex(SlotIndex)) return FText::GetEmpty();
-	// 테스트 아이템용 문구입니다. 아이템 종류 확장 시 정의 데이터의 이름으로 교체합니다.
+	// 아이템 이름과 상태(탄약, 켜짐 등)는 각 아이템이 정합니다.
 	const FText ItemName = Slots[SlotIndex] != nullptr
-		? NSLOCTEXT("Inventory", "TestItem", "테스트 아이템")
+		? Slots[SlotIndex]->GetSlotLabel()
 		: NSLOCTEXT("Inventory", "EmptySlot", "비어 있음");
 	const FText Format = IsSlotSelected(SlotIndex)
 		? NSLOCTEXT("Inventory", "SelectedSlotLabel", "[선택] {0} : {1}")
@@ -229,7 +242,7 @@ bool UInventoryComponent::IsSlotSelected(int32 SlotIndex) const
 	return Slots.IsValidIndex(SlotIndex) && SlotIndex == SelectedSlotIndex;
 }
 
-TSubclassOf<AInteractionTestActor> UInventoryComponent::GetSlotItem(int32 SlotIndex) const
+AItemBase* UInventoryComponent::GetSlotItem(int32 SlotIndex) const
 {
-	return Slots.IsValidIndex(SlotIndex) ? Slots[SlotIndex] : nullptr;
+	return Slots.IsValidIndex(SlotIndex) ? Slots[SlotIndex].Get() : nullptr;
 }

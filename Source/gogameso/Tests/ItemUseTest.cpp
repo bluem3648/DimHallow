@@ -1,0 +1,92 @@
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "gogamesoCharacter.h"
+#include "Inventory/InventoryComponent.h"
+#include "Items/FlashlightItem.h"
+#include "Items/ShotgunItem.h"
+#include "Items/MusicBoxItem.h"
+#include "Monster/SoundSourceComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FItemUseTest, "gogameso.Inventory.ItemUse",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FItemUseTest::RunTest(const FString& Parameters)
+{
+	// 서버 쪽 사용 판정과 아이템 상태 변화를 검사합니다. 실제 입력·복제는 PIE에서 확인합니다.
+	UClass* CharacterClass = LoadClass<AgogamesoCharacter>(nullptr, TEXT("/Game/FirstPerson/Blueprints/BP_FirstPersonCharacter.BP_FirstPersonCharacter_C"));
+	if (!TestNotNull(TEXT("Character class"), CharacterClass)) return false;
+	const UWorld::InitializationValues Init = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
+		.RequiresHitProxies(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AgogamesoCharacter* Character = World->SpawnActor<AgogamesoCharacter>(CharacterClass, FVector(0, 0, 100), FRotator::ZeroRotator, Spawn);
+	APlayerController* PC = World->SpawnActor<APlayerController>();
+	PC->Possess(Character);
+	UInventoryComponent* Inventory = Character->Inventory;
+
+	// 샷건: 장전탄을 쓰고, 예비탄(플레이어 소지)에서 재장전합니다.
+	AShotgunItem* Shotgun = World->SpawnActor<AShotgunItem>(FVector(0, 500, 0), FRotator::ZeroRotator, Spawn);
+	TestEqual(TEXT("Shotgun goes to slot 1"), Inventory->TryAddItem(Shotgun), 0);
+	TestTrue(TEXT("Selected slot item is equipped"), Shotgun->IsEquipped() && Inventory->GetEquippedItem() == Shotgun);
+	TestEqual(TEXT("Player starts with spare shells"), Inventory->GetReserveShells(), 10);
+	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();
+	TestEqual(TEXT("Firing uses a loaded shell"), Shotgun->GetLoadedShells(), 1);
+	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();
+	TestEqual(TEXT("Fire interval blocks an instant second shot"), Shotgun->GetLoadedShells(), 1);
+	static_cast<AItemBase*>(Shotgun)->ServerReload_Implementation();
+	TestEqual(TEXT("Reload fills the gun"), Shotgun->GetLoadedShells(), 2);
+	TestEqual(TEXT("Reload takes from spare shells"), Inventory->GetReserveShells(), 9);
+	PC->SetIgnoreLookInput(true);
+	Shotgun->LastFireTime = -1000.0;
+	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();
+	TestEqual(TEXT("Menu blocks firing"), Shotgun->GetLoadedShells(), 2);
+	PC->ResetIgnoreLookInput();
+
+	// 손전등: 다른 슬롯에 넣어 두면 꺼진 것처럼 보이고, 장착하거나 바닥에 두면 켜진 상태가 유지됩니다.
+	AFlashlightItem* Flashlight = World->SpawnActor<AFlashlightItem>(FVector(0, 700, 0), FRotator::ZeroRotator, Spawn);
+	USpotLightComponent* Beam = Flashlight->FindComponentByClass<USpotLightComponent>();
+	TestEqual(TEXT("Flashlight goes to slot 2"), Inventory->TryAddItem(Flashlight), 1);
+	TestFalse(TEXT("Unselected item is not equipped"), Flashlight->IsEquipped());
+	static_cast<AItemBase*>(Flashlight)->ServerStartUse_Implementation();
+	TestFalse(TEXT("Stowed item cannot be used"), Flashlight->IsOn());
+	Inventory->ServerSelectSlot_Implementation(1);
+	TestTrue(TEXT("Switching slots swaps equipment"), Flashlight->IsEquipped() && !Shotgun->IsEquipped());
+	static_cast<AItemBase*>(Flashlight)->ServerStartUse_Implementation();
+	TestTrue(TEXT("Click turns the flashlight on"), Flashlight->IsOn() && Beam->IsVisible());
+	Inventory->ServerSelectSlot_Implementation(0);
+	TestTrue(TEXT("Stowed flashlight goes dark but stays switched on"), Flashlight->IsOn() && !Beam->IsVisible());
+	Flashlight->OnDropped(FVector(0, 700, 0));
+	TestTrue(TEXT("Dropped flashlight keeps shining"), Beam->IsVisible() && !Flashlight->GetHolder());
+
+	// 오르골: 누르는 동안 재생하고, 손에서 내려가면 멈춥니다.
+	Inventory->Slots[1] = nullptr;
+	AMusicBoxItem* MusicBox = World->SpawnActor<AMusicBoxItem>(FVector(0, 900, 0), FRotator::ZeroRotator, Spawn);
+	USoundSourceComponent* Sound = MusicBox->FindComponentByClass<USoundSourceComponent>();
+	TestEqual(TEXT("Music box goes to slot 2"), Inventory->TryAddItem(MusicBox), 1);
+	Inventory->ServerSelectSlot_Implementation(1);
+	static_cast<AItemBase*>(MusicBox)->ServerStartUse_Implementation();
+	TestTrue(TEXT("Holding plays the music box"), Sound->IsPlaying());
+	static_cast<AItemBase*>(MusicBox)->ServerStopUse_Implementation();
+	TestFalse(TEXT("Releasing stops it"), Sound->IsPlaying());
+	static_cast<AItemBase*>(MusicBox)->ServerStartUse_Implementation();
+	Inventory->ServerSelectSlot_Implementation(0);
+	TestFalse(TEXT("Switching away stops it"), Sound->IsPlaying());
+
+	// 탈출·이탈로 잠긴 인벤토리는 사용을 막습니다.
+	Inventory->SetLocked(true);
+	static_cast<AItemBase*>(Shotgun)->ServerReload_Implementation();
+	Shotgun->LastFireTime = -1000.0;
+	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();
+	TestEqual(TEXT("Locked inventory blocks use"), Shotgun->GetLoadedShells(), 2);
+
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+#endif

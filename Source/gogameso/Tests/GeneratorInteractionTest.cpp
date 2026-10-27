@@ -32,8 +32,10 @@ bool FGeneratorInteractionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Nearby generator accepted"), Character->ProcessInteractionRequest(Generator));
 	TestTrue(TEXT("Generator remains in world"), IsValid(Generator) && !Generator->IsActorBeingDestroyed());
 	TestTrue(TEXT("Generator does not occupy inventory"), !Character->Inventory->Slots[0] && !Character->Inventory->Slots[1]);
-	Character->Inventory->Slots[0] = ItemClass;
-	Character->Inventory->Slots[1] = ItemClass;
+	AInteractionTestActor* FillerA = World->SpawnActor<AInteractionTestActor>(ItemClass, FVector(0, 3000, 0), FRotator::ZeroRotator, Spawn);
+	AInteractionTestActor* FillerB = World->SpawnActor<AInteractionTestActor>(ItemClass, FVector(0, 3200, 0), FRotator::ZeroRotator, Spawn);
+	Character->Inventory->Slots[0] = FillerA;
+	Character->Inventory->Slots[1] = FillerB;
 	TestTrue(TEXT("Full inventory still permits generator"), Character->ProcessInteractionRequest(Generator));
 	Character->Inventory->Slots[0] = nullptr;
 	Character->Inventory->Slots[1] = nullptr;
@@ -66,8 +68,8 @@ bool FGeneratorInteractionTest::RunTest(const FString& Parameters)
 	PickupQuery->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	PickupQuery->RegisterComponent();
 	TestTrue(TEXT("Existing pickup still succeeds"), Character->ProcessInteractionRequest(Item));
-	TestTrue(TEXT("Pickup stores class"), Character->Inventory->Slots[0] == ItemClass);
-	TestTrue(TEXT("Pickup removes world actor"), Item->IsActorBeingDestroyed());
+	TestTrue(TEXT("Pickup stores the actor"), Character->Inventory->Slots[0] == Item);
+	TestTrue(TEXT("Picked up actor is kept and held"), IsValid(Item) && Item->GetHolder() == Character);
 	TestFalse(TEXT("Duplicate pickup rejected"), Character->ProcessInteractionRequest(Item));
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

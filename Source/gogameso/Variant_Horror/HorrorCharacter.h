@@ -6,8 +6,6 @@
 #include "gogamesoCharacter.h"
 #include "HorrorCharacter.generated.h"
 
-class USpotLightComponent;
-class ULightSourceComponent;
 class UFootstepNoiseComponent;
 class UHealthComponent;
 class UHitEffectComponent;
@@ -24,14 +22,6 @@ UCLASS(abstract)
 class GOGAMESO_API AHorrorCharacter : public AgogamesoCharacter
 {
 	GENERATED_BODY()
-
-	/** Player light source */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
-	USpotLightComponent* SpotLight;
-
-	/** Lets monsters perceive the player light source */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
-	ULightSourceComponent* LightSource;
 
 	/** Lets monsters hear the player running */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -50,14 +40,6 @@ protected:
 	/** Fire weapon input action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* SprintAction;
-
-	/** Flashlight toggle input action */
-	UPROPERTY(EditAnywhere, Category ="Input")
-	UInputAction* FlashlightAction;
-
-	/** If true, the flashlight is on. Synced to all players */
-	UPROPERTY(ReplicatedUsing="OnRep_FlashlightOn", BlueprintReadOnly, Category="Flashlight")
-	bool bFlashlightOn = true;
 
 	/** If true, we're sprinting */
 	bool bSprinting = false;
@@ -114,16 +96,8 @@ protected:
 	/** Gameplay cleanup */
 	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 
-	/** Keeps the flashlight aimed on machines that don't own this character */
-	virtual void Tick(float DeltaTime) override;
-
 	/** Set up input action bindings */
 	virtual void SetupPlayerInputComponent(UInputComponent* InputComponent) override;
-
-public:
-
-	/** Replicated properties */
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
 
@@ -137,39 +111,4 @@ protected:
 
 	/** Called while sprinting at a fixed time interval */
 	void SprintFixedTick();
-
-	/** Turns the flashlight on or off */
-	UFUNCTION(BlueprintCallable, Category = "Input")
-	void DoToggleFlashlight();
-
-	/** Asks the server to turn the flashlight on or off */
-	UFUNCTION(Server, Reliable)
-	void ServerSetFlashlightOn(bool bOn);
-
-	/** Test only: turns every calming sound source on or off with the G key, standing in for the music box item until it exists */
-	void DoToggleCalmingSounds();
-
-	/** Asks the server to turn every calming sound source on or off */
-	UFUNCTION(Server, Reliable)
-	void ServerToggleCalmingSounds();
-
-	/** Test only: fires a single hitscan shot where we're looking with the T key, standing in for the shotgun until it exists */
-	void DoTestShoot();
-
-	/** Asks the server to fire the test shot */
-	UFUNCTION(Server, Reliable)
-	void ServerTestShoot();
-
-	/** Called on clients when the flashlight state is replicated */
-	UFUNCTION()
-	void OnRep_FlashlightOn();
-
-	/** Shows or hides the spotlight to match the flashlight state */
-	void UpdateFlashlight();
-
-public:
-
-	/** Returns true if the flashlight is on */
-	UFUNCTION(BlueprintPure, Category="Flashlight")
-	bool IsFlashlightOn() const { return bFlashlightOn; }
 };

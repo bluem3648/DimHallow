@@ -17,7 +17,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
-#include "Interaction/InteractionTestActor.h"
+#include "Items/ItemBase.h"
 #include "Interaction/GeneratorActor.h"
 #include "Inventory/InventoryComponent.h"
 #include "GameFramework/GameStateBase.h"
@@ -104,6 +104,9 @@ void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		PlayerInputComponent->BindKey(EKeys::One, IE_Pressed, this, &AgogamesoCharacter::SelectFirstSlot);
 		PlayerInputComponent->BindKey(EKeys::Two, IE_Pressed, this, &AgogamesoCharacter::SelectSecondSlot);
 		PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &AgogamesoCharacter::DropItemInput);
+		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AgogamesoCharacter::UseItemPressed);
+		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AgogamesoCharacter::UseItemReleased);
+		PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, this, &AgogamesoCharacter::ReloadItemInput);
 	}
 	else
 	{
@@ -200,6 +203,10 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
     // 다른 플레이어의 캐릭터가 내 시선 탐지를 실행하면 안 됩니다.
     if (!IsLocallyControlled())
     {
+		// 카메라는 소유한 컴퓨터에서만 시선을 따라갑니다. 그 외에는 직접 맞춰야
+		// 카메라에 붙은 손전등·총구가 서버의 괴물 판정과 다른 플레이어 화면에서 올바른 방향을 향합니다.
+		const FRotator AimRotation = GetController() ? GetControlRotation() : GetBaseAimRotation();
+		FirstPersonCameraComponent->SetWorldRotation(AimRotation);
         return;
     }
 
@@ -376,7 +383,7 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	}
 
 	// 서버에서 지원하는 대상만 허용합니다. 안내 인터페이스만 구현한 액터는 실행하지 않습니다.
-	AInteractionTestActor* Item = Cast<AInteractionTestActor>(Target);
+	AItemBase* Item = Cast<AItemBase>(Target);
 
 	AGeneratorActor* Generator = Cast<AGeneratorActor>(Target);
 	AExitGateActor* Exit = Cast<AExitGateActor>(Target);
@@ -433,25 +440,44 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	if (Generator) return Generator->HandleInteractionRequest(this);
 	if (Exit) return Exit->TryEscape(this);
 
-	// 제거 전에 로그용 이름을 보관합니다. 제거 실패 시 슬롯을 되돌립니다.
-	const FString ItemName = Item->GetName();
-	const int32 Slot = Inventory->TryAddItem(Item->GetClass());
+	// 아이템 액터는 제거하지 않고 숨긴 채 인벤토리에 보관합니다.
+	const int32 Slot = Inventory->TryAddItem(Item);
 	if (Slot == INDEX_NONE) return false;
-	if (!Item->Destroy())
-	{
-		Inventory->RemoveItemAt(Slot);
-		UE_LOG(Loggogameso, Warning, TEXT("[Interaction][Server] Rejected: destroy failed"));
-		return false;
-	}
 
 	UE_LOG(Loggogameso, Log, TEXT("[Interaction][Server] Picked up: %s / Slot: %d"),
-		*ItemName, Slot + 1);
+		*Item->GetName(), Slot + 1);
 	return true;
 }
 
 void AgogamesoCharacter::DropItemInput()
 {
 	Inventory->RequestDropSelected();
+}
+
+bool AgogamesoCharacter::CanUseItemInput() const
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	return IsLocallyControlled() && PC && !PC->IsLookInputIgnored() && !bEscaped;
+}
+
+void AgogamesoCharacter::UseItemPressed()
+{
+	// 발전기 수리 중에는 손이 묶여 있으므로 아이템을 사용하지 않습니다.
+	AItemBase* Item = Inventory->GetEquippedItem();
+	if (Item && CanUseItemInput() && !RepairGenerator) Item->RequestStartUse();
+}
+
+void AgogamesoCharacter::UseItemReleased()
+{
+	// 메뉴가 열렸더라도 뗀 입력은 보내서 오르골 같은 유지형 사용이 계속되지 않게 합니다.
+	AItemBase* Item = Inventory->GetEquippedItem();
+	if (Item && IsLocallyControlled()) Item->RequestStopUse();
+}
+
+void AgogamesoCharacter::ReloadItemInput()
+{
+	AItemBase* Item = Inventory->GetEquippedItem();
+	if (Item && CanUseItemInput() && !RepairGenerator) Item->RequestReload();
 }
 
 bool AgogamesoCharacter::DropInventoryOnDisconnect()
@@ -523,7 +549,8 @@ void AgogamesoCharacter::RefreshLocalHeldItem()
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 	// 인벤토리 수신 순서와 무관하게 서버가 확정한 장착 종류만 사용합니다.
-	const TSubclassOf<AInteractionTestActor> EquippedItemClass = Inventory->GetEquippedItemClass();
+	const AItemBase* EquippedItem = Inventory->GetEquippedItem();
+	const TSubclassOf<AItemBase> EquippedItemClass = EquippedItem ? EquippedItem->GetClass() : nullptr;
 	RefreshHeldMesh(LocalHeldMesh, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
 		IsLocallyControlled() ? EquippedItemClass : nullptr, DisplayedItemClass, true);
 	// 소유자 화면에서는 OwnerNoSee로 숨기고 다른 플레이어에게는 3인칭 몸에 표시합니다.
@@ -627,8 +654,8 @@ void AgogamesoCharacter::EndPlay(const EEndPlayReason::Type Reason)
 }
 
 void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,
-	FName Socket, const FTransform& ItemOffset, TSubclassOf<AInteractionTestActor> ItemClass,
-	TSubclassOf<AInteractionTestActor>& CachedClass, bool bFirstPerson)
+	FName Socket, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass,
+	TSubclassOf<AItemBase>& CachedClass, bool bFirstPerson)
 {
 	if (CachedClass == ItemClass) return;
 	CachedClass = ItemClass;
@@ -637,7 +664,7 @@ void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent
 	HeldMeshComponent->EmptyOverrideMaterials();
 	if (!ItemClass) return;
 
-	const AInteractionTestActor* Defaults = ItemClass->GetDefaultObject<AInteractionTestActor>();
+	const AItemBase* Defaults = ItemClass->GetDefaultObject<AItemBase>();
 	const UStaticMeshComponent* SourceMesh = Defaults->GetItemMesh();
 	if (!SourceMesh || !SourceMesh->GetStaticMesh()) return;
 	HeldMeshComponent->SetStaticMesh(SourceMesh->GetStaticMesh());

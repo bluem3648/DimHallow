@@ -4,14 +4,16 @@
 #include "Components/ActorComponent.h"
 #include "InventoryComponent.generated.h"
 
-class AInteractionTestActor;
+class AItemBase;
 class APawn;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FInventoryChangedDelegate);
 
 /**
  *  Server-authoritative slot inventory for a player pawn.
- *  Slots are replicated to the owning client only, the equipped item class to everyone.
+ *  Slots hold the picked up item actors themselves, so each item keeps its own state.
+ *  Slots are replicated to the owning client only, the equipped item to everyone.
+ *  Also holds the player's spare shotgun shells
  */
 UCLASS(ClassGroup=(Inventory), meta=(BlueprintSpawnableComponent))
 class GOGAMESO_API UInventoryComponent : public UActorComponent
@@ -19,6 +21,7 @@ class GOGAMESO_API UInventoryComponent : public UActorComponent
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
 	friend class FGeneratorInteractionTest;
+	friend class FItemUseTest;
 
 public:
 
@@ -30,23 +33,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Drop", meta = (ClampMin = 0, Units = "cm"))
 	float DropFloorSearchDistance = 300.0f;
 
-	/** Called when the slots, the selected slot or the equipped item change */
+	/** Called when the slots, the selected slot, the equipped item or the spare shells change */
 	UPROPERTY(BlueprintAssignable, Category="Inventory")
 	FInventoryChangedDelegate OnInventoryChanged;
 
 protected:
 
-	/** Item class held in each slot. Empty slots are nullptr */
+	/** Item carried in each slot. Empty slots are null */
 	UPROPERTY(ReplicatedUsing = OnRep_Slots)
-	TArray<TSubclassOf<AInteractionTestActor>> Slots;
+	TArray<TObjectPtr<AItemBase>> Slots;
 
 	/** Index of the selected slot. Only the server changes it */
 	UPROPERTY(Replicated)
 	int32 SelectedSlotIndex = 0;
 
-	/** Item class shown in the owner's hands. Derived from the selected slot on the server */
-	UPROPERTY(ReplicatedUsing = OnRep_EquippedItemClass)
-	TSubclassOf<AInteractionTestActor> EquippedItemClass;
+	/** Item in the owner's hands. Derived from the selected slot on the server */
+	UPROPERTY(ReplicatedUsing = OnRep_EquippedItem)
+	TObjectPtr<AItemBase> EquippedItem;
+
+	/** Spare shotgun shells. The value set here is what the player starts with. Only the server changes it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, ReplicatedUsing = OnRep_Slots, Category="Inventory|Ammo", meta = (ClampMin = 0))
+	int32 ReserveShells = 10;
 
 	/** Server only. While locked, client requests are rejected (escaped or leaving the game) */
 	bool bLocked = false;
@@ -62,17 +69,23 @@ public:
 	/** Sizes the slot array from MaxSlots */
 	virtual void InitializeComponent() override;
 
-	/** Server: stores the item class in the first empty slot. Returns the slot index or INDEX_NONE */
-	int32 TryAddItem(TSubclassOf<AInteractionTestActor> ItemClass);
+	/** Server: puts the item in the first empty slot. Returns the slot index or INDEX_NONE */
+	int32 TryAddItem(AItemBase* Item);
 
-	/** Server: empties a slot that TryAddItem filled (used when removing the world actor fails) */
-	void RemoveItemAt(int32 SlotIndex);
-
-	/** Server: spawns every held item under the owner. Returns true when all slots are empty */
+	/** Server: places every held item under the owner. Returns true when all slots are empty */
 	bool DropAllItems();
 
 	/** Server: blocks or allows client requests */
 	void SetLocked(bool bInLocked) { bLocked = bInLocked; }
+
+	/** Returns true while client requests are blocked */
+	bool IsLocked() const { return bLocked; }
+
+	/** Server: removes up to Count spare shells and returns how many were taken */
+	int32 TakeReserveShells(int32 Count);
+
+	/** Server: adds spare shells, such as ones found in the field */
+	void AddReserveShells(int32 Count);
 
 	/** Local: asks the server to select a slot */
 	void RequestSelectSlot(int32 SlotIndex);
@@ -88,13 +101,17 @@ public:
 	UFUNCTION(BlueprintPure, Category="Inventory")
 	bool IsSlotSelected(int32 SlotIndex) const;
 
-	/** Returns the item class in a slot, or nullptr */
+	/** Returns the item in a slot, or null */
 	UFUNCTION(BlueprintPure, Category="Inventory")
-	TSubclassOf<AInteractionTestActor> GetSlotItem(int32 SlotIndex) const;
+	AItemBase* GetSlotItem(int32 SlotIndex) const;
 
-	/** Returns the equipped item class */
+	/** Returns the item in the owner's hands, or null */
 	UFUNCTION(BlueprintPure, Category="Inventory")
-	TSubclassOf<AInteractionTestActor> GetEquippedItemClass() const { return EquippedItemClass; }
+	AItemBase* GetEquippedItem() const { return EquippedItem; }
+
+	/** Returns the number of spare shotgun shells */
+	UFUNCTION(BlueprintPure, Category="Inventory")
+	int32 GetReserveShells() const { return ReserveShells; }
 
 protected:
 
@@ -106,13 +123,13 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void ServerDropSelected();
 
-	/** Called on the owning client when the slots are replicated */
+	/** Called on the owning client when the slots or spare shells are replicated */
 	UFUNCTION()
 	void OnRep_Slots();
 
 	/** Called on clients when the equipped item is replicated */
 	UFUNCTION()
-	void OnRep_EquippedItemClass();
+	void OnRep_EquippedItem();
 
 	/** Returns the owning pawn */
 	APawn* GetOwnerPawn() const;

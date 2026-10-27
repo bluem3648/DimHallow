@@ -12,7 +12,7 @@ class UInputComponent;
 class USkeletalMeshComponent;
 class UCameraComponent;
 class UInputAction;
-class AInteractionTestActor;
+class AItemBase;
 class UStaticMeshComponent;
 class AGeneratorActor;
 class UInventoryComponent;
@@ -29,6 +29,7 @@ class AgogamesoCharacter : public ACharacter
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
 	friend class FGeneratorInteractionTest;
+	friend class FItemUseTest;
 	friend class FGeneratorRepairTest;
 	friend class FEscapeTest;
 	friend class AExitGateActor;
@@ -141,18 +142,18 @@ protected:
 	FTransform HeldItemOffset = FTransform::Identity;
 
 	UPROPERTY(Transient)
-	TSubclassOf<AInteractionTestActor> DisplayedItemClass;
+	TSubclassOf<AItemBase> DisplayedItemClass;
 
 	UPROPERTY(Transient)
-	TSubclassOf<AInteractionTestActor> ThirdPersonDisplayedItemClass;
+	TSubclassOf<AItemBase> ThirdPersonDisplayedItemClass;
 
 	void SelectFirstSlot();
 	void SelectSecondSlot();
 	void SelectInventorySlot(int32 SlotIndex);
 	void RefreshLocalHeldItem();
 	void RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,
-		FName Socket, const FTransform& Offset, TSubclassOf<AInteractionTestActor> ItemClass,
-		TSubclassOf<AInteractionTestActor>& CachedClass, bool bFirstPerson);
+		FName Socket, const FTransform& Offset, TSubclassOf<AItemBase> ItemClass,
+		TSubclassOf<AItemBase>& CachedClass, bool bFirstPerson);
 
 	// 대상을 강제로 유지하지 않는 약한 참조입니다.
 	// 대상이 파괴되면 IsValid()로 확인할 수 있습니다.
@@ -175,6 +176,12 @@ protected:
 
 	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.
 	void DropItemInput();
+
+	// 좌클릭은 장착한 아이템 사용, R은 재장전입니다. 판정과 상태 변경은 아이템이 서버에서 처리합니다.
+	bool CanUseItemInput() const;
+	void UseItemPressed();
+	void UseItemReleased();
+	void ReloadItemInput();
 
 	bool bDisconnectDropPending = false;
 	float DisconnectDropRetrySeconds = 0.0f;
