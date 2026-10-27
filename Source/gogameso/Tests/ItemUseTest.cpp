@@ -5,6 +5,8 @@
 #include "Items/FlashlightItem.h"
 #include "Items/ShotgunItem.h"
 #include "Items/MusicBoxItem.h"
+#include "Items/FlareItem.h"
+#include "Components/PointLightComponent.h"
 #include "Monster/SoundSourceComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -104,6 +106,20 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	static_cast<AItemBase*>(MusicBox)->ServerStartUse_Implementation();
 	Inventory->ServerSelectSlot_Implementation(0);
 	TestFalse(TEXT("Switching away stops it"), Sound->IsPlaying());
+
+	// 조명탄: 클릭하면 불을 붙여 던지고, 슬롯에서 빠지며 줍기 대상에서도 빠집니다.
+	Inventory->Slots[1] = nullptr;
+	AFlareItem* Flare = World->SpawnActor<AFlareItem>(FVector(0, 1100, 0), FRotator::ZeroRotator, Spawn);
+	UPointLightComponent* Glow = Flare->FindComponentByClass<UPointLightComponent>();
+	TestEqual(TEXT("Flare goes to slot 2"), Inventory->TryAddItem(Flare), 1);
+	TestFalse(TEXT("Carried flare is dark"), Glow->IsVisible());
+	Inventory->ServerSelectSlot_Implementation(1);
+	static_cast<AItemBase*>(Flare)->ServerStartUse_Implementation();
+	TestTrue(TEXT("Click lights the flare"), Flare->IsLit() && Glow->IsVisible());
+	TestTrue(TEXT("Thrown flare leaves the inventory"), !Flare->GetHolder() && !Inventory->GetSlotItem(1) && !Inventory->GetEquippedItem());
+	TestEqual(TEXT("Thrown flare cannot be targeted for pickup"),
+		Flare->GetItemMesh()->GetCollisionResponseToChannel(ECC_Visibility), ECR_Ignore);
+	Inventory->ServerSelectSlot_Implementation(0);
 
 	// 탈출·이탈로 잠긴 인벤토리는 사용을 막습니다.
 	Inventory->SetLocked(true);

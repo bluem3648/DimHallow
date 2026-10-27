@@ -184,6 +184,21 @@ bool UInventoryComponent::DropAllItems()
 	return bFinished;
 }
 
+bool UInventoryComponent::RemoveItem(AItemBase* Item)
+{
+	if (!GetOwner()->HasAuthority() || !Item) return false;
+
+	const int32 SlotIndex = Slots.IndexOfByKey(Item);
+	if (SlotIndex == INDEX_NONE) return false;
+
+	// 아이템을 어디에 둘지는 호출한 쪽이 정합니다. 여기서는 슬롯만 비우고 장착을 해제합니다.
+	Slots[SlotIndex] = nullptr;
+	CommitSlotsChange();
+	UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s removed slot: %d / actor: %s"),
+		*GetNameSafe(GetOwner()), SlotIndex + 1, *Item->GetName());
+	return true;
+}
+
 void UInventoryComponent::UpdateEquipment()
 {
 	if (!GetOwner()->HasAuthority()) return;

@@ -75,6 +75,9 @@ public:
 	/** Server: places every held item under the owner. Returns true when all slots are empty */
 	bool DropAllItems();
 
+	/** Server: empties the slot holding the item without placing it anywhere, such as a thrown flare. Returns true if it was found */
+	bool RemoveItem(AItemBase* Item);
+
 	/** Server: blocks or allows client requests */
 	void SetLocked(bool bInLocked) { bLocked = bInLocked; }
 
