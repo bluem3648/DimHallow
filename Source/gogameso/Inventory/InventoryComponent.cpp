@@ -1,5 +1,7 @@
 #include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
+#include "Items/AmmoItem.h"
+#include "Items/ShotgunItem.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -55,6 +57,37 @@ int32 UInventoryComponent::TryAddItem(AItemBase* Item)
 	APawn* Pawn = GetOwnerPawn();
 	if (!GetOwner()->HasAuthority() || bLocked || !Pawn || !IsValid(Item) || Item->GetHolder()) return INDEX_NONE;
 
+	// 총이 있으면 총알은 칸을 차지하지 않고 바로 총의 예비탄이 됩니다.
+	if (AAmmoItem* Ammo = Cast<AAmmoItem>(Item))
+	{
+		const int32 ShotgunSlot = FindShotgunSlot();
+		if (ShotgunSlot != INDEX_NONE)
+		{
+			const int32 Count = Ammo->GetShellCount();
+			ReserveShells += Count;
+			Ammo->Destroy();
+			CommitSlotsChange();
+			UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s loaded %d shells into the shotgun / reserve: %d"),
+				*GetNameSafe(GetOwner()), Count, ReserveShells);
+			return ShotgunSlot;
+		}
+	}
+
+	// 총을 주우면 칸에 들고 있던 총알을 먼저 예비탄으로 옮깁니다. 비워진 칸에 총이 들어갈 수 있습니다.
+	TArray<AItemBase*> UsedAmmo;
+	if (Item->IsA<AShotgunItem>())
+	{
+		for (TObjectPtr<AItemBase>& Slot : Slots)
+		{
+			if (const AAmmoItem* SlotAmmo = Cast<AAmmoItem>(Slot))
+			{
+				ReserveShells += SlotAmmo->GetShellCount();
+				UsedAmmo.Add(Slot);
+				Slot = nullptr;
+			}
+		}
+	}
+
 	// 빈 슬롯은 클라이언트의 주장이 아닌 서버 데이터로 검사합니다.
 	const int32 EmptySlot = Slots.IndexOfByPredicate([](const TObjectPtr<AItemBase>& Slot) { return !Slot; });
 	if (EmptySlot == INDEX_NONE)
@@ -67,7 +100,23 @@ int32 UInventoryComponent::TryAddItem(AItemBase* Item)
 	Slots[EmptySlot] = Item;
 	Item->OnPickedUp(Pawn);
 	CommitSlotsChange();
+
+	// 옮긴 총알은 장착 해제가 끝난 뒤에 제거합니다.
+	for (AItemBase* Used : UsedAmmo)
+	{
+		Used->Destroy();
+	}
+	if (!UsedAmmo.IsEmpty())
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s moved %d ammo slots into the shotgun / reserve: %d"),
+			*GetNameSafe(GetOwner()), UsedAmmo.Num(), ReserveShells);
+	}
 	return EmptySlot;
+}
+
+int32 UInventoryComponent::FindShotgunSlot() const
+{
+	return Slots.IndexOfByPredicate([](const TObjectPtr<AItemBase>& Slot) { return Slot && Slot->IsA<AShotgunItem>(); });
 }
 
 int32 UInventoryComponent::TakeReserveShells(int32 Count)

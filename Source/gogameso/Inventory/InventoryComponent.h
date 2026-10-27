@@ -70,7 +70,11 @@ public:
 	/** Sizes the slot array from MaxSlots */
 	virtual void InitializeComponent() override;
 
-	/** Server: puts the item in the first empty slot. Returns the slot index or INDEX_NONE */
+	/**
+	 *  Server: puts the item in the first empty slot. Returns the slot index or INDEX_NONE.
+	 *  Shells picked up while carrying a shotgun go to the spare shells instead and return the shotgun's slot.
+	 *  Picking up a shotgun first moves the shells held in slots to the spare shells
+	 */
 	int32 TryAddItem(AItemBase* Item);
 
 	/** Server: places every held item under the owner. Returns true when all slots are empty */
@@ -158,6 +162,9 @@ protected:
 
 	/** Server: places the item in a slot on the floor below the owner and empties the slot */
 	bool TryDropSlot(int32 SlotIndex, bool bAllowStacking);
+
+	/** Returns the first slot holding a shotgun, or INDEX_NONE */
+	int32 FindShotgunSlot() const;
 
 	/** Server: recomputes the equipped item from the selected slot */
 	void UpdateEquipment();

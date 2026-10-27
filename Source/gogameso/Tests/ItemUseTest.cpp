@@ -7,6 +7,7 @@
 #include "Items/MusicBoxItem.h"
 #include "Items/FlareItem.h"
 #include "Items/ValuableItem.h"
+#include "Items/AmmoItem.h"
 #include "Components/PointLightComponent.h"
 #include "Monster/SoundSourceComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -150,6 +151,27 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	Shotgun->LastFireTime = -1000.0;
 	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();
 	TestEqual(TEXT("Locked inventory blocks use"), Shotgun->GetLoadedShells(), 2);
+	Inventory->SetLocked(false);
+
+	// 총알: 총이 있으면 칸을 쓰지 않고 예비탄이 되고, 없으면 칸에 들어갔다가 총을 주울 때 예비탄으로 옮겨집니다.
+	const int32 ReserveBefore = Inventory->GetReserveShells();
+	AAmmoItem* Ammo = World->SpawnActor<AAmmoItem>(FVector(0, 1500, 0), FRotator::ZeroRotator, Spawn);
+	TestEqual(TEXT("Shells go into the shotgun's slot"), Inventory->TryAddItem(Ammo), 0);
+	TestEqual(TEXT("Shells become spare shells"), Inventory->GetReserveShells(), ReserveBefore + 1);
+	TestTrue(TEXT("Shells take no slot"), !Inventory->GetSlotItem(1) && Ammo->IsActorBeingDestroyed());
+
+	Inventory->Slots[0] = nullptr;
+	Shotgun->OnDropped(FVector(0, 500, 0));
+	Inventory->CommitSlotsChange();
+	AAmmoItem* FirstAmmo = World->SpawnActor<AAmmoItem>(FVector(0, 1500, 0), FRotator::ZeroRotator, Spawn);
+	AAmmoItem* SecondAmmo = World->SpawnActor<AAmmoItem>(FVector(0, 1600, 0), FRotator::ZeroRotator, Spawn);
+	TestEqual(TEXT("Without a shotgun shells take slot 1"), Inventory->TryAddItem(FirstAmmo), 0);
+	TestEqual(TEXT("Without a shotgun shells take slot 2"), Inventory->TryAddItem(SecondAmmo), 1);
+	TestEqual(TEXT("Shells in slots are not spare shells"), Inventory->GetReserveShells(), ReserveBefore + 1);
+	TestEqual(TEXT("Shotgun fits even with every slot full of shells"), Inventory->TryAddItem(Shotgun), 0);
+	TestEqual(TEXT("Picking up a shotgun loads the carried shells"), Inventory->GetReserveShells(), ReserveBefore + 3);
+	TestTrue(TEXT("Loaded shells leave their slots"), !Inventory->GetSlotItem(1) && FirstAmmo->IsActorBeingDestroyed() && SecondAmmo->IsActorBeingDestroyed());
+	TestTrue(TEXT("Selected shotgun is equipped"), Inventory->GetEquippedItem() == Shotgun);
 
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
