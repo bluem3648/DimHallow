@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "gogamesoCharacter.h"
+#include "Inventory/InventoryComponent.h"
 #include "Interaction/InteractionTestActor.h"
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
@@ -37,11 +38,11 @@ bool FDisconnectInventoryTest::RunTest(const FString& Parameters)
 	AgogamesoCharacter* Character = World->SpawnActor<AgogamesoCharacter>(CharacterClass,
 		FVector(0, 0, 100), FRotator::ZeroRotator, SpawnParams);
 	if (!TestNotNull(TEXT("Character"), Character)) { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); return false; }
-	Character->InventorySlots[0] = ItemClass;
-	Character->InventorySlots[1] = ItemClass;
+	Character->Inventory->Slots[0] = ItemClass;
+	Character->Inventory->Slots[1] = ItemClass;
 	TestTrue(TEXT("Both slots dropped on disconnect"), Character->DropInventoryOnDisconnect());
-	TestTrue(TEXT("Both slots emptied"), !Character->InventorySlots[0] && !Character->InventorySlots[1]);
-	TestTrue(TEXT("Equipment cleared"), !Character->EquippedItemClass);
+	TestTrue(TEXT("Both slots emptied"), !Character->Inventory->Slots[0] && !Character->Inventory->Slots[1]);
+	TestTrue(TEXT("Equipment cleared"), !Character->Inventory->GetEquippedItemClass());
 	auto CountItems = [World]() { int32 Count = 0; for (TActorIterator<AInteractionTestActor> It(World); It; ++It) ++Count; return Count; };
 	TestEqual(TEXT("Exactly two world items"), CountItems(), 2);
 	TestTrue(TEXT("Repeated callback is safe"), Character->DropInventoryOnDisconnect());
@@ -50,16 +51,16 @@ bool FDisconnectInventoryTest::RunTest(const FString& Parameters)
 	// 바닥이 없으면 데이터를 유지하고, 바닥이 생긴 뒤 재시도할 때 한 번만 생성해야 합니다.
 	AgogamesoCharacter* Pending = World->SpawnActor<AgogamesoCharacter>(CharacterClass,
 		FVector(2000, 0, 100), FRotator::ZeroRotator, SpawnParams);
-	Pending->InventorySlots[0] = ItemClass;
+	Pending->Inventory->Slots[0] = ItemClass;
 	TestFalse(TEXT("No floor delays cleanup"), Pending->DropInventoryOnDisconnect());
-	TestTrue(TEXT("Failed drop retains inventory"), Pending->InventorySlots[0] == ItemClass);
+	TestTrue(TEXT("Failed drop retains inventory"), Pending->Inventory->Slots[0] == ItemClass);
 	TestTrue(TEXT("Waiting character is hidden"), Pending->IsHidden());
 	TestEqual(TEXT("Failure spawns nothing"), CountItems(), 2);
 	Floor->SetActorLocation(FVector(2000, 0, -10));
-	TestTrue(TEXT("Retry after floor appears succeeds"), Pending->TryDropRemainingInventory());
+	TestTrue(TEXT("Retry after floor appears succeeds"), Pending->Inventory->DropAllItems());
 	TestEqual(TEXT("Retry spawns one item"), CountItems(), 3);
 
-	Pending->InventorySlots[1] = ItemClass;
+	Pending->Inventory->Slots[1] = ItemClass;
 	World->bIsTearingDown = true;
 	TestTrue(TEXT("World teardown permits pawn destruction"), Pending->DropInventoryOnDisconnect());
 	TestEqual(TEXT("World teardown spawns nothing"), CountItems(), 3);

@@ -15,6 +15,7 @@ class UInputAction;
 class AInteractionTestActor;
 class UStaticMeshComponent;
 class AGeneratorActor;
+class UInventoryComponent;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -91,6 +92,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	bool IsInventorySlotSelected(int32 SlotIndex) const;
 
+	UInventoryComponent* GetInventory() const { return Inventory; }
+
+	virtual void PostInitializeComponents() override;
+
 protected:
 	UPROPERTY(ReplicatedUsing=OnRep_Escaped) bool bEscaped = false;
 	UFUNCTION() void OnRep_Escaped();
@@ -107,31 +112,14 @@ protected:
 		meta = (ClampMin = "0.0"))
 	float InteractionDistance = 250.0f;
 
-	// 빈 슬롯은 nullptr입니다. 제거될 월드 액터 대신 아이템 종류를 보관합니다.
-	// 현재 테스트 아이템용이며 내구도 등 인스턴스 상태는 이후 저장 구조를 확장합니다.
-	UPROPERTY(ReplicatedUsing = OnRep_InventorySlots)
-	TArray<TSubclassOf<AInteractionTestActor>> InventorySlots;
+	// 슬롯 데이터와 선택·버리기 요청은 인벤토리 컴포넌트가 서버 권한으로 처리합니다.
+	// 캐릭터는 입력 연결과 손에 든 아이템 외형만 담당합니다.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
+	TObjectPtr<UInventoryComponent> Inventory;
 
-	// 소유 클라이언트가 슬롯 변경을 수신하면 호출합니다. 지금은 로그로 확인합니다.
+	// 인벤토리가 바뀌면 손에 든 아이템 외형을 바로 맞춥니다.
 	UFUNCTION()
-	void OnRep_InventorySlots();
-
-	// 선택은 서버에서 확정하며 UI에 필요한 슬롯 번호는 소유자에게만 전달합니다.
-	UPROPERTY(Replicated)
-	int32 SelectedSlotIndex = 0;
-
-	// 외부 플레이어는 인벤토리 전체 대신 현재 장착한 종류만 받습니다.
-	UPROPERTY(ReplicatedUsing = OnRep_EquippedItemClass)
-	TSubclassOf<AInteractionTestActor> EquippedItemClass;
-
-	UFUNCTION()
-	void OnRep_EquippedItemClass();
-
-	UFUNCTION(Server, Reliable)
-	void ServerSelectSlot(int32 SlotIndex);
-
-	// 획득이나 슬롯 전환이 성공한 뒤 서버의 슬롯 데이터로 장착 상태를 계산합니다.
-	void UpdateEquipmentFromInventory();
+	void HandleInventoryChanged();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
 	TObjectPtr<UStaticMeshComponent> LocalHeldMesh;
@@ -188,11 +176,6 @@ protected:
 	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.
 	void DropItemInput();
 
-	UFUNCTION(Server, Reliable)
-	void ServerDropSelectedItem();
-
-	bool TryDropInventorySlot(int32 SlotIndex, bool bAllowStacking);
-	bool TryDropRemainingInventory();
 	bool bDisconnectDropPending = false;
 	float DisconnectDropRetrySeconds = 0.0f;
 
