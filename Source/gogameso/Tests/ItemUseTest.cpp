@@ -6,6 +6,7 @@
 #include "Items/ShotgunItem.h"
 #include "Items/MusicBoxItem.h"
 #include "Items/FlareItem.h"
+#include "Items/ValuableItem.h"
 #include "Components/PointLightComponent.h"
 #include "Monster/SoundSourceComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -120,6 +121,28 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Thrown flare cannot be targeted for pickup"),
 		Flare->GetItemMesh()->GetCollisionResponseToChannel(ECC_Visibility), ECR_Ignore);
 	Inventory->ServerSelectSlot_Implementation(0);
+
+	// 상품: 클릭해도 아무 일도 없고, 버리면 그대로 바닥에 놓입니다. 이름과 가격은 블루프린트마다 다릅니다.
+	UClass* TotemClass = LoadClass<AValuableItem>(nullptr, TEXT("/Game/Items/BP_Item_Valuable_Totem.BP_Item_Valuable_Totem_C"));
+	UClass* SkullClass = LoadClass<AValuableItem>(nullptr, TEXT("/Game/Items/BP_Item_Valuable_Skull.BP_Item_Valuable_Skull_C"));
+	if (TestNotNull(TEXT("Totem class"), TotemClass) && TestNotNull(TEXT("Skull class"), SkullClass))
+	{
+		const AValuableItem* TotemDefaults = TotemClass->GetDefaultObject<AValuableItem>();
+		const AValuableItem* SkullDefaults = SkullClass->GetDefaultObject<AValuableItem>();
+		TestTrue(TEXT("Totem is worth more than the skull"), TotemDefaults->GetPrice() > SkullDefaults->GetPrice());
+		TestFalse(TEXT("Valuables have their own names"), TotemDefaults->GetSlotLabel().EqualTo(SkullDefaults->GetSlotLabel()));
+
+		AValuableItem* Totem = World->SpawnActor<AValuableItem>(TotemClass, FVector(0, 1300, 0), FRotator::ZeroRotator, Spawn);
+		TestEqual(TEXT("Totem goes to slot 2"), Inventory->TryAddItem(Totem), 1);
+		Inventory->ServerSelectSlot_Implementation(1);
+		static_cast<AItemBase*>(Totem)->ServerStartUse_Implementation();
+		TestTrue(TEXT("Clicking a valuable keeps it in hand"), Totem->IsEquipped() && Inventory->GetEquippedItem() == Totem);
+		TestTrue(TEXT("Slot shows only the name"), Totem->GetSlotLabel().EqualTo(TotemDefaults->GetSlotLabel()));
+		Inventory->Slots[1] = nullptr;
+		Totem->OnDropped(FVector(0, 1300, 0));
+		TestTrue(TEXT("Dropped valuable lies in the world"), !Totem->GetHolder() && Totem->GetItemMesh()->IsVisible());
+		Inventory->ServerSelectSlot_Implementation(0);
+	}
 
 	// 탈출·이탈로 잠긴 인벤토리는 사용을 막습니다.
 	Inventory->SetLocked(true);
