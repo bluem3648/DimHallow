@@ -6,6 +6,7 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHealthChangedDelegate, float, NewHealth, float, MaxHealth);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FHealthDepletedDelegate);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FHealthRestoredDelegate);
 
 /**
  *  Simple health pool. Listens to damage applied to its owner
@@ -14,6 +15,7 @@ UCLASS(ClassGroup=(Monster), meta=(BlueprintSpawnableComponent))
 class GOGAMESO_API UHealthComponent : public UActorComponent
 {
 	GENERATED_BODY()
+	friend class FDownedTest;
 
 public:
 
@@ -37,6 +39,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Health")
 	FHealthDepletedDelegate OnDeath;
 
+	/** Delegate called when depleted health is restored by Revive */
+	UPROPERTY(BlueprintAssignable, Category="Health")
+	FHealthRestoredDelegate OnRevived;
+
 public:
 
 	/** Constructor */
@@ -56,7 +62,7 @@ protected:
 
 	/** Called on clients when health is replicated */
 	UFUNCTION()
-	void OnRep_CurrentHealth();
+	void OnRep_CurrentHealth(float OldHealth);
 
 public:
 
@@ -67,4 +73,7 @@ public:
 	/** Returns true if health has been depleted */
 	UFUNCTION(BlueprintPure, Category="Health")
 	bool IsDead() const { return CurrentHealth <= 0.0f; }
+
+	/** Server: restores depleted health to a fraction of MaxHealth. Returns false if the owner wasn't dead */
+	bool Revive(float HealthFraction);
 };

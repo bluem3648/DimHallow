@@ -63,13 +63,22 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 	const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(GetOwningPlayerPawn());
 	AGeneratorActor* Generator = Character ? Character->GetDisplayGenerator() : nullptr;
     // 발전기를 보지 않을 때는 출구 목표와 탈출 결과를 같은 HUD에서 안내합니다.
-    if (Character && (Character->HasEscaped() || !IsValid(Generator)))
+    if (Character && (Character->IsOutOfPlay() || !IsValid(Generator)))
     {
         AExitGateActor* Exit = nullptr;
         for (TActorIterator<AExitGateActor> It(GetWorld()); It; ++It) { Exit = *It; break; }
-        SetRenderOpacity(Exit || Character->HasEscaped() ? 1.f : 0.f);
+        SetRenderOpacity(Exit || Character->IsOutOfPlay() ? 1.f : 0.f);
         SkillCanvas->SetVisibility(ESlateVisibility::Hidden);
-        if (Character->HasEscaped())
+        if (Character->IsDowned())
+        {
+            const bool bWiped = Exit && Exit->IsTeamWiped();
+            Title->SetText(FText::FromString(bWiped ? TEXT("전원 기절 - 패배") : TEXT("기절했습니다")));
+            Hint->SetText(FText::FromString(bWiped ? TEXT("TAB: 메뉴")
+                : Character->GetSpectateTarget() ? TEXT("동료가 구급상자로 살릴 수 있습니다 | 좌클릭: 관전 대상 변경")
+                : TEXT("동료가 구급상자로 살릴 수 있습니다")));
+            Progress->SetPercent(0.f);
+        }
+        else if (Character->HasEscaped())
         {
             Title->SetText(FText::FromString(Exit && Exit->IsEveryoneEscaped() ? TEXT("전원 탈출 성공!") : TEXT("탈출 성공!")));
             Hint->SetText(FText::FromString(Exit ? FString::Printf(TEXT("탈출 %d / %d명 | TAB: 메뉴"), Exit->GetEscapedPlayers(), Exit->GetTotalPlayers()) : TEXT("TAB: 메뉴")));

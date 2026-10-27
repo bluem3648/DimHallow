@@ -48,7 +48,8 @@ void AExitGateActor::RefreshObjectives()
     if (bUnlocked && !bWasUnlocked)
         UE_LOG(Loggogameso, Log, TEXT("[Escape][Server] Exit unlocked: %d/%d"), Powered, Required);
     const bool bWasEveryoneEscaped = IsEveryoneEscaped();
-    TotalPlayers = EscapedPlayers = 0;
+    const bool bWasTeamWiped = IsTeamWiped();
+    TotalPlayers = EscapedPlayers = DownedPlayers = 0;
     for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
     {
         const APlayerController* PC = It->Get();
@@ -56,15 +57,18 @@ void AExitGateActor::RefreshObjectives()
         if (!IsValid(Player) || Player->IsActorBeingDestroyed()) continue;
         ++TotalPlayers;
         if (Player->HasEscaped()) ++EscapedPlayers;
+        if (Player->IsDowned()) ++DownedPlayers;
     }
     if (IsEveryoneEscaped() && !bWasEveryoneEscaped)
         UE_LOG(Loggogameso, Log, TEXT("[Escape][Server] All remaining players escaped: %d"), EscapedPlayers);
+    if (IsTeamWiped() && !bWasTeamWiped)
+        UE_LOG(Loggogameso, Log, TEXT("[Escape][Server] All players downed: %d"), DownedPlayers);
     OnRep_Objectives();
 }
 
 bool AExitGateActor::TryEscape(AgogamesoCharacter* Character)
 {
-    if (!HasAuthority() || !IsValid(Character) || Character->HasEscaped() || Character->IsActorBeingDestroyed()) return false;
+    if (!HasAuthority() || !IsValid(Character) || Character->IsOutOfPlay() || Character->IsActorBeingDestroyed()) return false;
     RefreshObjectives(); // RPC 도착 시점의 서버 상태로 재검사합니다.
     if (!bUnlocked) return false;
     const APlayerController* PC = Cast<APlayerController>(Character->GetController());
@@ -103,4 +107,5 @@ void AExitGateActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     DOREPLIFETIME(AExitGateActor, RequiredCount);
     DOREPLIFETIME(AExitGateActor, EscapedPlayers);
     DOREPLIFETIME(AExitGateActor, TotalPlayers);
+    DOREPLIFETIME(AExitGateActor, DownedPlayers);
 }

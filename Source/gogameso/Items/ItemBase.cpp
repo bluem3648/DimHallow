@@ -157,6 +157,11 @@ void AItemBase::ServerStopUse_Implementation()
 	if (HasAuthority() && bEquipped) StopUse();
 }
 
+void AItemBase::CancelUseOnServer()
+{
+	if (HasAuthority() && bEquipped) StopUse();
+}
+
 void AItemBase::ServerReload_Implementation()
 {
 	if (CanHolderUse()) Reload();

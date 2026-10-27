@@ -33,6 +33,7 @@ class AgogamesoCharacter : public ACharacter
 	friend class FItemUseTest;
 	friend class FGeneratorRepairTest;
 	friend class FEscapeTest;
+	friend class FDownedTest;
 	friend class AExitGateActor;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
@@ -64,6 +65,13 @@ protected:
 public:
 	AgogamesoCharacter();
 	UFUNCTION(BlueprintPure, Category="Escape") bool HasEscaped() const { return bEscaped; }
+	UFUNCTION(BlueprintPure, Category="Downed") bool IsDowned() const { return bDowned; }
+	// 탈출했거나 기절해서 이동·상호작용·아이템 사용을 할 수 없는 상태입니다.
+	bool IsOutOfPlay() const { return bEscaped || bDowned; }
+	// 서버: 기절한 플레이어를 ReviveHealthFraction 체력으로 일으킵니다. 구급상자가 호출합니다.
+	bool ReviveOnServer();
+	// 기절한 로컬 플레이어가 지금 관전 중인 동료입니다. 관전할 동료가 없으면 null입니다.
+	UFUNCTION(BlueprintPure, Category="Downed") AgogamesoCharacter* GetSpectateTarget() const { return SpectateTarget.Get(); }
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetRepairGenerator() const { return RepairGenerator; }
 	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetDisplayGenerator() const;
@@ -110,6 +118,32 @@ protected:
 	UPROPERTY(ReplicatedUsing=OnRep_Escaped) bool bEscaped = false;
 	UFUNCTION() void OnRep_Escaped();
 	void EscapeOnServer();
+
+	// 체력이 0이 되면 서버가 켭니다. 출혈 타이머 없이 구급상자로 살릴 때까지 유지됩니다.
+	UPROPERTY(ReplicatedUsing=OnRep_Downed) bool bDowned = false;
+	UFUNCTION() void OnRep_Downed();
+	// 체력 컴포넌트의 OnDeath에 연결합니다. 서버에서만 상태를 바꿉니다.
+	UFUNCTION() void HandleHealthDepleted();
+	void DownOnServer();
+
+	// 부활 시 회복하는 최대 체력 비율입니다. 0.5 = 절반.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0.01, ClampMax = 1))
+	float ReviveHealthFraction = 0.5f;
+
+	// 관전 대상을 바꿀 때 카메라가 넘어가는 시간입니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0, ClampMax = 2, Units = "s"))
+	float SpectateBlendTime = 0.3f;
+
+	// 기절·부활 시 모든 컴퓨터에서 호출합니다. 쓰러지는 자세나 효과는 블루프린트에서 구현합니다.
+	UFUNCTION(BlueprintImplementableEvent, Category="Downed") void OnDownedChanged(bool bNewDowned);
+
+	// 로컬 전용입니다. 복제하지 않습니다.
+	TWeakObjectPtr<AgogamesoCharacter> SpectateTarget;
+	bool CanBeSpectated() const;
+	// 관전 대상이 사라졌거나 쓰러졌으면 다음 동료로 바꾸고, 기절 상태가 아니면 내 시점으로 돌아옵니다.
+	void RefreshSpectateView();
+	void CycleSpectateTarget(int32 Step);
+
 	UPROPERTY(Replicated) TObjectPtr<AGeneratorActor> RepairGenerator;
 	UPROPERTY(Replicated) FRepairSkillCheck SkillCheck;
 	double NextSkillCheckTime = 0;

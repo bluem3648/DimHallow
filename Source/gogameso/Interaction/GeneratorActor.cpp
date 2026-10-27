@@ -39,7 +39,7 @@ FText AGeneratorActor::GetInteractionText_Implementation() const
 
 bool AGeneratorActor::CanRepair(const AgogamesoCharacter* Character) const
 {
-	if (!IsValid(Character) || Character->HasEscaped() || Character->IsActorBeingDestroyed() || IsActorBeingDestroyed() || IsPowered()) return false;
+	if (!IsValid(Character) || Character->IsOutOfPlay() || Character->IsActorBeingDestroyed() || IsActorBeingDestroyed() || IsPowered()) return false;
 	const APlayerController* PC = Cast<APlayerController>(Character->GetController());
 	if (!PC || PC->GetPawn() != Character || PC->IsLookInputIgnored()) return false;
 	FHitResult Hit;

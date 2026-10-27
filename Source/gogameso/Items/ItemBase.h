@@ -86,6 +86,9 @@ public:
 	/** Server: puts the item in or out of the holder's hands */
 	void SetEquipped(bool bNewEquipped);
 
+	/** Server: ends a held use without unequipping, such as when the holder is downed */
+	void CancelUseOnServer();
+
 	/** Local: asks the server to start using the item (mouse button pressed) */
 	void RequestStartUse();
 
