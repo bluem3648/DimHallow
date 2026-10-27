@@ -11,6 +11,7 @@ public class gogameso : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
+			"CoreOnline", // 복제된 플레이어 Steam ID(FUniqueNetIdRepl)의 문자열 변환
 			"Engine",
 			"InputCore",
 			"EnhancedInput",
@@ -23,7 +24,12 @@ public class gogameso : ModuleRules
 			"SlateCore"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"OnlineSubsystem", //세션 생성, 검색, 참가에 사용할 인터페이스
+			"OnlineSubsystemUtils", //현재 게임 월드에 맞는 온라인 기능을 가져오는 보조 도구
+			"SlateCore"
+		});
 
 		PublicIncludePaths.AddRange(new string[] {
 			"gogameso",
