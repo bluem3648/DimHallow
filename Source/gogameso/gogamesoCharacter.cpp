@@ -103,6 +103,8 @@ void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &AgogamesoCharacter::InteractInput);
 		PlayerInputComponent->BindKey(EKeys::One, IE_Pressed, this, &AgogamesoCharacter::SelectFirstSlot);
 		PlayerInputComponent->BindKey(EKeys::Two, IE_Pressed, this, &AgogamesoCharacter::SelectSecondSlot);
+		PlayerInputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AgogamesoCharacter::SelectPreviousSlot);
+		PlayerInputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AgogamesoCharacter::SelectNextSlot);
 		PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &AgogamesoCharacter::DropItemInput);
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AgogamesoCharacter::UseItemPressed);
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AgogamesoCharacter::UseItemReleased);
@@ -549,6 +551,9 @@ bool AgogamesoCharacter::IsInventorySlotSelected(int32 SlotIndex) const
 
 void AgogamesoCharacter::SelectFirstSlot() { SelectInventorySlot(0); }
 void AgogamesoCharacter::SelectSecondSlot() { SelectInventorySlot(1); }
+// 휠을 아래로 굴리면 다음 칸, 위로 굴리면 이전 칸이며 양 끝에서 반대편으로 넘어갑니다.
+void AgogamesoCharacter::SelectNextSlot() { Inventory->RequestCycleSlot(1); }
+void AgogamesoCharacter::SelectPreviousSlot() { Inventory->RequestCycleSlot(-1); }
 
 void AgogamesoCharacter::SelectInventorySlot(int32 SlotIndex)
 {

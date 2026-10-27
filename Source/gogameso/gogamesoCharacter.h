@@ -158,6 +158,8 @@ protected:
 
 	void SelectFirstSlot();
 	void SelectSecondSlot();
+	void SelectNextSlot();
+	void SelectPreviousSlot();
 	void SelectInventorySlot(int32 SlotIndex);
 	void RefreshLocalHeldItem();
 	void RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,

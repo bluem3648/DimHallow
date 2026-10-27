@@ -94,6 +94,9 @@ public:
 	/** Local: asks the server to select a slot */
 	void RequestSelectSlot(int32 SlotIndex);
 
+	/** Local: asks the server to move the selection by Step slots, wrapping around at either end */
+	void RequestCycleSlot(int32 Step);
+
 	/** Local: asks the server to drop the selected item */
 	void RequestDropSelected();
 
@@ -130,6 +133,10 @@ protected:
 	/** Server RPC for slot selection */
 	UFUNCTION(Server, Reliable)
 	void ServerSelectSlot(int32 SlotIndex);
+
+	/** Server RPC for moving the selection relative to the current slot */
+	UFUNCTION(Server, Reliable)
+	void ServerCycleSlot(int32 Step);
 
 	/** Server RPC for dropping the selected item */
 	UFUNCTION(Server, Reliable)

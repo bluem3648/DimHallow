@@ -96,6 +96,20 @@ void UInventoryComponent::RequestSelectSlot(int32 SlotIndex)
 	ServerSelectSlot(SlotIndex);
 }
 
+void UInventoryComponent::RequestCycleSlot(int32 Step)
+{
+	const APawn* Pawn = GetOwnerPawn();
+	if (!Pawn || !Pawn->IsLocallyControlled() || !CanOwnerUseInventory() || Step == 0 || Slots.Num() < 2) return;
+	// 휠을 빠르게 굴려도 칸이 누락되지 않도록 현재 칸 기준 계산은 서버가 합니다.
+	ServerCycleSlot(FMath::Sign(Step));
+}
+
+void UInventoryComponent::ServerCycleSlot_Implementation(int32 Step)
+{
+	if (Slots.IsEmpty()) return;
+	ServerSelectSlot_Implementation((SelectedSlotIndex + FMath::Sign(Step) + Slots.Num()) % Slots.Num());
+}
+
 void UInventoryComponent::ServerSelectSlot_Implementation(int32 SlotIndex)
 {
 	if (bLocked) return;
