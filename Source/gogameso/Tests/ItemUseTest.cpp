@@ -7,6 +7,9 @@
 #include "Items/MusicBoxItem.h"
 #include "Monster/SoundSourceComponent.h"
 #include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -47,6 +50,30 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();
 	TestEqual(TEXT("Menu blocks firing"), Shotgun->GetLoadedShells(), 2);
 	PC->ResetIgnoreLookInput();
+
+	// 산탄: 원뿔 안으로 퍼지고, 한 액터에 맞은 산탄은 하나로 합쳐 데미지를 한 번만 줍니다.
+	const TArray<FVector> Pellets = Shotgun->MakePelletDirections(FVector::ForwardVector);
+	TestEqual(TEXT("One direction per pellet"), Pellets.Num(), Shotgun->PelletCount);
+	bool bInsideCone = true;
+	bool bSpread = false;
+	for (const FVector& Pellet : Pellets)
+	{
+		const float Angle = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Pellet, FVector::ForwardVector)));
+		bInsideCone &= Angle <= Shotgun->SpreadAngle + 0.01f;
+		bSpread |= Angle > 0.01f;
+	}
+	TestTrue(TEXT("Pellets stay inside the spread cone"), bInsideCone);
+	TestTrue(TEXT("Pellets actually spread"), bSpread);
+
+	AStaticMeshActor* Wall = World->SpawnActor<AStaticMeshActor>(FVector(300, 0, 0), FRotator::ZeroRotator, Spawn);
+	Wall->SetMobility(EComponentMobility::Movable);
+	Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Wall->SetActorScale3D(FVector(1, 20, 20));
+	const TMap<AActor*, FShotgunPelletHits> WallHits = Shotgun->TracePellets(FVector(0, 0, 0), FVector::ForwardVector);
+	TestEqual(TEXT("Pellets hitting one actor merge into one entry"), WallHits.Num(), 1);
+	const FShotgunPelletHits* WallEntry = WallHits.Find(Wall);
+	TestTrue(TEXT("Every pellet hits the wall"), WallEntry && WallEntry->Count == Shotgun->PelletCount);
+	Wall->Destroy();
 
 	// 손전등: 다른 슬롯에 넣어 두면 꺼진 것처럼 보이고, 장착하거나 바닥에 두면 켜진 상태가 유지됩니다.
 	AFlashlightItem* Flashlight = World->SpawnActor<AFlashlightItem>(FVector(0, 700, 0), FRotator::ZeroRotator, Spawn);
