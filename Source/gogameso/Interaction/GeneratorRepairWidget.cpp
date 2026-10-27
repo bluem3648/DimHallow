@@ -3,6 +3,8 @@
 #include "ExitGateActor.h"
 #include "EngineUtils.h"
 #include "gogamesoCharacter.h"
+#include "Inventory/InventoryComponent.h"
+#include "Items/MedkitItem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -62,6 +64,29 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 	Super::NativeTick(Geometry, DeltaTime);
 	const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(GetOwningPlayerPawn());
 	AGeneratorActor* Generator = Character ? Character->GetDisplayGenerator() : nullptr;
+	// 구급상자 치료는 치료하는 쪽과 받는 쪽 모두에게 진행도를 보여줍니다.
+	const AMedkitItem* Medkit = nullptr;
+	if (Character && Character->IsDowned())
+	{
+		for (TActorIterator<AMedkitItem> It(GetWorld()); It; ++It)
+			if (It->GetReviveTarget() == Character) { Medkit = *It; break; }
+	}
+	else if (Character && !Character->IsOutOfPlay())
+	{
+		Medkit = Cast<AMedkitItem>(Character->GetInventory()->GetEquippedItem());
+	}
+	if (Medkit && (Medkit->GetReviveTarget() || Medkit->FindReviveTarget()))
+	{
+		const bool bReviving = Medkit->GetReviveTarget() != nullptr;
+		SetRenderOpacity(1.f);
+		SkillCanvas->SetVisibility(ESlateVisibility::Hidden);
+		Progress->SetPercent(Medkit->GetReviveProgress());
+		Title->SetText(FText::FromString(Character->IsDowned() ? TEXT("치료받는 중")
+			: bReviving ? FString::Printf(TEXT("동료 치료 중 %d%%"), FMath::RoundToInt(Medkit->GetReviveProgress() * 100)) : TEXT("기절한 동료")));
+		Hint->SetText(FText::FromString(Character->IsDowned() ? TEXT("동료가 구급상자를 쓰고 있습니다")
+			: bReviving ? TEXT("좌클릭을 떼거나 멀어지면 중단됩니다") : TEXT("좌클릭 유지: 구급상자로 치료")));
+		return;
+	}
     // 발전기를 보지 않을 때는 출구 목표와 탈출 결과를 같은 HUD에서 안내합니다.
     if (Character && (Character->IsOutOfPlay() || !IsValid(Generator)))
     {

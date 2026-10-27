@@ -16,6 +16,7 @@ class GOGAMESO_API UHealthComponent : public UActorComponent
 {
 	GENERATED_BODY()
 	friend class FDownedTest;
+	friend class FMedkitTest;
 
 public:
 

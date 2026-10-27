@@ -20,6 +20,7 @@ class GOGAMESO_API AItemBase : public AActor, public IInteractable
 {
 	GENERATED_BODY()
 	friend class FItemUseTest;
+	friend class FMedkitTest;
 
 protected:
 
