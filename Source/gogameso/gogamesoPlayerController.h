@@ -23,6 +23,12 @@ public:
 
 	/** Constructor */
 	AgogamesoPlayerController();
+    UFUNCTION(Exec) void TestDown();
+    UFUNCTION(Server, Reliable) void ServerTestDown();
+
+	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
+	void ToggleMultiplayerMenu();
+	UFUNCTION(Server, Reliable) void ServerSetMenuOpen(bool bOpen);
 
 protected:
 
@@ -48,6 +54,15 @@ protected:
 
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void PawnLeavingGame() override;
+	// WBP_LobbyMenu를 Designer에서 편집하거나 다른 위젯 클래스로 교체할 수 있습니다.
+	UPROPERTY(EditDefaultsOnly, Category="Multiplayer|UI")
+	TSoftClassPtr<class ULobbyMenuWidget> MultiplayerMenuClass;
+	UPROPERTY(Transient)
+	TObjectPtr<class ULobbyMenuWidget> MultiplayerMenu;
+	UPROPERTY(Transient) TObjectPtr<class UGeneratorRepairWidget> GeneratorRepairUI;
+	bool bMultiplayerMenuOpen = false;
 
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;

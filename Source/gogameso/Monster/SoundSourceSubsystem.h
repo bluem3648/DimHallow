@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Sound/SoundAttenuation.h"
 #include "SoundSourceSubsystem.generated.h"
 
 class USoundSourceComponent;
@@ -74,6 +75,9 @@ public:
 	 *  Returns null on machines with no audio
 	 */
 	static UAudioComponent* CreateAudioComponent(AActor* Owner, USoundBase* Sound, float Radius);
+
+	/** Returns 3D attenuation that is full volume close by and fades out to silence at the radius */
+	static FSoundAttenuationSettings MakeAttenuation(float Radius);
 
 	/** Returns true if Monster.ShowSoundSources is set */
 	static bool ShouldShowDebug();

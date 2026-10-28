@@ -1,0 +1,119 @@
+#include "Inventory/InventoryWidget.h"
+#include "Inventory/InventoryComponent.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/ScaleBox.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Engine/Texture2D.h"
+#include "GameFramework/Pawn.h"
+
+void UInventoryWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	const APawn* Pawn = GetOwningPlayerPawn();
+	const UInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UInventoryComponent>() : nullptr;
+	// 관전 중이거나 폰이 아직 없으면 빈 칸을 유지합니다.
+	if (!Inventory) return;
+
+	if (Cells.Num() != Inventory->MaxSlots)
+	{
+		BuildCells(Inventory->MaxSlots);
+	}
+
+	for (int32 Index = 0; Index < Cells.Num(); ++Index)
+	{
+		const FSlotCell& Cell = Cells[Index];
+		Cell.Outline->SetBrushColor(Inventory->IsSlotSelected(Index) ? SelectedOutlineColor : OutlineColor);
+
+		// 이미지가 있는 아이템은 이미지를, 없으면 이름을 칸 안에 표시합니다.
+		UTexture2D* IconTexture = Inventory->GetSlotIcon(Index);
+		if (IconTexture)
+		{
+			Cell.Icon->SetBrushFromTexture(IconTexture);
+		}
+		Cell.Icon->SetVisibility(IconTexture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		Cell.Label->SetVisibility(IconTexture ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		Cell.Label->SetText(Inventory->GetSlotItemLabel(Index));
+	}
+}
+
+void UInventoryWidget::BuildCells(int32 SlotCount)
+{
+	SlotBox->ClearChildren();
+	Cells.Reset();
+	CellWidgets.Reset();
+
+	const float InnerSize = FMath::Max(1.0f, CellSize - 2.0f * (OutlineThickness + CellPadding));
+
+	for (int32 Index = 0; Index < SlotCount; ++Index)
+	{
+		FSlotCell Cell;
+
+		UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>();
+		UHorizontalBoxSlot* ColumnSlot = SlotBox->AddChildToHorizontalBox(Column);
+		ColumnSlot->SetPadding(FMargin(Index == 0 ? 0.0f : CellSpacing * 0.5f, 0.0f, Index == SlotCount - 1 ? 0.0f : CellSpacing * 0.5f, 0.0f));
+
+		UTextBlock* Number = WidgetTree->ConstructWidget<UTextBlock>();
+		Number->SetText(FText::AsNumber(Index + 1));
+		FSlateFontInfo NumberFont = Number->GetFont();
+		NumberFont.Size = NumberFontSize;
+		Number->SetFont(NumberFont);
+		Number->SetJustification(ETextJustify::Center);
+		UVerticalBoxSlot* NumberSlot = Column->AddChildToVerticalBox(Number);
+		NumberSlot->SetHorizontalAlignment(HAlign_Center);
+		NumberSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 2.0f));
+
+		// 크기를 고정해 내용과 관계없이 칸이 정사각형으로 유지됩니다.
+		USizeBox* Square = WidgetTree->ConstructWidget<USizeBox>();
+		Square->SetWidthOverride(CellSize);
+		Square->SetHeightOverride(CellSize);
+		Column->AddChildToVerticalBox(Square)->SetHorizontalAlignment(HAlign_Center);
+
+		// 바깥 테두리 색이 외곽선이 되고, 안쪽 테두리가 칸 배경입니다.
+		Cell.Outline = WidgetTree->ConstructWidget<UBorder>();
+		Cell.Outline->SetPadding(FMargin(OutlineThickness));
+		Cell.Outline->SetBrushColor(OutlineColor);
+		Square->SetContent(Cell.Outline);
+
+		UBorder* Fill = WidgetTree->ConstructWidget<UBorder>();
+		Fill->SetPadding(FMargin(CellPadding));
+		Fill->SetBrushColor(CellColor);
+		Cell.Outline->SetContent(Fill);
+
+		UOverlay* Content = WidgetTree->ConstructWidget<UOverlay>();
+		Fill->SetContent(Content);
+
+		Cell.Icon = WidgetTree->ConstructWidget<UImage>();
+		UOverlaySlot* IconSlot = Content->AddChildToOverlay(Cell.Icon);
+		IconSlot->SetHorizontalAlignment(HAlign_Fill);
+		IconSlot->SetVerticalAlignment(VAlign_Fill);
+
+		// 긴 이름은 칸 너비에서 줄바꿈하고, 그래도 넘치면 칸 안에 들어오도록 축소합니다.
+		UScaleBox* LabelFit = WidgetTree->ConstructWidget<UScaleBox>();
+		LabelFit->SetStretch(EStretch::ScaleToFit);
+		LabelFit->SetStretchDirection(EStretchDirection::DownOnly);
+		UOverlaySlot* LabelSlot = Content->AddChildToOverlay(LabelFit);
+		LabelSlot->SetHorizontalAlignment(HAlign_Fill);
+		LabelSlot->SetVerticalAlignment(VAlign_Fill);
+
+		Cell.Label = WidgetTree->ConstructWidget<UTextBlock>();
+		FSlateFontInfo LabelFont = Cell.Label->GetFont();
+		LabelFont.Size = LabelFontSize;
+		Cell.Label->SetFont(LabelFont);
+		Cell.Label->SetJustification(ETextJustify::Center);
+		Cell.Label->SetWrapTextAt(InnerSize);
+		LabelFit->SetContent(Cell.Label);
+
+		CellWidgets.Append({ Column, Number, Square, Cell.Outline, Fill, Content, Cell.Icon, LabelFit, Cell.Label });
+		Cells.Add(Cell);
+	}
+}

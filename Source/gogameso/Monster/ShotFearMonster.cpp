@@ -1,5 +1,6 @@
 #include "Monster/ShotFearMonster.h"
 #include "Monster/HealthComponent.h"
+#include "gogamesoCharacter.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
@@ -138,7 +139,8 @@ void AShotFearMonster::UpdateSeenPlayers()
 		const APawn* Player = It.Key().Get();
 		const UHealthComponent* Health = Player ? Player->FindComponentByClass<UHealthComponent>() : nullptr;
 
-		if (!Player || (Health && Health->IsDead()) || Now - It.Value().LastSeenTime > LoseSightTime)
+		const auto* Character = Cast<AgogamesoCharacter>(Player);
+		if (!Player || (Character && !Character->CanPlay()) || (Health && Health->IsDead()) || Now - It.Value().LastSeenTime > LoseSightTime)
 		{
 			It.RemoveCurrent();
 		}

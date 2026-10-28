@@ -1,8 +1,74 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "gogamesoGameMode.h"
+#include "Match/RoundState.h"
+#include "Kismet/GameplayStatics.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "Engine/NetConnection.h"
+#include "GameFramework/GameSession.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 
 AgogamesoGameMode::AgogamesoGameMode()
 {
 	// stub
+}
+
+void AgogamesoGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	// Steam 검색 메타데이터뿐 아니라 서버의 실제 로그인 정원도 제한합니다.
+	if (GameSession)
+	{
+		GameSession->MaxPlayers = UMultiplayerSessionSubsystem::MaxRoomPlayers;
+		GameSession->MaxSpectators = 0;
+		GameSession->MaxSplitscreensPerConnection = 1;
+	}
+}
+
+void AgogamesoGameMode::PreLogin(const FString& Options, const FString& Address,
+	const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+	if (!ErrorMessage.IsEmpty()) return;
+	if (auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>())
+		if (!Sessions->CanAcceptPlayer(UniqueId.ToString())) ErrorMessage = TEXT("GameAlreadyStarted");
+}
+
+void AgogamesoGameMode::PostLogin(APlayerController* NewPlayer)
+{
+	Super::PostLogin(NewPlayer);
+	if (NewPlayer && NewPlayer->PlayerState)
+		if (auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>())
+			Sessions->ConfirmPlayerArrival(NewPlayer->PlayerState->GetUniqueId().ToString());
+}
+
+APlayerController* AgogamesoGameMode::Login(UPlayer* NewPlayer, ENetRole InRemoteRole, const FString& Portal,
+	const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	// 원격 참가만 다시 검사합니다. UNetConnection에는 분할 화면의 자식 연결도 포함됩니다.
+	// Login은 로컬 메뉴 복귀와 방장 맵 이동 시 ULocalPlayer 생성에도 호출됩니다.
+	// 정리 중인 세션 상태로 로컬 생성을 거부하면 엔진의 SpawnPlayActor가 Fatal로 종료됩니다.
+	// 원격 참가의 PreLogin → Login 사이 게임 시작 경쟁 조건 검사는 그대로 유지합니다.
+	if (Cast<UNetConnection>(NewPlayer))
+	{
+		if (auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>())
+		{
+			if (!Sessions->CanAcceptPlayer(UniqueId.ToString()))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[Multiplayer] Remote Login rejected: GameAlreadyStarted"));
+				ErrorMessage = TEXT("GameAlreadyStarted");
+				return nullptr;
+			}
+		}
+	}
+	return Super::Login(NewPlayer, InRemoteRole, Portal, Options, UniqueId, ErrorMessage);
+}
+
+void AgogamesoGameMode::StartPlay()
+{
+    Super::StartPlay();
+    if (UGameplayStatics::GetCurrentLevelName(this, true) != TEXT("L_Lobby") && !ARoundState::Find(GetWorld()))
+        GetWorld()->SpawnActor<ARoundState>();
 }

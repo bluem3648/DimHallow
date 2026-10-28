@@ -86,6 +86,17 @@ UAudioComponent* USoundSourceSubsystem::CreateAudioComponent(AActor* Owner, USou
 	Audio->bAutoDestroy = false;
 	Audio->SetSound(Sound);
 
+	Audio->bOverrideAttenuation = true;
+	Audio->AttenuationOverrides = MakeAttenuation(Radius);
+
+	Audio->SetupAttachment(Owner->GetRootComponent());
+	Audio->RegisterComponent();
+
+	return Audio;
+}
+
+FSoundAttenuationSettings USoundSourceSubsystem::MakeAttenuation(float Radius)
+{
 	// full volume close by, silent at the radius
 	FSoundAttenuationSettings Attenuation;
 	Attenuation.bAttenuate = true;
@@ -94,13 +105,7 @@ UAudioComponent* USoundSourceSubsystem::CreateAudioComponent(AActor* Owner, USou
 	Attenuation.AttenuationShapeExtents = FVector(Radius * 0.1f);
 	Attenuation.FalloffDistance = Radius * 0.9f;
 
-	Audio->bOverrideAttenuation = true;
-	Audio->AttenuationOverrides = Attenuation;
-
-	Audio->SetupAttachment(Owner->GetRootComponent());
-	Audio->RegisterComponent();
-
-	return Audio;
+	return Attenuation;
 }
 
 bool USoundSourceSubsystem::ShouldShowDebug()
