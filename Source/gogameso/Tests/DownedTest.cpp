@@ -5,6 +5,8 @@
 #include "Interaction/GeneratorActor.h"
 #include "Inventory/InventoryComponent.h"
 #include "Monster/HealthComponent.h"
+#include "Match/RoundState.h"
+#include <limits>
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -53,6 +55,10 @@ bool FDownedTest::RunTest(const FString& Parameters)
         Target->OnOwnerTakeAnyDamage(Target->GetOwner(), Damage, nullptr, nullptr, nullptr);
     };
 
+    Hit(Health, std::numeric_limits<float>::quiet_NaN());
+    TestEqual(TEXT("NaN damage cannot corrupt health"), Health->GetCurrentHealth(), Health->MaxHealth);
+    Hit(Health, std::numeric_limits<float>::infinity());
+    TestEqual(TEXT("Infinite damage rejected"), Health->GetCurrentHealth(), Health->MaxHealth);
     TestFalse(TEXT("Alive player cannot be revived"), Character->ReviveOnServer());
     Hit(Health, Health->MaxHealth * 0.5f);
     TestFalse(TEXT("Partial damage does not down"), Character->IsDowned());
@@ -85,6 +91,17 @@ bool FDownedTest::RunTest(const FString& Parameters)
     Hit(Health, Health->MaxHealth);
     TestTrue(TEXT("Revived player can be downed again"), Character->IsDowned());
 
+    Character->ReviveOnServer();
+    const float RestoredHealth = Health->GetCurrentHealth();
+    Character->EscapeOnServer();
+    Hit(Health, Health->MaxHealth);
+    TestEqual(TEXT("Escaped player takes no damage"), Health->GetCurrentHealth(), RestoredHealth);
+    Other->ReviveOnServer();
+    auto* Round = World->SpawnActor<ARoundState>();
+    Round->Outcome = ERoundOutcome::Defeat;
+    const float OtherBefore = OtherHealth->GetCurrentHealth();
+    Hit(OtherHealth, OtherHealth->MaxHealth);
+    TestEqual(TEXT("Finished round takes no damage"), OtherHealth->GetCurrentHealth(), OtherBefore);
     GEngine->DestroyWorldContext(World);
     World->DestroyWorld(false);
     return true;

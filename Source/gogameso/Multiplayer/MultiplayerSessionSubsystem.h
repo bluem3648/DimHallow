@@ -43,7 +43,7 @@ public:
     bool CanAcceptPlayer(const FString& UniqueId) const;
     void ConfirmPlayerArrival(const FString& UniqueId);
     bool IsAwaitingPlayers() const { return TravellingPlayers.Num() > 0; }
-    void ReturnPartyToLobby();
+    bool ReturnPartyToLobby();
     const FString& GetStatus() const { return Status; }
     const TArray<FMultiplayerRoomInfo>& GetRooms() const { return Rooms; }
     int32 GetSearchRevision() const { return SearchRevision; }

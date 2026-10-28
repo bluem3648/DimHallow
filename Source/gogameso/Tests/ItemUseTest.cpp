@@ -173,6 +173,13 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Loaded shells leave their slots"), !Inventory->GetSlotItem(1) && FirstAmmo->IsActorBeingDestroyed() && SecondAmmo->IsActorBeingDestroyed());
 	TestTrue(TEXT("Selected shotgun is equipped"), Inventory->GetEquippedItem() == Shotgun);
 
+    auto* EscapeMusic = World->SpawnActor<AMusicBoxItem>();
+    TestEqual(TEXT("Escape music pickup"), Inventory->TryAddItem(EscapeMusic), 1);
+    Inventory->ServerSelectSlot_Implementation(1);
+    static_cast<AItemBase*>(EscapeMusic)->ServerStartUse_Implementation();
+    TestTrue(TEXT("Music active before escape"), EscapeMusic->FindComponentByClass<USoundSourceComponent>()->IsPlaying());
+    Character->EscapeOnServer();
+    TestFalse(TEXT("Escape cancels active item"), EscapeMusic->FindComponentByClass<USoundSourceComponent>()->IsPlaying());
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

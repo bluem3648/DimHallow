@@ -1,4 +1,6 @@
 #include "Monster/MonsterBase.h"
+#include "gogamesoCharacter.h"
+#include "Match/RoundState.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/LightSourceComponent.h"
 #include "Monster/LightSourceSubsystem.h"
@@ -67,7 +69,7 @@ void AMonsterBase::BeginPlay()
 	{
 		GetCharacterMovement()->MaxWalkSpeed = WanderSpeed;
 
-		GetWorld()->GetTimerManager().SetTimer(PerceptionTimer, this, &AMonsterBase::UpdateState, PerceptionInterval, true);
+		GetWorld()->GetTimerManager().SetTimer(PerceptionTimer, this, &AMonsterBase::UpdateStateIfPlaying, PerceptionInterval, true);
 	}
 }
 
@@ -336,6 +338,8 @@ void AMonsterBase::GetVisiblePlayers(TArray<APawn*>& OutPlayers) const
 			continue;
 		}
 
+		const auto* Player = Cast<AgogamesoCharacter>(PlayerPawn);
+		if (Player && !Player->CanPlay()) continue;
 		// skip dead players
 		const UHealthComponent* Health = PlayerPawn->FindComponentByClass<UHealthComponent>();
 
@@ -388,6 +392,7 @@ void AMonsterBase::ClearDebugTarget()
 
 void AMonsterBase::StartAttack(const FVector& AimLocation)
 {
+	if (!HasAuthority() || !ARoundState::IsPlaying(GetWorld())) return;
 	if (bAttacking)
 	{
 		return;
@@ -420,6 +425,7 @@ void AMonsterBase::CancelAttack()
 
 void AMonsterBase::DealAttackDamage()
 {
+	if (!HasAuthority() || !ARoundState::IsPlaying(GetWorld())) { CancelAttack(); return; }
 	// damage every pawn with health in the arc in front. The attack plays out even if nobody is there
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MonsterAttack), false, this);
@@ -456,6 +462,13 @@ void AMonsterBase::DealAttackDamage()
 			continue;
 		}
 
+        const auto* Player = Cast<AgogamesoCharacter>(HitActor);
+        if (Player && !Player->CanPlay()) continue;
+        // Overlap checks alone can hit a player through a wall. Check obstruction at impact time.
+        FHitResult Obstruction;
+        FCollisionQueryParams VisibilityParams(SCENE_QUERY_STAT(MonsterAttackOcclusion), false, this);
+        VisibilityParams.AddIgnoredActor(HitActor);
+        if (GetWorld()->LineTraceSingleByChannel(Obstruction, GetPawnViewLocation(), HitActor->GetActorLocation(), ECC_Visibility, VisibilityParams)) continue;
 		DamagedActors.Add(HitActor);
 
 		UGameplayStatics::ApplyDamage(HitActor, AttackDamage, GetController(), this, UDamageType::StaticClass());
@@ -487,11 +500,18 @@ void AMonsterBase::FinishAttack()
 {
 	bAttacking = false;
 
-	// decide what to do next right away
-	UpdateState();
+	// decide what to do next only while the round is active
+	UpdateStateIfPlaying();
 }
 
 AAIController* AMonsterBase::GetAIController() const
 {
 	return Cast<AAIController>(GetController());
+}
+
+void AMonsterBase::UpdateStateIfPlaying()
+{
+    if (!HasAuthority()) return;
+    if (!ARoundState::IsPlaying(GetWorld())) { CancelAttack(); StopMove(); return; }
+    UpdateState();
 }

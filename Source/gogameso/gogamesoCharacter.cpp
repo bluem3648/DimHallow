@@ -85,6 +85,28 @@ AgogamesoCharacter::AgogamesoCharacter()
 	GetCharacterMovement()->AirControl = 0.5f;
 }
 
+void AgogamesoCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	// Each new pawn receives its own item. Clients receive the inventory through replication.
+	if (!HasAuthority() || !StartingItemClass || !Inventory) return;
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AItemBase* Item = GetWorld()->SpawnActor<AItemBase>(StartingItemClass, GetActorTransform(), Spawn);
+	if (!Item)
+	{
+		UE_LOG(Loggogameso, Error, TEXT("[Inventory][Server] Starting item spawn failed for %s"), *GetName());
+		return;
+	}
+	if (Inventory->TryAddItem(Item) == INDEX_NONE)
+	{
+		Item->Destroy();
+		UE_LOG(Loggogameso, Warning, TEXT("[Inventory][Server] Starting item could not be added for %s"), *GetName());
+		return;
+	}
+	UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Starting item granted: %s -> %s"), *GetNameSafe(Item), *GetName());
+}
+
 void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	// Set up action bindings
@@ -742,6 +764,7 @@ void AgogamesoCharacter::EscapeOnServer()
     if (!HasAuthority() || IsOutOfPlay() || bDisconnectDropPending) return;
     StopRepairOnServer();
     bEscaped = true;
+    if (AItemBase* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
     Inventory->SetLocked(true);
     OnRep_Escaped();
     ForceNetUpdate();
@@ -798,7 +821,7 @@ void AgogamesoCharacter::OnRep_Downed()
 		GetCharacterMovement()->DisableMovement();
 		FocusedInteractable.Reset();
 	}
-	else
+	else if (CanPlay())
 	{
 		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 	}
@@ -812,7 +835,7 @@ void AgogamesoCharacter::OnRep_Downed()
 
 bool AgogamesoCharacter::CanBeSpectated() const
 {
-	return !IsActorBeingDestroyed() && !IsOutOfPlay();
+	return CanPlay();
 }
 
 void AgogamesoCharacter::RefreshSpectateView()

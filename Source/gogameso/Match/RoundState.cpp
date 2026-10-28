@@ -67,8 +67,8 @@ void ARoundState::Tick(float DeltaSeconds)
     if (StartupSeconds >= 3 && (!Sessions || !Sessions->IsAwaitingPlayers() || StartupSeconds >= 60)) Evaluate();
     if (Outcome != ERoundOutcome::Playing && !bReturnRequested && GetWorld()->GetTimeSeconds() >= ReturnAt)
     {
-        bReturnRequested = true;
-        if (Sessions) Sessions->ReturnPartyToLobby();
+        // A busy session has not accepted the request; retry next tick instead of getting stuck.
+        if (Sessions) bReturnRequested = Sessions->ReturnPartyToLobby();
     }
 }
 void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

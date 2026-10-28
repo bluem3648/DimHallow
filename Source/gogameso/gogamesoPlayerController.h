@@ -28,6 +28,7 @@ public:
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();
+	UFUNCTION(Server, Reliable) void ServerSetMenuOpen(bool bOpen);
 
 protected:
 

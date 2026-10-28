@@ -14,7 +14,7 @@
 #include "Misc/PackageName.h"
 
 const TCHAR* UMultiplayerSessionSubsystem::LobbyMap = TEXT("/Game/Maps/L_Lobby");
-const TCHAR* UMultiplayerSessionSubsystem::GameMap = TEXT("/Game/FirstPerson/Lvl_FirstPerson");
+const TCHAR* UMultiplayerSessionSubsystem::GameMap = TEXT("/Game/Maps/MultiplayerTest/L_MultiplayerTest");
 
 void UMultiplayerSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -473,17 +473,18 @@ void UMultiplayerSessionSubsystem::OnTravelFailure(UWorld* World, ETravelFailure
     BeginCleanup(FString::Printf(TEXT("맵 이동에 실패했습니다. (%s)"), *Error));
 }
 
-void UMultiplayerSessionSubsystem::ReturnPartyToLobby()
+bool UMultiplayerSessionSubsystem::ReturnPartyToLobby()
 {
     UWorld* World = GetWorld();
-    if (!World || World->GetNetMode() == NM_Client || IsLobbyWorld() || IsBusy()) return;
-    if (!FPackageName::DoesPackageExist(LobbyMap)) { BeginCleanup(TEXT("로비 맵이 없습니다.")); return; }
+    if (!World || World->GetNetMode() == NM_Client || IsLobbyWorld() || IsBusy()) return false;
+    if (!FPackageName::DoesPackageExist(LobbyMap)) { BeginCleanup(TEXT("로비 맵이 없습니다.")); return true; }
     BeginOperation(EOperation::End);
     SetStatus(TEXT("결과를 정리하고 함께 로비로 돌아갑니다…"));
-    if (!IsInRoom() || !SessionInterface.IsValid()) { OnEndSessionComplete(NAME_GameSession, true); return; }
+    if (!IsInRoom() || !SessionInterface.IsValid()) { OnEndSessionComplete(NAME_GameSession, true); return true; }
     EndHandle = SessionInterface->AddOnEndSessionCompleteDelegate_Handle(
         FOnEndSessionCompleteDelegate::CreateUObject(this, &ThisClass::OnEndSessionComplete));
     if (!SessionInterface->EndSession(NAME_GameSession)) OnEndSessionComplete(NAME_GameSession, false);
+    return true;
 }
 void UMultiplayerSessionSubsystem::OnEndSessionComplete(FName Name, bool bSuccess)
 {

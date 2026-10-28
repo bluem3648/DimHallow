@@ -23,6 +23,7 @@ UCLASS(abstract)
 class GOGAMESO_API AHorrorCharacter : public AgogamesoCharacter
 {
 	GENERATED_BODY()
+	friend class FSprintAuthorityTest;
 
 	/** Lets monsters hear the player running */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -47,9 +48,11 @@ protected:
 	UInputAction* SprintAction;
 
 	/** If true, we're sprinting */
+	UPROPERTY(ReplicatedUsing=OnRep_Sprint)
 	bool bSprinting = false;
 
 	/** If true, we're recovering stamina */
+	UPROPERTY(ReplicatedUsing=OnRep_Sprint)
 	bool bRecovering = false;
 
 	/** Default walk speed when not sprinting or recovering */
@@ -61,6 +64,7 @@ protected:
 	float SprintFixedTickTime = 0.03333f;
 
 	/** Sprint stamina amount. Maxes at SprintTime */
+	UPROPERTY(ReplicatedUsing=OnRep_Sprint)
 	float SprintMeter = 0.0f;
 
 	/** How long we can sprint for, in seconds */
@@ -68,11 +72,11 @@ protected:
 	float SprintTime = 3.0f;
 
 	/** Walk speed while sprinting */
-	UPROPERTY(EditAnywhere, Category="Sprint", meta = (ClampMin = 0, ClampMax = 10, Units = "cm/s"))
+	UPROPERTY(EditAnywhere, Category="Sprint", meta = (ClampMin = 0, Units = "cm/s"))
 	float SprintSpeed = 600.0f;
 
 	/** Walk speed while recovering stamina */
-	UPROPERTY(EditAnywhere, Category="Recovery", meta = (ClampMin = 0, ClampMax = 10, Units = "cm/s"))
+	UPROPERTY(EditAnywhere, Category="Recovery", meta = (ClampMin = 0, Units = "cm/s"))
 	float RecoveringWalkSpeed = 150.0f;
 
 	/** Time it takes for the sprint meter to recover */
@@ -83,6 +87,7 @@ protected:
 	FTimerHandle SprintTimer;
 
 public:
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** Delegate called when the sprint meter should be updated */
 	FUpdateSprintMeterDelegate OnSprintMeterUpdated;
@@ -116,4 +121,6 @@ protected:
 
 	/** Called while sprinting at a fixed time interval */
 	void SprintFixedTick();
+	UFUNCTION(Server, Reliable) void ServerSetSprinting(bool bRequested);
+	UFUNCTION() void OnRep_Sprint();
 };

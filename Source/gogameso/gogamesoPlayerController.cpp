@@ -3,6 +3,8 @@
 
 #include "gogamesoPlayerController.h"
 #include "gogamesoCharacter.h"
+#include "Inventory/InventoryComponent.h"
+#include "Items/ItemBase.h"
 #include "EngineUtils.h"
 #include "Match/RoundState.h"
 #include "Interaction/GeneratorRepairWidget.h"
@@ -126,6 +128,7 @@ void AgogamesoPlayerController::ToggleMultiplayerMenu()
 		SetInputMode(Mode);
 	}
 	else SetInputMode(FInputModeGameOnly());
+	ServerSetMenuOpen(bMultiplayerMenuOpen);
 }
 
 void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -167,4 +170,24 @@ void AgogamesoPlayerController::ServerTestDown_Implementation()
     if (FParse::Param(FCommandLine::Get(), TEXT("EnableLifeTest")))
         if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->DownPlayer();
 #endif
+}
+
+void AgogamesoPlayerController::ServerSetMenuOpen_Implementation(bool bOpen)
+{
+    // Input ignore flags are local to each controller and do not replicate from its owning client.
+    if (!IsLocalController() && bMultiplayerMenuOpen != bOpen)
+    {
+        bMultiplayerMenuOpen = bOpen;
+        SetIgnoreMoveInput(bOpen);
+        SetIgnoreLookInput(bOpen);
+    }
+    if (bOpen)
+    {
+        if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn()))
+        {
+            PlayerPawn->StopRepairOnServer();
+            if (auto* Inventory = PlayerPawn->GetInventory())
+                if (auto* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+        }
+    }
 }

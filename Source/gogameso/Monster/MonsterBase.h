@@ -31,6 +31,7 @@ UCLASS(abstract)
 class GOGAMESO_API AMonsterBase : public ACharacter
 {
 	GENERATED_BODY()
+	friend class FMonsterCombatSafetyTest;
 
 	/** Temporary body shape until a real mesh is available */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -168,6 +169,8 @@ protected:
 
 	/** Called at a fixed interval on the server. Subclasses decide and run their state here */
 	virtual void UpdateState() PURE_VIRTUAL(AMonsterBase::UpdateState, );
+	/** Stops AI after the round result is finalized. */
+	void UpdateStateIfPlaying();
 
 	/** Called on the server when anything other than a monster damages us, such as a gunshot. Subclasses react here */
 	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) {}

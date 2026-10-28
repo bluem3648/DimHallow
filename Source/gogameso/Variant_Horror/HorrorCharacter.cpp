@@ -3,6 +3,8 @@
 
 #include "Variant_Horror/HorrorCharacter.h"
 #include "Engine/World.h"
+#include "Net/UnrealNetwork.h"
+#include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "EnhancedInputComponent.h"
@@ -40,7 +42,7 @@ void AHorrorCharacter::BeginPlay()
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 
 	// start the sprint tick timer
-	GetWorld()->GetTimerManager().SetTimer(SprintTimer, this, &AHorrorCharacter::SprintFixedTick, SprintFixedTickTime, true);
+	if (HasAuthority()) GetWorld()->GetTimerManager().SetTimer(SprintTimer, this, &AHorrorCharacter::SprintFixedTick, FMath::Max(SprintFixedTickTime, 0.01f), true);
 }
 
 void AHorrorCharacter::EndPlay(EEndPlayReason::Type EndPlayReason)
@@ -66,81 +68,48 @@ void AHorrorCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 
 void AHorrorCharacter::DoStartSprint()
 {
-	// set the sprinting flag
-	bSprinting = true;
-
-	// are we out of recovery mode?
-	if (!bRecovering)
-	{
-		// set the sprint walk speed
-		GetCharacterMovement()->MaxWalkSpeed = SprintSpeed;
-
-		// call the sprint state changed delegate
-		OnSprintStateChanged.Broadcast(true);
-	}
-
+    if (IsLocallyControlled()) ServerSetSprinting(true);
 }
-
 void AHorrorCharacter::DoEndSprint()
 {
-	// set the sprinting flag
-	bSprinting = false;
-
-	// are we out of recovery mode?
-	if (!bRecovering)
-	{
-		// set the default walk speed
-		GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
-
-		// call the sprint state changed delegate
-		OnSprintStateChanged.Broadcast(false);
-	}
+    if (IsLocallyControlled()) ServerSetSprinting(false);
 }
-
+void AHorrorCharacter::ServerSetSprinting_Implementation(bool bRequested)
+{
+    const auto* PC = Cast<APlayerController>(GetController());
+    bSprinting = bRequested && CanPlay() && PC && PC->GetPawn() == this && !PC->IsMoveInputIgnored() && !PC->IsLookInputIgnored();
+    OnRep_Sprint();
+    ForceNetUpdate();
+}
 void AHorrorCharacter::SprintFixedTick()
 {
-	// are we out of recovery, still have stamina and are moving faster than our walk speed?
-	if (bSprinting && !bRecovering && GetVelocity().Length() > WalkSpeed)
-	{
-
-		// do we still have meter to burn?
-		if (SprintMeter > 0.0f)
-		{
-			// update the sprint meter
-			SprintMeter = FMath::Max(SprintMeter - SprintFixedTickTime, 0.0f);
-
-			// have we run out of stamina?
-			if (SprintMeter <= 0.0f)
-			{
-				// raise the recovering flag
-				bRecovering = true;
-
-				// set the recovering walk speed
-				GetCharacterMovement()->MaxWalkSpeed = RecoveringWalkSpeed;
-			}
-		}
-		
-	} else {
-
-		// recover stamina
-		SprintMeter = FMath::Min(SprintMeter + SprintFixedTickTime, SprintTime);
-
-		if (SprintMeter >= SprintTime)
-		{
-			// lower the recovering flag
-			bRecovering = false;
-
-			// set the walk or sprint speed depending on whether the sprint button is down
-			GetCharacterMovement()->MaxWalkSpeed = bSprinting ? SprintSpeed : WalkSpeed;
-
-			// update the sprint state depending on whether the button is down or not
-			OnSprintStateChanged.Broadcast(bSprinting);
-		}
-
-	}
-
-	// broadcast the sprint meter updated delegate
-	OnSprintMeterUpdated.Broadcast(SprintMeter / SprintTime);
-
+    if (!HasAuthority()) return;
+    const auto* PC = Cast<APlayerController>(GetController());
+    if (!CanPlay() || !PC || PC->IsMoveInputIgnored() || PC->IsLookInputIgnored()) bSprinting = false;
+    const float Capacity = FMath::Max(SprintTime, 0.01f);
+    const float Step = FMath::Max(SprintFixedTickTime, 0.01f);
+    if (bSprinting && !bRecovering && GetVelocity().Size2D() > WalkSpeed)
+    {
+        SprintMeter = FMath::Max(SprintMeter - Step, 0.f);
+        if (SprintMeter <= 0.f) bRecovering = true;
+    }
+    else
+    {
+        SprintMeter = FMath::Min(SprintMeter + Step, Capacity);
+        if (SprintMeter >= Capacity) bRecovering = false;
+    }
+    OnRep_Sprint();
 }
-
+void AHorrorCharacter::OnRep_Sprint()
+{
+    GetCharacterMovement()->MaxWalkSpeed = bRecovering ? RecoveringWalkSpeed : bSprinting ? SprintSpeed : WalkSpeed;
+    OnSprintStateChanged.Broadcast(bSprinting && !bRecovering && CanPlay());
+    OnSprintMeterUpdated.Broadcast(FMath::Clamp(SprintMeter / FMath::Max(SprintTime, 0.01f), 0.f, 1.f));
+}
+void AHorrorCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AHorrorCharacter, bSprinting);
+    DOREPLIFETIME(AHorrorCharacter, bRecovering);
+    DOREPLIFETIME_CONDITION(AHorrorCharacter, SprintMeter, COND_OwnerOnly);
+}

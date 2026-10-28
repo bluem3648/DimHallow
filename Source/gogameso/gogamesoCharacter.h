@@ -47,6 +47,13 @@ class AgogamesoCharacter : public ACharacter
 
 protected:
 
+	/** Optional item granted once by the server when this pawn begins play. */
+	UPROPERTY(EditDefaultsOnly, Category="Inventory|Starting Equipment")
+	TSubclassOf<AItemBase> StartingItemClass;
+
+	/** Grants the configured item through the regular replicated inventory. */
+	virtual void BeginPlay() override;
+
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* JumpAction;
