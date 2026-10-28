@@ -5,23 +5,28 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Camera/CameraComponent.h"
-#include "Components/SpotLightComponent.h"
 #include "EnhancedInputComponent.h"
 #include "InputAction.h"
+#include "Monster/FootstepNoiseComponent.h"
+#include "Monster/HealthComponent.h"
+#include "Variant_Horror/HitEffectComponent.h"
+#include "Voice/VoiceChatComponent.h"
 
 AHorrorCharacter::AHorrorCharacter()
 {
-	// create the spotlight
-	SpotLight = CreateDefaultSubobject<USpotLightComponent>(TEXT("SpotLight"));
-	SpotLight->SetupAttachment(GetFirstPersonCameraComponent());
+	// the flashlight is an item now (AFlashlightItem), picked up from the world
 
-	SpotLight->SetRelativeLocationAndRotation(FVector(30.0f, 17.5f, -5.0f), FRotator(-18.6f, -1.3f, 5.26f));
-	SpotLight->Intensity = 0.5;
-	SpotLight->SetIntensityUnits(ELightUnits::Lumens);
-	SpotLight->AttenuationRadius = 1050.0f;
-	SpotLight->InnerConeAngle = 18.7f;
-	SpotLight->OuterConeAngle = 45.24f;
+	// let monsters hear us run
+	FootstepNoise = CreateDefaultSubobject<UFootstepNoiseComponent>(TEXT("FootstepNoise"));
+
+	// let nearby players and monsters hear us talk
+	VoiceChat = CreateDefaultSubobject<UVoiceChatComponent>(TEXT("VoiceChat"));
+
+	// create the health component
+	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));
+
+	// create the hit effect component
+	HitEffect = CreateDefaultSubobject<UHitEffectComponent>(TEXT("HitEffect"));
 }
 
 void AHorrorCharacter::BeginPlay()
@@ -50,15 +55,12 @@ void AHorrorCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 
+	// Set up action bindings
+	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
-		// Set up action bindings
-		if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
-		{
-			// Sprinting
-			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Started, this, &AHorrorCharacter::DoStartSprint);
-			EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed, this, &AHorrorCharacter::DoEndSprint);
-
-		}
+		// Sprinting
+		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Started, this, &AHorrorCharacter::DoStartSprint);
+		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed, this, &AHorrorCharacter::DoEndSprint);
 	}
 }
 
@@ -141,3 +143,4 @@ void AHorrorCharacter::SprintFixedTick()
 	OnSprintMeterUpdated.Broadcast(SprintMeter / SprintTime);
 
 }
+

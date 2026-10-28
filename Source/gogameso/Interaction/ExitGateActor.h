@@ -22,6 +22,9 @@ public:
     UFUNCTION(BlueprintPure, Category="Escape") int32 GetRequiredCount() const { return RequiredCount; }
     UFUNCTION(BlueprintPure, Category="Escape") int32 GetEscapedPlayers() const { return EscapedPlayers; }
     UFUNCTION(BlueprintPure, Category="Escape") int32 GetTotalPlayers() const { return TotalPlayers; }
+    UFUNCTION(BlueprintPure, Category="Escape") int32 GetDownedPlayers() const { return DownedPlayers; }
+    // 아무도 탈출하지 못한 채 남은 플레이어가 전부 기절하면 패배입니다. 한 명이라도 탈출했으면 승리로 봅니다.
+    UFUNCTION(BlueprintPure, Category="Escape") bool IsTeamWiped() const { return TotalPlayers > 0 && EscapedPlayers == 0 && DownedPlayers == TotalPlayers; }
 protected:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escape") TObjectPtr<class UStaticMeshComponent> ExitMesh;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escape") TObjectPtr<class UTextRenderComponent> Sign;
@@ -30,5 +33,6 @@ protected:
     UPROPERTY(ReplicatedUsing=OnRep_Objectives) int32 RequiredCount = 0;
     UPROPERTY(Replicated) int32 EscapedPlayers = 0;
     UPROPERTY(Replicated) int32 TotalPlayers = 0;
+    UPROPERTY(Replicated) int32 DownedPlayers = 0;
     UFUNCTION() void OnRep_Objectives();
 };

@@ -48,7 +48,8 @@ void AExitGateActor::RefreshObjectives()
     if (bUnlocked && !bWasUnlocked)
         UE_LOG(Loggogameso, Log, TEXT("[Escape][Server] Exit unlocked: %d/%d"), Powered, Required);
     const bool bWasEveryoneEscaped = IsEveryoneEscaped();
-    TotalPlayers = EscapedPlayers = 0;
+    const bool bWasTeamWiped = IsTeamWiped();
+    TotalPlayers = EscapedPlayers = DownedPlayers = 0;
     for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
     {
         const APlayerController* PC = It->Get();
@@ -56,9 +57,12 @@ void AExitGateActor::RefreshObjectives()
         if (!IsValid(Player) || Player->IsActorBeingDestroyed()) continue;
         ++TotalPlayers;
         if (Player->HasEscaped()) ++EscapedPlayers;
+        if (Player->IsDowned()) ++DownedPlayers;
     }
     if (IsEveryoneEscaped() && !bWasEveryoneEscaped)
         UE_LOG(Loggogameso, Log, TEXT("[Escape][Server] All remaining players escaped: %d"), EscapedPlayers);
+    if (IsTeamWiped() && !bWasTeamWiped)
+        UE_LOG(Loggogameso, Log, TEXT("[Escape][Server] All players downed: %d"), DownedPlayers);
     OnRep_Objectives();
 }
 
@@ -103,4 +107,5 @@ void AExitGateActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     DOREPLIFETIME(AExitGateActor, RequiredCount);
     DOREPLIFETIME(AExitGateActor, EscapedPlayers);
     DOREPLIFETIME(AExitGateActor, TotalPlayers);
+    DOREPLIFETIME(AExitGateActor, DownedPlayers);
 }

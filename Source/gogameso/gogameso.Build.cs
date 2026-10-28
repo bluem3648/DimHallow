@@ -16,27 +16,34 @@ public class gogameso : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
+			"NavigationSystem",
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
-			"Slate"
+			"Slate",
+			"SlateCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"OnlineSubsystem", //세션 생성, 검색, 참가에 사용할 인터페이스
 			"OnlineSubsystemUtils", //현재 게임 월드에 맞는 온라인 기능을 가져오는 보조 도구
+			"Synthesis", // 무전기 음성의 필터·비트크러셔 이펙트
 			"SlateCore"
 		});
 
 		PublicIncludePaths.AddRange(new string[] {
 			"gogameso",
+			"gogameso/Inventory",
+			"gogameso/Items",
+			"gogameso/Monster",
 			"gogameso/Variant_Horror",
 			"gogameso/Variant_Horror/UI",
 			"gogameso/Variant_Shooter",
 			"gogameso/Variant_Shooter/AI",
 			"gogameso/Variant_Shooter/UI",
-			"gogameso/Variant_Shooter/Weapons"
+			"gogameso/Variant_Shooter/Weapons",
+			"gogameso/Voice"
 		});
 
 		// Uncomment if you are using Slate UI

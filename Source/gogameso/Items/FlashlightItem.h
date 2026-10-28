@@ -1,0 +1,66 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Items/ItemBase.h"
+#include "FlashlightItem.generated.h"
+
+class USpotLightComponent;
+class ULightSourceComponent;
+
+/**
+ *  Flashlight item. Clicking turns it on or off.
+ *  It shines while in the holder's hands or lying on the floor, and goes dark while carried in another slot.
+ *  Monsters perceive it through its light source component
+ */
+UCLASS()
+class GOGAMESO_API AFlashlightItem : public AItemBase
+{
+	GENERATED_BODY()
+
+	/** Beam of the flashlight. Points along the item's forward axis */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<USpotLightComponent> SpotLight;
+
+	/** Lets monsters perceive the beam */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<ULightSourceComponent> LightSource;
+
+protected:
+
+	/** If true, the flashlight is switched on. Kept when dropped. Synced to all players */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, ReplicatedUsing = OnRep_On, Category="Flashlight")
+	bool bOn = false;
+
+public:
+
+	/** Constructor */
+	AFlashlightItem();
+
+	/** Replicated properties */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Returns true if the flashlight is switched on */
+	UFUNCTION(BlueprintPure, Category="Flashlight")
+	bool IsOn() const { return bOn; }
+
+	/** Adds the on/off state to the slot label */
+	virtual FText GetSlotLabel() const override;
+
+protected:
+
+	/** Matches the beam to the initial state */
+	virtual void BeginPlay() override;
+
+	/** Toggles the flashlight */
+	virtual void StartUse() override;
+
+	/** Updates the beam when the item is picked up, dropped or switched */
+	virtual void ApplyHeldState() override;
+
+	/** Called on clients when the on/off state is replicated */
+	UFUNCTION()
+	void OnRep_On();
+
+	/** Shows the beam only while switched on and not stowed in another slot */
+	void UpdateBeam();
+};

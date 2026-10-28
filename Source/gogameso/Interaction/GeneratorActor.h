@@ -31,6 +31,7 @@ public:
 protected:
 	friend class FGeneratorRepairTest;
 	friend class FEscapeTest;
+	friend class FDownedTest;
 	UPROPERTY(ReplicatedUsing=OnRep_Progress, BlueprintReadOnly, Category="Generator") float RepairProgress = 0;
 	UPROPERTY(EditDefaultsOnly, Category="Generator", meta=(ClampMin="1")) float RepairSeconds = 30.0f;
 	UPROPERTY(EditDefaultsOnly, Category="Generator", meta=(ClampMin="0", ClampMax="1")) float GreatBonus = 0.05f;

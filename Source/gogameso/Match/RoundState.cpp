@@ -1,5 +1,7 @@
 #include "RoundState.h"
 #include "gogamesoCharacter.h"
+#include "Inventory/InventoryComponent.h"
+#include "Items/ItemBase.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
@@ -36,14 +38,22 @@ void ARoundState::Evaluate()
         if (!IsValid(Player) || Player->IsActorBeingDestroyed()) continue;
         ++PlayerCount;
         if (Player->HasEscaped()) ++EscapedCount;
-        else if (!Player->IsDowned() && !Player->IsEliminated()) ++Active;
+        else if (!Player->IsDowned()) ++Active;
     }
     if (PlayerCount == 0) return;
     if (EscapedCount == PlayerCount) Outcome = ERoundOutcome::Victory;
     else if (Active == 0) Outcome = ERoundOutcome::Defeat;
     if (Outcome == ERoundOutcome::Playing) return;
     ReturnAt = GetWorld()->GetTimeSeconds() + 10;
-    for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It) It->StopRepairOnServer();
+    for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+    {
+        It->StopRepairOnServer();
+        if (auto* Inventory = It->GetInventory())
+        {
+            if (auto* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+            Inventory->SetLocked(true);
+        }
+    }
     ForceNetUpdate();
     UE_LOG(LogTemp, Log, TEXT("[Round][Server] Result=%s Escaped=%d/%d"), Outcome == ERoundOutcome::Victory ? TEXT("Victory") : TEXT("Defeat"), EscapedCount, PlayerCount);
 }

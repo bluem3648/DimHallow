@@ -1,0 +1,108 @@
+#include "Items/FlareItem.h"
+#include "Inventory/InventoryComponent.h"
+#include "Monster/LightSourceComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "TimerManager.h"
+#include "Net/UnrealNetwork.h"
+#include "gogameso.h"
+
+AFlareItem::AFlareItem()
+{
+	PointLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("PointLight"));
+	PointLight->SetupAttachment(ItemMesh);
+
+	// 붉은 불꽃 색입니다. 괴물이 인식하는 범위는 감쇠 반경을 그대로 씁니다.
+	PointLight->SetIntensityUnits(ELightUnits::Candelas);
+	PointLight->Intensity = 800.0f;
+	PointLight->AttenuationRadius = 1500.0f;
+	PointLight->SetLightColor(FLinearColor(1.0f, 0.25f, 0.15f));
+	PointLight->SetVisibility(false);
+
+	// 기본값(bIgnoreAfterAttack = true)을 유지해서, 빛 괴물이 조명탄 위치를 한 번 공격한 뒤 다른 곳으로 가게 합니다.
+	LightSource = CreateDefaultSubobject<ULightSourceComponent>(TEXT("LightSource"));
+
+	InteractionText = NSLOCTEXT("Item", "PickupFlare", "조명탄 줍기");
+	DisplayName = NSLOCTEXT("Item", "Flare", "조명탄");
+}
+
+void AFlareItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(AFlareItem, bLit);
+}
+
+void AFlareItem::StartUse()
+{
+	if (bLit) return;
+	UInventoryComponent* Inventory = Holder->FindComponentByClass<UInventoryComponent>();
+	if (!Inventory) return;
+
+	// 클라이언트가 보낸 방향을 쓰지 않고 서버가 아는 소유자의 시점과 조준 방향으로 던집니다.
+	APawn* Thrower = Holder;
+	const FVector EyeLocation = Thrower->GetPawnViewLocation();
+	FRotator Aim = Thrower->GetBaseAimRotation().GetNormalized();
+	Aim.Pitch = FMath::Min(Aim.Pitch + ThrowUpAngle, 89.0f);
+	const FVector Direction = Aim.Vector();
+
+	// 벽에 붙어서 던지면 벽 너머에서 나오지 않도록 놓는 지점을 벽 앞으로 당깁니다.
+	FVector Start = EyeLocation + Direction * ThrowStartDistance;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ThrowFlare), false, Thrower);
+	Params.AddIgnoredActor(this);
+	FHitResult Hit;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, EyeLocation, Start, ECC_Visibility, Params))
+	{
+		Start = Hit.Location - Direction * 10.0f;
+	}
+
+	// 슬롯을 비운 뒤 일반 아이템처럼 월드에 꺼내고, 불을 붙여 던집니다.
+	Inventory->RemoveItem(this);
+	OnDropped(Start);
+	SetActorRotation(Aim);
+	bLit = true;
+	ApplyLitState();
+
+	// 물리 몸체가 있어야 날아갑니다. 블루프린트에서 단순 충돌이 있는 메시를 지정해야 합니다.
+	if (ItemMesh->GetStaticMesh() && ItemMesh->GetBodySetup())
+	{
+		ItemMesh->SetSimulatePhysics(true);
+		ItemMesh->SetPhysicsLinearVelocity(Direction * ThrowSpeed + Thrower->GetVelocity());
+	}
+	else
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Flare][Server] %s has no mesh collision; it stays where it was released"), *GetName());
+	}
+
+	GetWorldTimerManager().SetTimer(BurnOutTimer, this, &AFlareItem::BurnOut, BurnDuration, false);
+	ForceNetUpdate();
+
+	UE_LOG(Loggogameso, Log, TEXT("[Flare][Server] %s threw %s / burns for %.1f s"),
+		*GetNameSafe(Thrower), *GetName(), BurnDuration);
+}
+
+void AFlareItem::OnRep_Lit()
+{
+	ApplyLitState();
+}
+
+void AFlareItem::ApplyLitState()
+{
+	// 괴물은 라이트가 보일 때만 인식하므로 가시성만 바꾸면 됩니다.
+	PointLight->SetVisibility(bLit);
+	if (!bLit) return;
+
+	// 던진 조명탄은 바닥과 벽에만 부딪힙니다. Visibility를 무시해서 줍기 대상에서 빠지고 빛도 가리지 않습니다.
+	ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	ItemMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+	ItemMesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	ItemMesh->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+}
+
+void AFlareItem::BurnOut()
+{
+	UE_LOG(Loggogameso, Log, TEXT("[Flare][Server] %s burnt out"), *GetName());
+	Destroy();
+}

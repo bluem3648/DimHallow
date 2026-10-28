@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "gogamesoCharacter.h"
+#include "Inventory/InventoryComponent.h"
 #include "Interaction/GeneratorActor.h"
 #include "Interaction/InteractionTestActor.h"
 #include "Components/BoxComponent.h"
@@ -30,12 +31,14 @@ bool FGeneratorInteractionTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Invalid target rejected"), Character->ProcessInteractionRequest(nullptr));
 	TestTrue(TEXT("Nearby generator accepted"), Character->ProcessInteractionRequest(Generator));
 	TestTrue(TEXT("Generator remains in world"), IsValid(Generator) && !Generator->IsActorBeingDestroyed());
-	TestTrue(TEXT("Generator does not occupy inventory"), !Character->InventorySlots[0] && !Character->InventorySlots[1]);
-	Character->InventorySlots[0] = ItemClass;
-	Character->InventorySlots[1] = ItemClass;
+	TestTrue(TEXT("Generator does not occupy inventory"), !Character->Inventory->Slots[0] && !Character->Inventory->Slots[1]);
+	AInteractionTestActor* FillerA = World->SpawnActor<AInteractionTestActor>(ItemClass, FVector(0, 3000, 0), FRotator::ZeroRotator, Spawn);
+	AInteractionTestActor* FillerB = World->SpawnActor<AInteractionTestActor>(ItemClass, FVector(0, 3200, 0), FRotator::ZeroRotator, Spawn);
+	Character->Inventory->Slots[0] = FillerA;
+	Character->Inventory->Slots[1] = FillerB;
 	TestTrue(TEXT("Full inventory still permits generator"), Character->ProcessInteractionRequest(Generator));
-	Character->InventorySlots[0] = nullptr;
-	Character->InventorySlots[1] = nullptr;
+	Character->Inventory->Slots[0] = nullptr;
+	Character->Inventory->Slots[1] = nullptr;
 	PC->SetIgnoreLookInput(true);
 	TestFalse(TEXT("Blocked input rejected"), Character->ProcessInteractionRequest(Generator));
 	PC->ResetIgnoreLookInput();
@@ -65,8 +68,8 @@ bool FGeneratorInteractionTest::RunTest(const FString& Parameters)
 	PickupQuery->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	PickupQuery->RegisterComponent();
 	TestTrue(TEXT("Existing pickup still succeeds"), Character->ProcessInteractionRequest(Item));
-	TestTrue(TEXT("Pickup stores class"), Character->InventorySlots[0] == ItemClass);
-	TestTrue(TEXT("Pickup removes world actor"), Item->IsActorBeingDestroyed());
+	TestTrue(TEXT("Pickup stores the actor"), Character->Inventory->Slots[0] == Item);
+	TestTrue(TEXT("Picked up actor is kept and held"), IsValid(Item) && Item->GetHolder() == Character);
 	TestFalse(TEXT("Duplicate pickup rejected"), Character->ProcessInteractionRequest(Item));
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

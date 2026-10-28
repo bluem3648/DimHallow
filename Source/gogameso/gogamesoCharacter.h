@@ -6,16 +6,17 @@
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
 #include "Interaction/RepairSkillCheck.h"
-#include "Interaction/Interactable.h"
 #include "gogamesoCharacter.generated.h"
 
 class UInputComponent;
 class USkeletalMeshComponent;
 class UCameraComponent;
 class UInputAction;
-class AInteractionTestActor;
+class AItemBase;
 class UStaticMeshComponent;
 class AGeneratorActor;
+class UInventoryComponent;
+class UTexture2D;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -24,13 +25,15 @@ DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
  *  A basic first person character
  */
 UCLASS(abstract)
-class AgogamesoCharacter : public ACharacter, public IInteractable
+class AgogamesoCharacter : public ACharacter
 {
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
 	friend class FGeneratorInteractionTest;
+	friend class FItemUseTest;
 	friend class FGeneratorRepairTest;
 	friend class FEscapeTest;
+	friend class FDownedTest;
 	friend class FPlayerLifeTest;
 	friend class AExitGateActor;
 
@@ -62,17 +65,16 @@ protected:
 
 public:
 	AgogamesoCharacter();
-    // 팀원 연결 지점: 괴물의 서버 공격 판정이 성공했을 때 호출합니다. 클라이언트 요청 RPC가 아닙니다.
-    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Player|Life") bool DownPlayer();
-    UFUNCTION(BlueprintPure, Category="Player|Life") bool IsDowned() const { return bDowned; }
-    UFUNCTION(BlueprintPure, Category="Player|Life") bool IsEliminated() const { return bEliminated; }
-    UFUNCTION(BlueprintPure, Category="Player|Life") bool CanPlay() const;
-    virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* Causer) override;
-    virtual FText GetInteractionText_Implementation() const override;
-    bool ReviveBy(AgogamesoCharacter* Helper);
-    UFUNCTION(BlueprintPure, Category="Player|Life") double GetBleedOutAt() const { return BleedOutAt; }
-
 	UFUNCTION(BlueprintPure, Category="Escape") bool HasEscaped() const { return bEscaped; }
+	UFUNCTION(BlueprintPure, Category="Downed") bool IsDowned() const { return bDowned; }
+	// 탈출했거나 기절해서 이동·상호작용·아이템 사용을 할 수 없는 상태입니다.
+	bool IsOutOfPlay() const;
+	bool CanPlay() const;
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
+	// 서버: 기절한 플레이어를 ReviveHealthFraction 체력으로 일으킵니다. 구급상자가 호출합니다.
+	bool ReviveOnServer();
+	// 기절한 로컬 플레이어가 지금 관전 중인 동료입니다. 관전할 동료가 없으면 null입니다.
+	UFUNCTION(BlueprintPure, Category="Downed") AgogamesoCharacter* GetSpectateTarget() const { return SpectateTarget.Get(); }
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetRepairGenerator() const { return RepairGenerator; }
 	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetDisplayGenerator() const;
@@ -100,19 +102,51 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	FText GetInventorySlotText(int32 SlotIndex) const;
 
+	// 슬롯 칸 안에 작게 표시할 아이템 상태(이름, 탄약 등). 빈 슬롯은 빈 문구입니다.
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	FText GetInventorySlotItemLabel(int32 SlotIndex) const;
+
+	// 슬롯 칸에 표시할 아이템 이미지. 빈 슬롯이나 이미지가 없는 아이템은 null입니다.
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	UTexture2D* GetInventorySlotIcon(int32 SlotIndex) const;
+
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	bool IsInventorySlotSelected(int32 SlotIndex) const;
 
+	UInventoryComponent* GetInventory() const { return Inventory; }
+
+	virtual void PostInitializeComponents() override;
+
 protected:
-	UPROPERTY(ReplicatedUsing=OnRep_Life) bool bDowned = false;
-    UPROPERTY(ReplicatedUsing=OnRep_Life) bool bEliminated = false;
-    UPROPERTY(Replicated) double BleedOutAt = 0;
-    UPROPERTY(EditDefaultsOnly, Category="Player|Life", meta=(ClampMin="1")) float BleedOutSeconds = 30;
-    UFUNCTION() void OnRep_Life();
-    void TickLife();
-    UPROPERTY(ReplicatedUsing=OnRep_Escaped) bool bEscaped = false;
+	UPROPERTY(ReplicatedUsing=OnRep_Escaped) bool bEscaped = false;
 	UFUNCTION() void OnRep_Escaped();
 	void EscapeOnServer();
+
+	// 체력이 0이 되면 서버가 켭니다. 출혈 타이머 없이 구급상자로 살릴 때까지 유지됩니다.
+	UPROPERTY(ReplicatedUsing=OnRep_Downed) bool bDowned = false;
+	UFUNCTION() void OnRep_Downed();
+	// 체력 컴포넌트의 OnDeath에 연결합니다. 서버에서만 상태를 바꿉니다.
+	UFUNCTION() void HandleHealthDepleted();
+	void DownOnServer();
+
+	// 부활 시 회복하는 최대 체력 비율입니다. 0.5 = 절반.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0.01, ClampMax = 1))
+	float ReviveHealthFraction = 0.5f;
+
+	// 관전 대상을 바꿀 때 카메라가 넘어가는 시간입니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0, ClampMax = 2, Units = "s"))
+	float SpectateBlendTime = 0.3f;
+
+	// 기절·부활 시 모든 컴퓨터에서 호출합니다. 쓰러지는 자세나 효과는 블루프린트에서 구현합니다.
+	UFUNCTION(BlueprintImplementableEvent, Category="Downed") void OnDownedChanged(bool bNewDowned);
+
+	// 로컬 전용입니다. 복제하지 않습니다.
+	TWeakObjectPtr<AgogamesoCharacter> SpectateTarget;
+	bool CanBeSpectated() const;
+	// 관전 대상이 사라졌거나 쓰러졌으면 다음 동료로 바꾸고, 기절 상태가 아니면 내 시점으로 돌아옵니다.
+	void RefreshSpectateView();
+	void CycleSpectateTarget(int32 Step);
+
 	UPROPERTY(Replicated) TObjectPtr<AGeneratorActor> RepairGenerator;
 	UPROPERTY(Replicated) FRepairSkillCheck SkillCheck;
 	double NextSkillCheckTime = 0;
@@ -125,31 +159,14 @@ protected:
 		meta = (ClampMin = "0.0"))
 	float InteractionDistance = 250.0f;
 
-	// 빈 슬롯은 nullptr입니다. 제거될 월드 액터 대신 아이템 종류를 보관합니다.
-	// 현재 테스트 아이템용이며 내구도 등 인스턴스 상태는 이후 저장 구조를 확장합니다.
-	UPROPERTY(ReplicatedUsing = OnRep_InventorySlots)
-	TArray<TSubclassOf<AInteractionTestActor>> InventorySlots;
+	// 슬롯 데이터와 선택·버리기 요청은 인벤토리 컴포넌트가 서버 권한으로 처리합니다.
+	// 캐릭터는 입력 연결과 손에 든 아이템 외형만 담당합니다.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
+	TObjectPtr<UInventoryComponent> Inventory;
 
-	// 소유 클라이언트가 슬롯 변경을 수신하면 호출합니다. 지금은 로그로 확인합니다.
+	// 인벤토리가 바뀌면 손에 든 아이템 외형을 바로 맞춥니다.
 	UFUNCTION()
-	void OnRep_InventorySlots();
-
-	// 선택은 서버에서 확정하며 UI에 필요한 슬롯 번호는 소유자에게만 전달합니다.
-	UPROPERTY(Replicated)
-	int32 SelectedSlotIndex = 0;
-
-	// 외부 플레이어는 인벤토리 전체 대신 현재 장착한 종류만 받습니다.
-	UPROPERTY(ReplicatedUsing = OnRep_EquippedItemClass)
-	TSubclassOf<AInteractionTestActor> EquippedItemClass;
-
-	UFUNCTION()
-	void OnRep_EquippedItemClass();
-
-	UFUNCTION(Server, Reliable)
-	void ServerSelectSlot(int32 SlotIndex);
-
-	// 획득이나 슬롯 전환이 성공한 뒤 서버의 슬롯 데이터로 장착 상태를 계산합니다.
-	void UpdateEquipmentFromInventory();
+	void HandleInventoryChanged();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
 	TObjectPtr<UStaticMeshComponent> LocalHeldMesh;
@@ -171,18 +188,20 @@ protected:
 	FTransform HeldItemOffset = FTransform::Identity;
 
 	UPROPERTY(Transient)
-	TSubclassOf<AInteractionTestActor> DisplayedItemClass;
+	TSubclassOf<AItemBase> DisplayedItemClass;
 
 	UPROPERTY(Transient)
-	TSubclassOf<AInteractionTestActor> ThirdPersonDisplayedItemClass;
+	TSubclassOf<AItemBase> ThirdPersonDisplayedItemClass;
 
 	void SelectFirstSlot();
 	void SelectSecondSlot();
+	void SelectNextSlot();
+	void SelectPreviousSlot();
 	void SelectInventorySlot(int32 SlotIndex);
 	void RefreshLocalHeldItem();
 	void RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,
-		FName Socket, const FTransform& Offset, TSubclassOf<AInteractionTestActor> ItemClass,
-		TSubclassOf<AInteractionTestActor>& CachedClass, bool bFirstPerson);
+		FName Socket, const FTransform& Offset, TSubclassOf<AItemBase> ItemClass,
+		TSubclassOf<AItemBase>& CachedClass, bool bFirstPerson);
 
 	// 대상을 강제로 유지하지 않는 약한 참조입니다.
 	// 대상이 파괴되면 IsValid()로 확인할 수 있습니다.
@@ -206,11 +225,12 @@ protected:
 	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.
 	void DropItemInput();
 
-	UFUNCTION(Server, Reliable)
-	void ServerDropSelectedItem();
+	// 좌클릭은 장착한 아이템 사용, R은 재장전입니다. 판정과 상태 변경은 아이템이 서버에서 처리합니다.
+	bool CanUseItemInput() const;
+	void UseItemPressed();
+	void UseItemReleased();
+	void ReloadItemInput();
 
-	bool TryDropInventorySlot(int32 SlotIndex, bool bAllowStacking);
-	bool TryDropRemainingInventory();
 	bool bDisconnectDropPending = false;
 	float DisconnectDropRetrySeconds = 0.0f;
 
