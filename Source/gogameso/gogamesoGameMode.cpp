@@ -12,7 +12,9 @@
 
 AgogamesoGameMode::AgogamesoGameMode()
 {
-	// stub
+	// SteamSockets는 이전 리슨 소켓을 다음 틱에 닫습니다. 비 seamless 이동은 같은 포트를
+	// 곧바로 다시 열다 실패하므로, 넷 드라이버를 유지하는 seamless 이동을 사용합니다.
+	bUseSeamlessTravel = true;
 }
 
 void AgogamesoGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -64,6 +66,15 @@ APlayerController* AgogamesoGameMode::Login(UPlayer* NewPlayer, ENetRole InRemot
 		}
 	}
 	return Super::Login(NewPlayer, InRemoteRole, Portal, Options, UniqueId, ErrorMessage);
+}
+
+void AgogamesoGameMode::HandleSeamlessTravelPlayer(AController*& C)
+{
+	Super::HandleSeamlessTravelPlayer(C);
+	// seamless 이동으로 넘어온 플레이어는 PostLogin을 거치지 않으므로 여기서 도착을 확인합니다.
+	if (C && C->PlayerState)
+		if (auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>())
+			Sessions->ConfirmPlayerArrival(C->PlayerState->GetUniqueId().ToString());
 }
 
 void AgogamesoGameMode::StartPlay()

@@ -49,6 +49,14 @@ void AgogamesoPlayerController::BeginPlay()
 			}
 		}
 		else UE_LOG(Loggogameso, Error, TEXT("WBP_LobbyMenu could not be loaded. Check MultiplayerMenuClass."));
+
+		// 뷰포트의 마우스 설정은 맵 이동 후에도 남습니다. 로비 메뉴가 열린 채 이동했어도
+		// 게임 맵에서는 메뉴가 닫힌 상태로 시작하므로 입력 모드도 게임 전용으로 되돌립니다.
+		if (!bMultiplayerMenuOpen)
+		{
+			bShowMouseCursor = false;
+			SetInputMode(FInputModeGameOnly());
+		}
 	}
 
 	

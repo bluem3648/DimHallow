@@ -107,8 +107,8 @@ bool UMultiplayerSessionSubsystem::CanStartGame() const
 bool UMultiplayerSessionSubsystem::CanAcceptPlayer(const FString& UniqueId) const
 {
     if (Operation == EOperation::Destroy || bReturnToMenu) return false;
-    // 비 seamless ServerTravel에서 기존 플레이어는 새 월드에 다시 로그인합니다.
-    // 시작 순간의 참가자만 한 번 재접속할 수 있고 도중에 새로 들어오는 요청은 거부합니다.
+    // seamless ServerTravel에서 기존 플레이어는 연결을 유지한 채 이동하므로 다시 로그인하지 않습니다.
+    // 이동이 실패해 재접속하는 경우에도 시작 순간의 참가자만 받고, 도중에 새로 들어오는 요청은 거부합니다.
     return !bGameStarted || (!IsLobbyWorld() && TravellingPlayers.Contains(UniqueId));
 }
 void UMultiplayerSessionSubsystem::ConfirmPlayerArrival(const FString& UniqueId)
@@ -386,10 +386,10 @@ void UMultiplayerSessionSubsystem::OnStartSessionComplete(FName Name, bool bSucc
         SessionInterface->UpdateSession(Name, *Settings, true);
     }
     BeginOperation(EOperation::Travel, 60);
-    ExpectedMap = TEXT("Lvl_FirstPerson");
+    ExpectedMap = FPackageName::GetShortName(GameMap);
     ExpectedNetMode = NM_ListenServer;
     // ServerTravel은 접속 중인 모든 클라이언트에 같은 목적지를 알립니다.
-    // 현재 단계는 비 seamless 이동으로 컨트롤러/UI를 새 월드에서 다시 만듭니다.
+    // 게임 모드의 seamless 설정으로 연결을 유지한 채 이동하며, 컨트롤러 클래스가 달라 컨트롤러/UI는 새 월드에서 다시 만듭니다.
     if (!GetWorld()->ServerTravel(FString(GameMap) + TEXT("?listen"), true))
         BeginCleanup(TEXT("게임 맵으로 이동하지 못했습니다. 메뉴로 돌아갑니다."));
 }

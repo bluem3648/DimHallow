@@ -63,7 +63,7 @@ void ARoundState::Tick(float DeltaSeconds)
     if (!HasAuthority()) return;
     StartupSeconds += DeltaSeconds;
     auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
-    // 비 seamless 이동 중 아직 도착하지 않은 동료 때문에 결과가 조기 확정되지 않게 합니다.
+    // 맵 이동 중 아직 도착하지 않은 동료 때문에 결과가 조기 확정되지 않게 합니다.
     if (StartupSeconds >= 3 && (!Sessions || !Sessions->IsAwaitingPlayers() || StartupSeconds >= 60)) Evaluate();
     if (Outcome != ERoundOutcome::Playing && !bReturnRequested && GetWorld()->GetTimeSeconds() >= ReturnAt)
     {
