@@ -86,8 +86,20 @@ void AMonsterBase::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 #if ENABLE_DRAW_DEBUG
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+
+	FString TypeName = GetClass()->GetName();
+	TypeName.RemoveFromEnd(TEXT("_C"));
+	TypeName.RemoveFromEnd(TEXT("Monster"));
+
 	if (!bShowDebug)
 	{
+		// just the monster type above the head
+		if (bShowName)
+		{
+			DrawDebugString(GetWorld(), FVector(0.0f, 0.0f, HalfHeight + 40.0f), TypeName, this, FColor::White, 0.0f, true, 1.5f);
+		}
+
 		return;
 	}
 
@@ -123,13 +135,8 @@ void AMonsterBase::Tick(float DeltaTime)
 	}
 
 	const float Radius = GetCapsuleComponent()->GetScaledCapsuleRadius();
-	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 
 	// monster type and state above the head, body colored by state
-	FString TypeName = GetClass()->GetName();
-	TypeName.RemoveFromEnd(TEXT("_C"));
-	TypeName.RemoveFromEnd(TEXT("Monster"));
-
 	DrawDebugString(GetWorld(), FVector(0.0f, 0.0f, HalfHeight + 40.0f), FString::Printf(TEXT("%s: %s"), *TypeName, *Label), this, Color, 0.0f, true, 1.5f);
 	DrawDebugCapsule(GetWorld(), GetActorLocation(), HalfHeight, Radius, FQuat::Identity, Color, false, -1.0f, 0, 2.0f);
 

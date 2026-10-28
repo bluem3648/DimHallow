@@ -103,6 +103,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Debug")
 	bool bShowDebug = true;
 
+	/** If true, draws the monster type above the head even while the rest of the debug info is hidden. Not drawn in shipping builds */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Debug")
+	bool bShowName = true;
+
 	/** Current behavior state */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category="Monster")
 	EMonsterState State = EMonsterState::Wander;
