@@ -64,7 +64,7 @@ void AExitGateActor::RefreshObjectives()
 
 bool AExitGateActor::TryEscape(AgogamesoCharacter* Character)
 {
-    if (!HasAuthority() || !IsValid(Character) || Character->HasEscaped() || Character->IsActorBeingDestroyed()) return false;
+    if (!HasAuthority() || !IsValid(Character) || !Character->CanPlay() || Character->IsActorBeingDestroyed()) return false;
     RefreshObjectives(); // RPC 도착 시점의 서버 상태로 재검사합니다.
     if (!bUnlocked) return false;
     const APlayerController* PC = Cast<APlayerController>(Character->GetController());

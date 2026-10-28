@@ -84,3 +84,6 @@ Windows Editor Development 빌드 성공. `gogameso.Generator.Repair`, `gogameso
 4-4 검증 결과: Windows Editor Development 빌드 성공. Escape.Exit / Generator.Repair / Interaction.Generator / Inventory.DisconnectDrop 자동 테스트 4개 모두 성공했습니다. 출구 BP 생성·맵 배치·저장 완료. 4-3 사용자 플레이 로그에서는 실패 1회, 보너스 2회, 일반 성공 1회와 발전기 가동 완료를 확인했습니다. 실제 Steam 2인 탈출/UI 검증은 남아 있습니다.
 
 사용자 검증: 출구 탈출 테스트 완료를 보고했습니다. 2인 전체 탈출 동기화까지 확인했는지는 명시되지 않아 해당 검증은 대기로 유지합니다. 현재 완료 범위는 4-1~4-4이며, 페이즈 4 전체 완료는 아닙니다. 괴물 AI·공격/기절/부활·팀 승패·로비 복귀와 다음 판 초기화는 남아 있습니다.
+
+
+2026-10-11 후속 구현: 기절·부활·관전, 팀 승패와 결과 후 파티 로비 복귀/다음 판 초기화를 추가했습니다. 현재 규칙과 테스트 방법은 [4-5~4-7 구현 안내](phase-4-life-and-round.md)를 우선 참고하세요. 괴물 구현은 팀원이 담당합니다.

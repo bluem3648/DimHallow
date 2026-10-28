@@ -3,6 +3,8 @@
 
 #include "gogamesoPlayerController.h"
 #include "gogamesoCharacter.h"
+#include "EngineUtils.h"
+#include "Match/RoundState.h"
 #include "Interaction/GeneratorRepairWidget.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -71,6 +73,7 @@ void AgogamesoPlayerController::BeginPlay()
 void AgogamesoPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	InputComponent->BindKey(EKeys::RightBracket, IE_Pressed, this, &ThisClass::NextSpectator);
 	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ThisClass::ToggleMultiplayerMenu);
 
 	// only add IMCs for local player controllers
@@ -150,4 +153,46 @@ void AgogamesoPlayerController::PawnLeavingGame()
 		}
 	}
 	Super::PawnLeavingGame();
+}
+
+void AgogamesoPlayerController::PlayerTick(float DeltaSeconds)
+{
+    Super::PlayerTick(DeltaSeconds);
+    if (!IsLocalController()) return;
+    const auto* Self = Cast<AgogamesoCharacter>(GetPawn());
+    if (!Self) return;
+    const bool bWatch = Self->HasEscaped() || Self->IsEliminated();
+    if (!bWatch)
+    {
+        if (GetViewTarget() != GetPawn()) SetViewTarget(GetPawn());
+        return;
+    }
+    const auto* Target = Cast<AgogamesoCharacter>(GetViewTarget());
+    if (!IsValid(Target) || Target == Self || !Target->CanPlay()) NextSpectator();
+}
+void AgogamesoPlayerController::NextSpectator()
+{
+    const auto* Self = Cast<AgogamesoCharacter>(GetPawn());
+    if (!IsLocalController() || !Self || (!Self->HasEscaped() && !Self->IsEliminated())) return;
+    TArray<AgogamesoCharacter*> Candidates;
+    for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+        if (*It != Self && It->CanPlay() && !It->IsActorBeingDestroyed()) Candidates.Add(*It);
+    Candidates.Sort([](const AgogamesoCharacter& A, const AgogamesoCharacter& B) { return A.GetName() < B.GetName(); });
+    const int32 Index = Candidates.IndexOfByKey(Cast<AgogamesoCharacter>(GetViewTarget()));
+    if (Candidates.Num()) SetViewTarget(Candidates[(Index + 1) % Candidates.Num()]);
+    else if (GetPawn()) SetViewTarget(GetPawn());
+}
+void AgogamesoPlayerController::TestDown()
+{
+#if !UE_BUILD_SHIPPING
+    ServerTestDown();
+#endif
+}
+void AgogamesoPlayerController::ServerTestDown_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+    // 괴물 미통합 상태에서도 테스트 가능한 명시적 개발 옵션. 일반 실행에서는 사용 불가입니다.
+    if (FParse::Param(FCommandLine::Get(), TEXT("EnableLifeTest")))
+        if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->DownPlayer();
+#endif
 }

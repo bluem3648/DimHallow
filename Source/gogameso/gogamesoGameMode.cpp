@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "gogamesoGameMode.h"
+#include "Match/RoundState.h"
+#include "Kismet/GameplayStatics.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/NetConnection.h"
@@ -62,4 +64,11 @@ APlayerController* AgogamesoGameMode::Login(UPlayer* NewPlayer, ENetRole InRemot
 		}
 	}
 	return Super::Login(NewPlayer, InRemoteRole, Portal, Options, UniqueId, ErrorMessage);
+}
+
+void AgogamesoGameMode::StartPlay()
+{
+    Super::StartPlay();
+    if (UGameplayStatics::GetCurrentLevelName(this, true) != TEXT("L_Lobby") && !ARoundState::Find(GetWorld()))
+        GetWorld()->SpawnActor<ARoundState>();
 }

@@ -23,6 +23,10 @@ public:
 
 	/** Constructor */
 	AgogamesoPlayerController();
+    virtual void PlayerTick(float DeltaSeconds) override;
+    UFUNCTION(Exec) void TestDown();
+    void NextSpectator();
+    UFUNCTION(Server, Reliable) void ServerTestDown();
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();

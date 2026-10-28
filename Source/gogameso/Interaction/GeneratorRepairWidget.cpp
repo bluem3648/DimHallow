@@ -2,6 +2,7 @@
 #include "GeneratorActor.h"
 #include "ExitGateActor.h"
 #include "EngineUtils.h"
+#include "Match/RoundState.h"
 #include "gogamesoCharacter.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
@@ -61,6 +62,29 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 {
 	Super::NativeTick(Geometry, DeltaTime);
 	const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(GetOwningPlayerPawn());
+    const ARoundState* Round = ARoundState::Find(GetWorld());
+    if (Character && ((Round && Round->Outcome != ERoundOutcome::Playing) || Character->IsDowned() || Character->IsEliminated()))
+    {
+        SetRenderOpacity(1.f);
+        SkillCanvas->SetVisibility(ESlateVisibility::Hidden);
+        Progress->SetPercent(0.f);
+        if (Round && Round->Outcome != ERoundOutcome::Playing)
+        {
+            Title->SetText(FText::FromString(Round->Outcome == ERoundOutcome::Victory ? TEXT("팀 승리 — 전원 탈출!") : TEXT("팀 패배 — 더 이상 구조할 수 없습니다")));
+            Hint->SetText(FText::FromString(FString::Printf(TEXT("탈출 %d/%d명 | %d초 후 함께 로비 복귀"), Round->EscapedCount, Round->PlayerCount, FMath::Max(0, FMath::CeilToInt(Round->ReturnAt - Character->GetRepairClock())))));
+        }
+        else if (Character->IsDowned())
+        {
+            Title->SetText(FText::FromString(TEXT("기절 — 동료의 구조를 기다리세요")));
+            Hint->SetText(FText::FromString(FString::Printf(TEXT("%d초 후 관전 | 동료가 가까이서 E: 부활"), FMath::Max(0, FMath::CeilToInt(Character->GetBleedOutAt() - Character->GetRepairClock())))));
+        }
+        else
+        {
+            Title->SetText(FText::FromString(TEXT("탈락 — 동료 관전 중")));
+            Hint->SetText(FText::FromString(TEXT("]: 다음 동료 | TAB: 메뉴")));
+        }
+        return;
+    }
 	AGeneratorActor* Generator = Character ? Character->GetDisplayGenerator() : nullptr;
     // 발전기를 보지 않을 때는 출구 목표와 탈출 결과를 같은 HUD에서 안내합니다.
     if (Character && (Character->HasEscaped() || !IsValid(Generator)))
@@ -72,7 +96,7 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
         if (Character->HasEscaped())
         {
             Title->SetText(FText::FromString(Exit && Exit->IsEveryoneEscaped() ? TEXT("전원 탈출 성공!") : TEXT("탈출 성공!")));
-            Hint->SetText(FText::FromString(Exit ? FString::Printf(TEXT("탈출 %d / %d명 | TAB: 메뉴"), Exit->GetEscapedPlayers(), Exit->GetTotalPlayers()) : TEXT("TAB: 메뉴")));
+            Hint->SetText(FText::FromString(Exit ? FString::Printf(TEXT("탈출 %d / %d명 | ]: 관전 전환 | TAB: 메뉴"), Exit->GetEscapedPlayers(), Exit->GetTotalPlayers()) : TEXT("TAB: 메뉴")));
             Progress->SetPercent(1.f);
         }
         else if (Exit)

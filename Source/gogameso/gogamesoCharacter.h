@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
 #include "Interaction/RepairSkillCheck.h"
+#include "Interaction/Interactable.h"
 #include "gogamesoCharacter.generated.h"
 
 class UInputComponent;
@@ -23,13 +24,14 @@ DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
  *  A basic first person character
  */
 UCLASS(abstract)
-class AgogamesoCharacter : public ACharacter
+class AgogamesoCharacter : public ACharacter, public IInteractable
 {
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
 	friend class FGeneratorInteractionTest;
 	friend class FGeneratorRepairTest;
 	friend class FEscapeTest;
+	friend class FPlayerLifeTest;
 	friend class AExitGateActor;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
@@ -60,6 +62,16 @@ protected:
 
 public:
 	AgogamesoCharacter();
+    // 팀원 연결 지점: 괴물의 서버 공격 판정이 성공했을 때 호출합니다. 클라이언트 요청 RPC가 아닙니다.
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Player|Life") bool DownPlayer();
+    UFUNCTION(BlueprintPure, Category="Player|Life") bool IsDowned() const { return bDowned; }
+    UFUNCTION(BlueprintPure, Category="Player|Life") bool IsEliminated() const { return bEliminated; }
+    UFUNCTION(BlueprintPure, Category="Player|Life") bool CanPlay() const;
+    virtual float TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* Causer) override;
+    virtual FText GetInteractionText_Implementation() const override;
+    bool ReviveBy(AgogamesoCharacter* Helper);
+    UFUNCTION(BlueprintPure, Category="Player|Life") double GetBleedOutAt() const { return BleedOutAt; }
+
 	UFUNCTION(BlueprintPure, Category="Escape") bool HasEscaped() const { return bEscaped; }
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetRepairGenerator() const { return RepairGenerator; }
@@ -92,7 +104,13 @@ public:
 	bool IsInventorySlotSelected(int32 SlotIndex) const;
 
 protected:
-	UPROPERTY(ReplicatedUsing=OnRep_Escaped) bool bEscaped = false;
+	UPROPERTY(ReplicatedUsing=OnRep_Life) bool bDowned = false;
+    UPROPERTY(ReplicatedUsing=OnRep_Life) bool bEliminated = false;
+    UPROPERTY(Replicated) double BleedOutAt = 0;
+    UPROPERTY(EditDefaultsOnly, Category="Player|Life", meta=(ClampMin="1")) float BleedOutSeconds = 30;
+    UFUNCTION() void OnRep_Life();
+    void TickLife();
+    UPROPERTY(ReplicatedUsing=OnRep_Escaped) bool bEscaped = false;
 	UFUNCTION() void OnRep_Escaped();
 	void EscapeOnServer();
 	UPROPERTY(Replicated) TObjectPtr<AGeneratorActor> RepairGenerator;

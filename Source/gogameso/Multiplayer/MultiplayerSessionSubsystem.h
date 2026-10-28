@@ -42,6 +42,8 @@ public:
     bool IsGameStarted() const { return bGameStarted; }
     bool CanAcceptPlayer(const FString& UniqueId) const;
     void ConfirmPlayerArrival(const FString& UniqueId);
+    bool IsAwaitingPlayers() const { return TravellingPlayers.Num() > 0; }
+    void ReturnPartyToLobby();
     const FString& GetStatus() const { return Status; }
     const TArray<FMultiplayerRoomInfo>& GetRooms() const { return Rooms; }
     int32 GetSearchRevision() const { return SearchRevision; }
@@ -52,7 +54,7 @@ public:
 
 private:
     // 중복 요청과 맵 이동 중의 입력을 막기 위한 상태입니다.
-    enum class EOperation : uint8 { Idle, Create, Search, Join, Start, Destroy, Travel };
+    enum class EOperation : uint8 { Idle, Create, Search, Join, Start, End, Destroy, Travel };
     EOperation Operation = EOperation::Idle;
     double OperationDeadline = 0;
     bool bGameStarted = false;
@@ -68,7 +70,7 @@ private:
     TOptional<FOnlineSessionSearchResult> PendingInvite;
     TArray<FMultiplayerRoomInfo> Rooms;
     int32 SearchRevision = 0;
-    FDelegateHandle CreateHandle, FindHandle, JoinHandle, DestroyHandle, StartHandle, InviteHandle;
+    FDelegateHandle CreateHandle, FindHandle, JoinHandle, DestroyHandle, StartHandle, EndHandle, InviteHandle;
     FDelegateHandle NetworkFailureHandle, TravelFailureHandle;
     FTSTicker::FDelegateHandle TickHandle;
 
@@ -86,6 +88,7 @@ private:
     void OnJoinSessionComplete(FName Name, EOnJoinSessionCompleteResult::Type Result);
     void OnDestroySessionComplete(FName Name, bool bSuccess);
     void OnStartSessionComplete(FName Name, bool bSuccess);
+    void OnEndSessionComplete(FName Name, bool bSuccess);
     void OnInviteAccepted(bool bSuccess, int32 ControllerId, FUniqueNetIdPtr UserId, const FOnlineSessionSearchResult& Result);
     void OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Error);
     void OnTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Error);

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "gogamesoCharacter.h"
+#include "Match/RoundState.h"
+#include "Components/CapsuleComponent.h"
 #include "Interaction/ExitGateActor.h"
 #include "Net/UnrealNetwork.h"
 #include "Animation/AnimInstance.h"
@@ -143,7 +145,7 @@ void AgogamesoCharacter::DoAim(float Yaw, float Pitch)
 
 void AgogamesoCharacter::DoMove(float Right, float Forward)
 {
-	if (bEscaped) return;
+	if (!CanPlay()) return;
 	if (GetController())
 	{
 		// pass the move inputs
@@ -154,7 +156,7 @@ void AgogamesoCharacter::DoMove(float Right, float Forward)
 
 void AgogamesoCharacter::DoJumpStart()
 {
-	if (bEscaped) return;
+	if (!CanPlay()) return;
 	if (RepairGenerator)
 	{
 		// 수리 중에는 스페이스바가 점프 대신 스킬 체크 입력입니다. 한 체크당 한 번만 전송합니다.
@@ -178,6 +180,7 @@ void AgogamesoCharacter::DoJumpEnd()
 void AgogamesoCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+	TickLife();
 
 	if (HasAuthority() && bDisconnectDropPending)
 	{
@@ -213,7 +216,7 @@ void AgogamesoCharacter::UpdateInteractionTarget()
 
     // 현재 로비 메뉴는 열릴 때 시점 입력을 차단합니다.
     // 그동안은 탐지도 중단하고 기존 대상을 해제합니다.
-    if (PC && !PC->IsLookInputIgnored())
+    if (CanPlay() && PC && !PC->IsLookInputIgnored())
     {
         FVector ViewLocation;
         FRotator ViewRotation;
@@ -250,7 +253,8 @@ void AgogamesoCharacter::UpdateInteractionTarget()
                 HitActor->GetClass()->ImplementsInterface(
                     UInteractable::StaticClass()))
             {
-                NewTarget = HitActor;
+                const auto* OtherPlayer = Cast<AgogamesoCharacter>(HitActor);
+                if (!OtherPlayer || (OtherPlayer->IsDowned() && !OtherPlayer->IsEliminated())) NewTarget = HitActor;
             }
         }
     }
@@ -287,7 +291,7 @@ void AgogamesoCharacter::UpdateInteractionTarget()
 
 void AgogamesoCharacter::InteractInput()
 {
-	if (bEscaped) return;
+	if (!CanPlay()) return;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	// 내 캐릭터만 처리하며, 메뉴가 열려 시점 입력이 차단된 동안은 무시합니다.
 	if (!IsLocallyControlled() || !PC || PC->IsLookInputIgnored())
@@ -319,7 +323,7 @@ void AgogamesoCharacter::InteractInput()
 
 FText AgogamesoCharacter::GetInteractionPrompt() const
 {
-	if (bEscaped) return FText::GetEmpty();
+	if (!CanPlay()) return FText::GetEmpty();
 	const APlayerController* PC =
 		Cast<APlayerController>(GetController());
 
@@ -364,7 +368,7 @@ void AgogamesoCharacter::ServerRequestInteract_Implementation(AActor* Target)
 bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 {
 	const APlayerController* PC = Cast<APlayerController>(GetController());
-	if (!HasAuthority() || bEscaped || bDisconnectDropPending || IsActorBeingDestroyed() || !PC ||
+	if (!HasAuthority() || !CanPlay() || bDisconnectDropPending || IsActorBeingDestroyed() || !PC ||
 		PC->GetPawn() != this || PC->IsLookInputIgnored()) return false;
 	// 요청이 도착하기 전에 대상이 제거되었을 수도 있습니다.
 	if (!IsValid(Target) || Target->IsActorBeingDestroyed())
@@ -379,7 +383,8 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 
 	AGeneratorActor* Generator = Cast<AGeneratorActor>(Target);
 	AExitGateActor* Exit = Cast<AExitGateActor>(Target);
-	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit))
+	AgogamesoCharacter* DownedPlayer = Cast<AgogamesoCharacter>(Target);
+	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(DownedPlayer))
 	{
 		UE_LOG(Loggogameso, Warning,
 			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
@@ -431,6 +436,7 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	// 발전기는 인벤토리에 넣지 않습니다. 같은 검사 뒤 서버 발전기 처리로 분기합니다.
 	if (Generator) return Generator->HandleInteractionRequest(this);
 	if (Exit) return Exit->TryEscape(this);
+	if (DownedPlayer) return DownedPlayer->ReviveBy(this);
 
 	// 빈 슬롯은 클라이언트의 주장이 아닌 서버 데이터로 검사합니다.
 	int32 EmptySlot = INDEX_NONE;
@@ -476,7 +482,7 @@ void AgogamesoCharacter::DropItemInput()
 
 void AgogamesoCharacter::ServerDropSelectedItem_Implementation()
 {
-	if (bEscaped || bDisconnectDropPending) return;
+	if (!CanPlay() || bDisconnectDropPending) return;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC || PC->GetPawn() != this || PC->IsLookInputIgnored() || IsActorBeingDestroyed() ||
 		!InventorySlots.IsValidIndex(SelectedSlotIndex) || !InventorySlots[SelectedSlotIndex]) return;
@@ -583,6 +589,9 @@ void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, SelectedSlotIndex, COND_OwnerOnly);
 	DOREPLIFETIME(AgogamesoCharacter, EquippedItemClass);
 	DOREPLIFETIME(AgogamesoCharacter, bEscaped);
+    DOREPLIFETIME(AgogamesoCharacter, bDowned);
+    DOREPLIFETIME(AgogamesoCharacter, bEliminated);
+    DOREPLIFETIME(AgogamesoCharacter, BleedOutAt);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, RepairGenerator, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, SkillCheck, COND_OwnerOnly);
 }
@@ -629,7 +638,7 @@ void AgogamesoCharacter::SelectInventorySlot(int32 SlotIndex)
 
 void AgogamesoCharacter::ServerSelectSlot_Implementation(int32 SlotIndex)
 {
-	if (bEscaped || bDisconnectDropPending) return;
+	if (!CanPlay() || bDisconnectDropPending) return;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	// 메뉴 차단은 로컬에도 적용합니다. 서버에서도 알고 있는 입력 차단 상태를 검사합니다.
 	if (!PC || PC->GetPawn() != this || PC->IsLookInputIgnored() ||
@@ -827,4 +836,80 @@ void AgogamesoCharacter::OnRep_Escaped()
     SetActorEnableCollision(false);
     SetActorHiddenInGame(true);
     FocusedInteractable.Reset();
+}
+
+bool AgogamesoCharacter::CanPlay() const
+{
+    return !bEscaped && !bDowned && !bEliminated && !bDisconnectDropPending && ARoundState::IsPlaying(GetWorld());
+}
+float AgogamesoCharacter::TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* Causer)
+{
+    // 초기 규칙: 유효한 양수 피해 한 번으로 기절합니다. 체력/괴물별 피해량은 이후 확장합니다.
+    if (!HasAuthority() || !FMath::IsFinite(Damage) || Damage <= 0 || !CanPlay()) return 0;
+    const float Applied = Super::TakeDamage(Damage, Event, EventInstigator, Causer);
+    if (Applied > 0) DownPlayer();
+    return Applied;
+}
+bool AgogamesoCharacter::DownPlayer()
+{
+    if (!HasAuthority() || !CanPlay() || !GetController()) return false;
+    StopRepairOnServer();
+    bDowned = true;
+    BleedOutAt = GetRepairClock() + FMath::Max(BleedOutSeconds, 1.f);
+    OnRep_Life();
+    ForceNetUpdate();
+    UE_LOG(Loggogameso, Log, TEXT("[Life][Server] Downed: %s"), *GetName());
+    return true;
+}
+FText AgogamesoCharacter::GetInteractionText_Implementation() const
+{
+    return bDowned && !bEliminated ? FText::FromString(TEXT("동료 부활")) : FText::GetEmpty();
+}
+bool AgogamesoCharacter::ReviveBy(AgogamesoCharacter* Helper)
+{
+    if (!HasAuthority() || !bDowned || bEliminated || GetRepairClock() >= BleedOutAt || !IsValid(Helper) || Helper == this || !Helper->CanPlay()) return false;
+    const auto* PC = Cast<APlayerController>(Helper->GetController());
+    if (!PC || PC->GetPawn() != Helper || PC->IsLookInputIgnored()) return false;
+    FHitResult Hit;
+    const FVector Eye = Helper->GetPawnViewLocation();
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(Revive), false, Helper);
+    if (!GetWorld()->LineTraceSingleByChannel(Hit, Eye, GetActorLocation(), ECC_Visibility, Params)
+        || Hit.GetActor() != this || FVector::Dist(Eye, Hit.ImpactPoint) > 250.f) return false;
+    bDowned = false;
+    BleedOutAt = 0;
+    OnRep_Life();
+    ForceNetUpdate();
+    UE_LOG(Loggogameso, Log, TEXT("[Life][Server] Revived: %s by %s"), *GetName(), *Helper->GetName());
+    return true;
+}
+void AgogamesoCharacter::OnRep_Life()
+{
+    // 기절한 몸은 부활 조준을 위해 Visibility를 막고, 소멸 시 충돌을 제거합니다.
+    GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,
+        bDowned ? ECR_Block : GetClass()->GetDefaultObject<AgogamesoCharacter>()->GetCapsuleComponent()->GetCollisionResponseToChannel(ECC_Visibility));
+    if (bDowned || bEliminated || bEscaped)
+    {
+        GetCharacterMovement()->StopMovementImmediately();
+        GetCharacterMovement()->DisableMovement();
+        FocusedInteractable.Reset();
+    }
+    else if (ARoundState::IsPlaying(GetWorld())) GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+    SetActorEnableCollision(!bEliminated && !bEscaped);
+    SetActorHiddenInGame(bEliminated || bEscaped);
+}
+void AgogamesoCharacter::TickLife()
+{
+    if (HasAuthority() && bDowned && !bEliminated && ARoundState::IsPlaying(GetWorld()) && GetRepairClock() >= BleedOutAt)
+    {
+        bDowned = false;
+        bEliminated = true;
+        OnRep_Life();
+        ForceNetUpdate();
+        UE_LOG(Loggogameso, Log, TEXT("[Life][Server] Eliminated: %s"), *GetName());
+    }
+    if (!ARoundState::IsPlaying(GetWorld()))
+    {
+        GetCharacterMovement()->StopMovementImmediately();
+        GetCharacterMovement()->DisableMovement();
+    }
 }

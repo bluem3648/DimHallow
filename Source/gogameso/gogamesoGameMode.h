@@ -16,6 +16,7 @@ class AgogamesoGameMode : public AGameModeBase
 
 public:
 	AgogamesoGameMode();
+	virtual void StartPlay() override;
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;

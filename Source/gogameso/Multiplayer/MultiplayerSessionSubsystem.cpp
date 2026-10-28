@@ -136,8 +136,9 @@ void UMultiplayerSessionSubsystem::ClearOperationDelegates()
         SessionInterface->ClearOnJoinSessionCompleteDelegate_Handle(JoinHandle);
         SessionInterface->ClearOnDestroySessionCompleteDelegate_Handle(DestroyHandle);
         SessionInterface->ClearOnStartSessionCompleteDelegate_Handle(StartHandle);
+        SessionInterface->ClearOnEndSessionCompleteDelegate_Handle(EndHandle);
     }
-    CreateHandle.Reset(); FindHandle.Reset(); JoinHandle.Reset(); DestroyHandle.Reset(); StartHandle.Reset();
+    CreateHandle.Reset(); FindHandle.Reset(); JoinHandle.Reset(); DestroyHandle.Reset(); StartHandle.Reset(); EndHandle.Reset();
 }
 
 void UMultiplayerSessionSubsystem::CreateRoom()
@@ -396,6 +397,7 @@ void UMultiplayerSessionSubsystem::NotifyWorldReady(UWorld* World)
 {
     if (!World || World->GetGameInstance() != GetGameInstance()) return;
     EnsureOnline(false);
+    if (IsLobbyWorld()) { bGameStarted = false; TravellingPlayers.Reset(); }
     if (Operation == EOperation::Travel && !bReturnToMenu && UGameplayStatics::GetCurrentLevelName(this, true) == ExpectedMap)
     {
         // 접속 실패 후 엔진이 같은 이름의 로컬 메뉴를 열어도 참가 성공으로 취급하지 않습니다.
@@ -469,4 +471,40 @@ void UMultiplayerSessionSubsystem::OnTravelFailure(UWorld* World, ETravelFailure
 {
     if (!World || World->GetGameInstance() != GetGameInstance() || bShuttingDown) return;
     BeginCleanup(FString::Printf(TEXT("맵 이동에 실패했습니다. (%s)"), *Error));
+}
+
+void UMultiplayerSessionSubsystem::ReturnPartyToLobby()
+{
+    UWorld* World = GetWorld();
+    if (!World || World->GetNetMode() == NM_Client || IsLobbyWorld() || IsBusy()) return;
+    if (!FPackageName::DoesPackageExist(LobbyMap)) { BeginCleanup(TEXT("로비 맵이 없습니다.")); return; }
+    BeginOperation(EOperation::End);
+    SetStatus(TEXT("결과를 정리하고 함께 로비로 돌아갑니다…"));
+    if (!IsInRoom() || !SessionInterface.IsValid()) { OnEndSessionComplete(NAME_GameSession, true); return; }
+    EndHandle = SessionInterface->AddOnEndSessionCompleteDelegate_Handle(
+        FOnEndSessionCompleteDelegate::CreateUObject(this, &ThisClass::OnEndSessionComplete));
+    if (!SessionInterface->EndSession(NAME_GameSession)) OnEndSessionComplete(NAME_GameSession, false);
+}
+void UMultiplayerSessionSubsystem::OnEndSessionComplete(FName Name, bool bSuccess)
+{
+    if (Name != NAME_GameSession || Operation != EOperation::End) return;
+    ClearOperationDelegates();
+    if (!bSuccess || bOperationTimedOut) { BeginCleanup(TEXT("세션 종료 처리에 실패했습니다. 방을 다시 만들어 주세요.")); return; }
+    bGameStarted = false;
+    TravellingPlayers.Reset();
+    if (SessionInterface.IsValid())
+        if (auto* Settings = SessionInterface->GetSessionSettings(Name))
+        {
+            Settings->bShouldAdvertise = true;
+            Settings->bAllowInvites = true;
+            Settings->bAllowJoinViaPresence = true;
+            Settings->Set(SETTING_MAPNAME, FString(LobbyMap), EOnlineDataAdvertisementType::ViaOnlineService);
+            SessionInterface->UpdateSession(Name, *Settings, true);
+        }
+    BeginOperation(EOperation::Travel, 60);
+    ExpectedMap = TEXT("L_Lobby");
+    ExpectedNetMode = GetWorld()->GetNetMode();
+    // 세션과 연결을 유지한 채 새 월드를 생성합니다. 다음 게임 시작 시에도 새 폰/목표를 생성합니다.
+    if (!GetWorld()->ServerTravel(FString(LobbyMap) + (ExpectedNetMode == NM_ListenServer ? TEXT("?listen") : TEXT("")), true))
+        BeginCleanup(TEXT("로비 복귀에 실패했습니다."));
 }
