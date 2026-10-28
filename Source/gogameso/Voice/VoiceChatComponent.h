@@ -2,8 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Online/CoreOnline.h"
 #include "VoiceChatComponent.generated.h"
 
+class IOnlineVoice;
 class UAudioComponent;
 class USoundAttenuation;
 class USoundEffectSourcePresetChain;
@@ -113,6 +115,15 @@ protected:
 	/** Timer for the next noise reported to monsters while talking */
 	FTimerHandle NoiseTimer;
 
+	/** If true, the voice engine reports that this machine's player is talking into their microphone */
+	bool bLocalVoiceTalking = false;
+
+	/** Voice interface we listen to for this machine's player talking */
+	TWeakPtr<IOnlineVoice, ESPMode::ThreadSafe> TalkingStateVoice;
+
+	/** Handle of our talking state listener on the voice interface */
+	FDelegateHandle TalkingStateHandle;
+
 public:
 
 	/** Constructor */
@@ -157,6 +168,15 @@ protected:
 
 	/** Returns true if the local player controlling the owner is talking into their microphone */
 	bool IsLocalPlayerTalking() const;
+
+	/** Starts listening to the voice interface for this machine's player talking, or again if the interface changed */
+	void BindTalkingState();
+
+	/** Stops listening to the voice interface */
+	void UnbindTalkingState();
+
+	/** Called by the voice interface when any player starts or stops talking */
+	void OnTalkingStateChanged(FUniqueNetIdRef TalkerId, bool bIsTalking);
 
 	/** Changes the talking state, and starts or stops reporting noise to monsters on the server */
 	void SetTalking(bool bNewTalking);

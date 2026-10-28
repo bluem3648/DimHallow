@@ -47,6 +47,8 @@ void UVoiceChatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorld()->GetTimerManager().ClearTimer(UpdateTimer);
 	GetWorld()->GetTimerManager().ClearTimer(NoiseTimer);
 
+	UnbindTalkingState();
+
 	if (Talker)
 	{
 		Talker->DestroyComponent();
@@ -73,6 +75,8 @@ void UVoiceChatComponent::Update()
 			Talker->DestroyComponent();
 			Talker = nullptr;
 		}
+
+		BindTalkingState();
 
 		const bool bNowTalking = IsLocalPlayerTalking();
 
@@ -187,19 +191,51 @@ void UVoiceChatComponent::OnTalkingBegin(UAudioComponent* AudioComponent)
 
 bool UVoiceChatComponent::IsLocalPlayerTalking() const
 {
-	const APawn* Pawn = GetOwner<APawn>();
-	const APlayerController* PlayerController = Pawn->GetController<APlayerController>();
-	const ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
+	// IOnlineVoice::IsLocalPlayerTalking always returns false for the first local player,
+	// because the engine tests the ready flags against (LocalUserNum << 1). Use the talking state notifications instead
+	return bLocalVoiceTalking;
+}
 
-	if (!LocalPlayer)
-	{
-		return false;
-	}
-
+void UVoiceChatComponent::BindTalkingState()
+{
 	IOnlineSubsystem* Subsystem = Online::GetSubsystem(GetWorld());
 	IOnlineVoicePtr Voice = Subsystem ? Subsystem->GetVoiceInterface() : nullptr;
 
-	return Voice.IsValid() && Voice->IsLocalPlayerTalking(LocalPlayer->GetControllerId());
+	// already listening to this interface?
+	if (!Voice.IsValid() || TalkingStateVoice.Pin() == Voice)
+	{
+		return;
+	}
+
+	UnbindTalkingState();
+
+	TalkingStateHandle = Voice->AddOnPlayerTalkingStateChangedDelegate_Handle(
+		FOnPlayerTalkingStateChangedDelegate::CreateUObject(this, &UVoiceChatComponent::OnTalkingStateChanged));
+	TalkingStateVoice = Voice;
+}
+
+void UVoiceChatComponent::UnbindTalkingState()
+{
+	if (IOnlineVoicePtr Voice = TalkingStateVoice.Pin())
+	{
+		Voice->ClearOnPlayerTalkingStateChangedDelegate_Handle(TalkingStateHandle);
+	}
+
+	TalkingStateVoice.Reset();
+	TalkingStateHandle.Reset();
+	bLocalVoiceTalking = false;
+}
+
+void UVoiceChatComponent::OnTalkingStateChanged(FUniqueNetIdRef TalkerId, bool bIsTalking)
+{
+	// the voice interface reports remote players too. Only our own player counts
+	const APawn* Pawn = GetOwner<APawn>();
+	const APlayerState* PlayerState = Pawn ? Pawn->GetPlayerState() : nullptr;
+
+	if (PlayerState && PlayerState->GetUniqueId().IsValid() && *PlayerState->GetUniqueId() == *TalkerId)
+	{
+		bLocalVoiceTalking = bIsTalking;
+	}
 }
 
 void UVoiceChatComponent::SetTalking(bool bNewTalking)
