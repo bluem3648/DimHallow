@@ -40,6 +40,23 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category="Generator") TObjectPtr<class UPointLightComponent> StatusLight;
 	UFUNCTION() void OnRep_Progress();
 	void SetProgress(float Value);
+	/** Updates the authoritative repair effect state from the remaining repairers. */
+	void RefreshRepairEffects();
+	virtual void BeginPlay() override;
+	/** Sustained effects replicate as state, including to late or newly relevant clients. */
+	UPROPERTY(ReplicatedUsing=OnRep_Repairing) bool bRepairing = false;
+	UFUNCTION() void OnRep_Repairing();
+	/** Bright work light and audio active only while at least one player repairs. */
+	UPROPERTY(VisibleAnywhere, Category="Generator|Effects") TObjectPtr<class UPointLightComponent> RepairLight;
+	UPROPERTY(VisibleAnywhere, Category="Generator|Effects") TObjectPtr<class UAudioComponent> RepairAudio;
+	UPROPERTY(VisibleAnywhere, Category="Generator|Effects") TObjectPtr<class USoundSourceComponent> RepairNoise;
+	UPROPERTY(VisibleAnywhere, Category="Generator|Effects") TObjectPtr<class ULightSourceComponent> RepairLightSource;
+	/** Optional replacement for the synthesized mechanical loop; use a looping sound. */
+	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects") TObjectPtr<class USoundBase> RepairSound;
+	/** Peak work-light intensity and audible/AI noise radius. */
+	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects", meta=(ClampMin="0", Units="cd")) float RepairLightIntensity = 3500.f;
+	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects", meta=(ClampMin="1", Units="cm")) float RepairNoiseRadius = 1800.f;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Generator")
 	TObjectPtr<UStaticMeshComponent> GeneratorMesh;
 };

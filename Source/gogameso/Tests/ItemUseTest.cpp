@@ -73,7 +73,12 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	Wall->SetMobility(EComponentMobility::Movable);
 	Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 	Wall->SetActorScale3D(FVector(1, 20, 20));
-	const TMap<AActor*, FShotgunPelletHits> WallHits = Shotgun->TracePellets(FVector(0, 0, 0), FVector::ForwardVector);
+	TArray<FVector_NetQuantize> TrailEnds;
+	const TMap<AActor*, FShotgunPelletHits> WallHits = Shotgun->TracePellets(FVector(0, 0, 0), FVector::ForwardVector, &TrailEnds);
+	TestEqual(TEXT("Every pellet supplies a replicated trail endpoint"), TrailEnds.Num(), Shotgun->PelletCount);
+	for (const FVector& End : TrailEnds)
+		TestTrue(TEXT("Trail ends at the wall, never beyond it"), FMath::IsNearlyEqual(End.X, 250.0, 0.1));
+	TestNotNull(TEXT("Default firing sound asset exists"), Shotgun->FireSound.Get());
 	TestEqual(TEXT("Pellets hitting one actor merge into one entry"), WallHits.Num(), 1);
 	const FShotgunPelletHits* WallEntry = WallHits.Find(Wall);
 	TestTrue(TEXT("Every pellet hits the wall"), WallEntry && WallEntry->Count == Shotgun->PelletCount);

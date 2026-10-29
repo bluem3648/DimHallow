@@ -13,6 +13,7 @@ public class gogameso : ModuleRules
 			"CoreUObject",
 			"CoreOnline", // 복제된 플레이어 Steam ID(FUniqueNetIdRepl)의 문자열 변환
 			"Engine",
+			"AudioExtensions",
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",

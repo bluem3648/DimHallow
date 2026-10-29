@@ -6,13 +6,18 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
-#include "DrawDebugHelpers.h"
+#include "Items/ShotgunShotEffect.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
+#include "UObject/ConstructorHelpers.h"
 #include "gogameso.h"
 
 AShotgunItem::AShotgunItem()
 {
 	InteractionText = NSLOCTEXT("Item", "PickupShotgun", "샷건 줍기");
 	DisplayName = NSLOCTEXT("Item", "Shotgun", "샷건");
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultFire(TEXT("/Game/Weapons/GrenadeLauncher/Audio/FirstPersonTemplateWeaponFire02.FirstPersonTemplateWeaponFire02"));
+	if (DefaultFire.Succeeded()) FireSound = DefaultFire.Object;
 }
 
 void AShotgunItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -32,6 +37,7 @@ FText AShotgunItem::GetSlotLabel() const
 
 void AShotgunItem::StartUse()
 {
+	if (!HasAuthority() || !IsValid(Holder)) return;
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (Now - LastFireTime < FireInterval) return;
 	if (LoadedShells <= 0)
@@ -47,7 +53,9 @@ void AShotgunItem::StartUse()
 	// 클라이언트가 보낸 방향을 쓰지 않고 서버가 아는 소유자의 시점과 조준 방향으로 판정합니다.
 	const FVector Start = Holder->GetPawnViewLocation();
 	const FVector Direction = Holder->GetBaseAimRotation().Vector();
-	const TMap<AActor*, FShotgunPelletHits> Hits = TracePellets(Start, Direction);
+	TArray<FVector_NetQuantize> Ends;
+	const TMap<AActor*, FShotgunPelletHits> Hits = TracePellets(Start, Direction, &Ends);
+	MulticastShotEffects(Start, Ends);
 
 	// 산탄마다 데미지를 주면 OnHit가 여러 번 불리므로, 맞은 액터마다 맞은 산탄 수만큼 합쳐 한 번만 줍니다.
 	// 쏜 플레이어의 컨트롤러를 넘겨야 총 피격 괴물이 그 반대쪽으로 도망갑니다.
@@ -94,7 +102,7 @@ TArray<FVector> AShotgunItem::MakePelletDirections(const FVector& Direction) con
 	return Directions;
 }
 
-TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Start, const FVector& Direction) const
+TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds) const
 {
 	// 괴물 캡슐은 Visibility 채널에 맞지 않으므로 오브젝트 타입으로 검사합니다.
 	FCollisionObjectQueryParams ObjectParams;
@@ -105,6 +113,7 @@ TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Star
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ShotgunShot), false, Holder);
 	QueryParams.AddIgnoredActor(this);
 
+	if (OutEnds) OutEnds->Reset();
 	TMap<AActor*, FShotgunPelletHits> Hits;
 	for (const FVector& PelletDirection : MakePelletDirections(Direction))
 	{
@@ -112,9 +121,7 @@ TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Star
 		FHitResult Hit;
 		const bool bHit = GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, ObjectParams, QueryParams);
 
-#if ENABLE_DRAW_DEBUG
-		DrawDebugLine(GetWorld(), Start, bHit ? Hit.ImpactPoint : End, FColor::Red, false, 0.5f, 0, 1.0f);
-#endif
+		if (OutEnds) OutEnds->Add(bHit ? Hit.ImpactPoint : End);
 
 		if (bHit && Hit.GetActor())
 		{
@@ -141,4 +148,20 @@ void AShotgunItem::Reload()
 	ForceNetUpdate();
 	UE_LOG(Loggogameso, Log, TEXT("[Shotgun][Server] %s reloaded %d / loaded: %d / reserve: %d"),
 		*GetNameSafe(Holder), Taken, LoadedShells, Inventory->GetReserveShells());
+}
+
+void AShotgunItem::MulticastShotEffects_Implementation(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends)
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AShotgunShotEffect* Effect = GetWorld()->SpawnActor<AShotgunShotEffect>(Start, FRotator::ZeroRotator, Spawn))
+		Effect->Initialize(Start, Ends, TrailWidth, TrailLifetime);
+	if (FireSound)
+	{
+		// The sound stays at the firing position even if the shooter moves or drops the gun.
+		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(FireSoundRadius);
+		UGameplayStatics::SpawnSoundAtLocation(this, FireSound, Start, FRotator::ZeroRotator, 1.f, 1.f, 0.f, Attenuation);
+	}
 }

@@ -64,6 +64,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shotgun", meta = (ClampMin = 0, Units = "cm"))
 	float NoiseRadius = 3000.0f;
 
+	/** Audible shot asset, replaceable in the shotgun Blueprint. */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class USoundBase> FireSound;
+	/** Radius at which players stop hearing the gun. */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="1", Units="cm")) float FireSoundRadius = 3000.f;
+	/** Brief lifetime makes the instantaneous hitscan shot visible. */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0.01", Units="s")) float TrailLifetime = 0.15f;
+	/** Visible pellet trail width. */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0.1", Units="cm")) float TrailWidth = 1.5f;
+	/** Plays cosmetic effects using the server's actual trace endpoints, without retracing or damage. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastShotEffects(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends);
+
 	/** Server time of the last shot */
 	double LastFireTime = -1000.0;
 
@@ -91,7 +103,7 @@ protected:
 	TArray<FVector> MakePelletDirections(const FVector& Direction) const;
 
 	/** Traces every pellet from Start and groups the hits by actor */
-	TMap<AActor*, FShotgunPelletHits> TracePellets(const FVector& Start, const FVector& Direction) const;
+	TMap<AActor*, FShotgunPelletHits> TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds = nullptr) const;
 
 	/** Loads shells from the holder's spare shells */
 	virtual void Reload() override;

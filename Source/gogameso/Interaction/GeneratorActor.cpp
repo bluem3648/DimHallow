@@ -1,4 +1,9 @@
 #include "GeneratorActor.h"
+#include "Interaction/RepairLoopSound.h"
+#include "Components/AudioComponent.h"
+#include "Monster/SoundSourceComponent.h"
+#include "Monster/SoundSourceSubsystem.h"
+#include "Monster/LightSourceComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
@@ -30,6 +35,52 @@ AGeneratorActor::AGeneratorActor()
 	StatusLight->SetAttenuationRadius(250);
 	StatusLight->SetLightColor(FLinearColor::Red);
 	StatusLight->SetCastShadows(false);
+	RepairLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("RepairLight"));
+	RepairLight->SetupAttachment(GeneratorMesh);
+	RepairLight->SetRelativeLocation(FVector(0, 0, 95));
+	RepairLight->SetIntensityUnits(ELightUnits::Candelas);
+	RepairLight->SetIntensity(RepairLightIntensity);
+	RepairLight->SetAttenuationRadius(850.f);
+	RepairLight->SetLightColor(FLinearColor(1.f, 0.55f, 0.15f));
+	RepairLight->SetVisibility(false);
+	RepairAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("RepairAudio"));
+	RepairAudio->SetupAttachment(GeneratorMesh);
+	RepairAudio->bAutoActivate = false;
+	RepairAudio->bOverrideAttenuation = true;
+	RepairNoise = CreateDefaultSubobject<USoundSourceComponent>(TEXT("RepairNoise"));
+	RepairLightSource = CreateDefaultSubobject<ULightSourceComponent>(TEXT("RepairLightSource"));
+	RepairLightSource->TargetLightName = TEXT("RepairLight");
+	RepairLightSource->bIgnoreAfterAttack = false;
+}
+
+void AGeneratorActor::BeginPlay()
+{
+	Super::BeginPlay();
+	RepairNoise->Radius = RepairNoiseRadius;
+	RepairAudio->AttenuationOverrides = USoundSourceSubsystem::MakeAttenuation(RepairNoiseRadius);
+	if (GetNetMode() != NM_DedicatedServer)
+		RepairAudio->SetSound(RepairSound ? RepairSound.Get() : NewObject<URepairLoopSound>(this));
+	OnRep_Repairing();
+}
+
+void AGeneratorActor::RefreshRepairEffects()
+{
+	if (!HasAuthority()) return;
+	const bool bActive = !IsPowered() && !Repairers.IsEmpty();
+	RepairNoise->SetPlaying(bActive);
+	if (bRepairing == bActive) return;
+	bRepairing = bActive;
+	OnRep_Repairing();
+	ForceNetUpdate();
+}
+
+void AGeneratorActor::OnRep_Repairing()
+{
+	const bool bActive = bRepairing && !IsPowered();
+	RepairLight->SetVisibility(bActive);
+	if (GetNetMode() == NM_DedicatedServer) return;
+	if (bActive && !RepairAudio->IsPlaying()) RepairAudio->Play();
+	else if (!bActive) RepairAudio->Stop();
 }
 
 FText AGeneratorActor::GetInteractionText_Implementation() const
@@ -56,6 +107,7 @@ bool AGeneratorActor::HandleInteractionRequest(AgogamesoCharacter* Character)
 	Character->StopRepairOnServer();
 	Repairers.AddUnique(Character);
 	Character->BeginRepairOnServer(this);
+	RefreshRepairEffects();
 	UE_LOG(Loggogameso, Log, TEXT("[Generator][Server] Repair started: %s / %s"), *GetName(), *Character->GetName());
 	return true;
 }
@@ -65,11 +117,14 @@ void AGeneratorActor::StopRepair(AgogamesoCharacter* Character)
 	if (!HasAuthority()) return;
 	Repairers.Remove(Character);
 	if (IsValid(Character) && Character->GetRepairGenerator() == this) Character->ClearRepairOnServer();
+	RefreshRepairEffects();
 }
 
 void AGeneratorActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bRepairing && GetNetMode() != NM_DedicatedServer)
+		RepairLight->SetIntensity(RepairLightIntensity * (0.8f + 0.2f * FMath::Sin(GetWorld()->GetTimeSeconds() * 18.f)));
 	if (!HasAuthority() || IsPowered()) return;
 	// 복사본을 순회하므로 중단/완료로 원본 배열이 바뀌어도 안전합니다.
 	const auto Current = Repairers;
@@ -106,12 +161,14 @@ void AGeneratorActor::ApplySkillResult(int32 Result)
 void AGeneratorActor::OnRep_Progress()
 {
 	StatusLight->SetLightColor(IsPowered() ? FLinearColor::Green : FLinearColor::Red);
+	OnRep_Repairing();
 }
 
 void AGeneratorActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AGeneratorActor, RepairProgress);
+	DOREPLIFETIME(AGeneratorActor, bRepairing);
 }
 
 void AGeneratorActor::EndPlay(const EEndPlayReason::Type Reason)
