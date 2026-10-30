@@ -51,6 +51,7 @@ public:
     static constexpr int32 MaxRoomPlayers = 4;
     static const TCHAR* LobbyMap;
     static const TCHAR* GameMap;
+    static const TCHAR* TitleMap;
 
 private:
     // 중복 요청과 맵 이동 중의 입력을 막기 위한 상태입니다.

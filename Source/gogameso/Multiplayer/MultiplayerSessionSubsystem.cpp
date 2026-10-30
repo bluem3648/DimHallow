@@ -15,6 +15,7 @@
 
 const TCHAR* UMultiplayerSessionSubsystem::LobbyMap = TEXT("/Game/Maps/L_Lobby");
 const TCHAR* UMultiplayerSessionSubsystem::GameMap = TEXT("/Game/Maps/MultiplayerTest/L_MultiplayerTest");
+const TCHAR* UMultiplayerSessionSubsystem::TitleMap = TEXT("/Game/Maps/L_Title");
 
 void UMultiplayerSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {

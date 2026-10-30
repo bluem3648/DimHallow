@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
+#include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
 void ULobbyMenuWidget::NativeConstruct()
@@ -68,8 +69,10 @@ void ULobbyMenuWidget::RefreshMenu()
     FindRoomsButton->SetIsEnabled(bIdle && !bInRoom);
     InviteFriendsButton->SetIsEnabled(bIdle && bInRoom && Sessions->IsLobbyWorld());
     StartGameButton->SetIsEnabled(Sessions->CanStartGame());
-    LeaveRoomButton->SetIsEnabled(bIdle && (bInRoom || !Sessions->IsLobbyWorld()));
-    LeaveRoomText->SetText(Sessions->IsHost() ? HostLeaveLabel : GuestLeaveLabel);
+    // 방에 들어가기 전 로비에서는 같은 버튼으로 타이틀 화면에 돌아갑니다.
+    const bool bReturnToTitle = !bInRoom && Sessions->IsLobbyWorld();
+    LeaveRoomButton->SetIsEnabled(bIdle);
+    LeaveRoomText->SetText(bReturnToTitle ? ReturnToTitleLabel : (Sessions->IsHost() ? HostLeaveLabel : GuestLeaveLabel));
     EmptyRoomsText->SetVisibility(!bInRoom && Sessions->GetRooms().IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 
     if (LastSearchRevision != Sessions->GetSearchRevision())
@@ -124,7 +127,17 @@ void ULobbyMenuWidget::HandleCreate() { if (Sessions) Sessions->CreateRoom(); Re
 void ULobbyMenuWidget::HandleFind() { if (Sessions) Sessions->FindRooms(); RefreshMenu(); }
 void ULobbyMenuWidget::HandleInvite() { if (Sessions) Sessions->InviteFriends(); RefreshMenu(); }
 void ULobbyMenuWidget::HandleStart() { if (Sessions) Sessions->StartGame(); RefreshMenu(); }
-void ULobbyMenuWidget::HandleLeave() { if (Sessions) Sessions->LeaveRoom(); RefreshMenu(); }
+void ULobbyMenuWidget::HandleLeave()
+{
+    if (!Sessions) return;
+    if (!Sessions->IsInRoom() && Sessions->IsLobbyWorld() && !Sessions->IsBusy())
+    {
+        UGameplayStatics::OpenLevel(this, FName(UMultiplayerSessionSubsystem::TitleMap));
+        return;
+    }
+    Sessions->LeaveRoom();
+    RefreshMenu();
+}
 void ULobbyMenuWidget::HandleClose()
 {
     if (auto* PC = Cast<AgogamesoPlayerController>(GetOwningPlayer())) PC->ToggleMultiplayerMenu();

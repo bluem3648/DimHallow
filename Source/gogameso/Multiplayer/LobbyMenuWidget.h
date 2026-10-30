@@ -45,6 +45,7 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText GuestTitle = NSLOCTEXT("LobbyUI", "Guest", "멀티플레이 · 참가자");
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText HostLeaveLabel = NSLOCTEXT("LobbyUI", "HostLeave", "방 종료 · 모두 연결 해제");
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText GuestLeaveLabel = NSLOCTEXT("LobbyUI", "GuestLeave", "방 나가기 / 메인 메뉴");
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText ReturnToTitleLabel = NSLOCTEXT("LobbyUI", "ReturnToTitle", "타이틀로 돌아가기");
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PlayerCountFormat = NSLOCTEXT("LobbyUI", "Count", "참가자 {Count} / {Capacity}");
 private:
     UPROPERTY(Transient) TObjectPtr<UMultiplayerSessionSubsystem> Sessions;
