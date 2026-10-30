@@ -11,11 +11,11 @@ class GOGAMESO_API UGeneratorRepairWidget : public UUserWidget
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
-	/** Draws the circular check using the same normalized phase as the server. */
+	/** Draws the horizontal check using the same normalized phase as the server. */
 	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
 		FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Generator UI") FLinearColor GoodColor = FLinearColor(0.44f, 0.54f, 0.48f);
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Generator UI") FLinearColor GreatColor = FLinearColor(0.95f, 0.90f, 0.72f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Generator UI") FLinearColor GoodColor = FLinearColor(0.18f, 0.43f, 0.48f, 0.8f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Generator UI") FLinearColor GreatColor = FLinearColor(0.31f, 0.78f, 0.88f);
 	/** Frame around the active objective or interaction. */
 	UPROPERTY(Transient) TObjectPtr<class UBorder> Panel;
 	/** Small section label above the title. */
@@ -26,7 +26,7 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UCanvasPanel> SkillCanvas;
 	/** Collapses the entire check, including its reserved space, when inactive. */
 	UPROPERTY(Transient) TObjectPtr<class USizeBox> SkillSize;
-	/** Current replicated check projected into a circle. Presentation only. */
+	/** Current replicated check projected onto the timing track. Presentation only. */
 	float CheckPhase = 0.f;
 	float GoodStart = 0.f;
 	float GoodWidth = 0.f;

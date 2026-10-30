@@ -1,4 +1,5 @@
 #include "RoomEntryWidget.h"
+#include "SilentFogStyle.h"
 #include "MultiplayerSessionSubsystem.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -6,6 +7,7 @@
 void URoomEntryWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    SilentFog::ApplyTypography(WidgetTree);
     JoinButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleJoin);
 }
 void URoomEntryWidget::Setup(UMultiplayerSessionSubsystem* InSessions, int32 InIndex, int32 InRevision)

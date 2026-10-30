@@ -1,4 +1,8 @@
 #include "LobbyMenuWidget.h"
+#include "Rendering/DrawElements.h"
+#include "SilentFogStyle.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Components/ButtonSlot.h"
 #include "RoomEntryWidget.h"
 #include "PlayerEntryWidget.h"
 #include "MultiplayerSessionSubsystem.h"
@@ -19,8 +23,29 @@
 void ULobbyMenuWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+	SilentFog::ApplyTypography(WidgetTree);
+	TitleText->SetFont(SilentFog::Font(18));
+	StatusText->SetFont(SilentFog::Font(14));
+	StatusText->SetColorAndOpacity(SilentFog::Muted);
+	if (UWidget* Hint = GetWidgetFromName(TEXT("MenuHint"))) Hint->SetVisibility(ESlateVisibility::Collapsed);
+	for (auto* Button : { CreateRoomButton.Get(), FindRoomsButton.Get(), InviteFriendsButton.Get(), StartGameButton.Get(), LeaveRoomButton.Get(), CloseMenuButton.Get() })
+	{
+		FButtonStyle Style = Button->GetStyle();
+		Style.Normal = FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f);
+		Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(0.86f, 0.85f, 0.78f, 0.10f), 0.f);
+		Style.Pressed = FSlateRoundedBoxBrush(FLinearColor(0.86f, 0.85f, 0.78f, 0.18f), 0.f);
+		Button->SetStyle(Style);
+		if (auto* Label = Cast<UTextBlock>(Button->GetContent()))
+		{
+			Label->SetFont(SilentFog::Font(17));
+			Label->SetAutoWrapText(false);
+			if (auto* LabelSlot = Cast<UButtonSlot>(Label->Slot)) LabelSlot->SetPadding(FMargin(12, 8));
+		}
+		if (auto* ActionSlot = Cast<UVerticalBoxSlot>(Button->Slot)) ActionSlot->SetPadding(FMargin(0, 0, 0, 3));
+	}
+
 	if (auto* Frame = Cast<UBorder>(GetWidgetFromName(TEXT("MenuBackground"))))
-		Frame->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.008f, 0.012f, 0.015f, 0.93f), 0.f,
+		Frame->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.008f, 0.012f, 0.015f, 0.78f), 2.f,
 			FLinearColor(0.58f, 0.61f, 0.55f, 0.45f), 1.f));
     SetIsFocusable(true);
     Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
@@ -52,8 +77,8 @@ void ULobbyMenuWidget::RefreshMenu()
 		{
 			PanelSlot->SetAnchors(FAnchors(1.f, 0.f));
 			PanelSlot->SetAlignment(FVector2D(1.f, 0.f));
-			PanelSlot->SetPosition(FVector2D(-32.f, 56.f));
-			PanelSlot->SetSize(FVector2D(420.f, bInRoom ? 440.f : 610.f));
+			PanelSlot->SetPosition(FVector2D(-32.f, 120.f));
+			PanelSlot->SetSize(FVector2D(bInRoom ? 290.f : 390.f, bInRoom ? 260.f : (Sessions->GetRooms().IsEmpty() ? 440.f : 570.f)));
 		}
 	InviteFriendsButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	StartGameButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -61,9 +86,11 @@ void ULobbyMenuWidget::RefreshMenu()
 	// Once joined, keep only room actions in the compact panel.
 	for (const FName Name : { FName(TEXT("BrowseButtons")), FName(TEXT("RoomsHeading")), FName(TEXT("RoomsSize")) })
 		if (UWidget* Widget = GetWidgetFromName(Name)) Widget->SetVisibility(bInRoom ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	if (UWidget* Results = GetWidgetFromName(TEXT("RoomsSize"))) Results->SetVisibility(!bInRoom && !Sessions->GetRooms().IsEmpty() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	CloseMenuButton->SetVisibility(bInRoom ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	PlayerList->SetVisibility(ESlateVisibility::Collapsed);
 	PlayerCountText->SetVisibility(ESlateVisibility::Collapsed);
-    TitleText->SetText(bInRoom ? (Sessions->IsHost() ? HostTitle : GuestTitle) : MenuTitle);
+    TitleText->SetText(FText::FromString(bInRoom ? TEXT("TAB · 로비 메뉴") : TEXT("함께할 팀 찾기")));
     StatusText->SetText(FText::FromString(Sessions->GetStatus()));
     CreateRoomButton->SetIsEnabled(bIdle && !bInRoom);
     FindRoomsButton->SetIsEnabled(bIdle && !bInRoom);
@@ -147,4 +174,21 @@ FReply ULobbyMenuWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const
     // 버튼에 포커스가 있어도 Tab은 메뉴를 닫습니다.
     if (Event.GetKey() == EKeys::Tab) { HandleClose(); return FReply::Handled(); }
     return Super::NativeOnPreviewKeyDown(Geometry, Event);
+}
+
+int32 ULobbyMenuWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry,
+    const FSlateRect& CullingRect, FSlateWindowElementList& Elements, int32 Layer,
+    const FWidgetStyle& Style, bool bEnabled) const
+{
+    int32 Top = Super::NativePaint(Args, Geometry, CullingRect, Elements, Layer, Style, bEnabled);
+    for (const auto* Button : { CreateRoomButton.Get(), FindRoomsButton.Get(), InviteFriendsButton.Get(), StartGameButton.Get(), LeaveRoomButton.Get(), CloseMenuButton.Get() })
+    {
+        if (!Button || !Button->IsVisible() || !Button->GetIsEnabled() || !(Button->IsHovered() || Button->HasKeyboardFocus())) continue;
+        const FGeometry& ButtonGeometry = Button->GetPaintSpaceGeometry();
+        TArray<FVector2D> Points = {
+            Geometry.AbsoluteToLocal(ButtonGeometry.LocalToAbsolute(FVector2D(2, 6))),
+            Geometry.AbsoluteToLocal(ButtonGeometry.LocalToAbsolute(FVector2D(2, ButtonGeometry.GetLocalSize().Y - 6))) };
+        FSlateDrawElement::MakeLines(Elements, ++Top, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, SilentFog::Ivory, true, 2);
+    }
+    return Top;
 }

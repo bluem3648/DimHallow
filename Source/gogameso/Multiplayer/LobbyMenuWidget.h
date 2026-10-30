@@ -20,6 +20,9 @@ public:
 protected:
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
+    /** Thin ivory selection marker matching the reference menu. */
+    virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
+        FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
     // Designer에서 아래 이름과 타입을 유지하면 위치/크기/스타일은 자유롭게 변경할 수 있습니다.

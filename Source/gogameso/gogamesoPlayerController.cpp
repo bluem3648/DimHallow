@@ -18,7 +18,6 @@
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Multiplayer/LobbyMenuWidget.h"
 #include "Multiplayer/LobbyHUDWidget.h"
-#include "Interaction/SurvivalHUDWidget.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Components/InputComponent.h"
@@ -44,11 +43,6 @@ void AgogamesoPlayerController::BeginPlay()
 		{
 			LobbyHUD = CreateWidget<ULobbyHUDWidget>(this, ULobbyHUDWidget::StaticClass());
 			if (LobbyHUD) LobbyHUD->AddToPlayerScreen(10);
-		}
-		else
-		{
-			SurvivalHUD = CreateWidget<USurvivalHUDWidget>(this, USurvivalHUDWidget::StaticClass());
-			if (SurvivalHUD) SurvivalHUD->AddToPlayerScreen(10);
 		}
 		if (UClass* MenuClass = MultiplayerMenuClass.LoadSynchronous())
 		{
@@ -157,8 +151,6 @@ void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 	if (GeneratorRepairUI) GeneratorRepairUI->RemoveFromParent();
 	if (LobbyHUD) LobbyHUD->RemoveFromParent();
 	LobbyHUD = nullptr;
-	if (SurvivalHUD) SurvivalHUD->RemoveFromParent();
-	SurvivalHUD = nullptr;
 	GeneratorRepairUI = nullptr;
 	MultiplayerMenu = nullptr;
 	Super::EndPlay(EndPlayReason);

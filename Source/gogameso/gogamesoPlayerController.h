@@ -64,8 +64,6 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UGeneratorRepairWidget> GeneratorRepairUI;
 	/** Local lobby roster, separate from the interactive Tab menu. */
 	UPROPERTY(Transient) TObjectPtr<class ULobbyHUDWidget> LobbyHUD;
-	/** Local health, stamina and team presentation in gameplay maps. */
-	UPROPERTY(Transient) TObjectPtr<class USurvivalHUDWidget> SurvivalHUD;
 	bool bMultiplayerMenuOpen = false;
 
 	/** Input mapping context setup */
