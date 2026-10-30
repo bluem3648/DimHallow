@@ -71,16 +71,22 @@ protected:
 	class UInputAction* MouseLookAction;
 
 public:
-	AgogamesoCharacter();
+	AgogamesoCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	UFUNCTION(BlueprintPure, Category="Escape") bool HasEscaped() const { return bEscaped; }
 	UFUNCTION(BlueprintPure, Category="Downed") bool IsDowned() const { return bDowned; }
-	// 탈출했거나 기절해서 이동·상호작용·아이템 사용을 할 수 없는 상태입니다.
+	// 정상 플레이 제한 상태입니다. 기절 시 느린 이동만 별도로 허용합니다.
 	bool IsOutOfPlay() const;
 	bool CanPlay() const;
+	/** Movement remains available while downed, but not after escape, disconnect or round end. */
+	bool CanMoveInCurrentState() const;
+	/** Speed cap used by server and autonomous movement prediction. */
+	float GetDownedMoveSpeed() const { return DownedMoveSpeed; }
+	/** Rejects jumping in movement simulation as well as at the input boundary. */
+	virtual bool CanJumpInternal_Implementation() const override;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
 	// 서버: 기절한 플레이어를 ReviveHealthFraction 체력으로 일으킵니다. 구급상자가 호출합니다.
 	bool ReviveOnServer();
-	// 기절한 로컬 플레이어가 지금 관전 중인 동료입니다. 관전할 동료가 없으면 null입니다.
+	// 탈출한 로컬 플레이어의 관전 대상입니다. 기절 시에는 자기 시점을 유지합니다.
 	UFUNCTION(BlueprintPure, Category="Downed") AgogamesoCharacter* GetSpectateTarget() const { return SpectateTarget.Get(); }
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetRepairGenerator() const { return RepairGenerator; }
@@ -131,6 +137,12 @@ protected:
 
 	// 체력이 0이 되면 서버가 켭니다. 출혈 타이머 없이 구급상자로 살릴 때까지 유지됩니다.
 	UPROPERTY(ReplicatedUsing=OnRep_Downed) bool bDowned = false;
+	/** Slow movement while awaiting revival; animation may be added independently. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Movement", meta=(ClampMin="0", Units="cm/s"))
+	float DownedMoveSpeed = 45.f;
+	/** Initial vertical jump speed, applied to the movement component on spawn. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Movement|Jump", meta=(ClampMin="1", Units="cm/s"))
+	float JumpLaunchSpeed = 420.f;
 	UFUNCTION() void OnRep_Downed();
 	// 체력 컴포넌트의 OnDeath에 연결합니다. 서버에서만 상태를 바꿉니다.
 	UFUNCTION() void HandleHealthDepleted();

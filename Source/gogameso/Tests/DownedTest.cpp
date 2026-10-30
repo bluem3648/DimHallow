@@ -10,6 +10,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDownedTest, "gogameso.Downed.Revive",
@@ -31,7 +32,11 @@ bool FDownedTest::RunTest(const FString& Parameters)
     Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
     auto* Character = World->SpawnActor<AgogamesoCharacter>(CharacterClass, FVector(0, 0, 100), FRotator::ZeroRotator, Spawn);
     auto* PC = World->SpawnActor<APlayerController>();
+    PC->SetAsLocalPlayerController();
     PC->Possess(Character);
+    // This test world has no local-player startup, so install its camera manager explicitly.
+    PC->PlayerCameraManager = World->SpawnActor<APlayerCameraManager>();
+    PC->PlayerCameraManager->InitializeFor(PC);
     // BeginPlay 없는 테스트 월드이므로 컨트롤러 목록에 명시적으로 등록합니다.
     World->AddController(PC);
     auto* Other = World->SpawnActor<AgogamesoCharacter>(CharacterClass, FVector(0, 1000, 100), FRotator::ZeroRotator, Spawn);
@@ -65,7 +70,20 @@ bool FDownedTest::RunTest(const FString& Parameters)
     Hit(Health, Health->MaxHealth);
     TestTrue(TEXT("Depleted health downs the player"), Character->IsDowned());
     TestTrue(TEXT("Downed player is out of play"), Character->IsOutOfPlay());
-    TestEqual(TEXT("Downed movement disabled"), Character->GetCharacterMovement()->MovementMode.GetValue(), MOVE_None);
+    TestTrue(TEXT("Downed player can move"), Character->CanMoveInCurrentState());
+    TestEqual(TEXT("Downed movement uses slow cap"), Character->GetCharacterMovement()->GetMaxSpeed(), Character->GetDownedMoveSpeed());
+    Character->GetCharacterMovement()->MaxWalkSpeed = 900.f;
+    TestEqual(TEXT("Sprint updates cannot override downed cap"), Character->GetCharacterMovement()->GetMaxSpeed(), Character->GetDownedMoveSpeed());
+    Character->DoMove(0.f, 1.f);
+    TestFalse(TEXT("Downed movement accepts input"), Character->GetPendingMovementInputVector().IsNearlyZero());
+    Character->ConsumeMovementInputVector();
+    Character->DoJumpStart();
+    TestFalse(TEXT("Downed jump rejected"), Character->bPressedJump);
+    PC->SetViewTarget(Other);
+    Character->RefreshSpectateView();
+    TestEqual(TEXT("Downed player keeps own camera"), PC->GetViewTarget(), static_cast<AActor*>(Character));
+    Character->UseItemPressed();
+    TestEqual(TEXT("Downed click never changes camera"), PC->GetViewTarget(), static_cast<AActor*>(Character));
     TestTrue(TEXT("Downed inventory locked"), Character->GetInventory()->IsLocked());
     TestFalse(TEXT("Downed player cannot escape"), Character->ProcessInteractionRequest(Exit));
     TestFalse(TEXT("Downed player cannot repair"), Generator->CanRepair(Character));
@@ -82,6 +100,10 @@ bool FDownedTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Revive health restored"), Health->IsDead());
     TestEqual(TEXT("Revive health fraction"), Health->GetCurrentHealth(), Health->MaxHealth * Character->ReviveHealthFraction);
     TestEqual(TEXT("Revived movement restored"), Character->GetCharacterMovement()->MovementMode.GetValue(), MOVE_Walking);
+    TestEqual(TEXT("Revived speed restores configured movement"), Character->GetCharacterMovement()->GetMaxSpeed(), Character->GetCharacterMovement()->MaxWalkSpeed);
+    Character->DoJumpStart();
+    TestTrue(TEXT("Revived jump input accepted"), Character->bPressedJump);
+    Character->DoJumpEnd();
     TestFalse(TEXT("Revived inventory unlocked"), Character->GetInventory()->IsLocked());
     TestFalse(TEXT("Duplicate revive denied"), Character->ReviveOnServer());
     Exit->RefreshObjectives();

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "gogamesoCharacter.h"
+#include "PlayerMovementComponent.h"
 #include "Match/RoundState.h"
 #include "Engine/DamageEvents.h"
 #include "Interaction/ExitGateActor.h"
@@ -26,7 +27,8 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 
-AgogamesoCharacter::AgogamesoCharacter()
+AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	// 슬롯 변경은 서버의 인벤토리 컴포넌트만 수행합니다.
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
@@ -88,6 +90,8 @@ AgogamesoCharacter::AgogamesoCharacter()
 void AgogamesoCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	GetCharacterMovement()->JumpZVelocity = JumpLaunchSpeed;
+	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanJump = true;
 	// Each new pawn receives its own item. Clients receive the inventory through replication.
 	if (!HasAuthority() || !StartingItemClass || !Inventory) return;
 	FActorSpawnParameters Spawn;
@@ -112,9 +116,16 @@ void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	// Set up action bindings
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
-		// Jumping
+		// Space also works when a template mapping context omits JumpAction.
+		PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AgogamesoCharacter::DoJumpStart);
+		PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Released, this, &AgogamesoCharacter::DoJumpEnd);
+		// Preserve configured controller/remapped actions. Repeated jump starts are idempotent.
+		if (JumpAction)
+		{
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &AgogamesoCharacter::DoJumpStart);
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &AgogamesoCharacter::DoJumpEnd);
+
+		}
 
 		// Moving
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AgogamesoCharacter::MoveInput);
@@ -174,7 +185,7 @@ void AgogamesoCharacter::DoAim(float Yaw, float Pitch)
 
 void AgogamesoCharacter::DoMove(float Right, float Forward)
 {
-	if (IsOutOfPlay()) return;
+	if (!CanMoveInCurrentState()) return;
 	if (GetController())
 	{
 		// pass the move inputs
@@ -242,7 +253,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
         return;
     }
 
-	// 기절한 동안은 상호작용 대상을 찾지 않고 관전 대상만 확인합니다.
+	// 기절 시 자기 시점, 탈출 시 관전 시점을 유지하며 상호작용은 중단합니다.
 	if (bDowned || bEscaped)
 	{
 		RefreshSpectateView();
@@ -502,8 +513,8 @@ bool AgogamesoCharacter::CanUseItemInput() const
 
 void AgogamesoCharacter::UseItemPressed()
 {
-	// 기절한 동안 좌클릭은 다음 동료로 관전 대상을 바꿉니다.
-	if (bDowned || bEscaped)
+	// 탈출한 플레이어만 좌클릭으로 관전 대상을 바꿉니다.
+	if (bEscaped)
 	{
 		if (IsLocallyControlled()) CycleSpectateTarget(1);
 		return;
@@ -818,7 +829,10 @@ void AgogamesoCharacter::OnRep_Downed()
 	if (bDowned)
 	{
 		GetCharacterMovement()->StopMovementImmediately();
-		GetCharacterMovement()->DisableMovement();
+		StopJumping();
+		// Keep falling if downed in mid-air; retain normal collision and walking otherwise.
+		if (CanMoveInCurrentState() && GetCharacterMovement()->MovementMode == MOVE_None)
+			GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 		FocusedInteractable.Reset();
 	}
 	else if (CanPlay())
@@ -842,7 +856,7 @@ void AgogamesoCharacter::RefreshSpectateView()
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC || !IsLocallyControlled()) return;
-	if (!bDowned && !bEscaped)
+	if (!bEscaped)
 	{
 		SpectateTarget.Reset();
 		if (PC->GetViewTarget() != this) PC->SetViewTarget(this);
@@ -854,6 +868,7 @@ void AgogamesoCharacter::RefreshSpectateView()
 
 void AgogamesoCharacter::CycleSpectateTarget(int32 Step)
 {
+	if (!bEscaped) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	const AGameStateBase* State = GetWorld()->GetGameState();
 	if (!PC || !State) return;
@@ -899,4 +914,14 @@ bool AgogamesoCharacter::DownPlayer()
     }
     else DownOnServer();
     return bDowned;
+}
+
+bool AgogamesoCharacter::CanMoveInCurrentState() const
+{
+	return !bEscaped && !bDisconnectDropPending && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
+}
+
+bool AgogamesoCharacter::CanJumpInternal_Implementation() const
+{
+	return CanPlay() && !RepairGenerator && Super::CanJumpInternal_Implementation();
 }
