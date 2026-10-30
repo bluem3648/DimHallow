@@ -57,7 +57,7 @@ void ULobbyMenuWidget::RefreshMenu()
 		}
 	InviteFriendsButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	StartGameButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	LeaveRoomButton->SetVisibility(bInRoom || !Sessions->IsLobbyWorld() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	LeaveRoomButton->SetVisibility(ESlateVisibility::Visible);
 	// Once joined, keep only room actions in the compact panel.
 	for (const FName Name : { FName(TEXT("BrowseButtons")), FName(TEXT("RoomsHeading")), FName(TEXT("RoomsSize")) })
 		if (UWidget* Widget = GetWidgetFromName(Name)) Widget->SetVisibility(bInRoom ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
