@@ -1,6 +1,8 @@
 #include "Multiplayer/TitlePlayerController.h"
 #include "Multiplayer/TitleScreenWidget.h"
+#include "Multiplayer/GameSettingsWidget.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Camera/CameraActor.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
@@ -23,7 +25,7 @@ void ATitlePlayerController::BeginPlay()
 		if (It->ActorHasTag(TitleCameraTag)) { Camera = *It; break; }
 	}
 	if (Camera) SetViewTarget(Camera);
-	UTitleScreenWidget::ApplyStartupScreenSettings();
+	UGameSettingsWidget::ApplyStartupScreenSettings();
 	TitleWidget = CreateWidget<UTitleScreenWidget>(this, TitleWidgetClass);
 	if (TitleWidget) TitleWidget->AddToPlayerScreen(100);
 	bShowMouseCursor = true;
@@ -36,7 +38,16 @@ void ATitlePlayerController::OpenLobby()
 {
 	if (!IsLocalController() || bOpeningLobby || !FPackageName::DoesPackageExist(UMultiplayerSessionSubsystem::LobbyMap)) return;
 	bOpeningLobby = true;
+	if (ULoadingScreenSubsystem* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>())
+		Loading->ShowMessage(FText::FromString(TEXT("로비로 이동하는 중")));
 	UGameplayStatics::OpenLevel(this, FName(UMultiplayerSessionSubsystem::LobbyMap));
+}
+
+void ATitlePlayerController::TestOpenSettings()
+{
+#if !UE_BUILD_SHIPPING
+	if (TitleWidget) TitleWidget->HandleSettings();
+#endif
 }
 
 void ATitlePlayerController::EndPlay(const EEndPlayReason::Type Reason)

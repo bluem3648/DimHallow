@@ -3,6 +3,8 @@
 #include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Multiplayer/LoadingScreenSubsystem.h"
+#include "gogamesoPlayerController.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
@@ -25,6 +27,25 @@ bool ARoundState::IsPlaying(const UWorld* World)
 {
     const auto* Round = Find(World);
     return !Round || Round->Outcome == ERoundOutcome::Playing;
+}
+bool ARoundState::AreAllPlayersLoaded(const UWorld* World)
+{
+    const auto* Round = Find(World);
+    return Round && Round->bAllPlayersLoaded;
+}
+void ARoundState::UpdatePlayersLoaded()
+{
+    if (bAllPlayersLoaded) return;
+    auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
+    bool bAllReady = !Sessions || !Sessions->IsAwaitingPlayers();
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It && bAllReady; ++It)
+        if (const auto* PC = Cast<AgogamesoPlayerController>(It->Get())) bAllReady = PC->IsLoadingReady();
+    // 응답이 없는 플레이어 때문에 모두의 로딩 화면이 멈추지 않게 합니다.
+    const bool bTimedOut = StartupSeconds >= GetDefault<ULoadingScreenSettings>()->MaxPlayerWait;
+    if (!bAllReady && !bTimedOut) return;
+    bAllPlayersLoaded = true;
+    ForceNetUpdate();
+    UE_LOG(LogTemp, Display, TEXT("[Loading][Server] All players loaded after %.1f s%s"), StartupSeconds, bAllReady ? TEXT("") : TEXT(" (gave up waiting)"));
 }
 void ARoundState::Evaluate()
 {
@@ -62,6 +83,7 @@ void ARoundState::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     if (!HasAuthority()) return;
     StartupSeconds += DeltaSeconds;
+    UpdatePlayersLoaded();
     auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
     // 맵 이동 중 아직 도착하지 않은 동료 때문에 결과가 조기 확정되지 않게 합니다.
     if (StartupSeconds >= 3 && (!Sessions || !Sessions->IsAwaitingPlayers() || StartupSeconds >= 60)) Evaluate();
@@ -78,4 +100,5 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, ReturnAt);
     DOREPLIFETIME(ARoundState, EscapedCount);
     DOREPLIFETIME(ARoundState, PlayerCount);
+    DOREPLIFETIME(ARoundState, bAllPlayersLoaded);
 }

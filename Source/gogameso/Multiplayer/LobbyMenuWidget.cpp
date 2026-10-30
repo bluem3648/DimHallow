@@ -1,11 +1,13 @@
 #include "LobbyMenuWidget.h"
 #include "Rendering/DrawElements.h"
 #include "SilentFogStyle.h"
+#include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/ButtonSlot.h"
 #include "RoomEntryWidget.h"
 #include "PlayerEntryWidget.h"
 #include "MultiplayerSessionSubsystem.h"
+#include "LoadingScreenSubsystem.h"
 #include "gogamesoPlayerController.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -28,8 +30,48 @@ void ULobbyMenuWidget::NativeConstruct()
 	StatusText->SetFont(SilentFog::Font(14));
 	StatusText->SetColorAndOpacity(SilentFog::Muted);
 	if (UWidget* Hint = GetWidgetFromName(TEXT("MenuHint"))) Hint->SetVisibility(ESlateVisibility::Collapsed);
-	for (auto* Button : { CreateRoomButton.Get(), FindRoomsButton.Get(), InviteFriendsButton.Get(), StartGameButton.Get(), LeaveRoomButton.Get(), CloseMenuButton.Get() })
+	// 설정 버튼은 블루프린트를 고치지 않도록 코드에서 나가기 버튼 바로 위에 끼워 넣습니다.
+	if (!SettingsButton)
+		if (auto* Actions = Cast<UVerticalBox>(LeaveRoomButton->GetParent()))
+		{
+			SettingsButton = WidgetTree->ConstructWidget<UButton>();
+			auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
+			Label->SetText(SettingsLabel);
+			Label->SetColorAndOpacity(SilentFog::Ivory);
+			SettingsButton->SetContent(Label);
+			// 글자 정렬은 나가기 버튼과 같게 맞춥니다.
+			if (auto* LeaveLabelSlot = Cast<UButtonSlot>(LeaveRoomText->Slot))
+				if (auto* LabelSlot = Cast<UButtonSlot>(Label->Slot))
+				{
+					LabelSlot->SetHorizontalAlignment(LeaveLabelSlot->GetHorizontalAlignment());
+					LabelSlot->SetVerticalAlignment(LeaveLabelSlot->GetVerticalAlignment());
+				}
+			// 실행 중에 중간에 끼워 넣으면 화면에서는 맨 뒤에 붙으므로, 나가기 버튼부터 뒤의 버튼을 빼서 다시 붙입니다.
+			struct FActionSlot { UWidget* Widget; FMargin Padding; EHorizontalAlignment HAlign; EVerticalAlignment VAlign; FSlateChildSize Size; };
+			TArray<FActionSlot> Tail;
+			for (int32 Index = Actions->GetChildIndex(LeaveRoomButton); Index < Actions->GetChildrenCount(); ++Index)
+				if (auto* ChildSlot = Cast<UVerticalBoxSlot>(Actions->GetChildAt(Index)->Slot))
+					Tail.Add({ ChildSlot->Content, ChildSlot->GetPadding(), ChildSlot->GetHorizontalAlignment(), ChildSlot->GetVerticalAlignment(), ChildSlot->GetSize() });
+			for (const FActionSlot& Item : Tail) Actions->RemoveChild(Item.Widget);
+			auto* SettingsSlot = Actions->AddChildToVerticalBox(SettingsButton);
+			if (!Tail.IsEmpty())
+			{
+				SettingsSlot->SetHorizontalAlignment(Tail[0].HAlign);
+				SettingsSlot->SetVerticalAlignment(Tail[0].VAlign);
+			}
+			for (const FActionSlot& Item : Tail)
+			{
+				auto* ItemSlot = Actions->AddChildToVerticalBox(Item.Widget);
+				ItemSlot->SetPadding(Item.Padding);
+				ItemSlot->SetHorizontalAlignment(Item.HAlign);
+				ItemSlot->SetVerticalAlignment(Item.VAlign);
+				ItemSlot->SetSize(Item.Size);
+			}
+			SettingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSettings);
+		}
+	for (auto* Button : { CreateRoomButton.Get(), FindRoomsButton.Get(), InviteFriendsButton.Get(), StartGameButton.Get(), SettingsButton.Get(), LeaveRoomButton.Get(), CloseMenuButton.Get() })
 	{
+		if (!Button) continue;
 		FButtonStyle Style = Button->GetStyle();
 		Style.Normal = FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f);
 		Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(0.86f, 0.85f, 0.78f, 0.10f), 0.f);
@@ -78,7 +120,8 @@ void ULobbyMenuWidget::RefreshMenu()
 			PanelSlot->SetAnchors(FAnchors(1.f, 0.f));
 			PanelSlot->SetAlignment(FVector2D(1.f, 0.f));
 			PanelSlot->SetPosition(FVector2D(-32.f, 120.f));
-			PanelSlot->SetSize(FVector2D(bInRoom ? 290.f : 390.f, bInRoom ? 260.f : (Sessions->GetRooms().IsEmpty() ? 440.f : 570.f)));
+			// 설정 버튼 한 줄(45)만큼 높습니다.
+			PanelSlot->SetSize(FVector2D(bInRoom ? 290.f : 390.f, bInRoom ? 305.f : (Sessions->GetRooms().IsEmpty() ? 485.f : 615.f)));
 		}
 	InviteFriendsButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	StartGameButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -98,8 +141,10 @@ void ULobbyMenuWidget::RefreshMenu()
     StartGameButton->SetIsEnabled(Sessions->CanStartGame());
     // 방에 들어가기 전 로비에서는 같은 버튼으로 타이틀 화면에 돌아갑니다.
     const bool bReturnToTitle = !bInRoom && Sessions->IsLobbyWorld();
+    // 게임 중 방장은 방을 없애지 않고 모두를 방(로비)으로 데려갑니다.
+    const bool bReturnToRoom = bInRoom && Sessions->IsHost() && !Sessions->IsLobbyWorld();
     LeaveRoomButton->SetIsEnabled(bIdle);
-    LeaveRoomText->SetText(bReturnToTitle ? ReturnToTitleLabel : (Sessions->IsHost() ? HostLeaveLabel : GuestLeaveLabel));
+    LeaveRoomText->SetText(bReturnToTitle ? ReturnToTitleLabel : bReturnToRoom ? ReturnToRoomLabel : (Sessions->IsHost() ? HostLeaveLabel : GuestLeaveLabel));
     EmptyRoomsText->SetVisibility(!bInRoom && Sessions->GetRooms().IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 
     if (LastSearchRevision != Sessions->GetSearchRevision())
@@ -159,11 +204,23 @@ void ULobbyMenuWidget::HandleLeave()
     if (!Sessions) return;
     if (!Sessions->IsInRoom() && Sessions->IsLobbyWorld() && !Sessions->IsBusy())
     {
+        if (ULoadingScreenSubsystem* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>())
+            Loading->ShowMessage(FText::FromString(TEXT("타이틀로 돌아가는 중")));
         UGameplayStatics::OpenLevel(this, FName(UMultiplayerSessionSubsystem::TitleMap));
+        return;
+    }
+    if (Sessions->IsInRoom() && Sessions->IsHost() && !Sessions->IsLobbyWorld())
+    {
+        if (Sessions->ReturnPartyToLobby()) HandleClose();
+        RefreshMenu();
         return;
     }
     Sessions->LeaveRoom();
     RefreshMenu();
+}
+void ULobbyMenuWidget::HandleSettings()
+{
+    if (auto* PC = Cast<AgogamesoPlayerController>(GetOwningPlayer())) PC->OpenSettings();
 }
 void ULobbyMenuWidget::HandleClose()
 {
@@ -181,7 +238,7 @@ int32 ULobbyMenuWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo
     const FWidgetStyle& Style, bool bEnabled) const
 {
     int32 Top = Super::NativePaint(Args, Geometry, CullingRect, Elements, Layer, Style, bEnabled);
-    for (const auto* Button : { CreateRoomButton.Get(), FindRoomsButton.Get(), InviteFriendsButton.Get(), StartGameButton.Get(), LeaveRoomButton.Get(), CloseMenuButton.Get() })
+    for (const auto* Button : { CreateRoomButton.Get(), FindRoomsButton.Get(), InviteFriendsButton.Get(), StartGameButton.Get(), SettingsButton.Get(), LeaveRoomButton.Get(), CloseMenuButton.Get() })
     {
         if (!Button || !Button->IsVisible() || !Button->GetIsEnabled() || !(Button->IsHovered() || Button->HasKeyboardFocus())) continue;
         const FGeometry& ButtonGeometry = Button->GetPaintSpaceGeometry();

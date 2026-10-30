@@ -1,4 +1,5 @@
 #include "MultiplayerSessionSubsystem.h"
+#include "Multiplayer/LoadingScreenSubsystem.h"
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemUtils.h"
 #include "Online/OnlineSessionNames.h"
@@ -161,6 +162,7 @@ void UMultiplayerSessionSubsystem::CreateRoom()
     Settings.Set(SETTING_MAPNAME, FString(LobbyMap), EOnlineDataAdvertisementType::ViaOnlineService);
     BeginOperation(EOperation::Create);
     SetStatus(TEXT("방을 만드는 중입니다…"));
+    if (ULoadingScreenSubsystem* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>()) Loading->ShowMessage(FText::FromString(TEXT("방을 만드는 중")));
     CreateHandle = SessionInterface->AddOnCreateSessionCompleteDelegate_Handle(
         FOnCreateSessionCompleteDelegate::CreateUObject(this, &ThisClass::OnCreateSessionComplete));
     if (!SessionInterface->CreateSession(0, NAME_GameSession, Settings)) OnCreateSessionComplete(NAME_GameSession, false);
@@ -245,6 +247,7 @@ void UMultiplayerSessionSubsystem::JoinResult(const FOnlineSessionSearchResult& 
     if (!Result.Session.SessionSettings.bAllowJoinViaPresence) { SetStatus(TEXT("이미 게임이 시작된 방입니다.")); return; }
     BeginOperation(EOperation::Join);
     SetStatus(TEXT("방에 참가하는 중입니다…"));
+    if (ULoadingScreenSubsystem* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>()) Loading->ShowMessage(FText::FromString(TEXT("방에 참가하는 중")));
     JoinHandle = SessionInterface->AddOnJoinSessionCompleteDelegate_Handle(
         FOnJoinSessionCompleteDelegate::CreateUObject(this, &ThisClass::OnJoinSessionComplete));
     if (!SessionInterface->JoinSession(0, NAME_GameSession, Result)) OnJoinSessionComplete(NAME_GameSession, EOnJoinSessionCompleteResult::UnknownError);
@@ -282,6 +285,8 @@ void UMultiplayerSessionSubsystem::BeginCleanup(const FString& Message, bool bKe
 {
     if (bShuttingDown || Operation == EOperation::Destroy || bReturnToMenu) return;
     SetStatus(Message);
+    // 방 나가기·연결 끊김·실패 정리는 모두 세션 정리 후 로비 맵을 다시 엽니다.
+    if (ULoadingScreenSubsystem* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>()) Loading->ShowMessage(FText::FromString(TEXT("로비로 나가는 중")));
     if (!bKeepInvite) PendingInvite.Reset();
     if (Operation == EOperation::Search && SessionInterface.IsValid()) SessionInterface->CancelFindSessions();
     ClearOperationDelegates();

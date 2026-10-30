@@ -25,10 +25,22 @@ public:
 	AgogamesoPlayerController();
     UFUNCTION(Exec) void TestDown();
     UFUNCTION(Server, Reliable) void ServerTestDown();
+	/** Development only: opens the Tab menu and the settings popup, for checking the layout. */
+	UFUNCTION(Exec) void TestOpenSettings();
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();
 	UFUNCTION(Server, Reliable) void ServerSetMenuOpen(bool bOpen);
+
+	/** Opens the screen and graphics settings over the Tab menu. */
+	void OpenSettings();
+	/** Closes the settings popup and gives focus back to the Tab menu if it is open. */
+	void CloseSettings();
+
+	/** Tells the server once that this player finished loading the current map. */
+	void ReportLoadingReady();
+	/** Server: whether this player finished loading the current map. */
+	bool IsLoadingReady() const { return bLoadingReady; }
 
 protected:
 
@@ -65,9 +77,18 @@ protected:
 	/** Local lobby roster, separate from the interactive Tab menu. */
 	UPROPERTY(Transient) TObjectPtr<class ULobbyHUDWidget> LobbyHUD;
 	bool bMultiplayerMenuOpen = false;
+	/** Settings popup opened from the Tab menu. */
+	UPROPERTY(Transient) TObjectPtr<class UGameSettingsWidget> SettingsPopup;
+	/** Server: set when the owning player reports that loading finished. */
+	bool bLoadingReady = false;
+	/** Receives the owning player's loading report. */
+	UFUNCTION(Server, Reliable) void ServerReportLoadingReady();
 
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;
+
+	/** Drops every key, mouse and menu input while the loading screen is up. */
+	virtual void ProcessPlayerInput(const float DeltaTime, const bool bGamePaused) override;
 
 	/** Returns true if the player should use UMG touch controls */
 	bool ShouldUseTouchControls() const;

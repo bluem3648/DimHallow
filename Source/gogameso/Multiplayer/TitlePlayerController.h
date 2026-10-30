@@ -13,6 +13,8 @@ public:
 	ATitlePlayerController();
 	/** Opens the lobby map once, preserving the game instance and online subsystem. */
 	void OpenLobby();
+	/** Development only: opens the settings popup, for checking the layout. */
+	UFUNCTION(Exec) void TestOpenSettings();
 protected:
 	/** Selects the title camera and creates the menu. */
 	virtual void BeginPlay() override;

@@ -49,6 +49,10 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText HostLeaveLabel = NSLOCTEXT("LobbyUI", "HostLeave", "방 종료 · 모두 연결 해제");
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText GuestLeaveLabel = NSLOCTEXT("LobbyUI", "GuestLeave", "방 나가기 / 메인 메뉴");
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText ReturnToTitleLabel = NSLOCTEXT("LobbyUI", "ReturnToTitle", "타이틀로 돌아가기");
+    /** Label of the button that opens the screen and graphics settings. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText SettingsLabel = NSLOCTEXT("LobbyUI", "Settings", "설정");
+    /** Host's leave button during a game: ends the game and brings everyone back to the room. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText ReturnToRoomLabel = NSLOCTEXT("LobbyUI", "ReturnToRoom", "방으로 나가기");
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PlayerCountFormat = NSLOCTEXT("LobbyUI", "Count", "참가자 {Count} / {Capacity}");
 private:
     UPROPERTY(Transient) TObjectPtr<UMultiplayerSessionSubsystem> Sessions;
@@ -62,4 +66,8 @@ private:
     UFUNCTION() void HandleStart();
     UFUNCTION() void HandleLeave();
     UFUNCTION() void HandleClose();
+    /** Opens the settings popup over the menu. */
+    UFUNCTION() void HandleSettings();
+    /** Created in code above the leave button, so the menu blueprint does not need to change. */
+    UPROPERTY(Transient) TObjectPtr<UButton> SettingsButton;
 };

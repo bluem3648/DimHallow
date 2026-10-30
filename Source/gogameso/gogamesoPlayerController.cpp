@@ -18,9 +18,12 @@
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Multiplayer/LobbyMenuWidget.h"
 #include "Multiplayer/LobbyHUDWidget.h"
+#include "Multiplayer/LoadingScreenSubsystem.h"
+#include "Multiplayer/GameSettingsWidget.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Components/InputComponent.h"
+#include "GameFramework/PlayerState.h"
 
 AgogamesoPlayerController::AgogamesoPlayerController()
 {
@@ -114,6 +117,52 @@ void AgogamesoPlayerController::SetupInputComponent()
 	
 }
 
+void AgogamesoPlayerController::OpenSettings()
+{
+	if (!IsLocalPlayerController() || !bMultiplayerMenuOpen) return;
+	if (!SettingsPopup)
+	{
+		SettingsPopup = CreateWidget<UGameSettingsWidget>(this, UGameSettingsWidget::StaticClass());
+		if (!SettingsPopup) return;
+		SettingsPopup->bPopup = true;
+		SettingsPopup->OnCloseRequested.AddUObject(this, &ThisClass::CloseSettings);
+	}
+	if (!SettingsPopup->IsInViewport()) SettingsPopup->AddToPlayerScreen(110);
+	SettingsPopup->RefreshSettings();
+	FInputModeGameAndUI Mode;
+	Mode.SetWidgetToFocus(SettingsPopup->TakeWidget());
+	Mode.SetHideCursorDuringCapture(false);
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(Mode);
+}
+
+void AgogamesoPlayerController::CloseSettings()
+{
+	if (!SettingsPopup || !SettingsPopup->IsInViewport()) return;
+	SettingsPopup->RemoveFromParent();
+	if (bMultiplayerMenuOpen && MultiplayerMenu)
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetWidgetToFocus(MultiplayerMenu->TakeWidget());
+		Mode.SetHideCursorDuringCapture(false);
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		SetInputMode(Mode);
+	}
+}
+
+void AgogamesoPlayerController::ProcessPlayerInput(const float DeltaTime, const bool bGamePaused)
+{
+	// 로딩 화면이 떠 있는 동안에는 이동·시점·아이템·메뉴 입력을 모두 버립니다.
+	// 눌린 키도 비워서 로딩이 끝나는 순간 미리 누른 입력이 실행되지 않게 합니다.
+	const ULoadingScreenSubsystem* Loading = GetGameInstance() ? GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>() : nullptr;
+	if (Loading && Loading->IsShowing())
+	{
+		FlushPressedKeys();
+		return;
+	}
+	Super::ProcessPlayerInput(DeltaTime, bGamePaused);
+}
+
 bool AgogamesoPlayerController::ShouldUseTouchControls() const
 {
 	// are we on a mobile platform? Should we force touch?
@@ -124,6 +173,7 @@ void AgogamesoPlayerController::ToggleMultiplayerMenu()
 {
 	if (!IsLocalPlayerController() || !MultiplayerMenu) return;
 	bMultiplayerMenuOpen = !bMultiplayerMenuOpen;
+	if (!bMultiplayerMenuOpen) CloseSettings();
 	if (bMultiplayerMenuOpen)
 		if (AgogamesoCharacter* PawnCharacter = Cast<AgogamesoCharacter>(GetPawn())) PawnCharacter->CancelRepair();
 	MultiplayerMenu->SetVisibility(bMultiplayerMenuOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -148,6 +198,8 @@ void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 {
 	// 레벨 이동 시 이전 월드의 메뉴와 콜백이 남지 않게 제거합니다.
 	if (MultiplayerMenu) MultiplayerMenu->RemoveFromParent();
+	if (SettingsPopup) SettingsPopup->RemoveFromParent();
+	SettingsPopup = nullptr;
 	if (GeneratorRepairUI) GeneratorRepairUI->RemoveFromParent();
 	if (LobbyHUD) LobbyHUD->RemoveFromParent();
 	LobbyHUD = nullptr;
@@ -178,6 +230,13 @@ void AgogamesoPlayerController::TestDown()
     ServerTestDown();
 #endif
 }
+void AgogamesoPlayerController::TestOpenSettings()
+{
+#if !UE_BUILD_SHIPPING
+	if (!bMultiplayerMenuOpen) ToggleMultiplayerMenu();
+	OpenSettings();
+#endif
+}
 void AgogamesoPlayerController::ServerTestDown_Implementation()
 {
 #if !UE_BUILD_SHIPPING
@@ -185,6 +244,17 @@ void AgogamesoPlayerController::ServerTestDown_Implementation()
     if (FParse::Param(FCommandLine::Get(), TEXT("EnableLifeTest")))
         if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->DownPlayer();
 #endif
+}
+
+void AgogamesoPlayerController::ReportLoadingReady()
+{
+	if (IsLocalPlayerController()) ServerReportLoadingReady();
+}
+
+void AgogamesoPlayerController::ServerReportLoadingReady_Implementation()
+{
+	bLoadingReady = true;
+	UE_LOG(LogTemp, Display, TEXT("[Loading][Server] %s finished loading"), PlayerState ? *PlayerState->GetPlayerName() : *GetName());
 }
 
 void AgogamesoPlayerController::ServerSetMenuOpen_Implementation(bool bOpen)

@@ -17,12 +17,17 @@ public:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     static ARoundState* Find(const UWorld* World);
     static bool IsPlaying(const UWorld* World);
+    // 모든 플레이어가 게임 맵 로딩을 마쳤는지. 로딩 화면이 이 값을 기다립니다.
+    static bool AreAllPlayersLoaded(const UWorld* World);
     void Evaluate();
     UPROPERTY(Replicated, BlueprintReadOnly) ERoundOutcome Outcome = ERoundOutcome::Playing;
     UPROPERTY(Replicated, BlueprintReadOnly) double ReturnAt = 0;
     UPROPERTY(Replicated, BlueprintReadOnly) int32 EscapedCount = 0;
     UPROPERTY(Replicated, BlueprintReadOnly) int32 PlayerCount = 0;
+    UPROPERTY(Replicated, BlueprintReadOnly) bool bAllPlayersLoaded = false;
 private:
+    // 서버: 맵에 도착한 모든 플레이어가 로딩 완료를 알렸는지 확인합니다.
+    void UpdatePlayersLoaded();
     bool bReturnRequested = false;
     float StartupSeconds = 0;
 };

@@ -92,6 +92,9 @@ void AgogamesoCharacter::BeginPlay()
 	Super::BeginPlay();
 	GetCharacterMovement()->JumpZVelocity = JumpLaunchSpeed;
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanJump = true;
+	// 캐릭터 블루프린트에 모서리 걸어 내려가기가 꺼져 있어, 올라간 물체에서 점프해야만 내려올 수 있었습니다.
+	GetCharacterMovement()->bCanWalkOffLedges = true;
+	GetCharacterMovement()->bCanWalkOffLedgesWhenCrouching = true;
 	// Each new pawn receives its own item. Clients receive the inventory through replication.
 	if (!HasAuthority() || !StartingItemClass || !Inventory) return;
 	FActorSpawnParameters Spawn;
