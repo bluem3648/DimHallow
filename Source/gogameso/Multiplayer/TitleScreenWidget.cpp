@@ -107,12 +107,6 @@ TSharedRef<SWidget> UTitleScreenWidget::RebuildWidget()
 	AddSetting(VSync)->OnClicked.AddDynamic(this, &ThisClass::HandleVSync);
 	QualityLabel = Quality; VSyncLabel = VSync;
 	SettingsPanel->SetVisibility(ESlateVisibility::Collapsed); RefreshSettings();
-	auto* Footer = WidgetTree->ConstructWidget<UTextBlock>();
-	Footer->SetText(NSLOCTEXT("Title", "ForestFooter", "함께 숲으로. 최대 4인 협동"));
-	FSlateFontInfo FooterFont = Footer->GetFont(); FooterFont.Size = 14; Footer->SetFont(FooterFont);
-	Footer->SetColorAndOpacity(FLinearColor(0.35f, 0.42f, 0.44f));
-	auto* FooterSlot = Root->AddChildToCanvas(Footer);
-	FooterSlot->SetAnchors(FAnchors(0.08f, 0.92f)); FooterSlot->SetAutoSize(true);
 	return Super::RebuildWidget();
 }
 

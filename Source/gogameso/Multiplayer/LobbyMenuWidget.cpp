@@ -7,6 +7,8 @@
 #include "Components/TextBlock.h"
 #include "Components/PanelWidget.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/Border.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
@@ -16,6 +18,9 @@
 void ULobbyMenuWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+	if (auto* Frame = Cast<UBorder>(GetWidgetFromName(TEXT("MenuBackground"))))
+		Frame->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.008f, 0.012f, 0.015f, 0.93f), 0.f,
+			FLinearColor(0.58f, 0.61f, 0.55f, 0.45f), 1.f));
     SetIsFocusable(true);
     Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
     CreateRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleCreate);
@@ -47,8 +52,11 @@ void ULobbyMenuWidget::RefreshMenu()
 			PanelSlot->SetAnchors(FAnchors(1.f, 0.f));
 			PanelSlot->SetAlignment(FVector2D(1.f, 0.f));
 			PanelSlot->SetPosition(FVector2D(-32.f, 56.f));
-			PanelSlot->SetSize(FVector2D(400.f, bInRoom ? 350.f : 650.f));
+			PanelSlot->SetSize(FVector2D(420.f, bInRoom ? 440.f : 610.f));
 		}
+	InviteFriendsButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	StartGameButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	LeaveRoomButton->SetVisibility(bInRoom || !Sessions->IsLobbyWorld() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	// Once joined, keep only room actions in the compact panel.
 	for (const FName Name : { FName(TEXT("BrowseButtons")), FName(TEXT("RoomsHeading")), FName(TEXT("RoomsSize")) })
 		if (UWidget* Widget = GetWidgetFromName(Name)) Widget->SetVisibility(bInRoom ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
