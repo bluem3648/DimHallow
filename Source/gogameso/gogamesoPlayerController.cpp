@@ -17,6 +17,7 @@
 #include "Widgets/Input/SVirtualJoystick.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Multiplayer/LobbyMenuWidget.h"
+#include "Multiplayer/LobbyHUDWidget.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Components/InputComponent.h"
@@ -38,6 +39,11 @@ void AgogamesoPlayerController::BeginPlay()
 		if (GeneratorRepairUI) GeneratorRepairUI->AddToPlayerScreen(20);
 		auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
 		Sessions->NotifyWorldReady(GetWorld());
+		if (Sessions->IsLobbyWorld())
+		{
+			LobbyHUD = CreateWidget<ULobbyHUDWidget>(this, ULobbyHUDWidget::StaticClass());
+			if (LobbyHUD) LobbyHUD->AddToPlayerScreen(10);
+		}
 		if (UClass* MenuClass = MultiplayerMenuClass.LoadSynchronous())
 		{
 			MultiplayerMenu = CreateWidget<ULobbyMenuWidget>(this, MenuClass);
@@ -45,7 +51,6 @@ void AgogamesoPlayerController::BeginPlay()
 			{
 				MultiplayerMenu->AddToPlayerScreen(100);
 				MultiplayerMenu->SetVisibility(ESlateVisibility::Collapsed);
-				if (Sessions->IsLobbyWorld()) ToggleMultiplayerMenu();
 			}
 		}
 		else UE_LOG(Loggogameso, Error, TEXT("WBP_LobbyMenu could not be loaded. Check MultiplayerMenuClass."));
@@ -144,6 +149,8 @@ void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 	// 레벨 이동 시 이전 월드의 메뉴와 콜백이 남지 않게 제거합니다.
 	if (MultiplayerMenu) MultiplayerMenu->RemoveFromParent();
 	if (GeneratorRepairUI) GeneratorRepairUI->RemoveFromParent();
+	if (LobbyHUD) LobbyHUD->RemoveFromParent();
+	LobbyHUD = nullptr;
 	GeneratorRepairUI = nullptr;
 	MultiplayerMenu = nullptr;
 	Super::EndPlay(EndPlayReason);

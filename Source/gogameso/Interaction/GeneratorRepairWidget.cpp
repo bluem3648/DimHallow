@@ -64,9 +64,21 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 {
 	Super::NativeTick(Geometry, DeltaTime);
 	const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(GetOwningPlayerPawn());
+	// Keep idle objectives away from the inventory; active interactions remain central.
+	auto PlacePanel = [this](bool bCentral)
+	{
+		if (auto* PanelSlot = Cast<UCanvasPanelSlot>(Title->GetParent()->GetParent()->Slot))
+		{
+			PanelSlot->SetAnchors(bCentral ? FAnchors(0.5f, 0.52f) : FAnchors(0.f, 0.f));
+			PanelSlot->SetAlignment(bCentral ? FVector2D(0.5f, 0.f) : FVector2D::ZeroVector);
+			PanelSlot->SetPosition(bCentral ? FVector2D::ZeroVector : FVector2D(32.f, 32.f));
+		}
+	};
+	PlacePanel(false);
     const auto* Round = ARoundState::Find(GetWorld());
     if (Character && Round && Round->Outcome != ERoundOutcome::Playing)
     {
+		PlacePanel(true);
         SetRenderOpacity(1.f);
         SkillCanvas->SetVisibility(ESlateVisibility::Hidden);
         Progress->SetPercent(0.f);
@@ -75,6 +87,7 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
         return;
     }
 	AGeneratorActor* Generator = Character ? Character->GetDisplayGenerator() : nullptr;
+	if (Generator) PlacePanel(true);
 	// 구급상자 치료는 치료하는 쪽과 받는 쪽 모두에게 진행도를 보여줍니다.
 	const AMedkitItem* Medkit = nullptr;
 	if (Character && Character->IsDowned())
@@ -88,6 +101,7 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 	}
 	if (Medkit && (Medkit->GetReviveTarget() || Medkit->FindReviveTarget()))
 	{
+		PlacePanel(true);
 		const bool bReviving = Medkit->GetReviveTarget() != nullptr;
 		SetRenderOpacity(1.f);
 		SkillCanvas->SetVisibility(ESlateVisibility::Hidden);
@@ -110,8 +124,7 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
             const bool bWiped = Exit && Exit->IsTeamWiped();
             Title->SetText(FText::FromString(bWiped ? TEXT("전원 기절 - 패배") : TEXT("기절했습니다")));
             Hint->SetText(FText::FromString(bWiped ? TEXT("TAB: 메뉴")
-                : Character->GetSpectateTarget() ? TEXT("동료가 구급상자로 살릴 수 있습니다 | 좌클릭: 관전 대상 변경")
-                : TEXT("동료가 구급상자로 살릴 수 있습니다")));
+                : TEXT("WASD: 느리게 이동 | 동료가 구급상자로 살릴 수 있습니다")));
             Progress->SetPercent(0.f);
         }
         else if (Character->HasEscaped())

@@ -1,0 +1,29 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/PlayerController.h"
+#include "TitlePlayerController.generated.h"
+
+/** Local title-only controller. No player pawn, inventory, gameplay HUD or lobby menu. */
+UCLASS()
+class GOGAMESO_API ATitlePlayerController : public APlayerController
+{
+	GENERATED_BODY()
+public:
+	/** Uses a placed camera rather than automatically following a pawn. */
+	ATitlePlayerController();
+	/** Opens the lobby map once, preserving the game instance and online subsystem. */
+	void OpenLobby();
+protected:
+	/** Selects the title camera and creates the menu. */
+	virtual void BeginPlay() override;
+	/** Removes the menu before map travel. */
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	/** A camera with this actor tag wins over other cameras in the background map. */
+	UPROPERTY(EditDefaultsOnly, Category="Title") FName TitleCameraTag = TEXT("TitleCamera");
+	/** Configurable presentation widget for future title design work. */
+	UPROPERTY(EditDefaultsOnly, Category="Title") TSubclassOf<class UTitleScreenWidget> TitleWidgetClass;
+	/** Active local menu. */
+	UPROPERTY(Transient) TObjectPtr<class UTitleScreenWidget> TitleWidget;
+	/** Guards repeated start clicks during travel. */
+	bool bOpeningLobby = false;
+};

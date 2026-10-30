@@ -6,6 +6,7 @@
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/PanelWidget.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
@@ -40,6 +41,19 @@ void ULobbyMenuWidget::RefreshMenu()
     if (!Sessions || !IsVisible()) return;
     const bool bInRoom = Sessions->IsInRoom();
     const bool bIdle = !Sessions->IsBusy();
+	if (UWidget* Panel = GetWidgetFromName(TEXT("MenuBackground")))
+		if (auto* PanelSlot = Cast<UCanvasPanelSlot>(Panel->Slot))
+		{
+			PanelSlot->SetAnchors(FAnchors(1.f, 0.f));
+			PanelSlot->SetAlignment(FVector2D(1.f, 0.f));
+			PanelSlot->SetPosition(FVector2D(-32.f, 56.f));
+			PanelSlot->SetSize(FVector2D(400.f, bInRoom ? 350.f : 650.f));
+		}
+	// Once joined, keep only room actions in the compact panel.
+	for (const FName Name : { FName(TEXT("BrowseButtons")), FName(TEXT("RoomsHeading")), FName(TEXT("RoomsSize")) })
+		if (UWidget* Widget = GetWidgetFromName(Name)) Widget->SetVisibility(bInRoom ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	PlayerList->SetVisibility(ESlateVisibility::Collapsed);
+	PlayerCountText->SetVisibility(ESlateVisibility::Collapsed);
     TitleText->SetText(bInRoom ? (Sessions->IsHost() ? HostTitle : GuestTitle) : MenuTitle);
     StatusText->SetText(FText::FromString(Sessions->GetStatus()));
     CreateRoomButton->SetIsEnabled(bIdle && !bInRoom);
@@ -48,7 +62,7 @@ void ULobbyMenuWidget::RefreshMenu()
     StartGameButton->SetIsEnabled(Sessions->CanStartGame());
     LeaveRoomButton->SetIsEnabled(bIdle && (bInRoom || !Sessions->IsLobbyWorld()));
     LeaveRoomText->SetText(Sessions->IsHost() ? HostLeaveLabel : GuestLeaveLabel);
-    EmptyRoomsText->SetVisibility(Sessions->GetRooms().IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    EmptyRoomsText->SetVisibility(!bInRoom && Sessions->GetRooms().IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 
     if (LastSearchRevision != Sessions->GetSearchRevision())
     {

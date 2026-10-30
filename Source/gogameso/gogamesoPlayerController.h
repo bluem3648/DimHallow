@@ -62,6 +62,8 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<class ULobbyMenuWidget> MultiplayerMenu;
 	UPROPERTY(Transient) TObjectPtr<class UGeneratorRepairWidget> GeneratorRepairUI;
+	/** Local lobby roster, separate from the interactive Tab menu. */
+	UPROPERTY(Transient) TObjectPtr<class ULobbyHUDWidget> LobbyHUD;
 	bool bMultiplayerMenuOpen = false;
 
 	/** Input mapping context setup */
