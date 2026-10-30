@@ -5,13 +5,13 @@
 #include "LightSeekerMonster.generated.h"
 
 /**
- *  Monster that is drawn to light
+ *  Monster that is drawn to light, and can only see players standing in light
  *  Goes after the first light it perceives, either one shining on its body or one it can see,
  *  and sticks with it for as long as it stays on, no matter what other lights show up.
- *  It rushes at lights that shine on it and walks to lights it only sees, attacks at the light's origin
- *  whether or not a player is there, then moves on.
- *  When its light goes out it switches to the earliest perceived light still around, or failing that
- *  attacks where the light used to be, lingers there and goes back to wandering
+ *  Lights carried by a player, like a flashlight, are rushed at and attacked at their origin.
+ *  Lights set in the world, like a flare, are only checked out: once there it chases a player standing in that light,
+ *  and if nobody is there it lingers without attacking and moves on.
+ *  Any lit player in sight is chased for as long as they stay lit and in sight. When lost, it searches where they were last seen
  */
 UCLASS()
 class GOGAMESO_API ALightSeekerMonster : public AMonsterBase
@@ -38,10 +38,22 @@ protected:
 
 	/**
 	 *  How long we ignore a light after attacking at its origin: it neither attracts us nor triggers a rush. Other lights still do.
-	 *  Only applies to lights with bIgnoreAfterAttack set
+	 *  Only applies to lights with bIgnoreAfterAttack set, and to any light set in the world that we found nobody in
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
 	float LightIgnoreAfterAttack = 8.0f;
+
+	/** The lit player we're chasing. Kept for as long as they stay lit and in sight */
+	TWeakObjectPtr<APawn> ChaseTarget;
+
+	/** If true, LastPlayerLocation holds where we lost a lit player and we still have to search there */
+	bool bSearchingPlayer = false;
+
+	/** Where we last saw the player we were chasing */
+	FVector LastPlayerLocation = FVector::ZeroVector;
+
+	/** If true, the light we're heading for is carried by a player, so we attack at its origin instead of looking for players in it */
+	bool bTargetCarried = false;
 
 	/** The light we're going after. Kept for as long as it stays on */
 	TWeakObjectPtr<const ULightSourceComponent> TargetLight;
@@ -88,4 +100,22 @@ protected:
 
 	/** Starts ignoring a light we're about to attack, if it allows that */
 	void IgnoreLight(const ULightSourceComponent* LightSource);
+
+	/** Keeps the chase target while they stay lit and in sight, or picks the closest lit player in sight */
+	void UpdateChaseTarget();
+
+	/** Returns the closest living player lit by the light, whether or not we can see them. Returns null if there is none */
+	APawn* FindPlayerLitBy(const ULightSourceComponent* LightSource) const;
+
+	/** Returns true if the player is alive and can be played */
+	static bool IsPlayerAlive(const APawn* Player);
+
+	/** Returns true if any light other than one the player carries shines on them */
+	bool IsPlayerLit(const APawn* Player) const;
+
+	/** Returns true if the light belongs to an item a player is holding */
+	static bool IsCarriedLight(const ULightSourceComponent* LightSource);
+
+	/** Starts lingering where we are */
+	void StartLinger();
 };

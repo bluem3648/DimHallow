@@ -1,6 +1,9 @@
 #include "Monster/LightSeekerMonster.h"
 #include "Monster/LightSourceComponent.h"
 #include "Monster/LightSourceSubsystem.h"
+#include "Monster/HealthComponent.h"
+#include "gogamesoCharacter.h"
+#include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 
 void ALightSeekerMonster::UpdateState()
@@ -24,6 +27,51 @@ void ALightSeekerMonster::UpdateState()
 	{
 		DropTargetLight();
 		Target = nullptr;
+	}
+
+	// a lit player in sight comes before any light
+	UpdateChaseTarget();
+
+	if (const APawn* Player = ChaseTarget.Get())
+	{
+		// whatever light brought us here, we're done with it
+		bHasGoal = false;
+		DropTargetLight();
+
+		bSearchingPlayer = true;
+		LastPlayerLocation = Player->GetActorLocation();
+
+		SetDebugTarget(LastPlayerLocation);
+
+		if (FVector::Dist(GetActorLocation(), LastPlayerLocation) <= AttackStartRange)
+		{
+			StartAttack(LastPlayerLocation);
+		}
+		else
+		{
+			SetState(EMonsterState::Chase);
+			MoveToward(LastPlayerLocation, ChaseSpeed, AttackStartRange * 0.5f);
+		}
+
+		return;
+	}
+
+	// lost them in the dark? look where we last saw them, then hang around there
+	if (bSearchingPlayer)
+	{
+		SetState(EMonsterState::Chase);
+		SetDebugTarget(LastPlayerLocation);
+
+		const bool bArrived = FVector::Dist2D(GetActorLocation(), LastPlayerLocation) <= LightArrivalRadius;
+
+		if (bArrived || !MoveToward(LastPlayerLocation, ChaseSpeed, LightArrivalRadius * 0.5f))
+		{
+			bSearchingPlayer = false;
+			ClearDebugTarget();
+			StartLinger();
+		}
+
+		return;
 	}
 
 	// no light to go after? take the one we perceived first out of those around right now.
@@ -57,6 +105,7 @@ void ALightSeekerMonster::UpdateState()
 	if (bTargetPerceived)
 	{
 		bHasGoal = true;
+		bTargetCarried = IsCarriedLight(Target);
 
 		GoalLocation = Target->GetSourceLocation();
 		ProjectToNav(GoalLocation);
@@ -67,7 +116,7 @@ void ALightSeekerMonster::UpdateState()
 		}
 	}
 
-	// go to where we remember the light being, then attack there
+	// go to where we remember the light being
 	if (bHasGoal)
 	{
 		SetState(EMonsterState::Chase);
@@ -79,6 +128,31 @@ void ALightSeekerMonster::UpdateState()
 		if (bArrived || !MoveToward(GoalLocation, Speed, LightArrivalRadius * 0.5f))
 		{
 			bHasGoal = false;
+
+			// a light set in the world: chase whoever is standing in it, or move on without attacking
+			if (!bTargetCarried)
+			{
+				if (APawn* Player = Target ? FindPlayerLitBy(Target) : nullptr)
+				{
+					// remember where they are, so losing them right away sends us searching instead of back to this light
+					ChaseTarget = Player;
+					bSearchingPlayer = true;
+					LastPlayerLocation = Player->GetActorLocation();
+					DropTargetLight();
+					return;
+				}
+
+				if (Target)
+				{
+					// ignored even with bIgnoreAfterAttack off. Otherwise we'd arrive again every update and stand there for as long as it's on
+					IgnoredLights.Add(Target, Now + LightIgnoreAfterAttack);
+					DropTargetLight();
+				}
+
+				ClearDebugTarget();
+				StartLinger();
+				return;
+			}
 
 			if (!Target)
 			{
@@ -101,7 +175,7 @@ void ALightSeekerMonster::UpdateState()
 				DropTargetLight();
 			}
 
-			// strike at where we remember the light being, even if it has moved or gone out since
+			// strike at where we remember the carried light being, even if it has moved or gone out since
 			StartAttack(GoalLocation);
 		}
 
@@ -114,11 +188,7 @@ void ALightSeekerMonster::UpdateState()
 	if (bLingerAfterAttack)
 	{
 		bLingerAfterAttack = false;
-
-		SetState(EMonsterState::Linger);
-
-		LingerCenter = GetActorLocation();
-		LingerEndTime = Now + LingerDuration;
+		StartLinger();
 	}
 
 	if (GetState() == EMonsterState::Linger && Now < LingerEndTime)
@@ -130,6 +200,116 @@ void ALightSeekerMonster::UpdateState()
 	// no light around
 	SetState(EMonsterState::Wander);
 	TickWander();
+}
+
+void ALightSeekerMonster::StartLinger()
+{
+	SetState(EMonsterState::Linger);
+
+	LingerCenter = GetActorLocation();
+	LingerEndTime = GetWorld()->GetTimeSeconds() + LingerDuration;
+}
+
+void ALightSeekerMonster::UpdateChaseTarget()
+{
+	// keep our target for as long as they stay lit and nothing blocks the view. We can't see them in the dark.
+	// a player dodging past us is still tracked, so they can't make us lose them just by getting behind us
+	if (const APawn* Current = ChaseTarget.Get())
+	{
+		if (IsPlayerAlive(Current) && IsPlayerLit(Current) && CanSeePoint(Current->GetActorLocation(), Current, true))
+		{
+			return;
+		}
+	}
+
+	ChaseTarget = nullptr;
+
+	TArray<APawn*> VisiblePlayers;
+	GetVisiblePlayers(VisiblePlayers);
+
+	float ClosestDistSq = TNumericLimits<float>::Max();
+
+	for (APawn* Player : VisiblePlayers)
+	{
+		const float DistSq = FVector::DistSquared(GetActorLocation(), Player->GetActorLocation());
+
+		if (DistSq < ClosestDistSq && IsPlayerLit(Player))
+		{
+			ClosestDistSq = DistSq;
+			ChaseTarget = Player;
+		}
+	}
+}
+
+APawn* ALightSeekerMonster::FindPlayerLitBy(const ULightSourceComponent* LightSource) const
+{
+	APawn* Closest = nullptr;
+	float ClosestDistSq = TNumericLimits<float>::Max();
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* PC = It->Get();
+		APawn* Player = PC ? PC->GetPawn() : nullptr;
+
+		if (!IsPlayerAlive(Player) || !LightSource->IsActorLit(Player))
+		{
+			continue;
+		}
+
+		const float DistSq = FVector::DistSquared(GetActorLocation(), Player->GetActorLocation());
+
+		if (DistSq < ClosestDistSq)
+		{
+			ClosestDistSq = DistSq;
+			Closest = Player;
+		}
+	}
+
+	return Closest;
+}
+
+bool ALightSeekerMonster::IsPlayerAlive(const APawn* Player)
+{
+	if (!Player)
+	{
+		return false;
+	}
+
+	const auto* Character = Cast<AgogamesoCharacter>(Player);
+	const UHealthComponent* Health = Player->FindComponentByClass<UHealthComponent>();
+
+	return (!Character || Character->CanPlay()) && !(Health && Health->IsDead());
+}
+
+bool ALightSeekerMonster::IsPlayerLit(const APawn* Player) const
+{
+	const ULightSourceSubsystem* LightSources = GetWorld()->GetSubsystem<ULightSourceSubsystem>();
+
+	if (!LightSources)
+	{
+		return false;
+	}
+
+	for (const TWeakObjectPtr<ULightSourceComponent>& WeakSource : LightSources->GetLightSources())
+	{
+		const ULightSourceComponent* Light = WeakSource.Get();
+
+		// a player's own flashlight lights up what's in front of them, not the player
+		if (Light && Light->GetOwner() && Light->GetOwner()->GetOwner() != Player && Light->IsActorLit(Player))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool ALightSeekerMonster::IsCarriedLight(const ULightSourceComponent* LightSource)
+{
+	// held items are owned by the pawn holding them
+	const AActor* Owner = LightSource ? LightSource->GetOwner() : nullptr;
+
+	return Owner && Cast<APawn>(Owner->GetOwner()) != nullptr;
 }
 
 void ALightSeekerMonster::UpdatePerceivedLights(TArray<const ULightSourceComponent*>& OutPerceived, TSet<const ULightSourceComponent*>& OutShiningOnUs)
