@@ -25,6 +25,12 @@ class GOGAMESO_API AHorrorCharacter : public AgogamesoCharacter
 	GENERATED_BODY()
 	friend class FSprintAuthorityTest;
 
+public:
+	/** Read-only replicated stamina fraction for the local HUD. */
+	float GetStaminaFraction() const { return FMath::Clamp(SprintMeter / FMath::Max(SprintTime, 0.01f), 0.f, 1.f); }
+
+private:
+
 	/** Lets monsters hear the player running */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UFootstepNoiseComponent* FootstepNoise;

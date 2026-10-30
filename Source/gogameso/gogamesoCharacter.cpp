@@ -387,7 +387,8 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 		return FText::GetEmpty();
 	}
 
-	if (RepairGenerator) return NSLOCTEXT("Generator", "StopRepair", "E: 수리 중단 / SPACE: 스킬 체크");
+	/** The repair panel already shows controls while repairing. */
+	if (RepairGenerator) return FText::GetEmpty();
 	AActor* Target = FocusedInteractable.Get();
 
 	// 바라보는 대상이 없거나 파괴되었으면 빈 문구를 반환합니다.
