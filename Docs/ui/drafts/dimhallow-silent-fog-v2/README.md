@@ -1,6 +1,6 @@
 # DimHallow — Silent Fog v2
 
-이미지 생성 도구로 만든 UI 시안 및 개별 아이템 PNG입니다. 게임에는 아직 적용하지 않았습니다.
+이미지 생성 도구로 만든 UI 시안 및 개별 아이템 PNG입니다. 적용 내역은 [구현 문서](../../silent-fog-implementation.md)를 참고하세요.
 
 - 타이틀: 안개 낀 어두운 숲, 뼈색 글자와 얇은 선택 표시.
 - 로비: 기존처럼 자유 이동하는 3D 맵. 작은 팀원 목록과 필요할 때 여는 메뉴를 제안합니다. TAB 조작은 시안입니다.
@@ -71,4 +71,3 @@ Generate ONE isolated inventory icon for DimHallow, a dark-forest cooperative ho
 ### skull
 
 Generate ONE isolated inventory icon for DimHallow, a dark-forest cooperative horror game. This is a production-oriented raster UI item icon, square canvas with genuine transparent alpha background. Style matches a restrained 'Silent Fog' horror UI: monochrome bone-white and cool light gray etched illustration, clean strong silhouette, medium fine ivory outline and a little engraved shading inside the object. Object must read clearly at 64px on a near-black slot. Crisp edges, no fuzzy glow. Limited interior detail, no photorealistic noisy texture. Consistent soft upper-left highlights, restrained slight weathering. Object centered, occupies about 75 percent of square, generous transparent margin, no cropped ends. NO background, checkerboard pattern baked into art, border, slot box, text, letters, numerals, watermark, drop shadow, scenery or extra icons. Only subject: one human skull collectible, three-quarter front view with clear eye sockets and jaw, no blood, no extra objects.
-
