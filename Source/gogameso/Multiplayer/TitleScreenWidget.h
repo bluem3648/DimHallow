@@ -9,6 +9,12 @@ UCLASS()
 class GOGAMESO_API UTitleScreenWidget : public UUserWidget
 {
 	GENERATED_BODY()
+public:
+	/**
+	 *  Applies the saved screen mode and resolution once per game launch, ignoring window sizes given on the command line.
+	 *  Until the player picks a resolution, uses the largest one the monitor supports
+	 */
+	static void ApplyStartupScreenSettings();
 protected:
 	/** Builds the temporary layout without requiring a new map or binary asset. */
 	virtual TSharedRef<SWidget> RebuildWidget() override;

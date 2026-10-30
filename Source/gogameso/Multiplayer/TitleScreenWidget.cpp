@@ -21,6 +21,43 @@
 #include "Misc/Paths.h"
 #include "Fonts/CompositeFont.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Algo/MaxElement.h"
+#include "Misc/ConfigCacheIni.h"
+#include "gogameso.h"
+
+namespace
+{
+	/** Section in GameUserSettings.ini for our own screen settings */
+	const TCHAR* ScreenSettingsSection = TEXT("/Script/gogameso.TitleScreenWidget");
+
+	/** Set once the player has picked a resolution themselves */
+	const TCHAR* ResolutionChosenKey = TEXT("bResolutionChosen");
+}
+
+void UTitleScreenWidget::ApplyStartupScreenSettings()
+{
+	// 에디터 안(PIE)에서는 에디터 창 크기를 건드리지 않습니다.
+	static bool bApplied = false;
+	auto* Settings = UGameUserSettings::GetGameUserSettings();
+	if (GIsEditor || bApplied || !Settings)
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Title] Startup screen settings skipped (editor: %d, applied: %d)"), GIsEditor, bApplied);
+		return;
+	}
+	bApplied = true;
+
+	bool bChosen = false;
+	GConfig->GetBool(ScreenSettingsSection, ResolutionChosenKey, bChosen, GGameUserSettingsIni);
+	TArray<FIntPoint> Resolutions;
+	if (!bChosen && UKismetSystemLibrary::GetSupportedFullscreenResolutions(Resolutions) && !Resolutions.IsEmpty())
+	{
+		Settings->SetScreenResolution(*Algo::MaxElementBy(Resolutions, [](const FIntPoint& Size) { return int64(Size.X) * Size.Y; }));
+	}
+	// 명령줄의 창 크기(-ResX 등)보다 저장된 설정을 우선합니다.
+	Settings->ApplyResolutionSettings(false); Settings->SaveSettings();
+	UE_LOG(Loggogameso, Log, TEXT("[Title] Startup screen %dx%d mode %d (picked by player: %d)"),
+		Settings->GetScreenResolution().X, Settings->GetScreenResolution().Y, static_cast<int32>(Settings->GetFullscreenMode()), bChosen);
+}
 
 TSharedRef<SWidget> UTitleScreenWidget::RebuildWidget()
 {
@@ -241,6 +278,8 @@ void UTitleScreenWidget::HandleResolutionSelected(FString Item, ESelectInfo::Typ
 	const int32 Index = ResolutionBox->GetSelectedIndex();
 	if (!Settings || !Resolutions.IsValidIndex(Index)) return;
 	Settings->SetScreenResolution(Resolutions[Index]);
+	// 직접 고른 뒤로는 시작할 때 가장 큰 해상도로 바꾸지 않습니다.
+	GConfig->SetBool(ScreenSettingsSection, ResolutionChosenKey, true, GGameUserSettingsIni);
 	ApplyScreenSettings();
 }
 

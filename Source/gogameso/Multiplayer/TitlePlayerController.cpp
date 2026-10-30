@@ -23,6 +23,7 @@ void ATitlePlayerController::BeginPlay()
 		if (It->ActorHasTag(TitleCameraTag)) { Camera = *It; break; }
 	}
 	if (Camera) SetViewTarget(Camera);
+	UTitleScreenWidget::ApplyStartupScreenSettings();
 	TitleWidget = CreateWidget<UTitleScreenWidget>(this, TitleWidgetClass);
 	if (TitleWidget) TitleWidget->AddToPlayerScreen(100);
 	bShowMouseCursor = true;
