@@ -8,6 +8,7 @@
 
 class UTexture2D;
 class SWidget;
+class FLoadingProgress;
 struct FWorldContext;
 
 /** What a game map shows on its loading screen. */
@@ -107,9 +108,10 @@ private:
 	/**
 	 *  Whether the loaded map can be shown: streaming done, own controller, pawn and HUD set up,
 	 *  shaders compiled, textures streamed in and, on game maps, every player loaded.
-	 *  Shader, texture and player waits each give up after their limit in the settings
+	 *  Shader, texture and player waits each give up after their limit in the settings.
+	 *  OutFraction is how much of that is done, 0 to 1, for the progress bar
 	 */
-	bool IsWorldReady(double Waited);
+	bool IsWorldReady(double Waited, float& OutFraction);
 	/** Waits for the world to be ready, then runs the fade out; also enforces the safety timeout. */
 	bool Tick(float DeltaTime);
 	/** Builds a new screen widget from the current content. */
@@ -135,6 +137,14 @@ private:
 	double WorldLoadedTime = 0.0;
 	/** Set once this player has told the server it finished loading. */
 	bool bReportedReady = false;
+	/** When the progress bar first showed 100%, so the screen fades only after the bar is full. */
+	double BarFullTime = 0.0;
+	/** Progress shown by the bar, shared with the screens. Replaced each time the screen is shown */
+	TSharedPtr<FLoadingProgress> Progress;
+	/** Map being loaded in the background by seamless travel, whose load percentage feeds the bar. */
+	FString AsyncLoadingMap;
+	/** Most shader and texture work seen since the map loaded, so the remaining work can be shown as a fraction. */
+	int64 ShaderWorkPeak = 0, TextureWorkPeak = 0;
 
 	/** Line under the spinner or above the progress line. */
 	FText Message;

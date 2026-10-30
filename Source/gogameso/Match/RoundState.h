@@ -25,6 +25,9 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly) int32 EscapedCount = 0;
     UPROPERTY(Replicated, BlueprintReadOnly) int32 PlayerCount = 0;
     UPROPERTY(Replicated, BlueprintReadOnly) bool bAllPlayersLoaded = false;
+    // 로딩 화면 진행률용: 로딩을 마친 인원과 이번 판에 들어올 전체 인원
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 LoadedPlayers = 0;
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 ExpectedPlayers = 0;
 private:
     // 서버: 맵에 도착한 모든 플레이어가 로딩 완료를 알렸는지 확인합니다.
     void UpdatePlayersLoaded();

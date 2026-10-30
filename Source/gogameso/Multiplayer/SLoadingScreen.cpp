@@ -3,6 +3,7 @@
 #include "Engine/Texture2D.h"
 #include "Fonts/CompositeFont.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
@@ -21,11 +22,62 @@ namespace
 			FPaths::ProjectContentDir() / TEXT("UI/Fonts/CormorantGaramond.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
 		return FSlateFontInfo(Typeface, Size);
 	}
+
+	/** How quickly the estimate approaches its upper end during a blocking map load. About two thirds of the way after this long */
+	constexpr double EstimateSeconds = 1.5;
+
+	/** How quickly the shown progress catches up with the reported progress, per second. */
+	constexpr float CatchUpRate = 6.0f;
+}
+
+void FLoadingProgress::SetTarget(float Value)
+{
+	FScopeLock Guard(&Lock);
+	Target = FMath::Max(Target, FMath::Clamp(Value, 0.0f, 1.0f));
+}
+
+void FLoadingProgress::BeginEstimate(float From, float To)
+{
+	FScopeLock Guard(&Lock);
+	bEstimating = true;
+	EstimateStart = FPlatformTime::Seconds();
+	EstimateFrom = FMath::Max(From, Target);
+	EstimateTo = FMath::Max(To, EstimateFrom);
+}
+
+void FLoadingProgress::EndEstimate()
+{
+	FScopeLock Guard(&Lock);
+	Target = FMath::Max(Target, EstimateAt(FPlatformTime::Seconds()));
+	bEstimating = false;
+}
+
+float FLoadingProgress::EstimateAt(double Now) const
+{
+	if (!bEstimating) return 0.0f;
+	const double Elapsed = FMath::Max(0.0, Now - EstimateStart);
+	return EstimateFrom + (EstimateTo - EstimateFrom) * float(1.0 - FMath::Exp(-Elapsed / EstimateSeconds));
+}
+
+float FLoadingProgress::Advance(double Now)
+{
+	FScopeLock Guard(&Lock);
+	const float Goal = FMath::Max(Target, EstimateAt(Now));
+	const float DeltaTime = LastAdvance > 0.0 ? float(FMath::Clamp(Now - LastAdvance, 0.0, 0.1)) : 0.0f;
+	LastAdvance = Now;
+	Shown = FMath::Max(Shown, Shown + (Goal - Shown) * FMath::Min(1.0f, DeltaTime * CatchUpRate));
+	if (Goal >= 1.0f && Shown > 0.995f) Shown = 1.0f;
+	return Shown;
+}
+
+float FLoadingProgress::GetShown() const
+{
+	FScopeLock Guard(&Lock);
+	return Shown;
 }
 
 void SLoadingIndicator::Construct(const FArguments& InArgs)
 {
-	bRing = InArgs._bRing;
 	Size = InArgs._Size;
 	// 시간만으로 그리므로 매 프레임 다시 그리게 합니다.
 	ForceVolatile(true);
@@ -37,43 +89,45 @@ int32 SLoadingIndicator::OnPaint(const FPaintArgs& Args, const FGeometry& Geomet
 	const float Time = float(FMath::Fmod(FPlatformTime::Seconds(), 3600.0));
 	const FVector2f Local = FVector2f(Geometry.GetLocalSize());
 	const FLinearColor Tint = WidgetStyle.GetColorAndOpacityTint();
-	const FLinearColor Faint = SilentFog::Line * Tint;
-	const FLinearColor Bright = SilentFog::Ivory * Tint;
-	if (bRing)
+	const FVector2f Center = Local * 0.5f;
+	const float Radius = FMath::Min(Local.X, Local.Y) * 0.5f - 2.0f;
+	auto Arc = [&](float From, float Length, const FLinearColor& Color, float Thickness)
 	{
-		const FVector2f Center = Local * 0.5f;
-		const float Radius = FMath::Min(Local.X, Local.Y) * 0.5f - 2.0f;
-		auto Arc = [&](float From, float Length, const FLinearColor& Color, float Thickness)
+		const int32 Steps = FMath::Max(4, FMath::CeilToInt(64.0f * Length / UE_TWO_PI));
+		TArray<FVector2f> Points;
+		for (int32 i = 0; i <= Steps; ++i)
 		{
-			const int32 Steps = FMath::Max(4, FMath::CeilToInt(64.0f * Length / UE_TWO_PI));
-			TArray<FVector2f> Points;
-			for (int32 i = 0; i <= Steps; ++i)
-			{
-				const float Angle = From + Length * i / Steps;
-				Points.Add(Center + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
-			}
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geometry.ToPaintGeometry(), MoveTemp(Points), ESlateDrawEffect::None, Color, true, Thickness);
-		};
-		Arc(0.0f, UE_TWO_PI, Faint, 1.0f);
-		Arc(Time * 4.0f, UE_HALF_PI, Bright, 1.6f);
-	}
-	else
-	{
-		const float Y = Local.Y * 0.5f;
-		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geometry.ToPaintGeometry(), TArray<FVector2f>{ {0.0f, Y}, {Local.X, Y} }, ESlateDrawEffect::None, Faint, true, 1.0f);
-		// 진행률을 알 수 없으므로 짧은 구간이 왼쪽에서 오른쪽으로 계속 흘러갑니다.
-		const float Segment = 0.22f;
-		const float Phase = FMath::Fmod(Time, 1.8f) / 1.8f * (1.0f + Segment) - Segment;
-		const float Start = FMath::Clamp(Phase, 0.0f, 1.0f) * Local.X;
-		const float End = FMath::Clamp(Phase + Segment, 0.0f, 1.0f) * Local.X;
-		if (End > Start)
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, Geometry.ToPaintGeometry(), TArray<FVector2f>{ {Start, Y}, {End, Y} }, ESlateDrawEffect::None, Bright, true, 1.6f);
-	}
+			const float Angle = From + Length * i / Steps;
+			Points.Add(Center + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
+		}
+		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geometry.ToPaintGeometry(), MoveTemp(Points), ESlateDrawEffect::None, Color, true, Thickness);
+	};
+	Arc(0.0f, UE_TWO_PI, SilentFog::Line * Tint, 1.0f);
+	Arc(Time * 4.0f, UE_HALF_PI, SilentFog::Ivory * Tint, 1.6f);
+	return LayerId + 1;
+}
+
+void SLoadingProgressBar::Construct(const FArguments& InArgs)
+{
+	Progress = InArgs._Progress;
+	ForceVolatile(true);
+}
+
+int32 SLoadingProgressBar::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const
+{
+	const FVector2f Local = FVector2f(Geometry.GetLocalSize());
+	const FLinearColor Tint = WidgetStyle.GetColorAndOpacityTint();
+	const float Y = Local.Y * 0.5f;
+	const float Fraction = Progress.IsValid() ? Progress->Advance(FPlatformTime::Seconds()) : 0.0f;
+	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geometry.ToPaintGeometry(), TArray<FVector2f>{ {0.0f, Y}, {Local.X, Y} }, ESlateDrawEffect::None, SilentFog::Line * Tint, true, 1.0f);
+	if (Fraction > 0.0f)
+		FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, Geometry.ToPaintGeometry(), TArray<FVector2f>{ {0.0f, Y}, {Local.X * Fraction, Y} }, ESlateDrawEffect::None, SilentFog::Ivory * Tint, true, 2.0f);
 	return LayerId + 1;
 }
 
 void SLoadingScreen::Construct(const FArguments& InArgs)
 {
+	Progress = InArgs._Progress;
 	if (UTexture2D* Image = InArgs._MapImage)
 	{
 		MapBrush.SetResourceObject(Image);
@@ -91,6 +145,35 @@ void SLoadingScreen::Construct(const FArguments& InArgs)
 	];
 }
 
+TSharedRef<SWidget> SLoadingScreen::MakeProgressRow(const FText& LeftText)
+{
+	TWeakPtr<FLoadingProgress> WeakProgress = Progress;
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Bottom)
+			[
+				SNew(STextBlock).Text(LeftText).Font(SilentFog::Font(15)).ColorAndOpacity(SilentFog::Muted)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
+			[
+				SNew(STextBlock)
+				.Font(WordmarkFont(20))
+				.ColorAndOpacity(SilentFog::Ivory)
+				.Text_Lambda([WeakProgress]()
+				{
+					const TSharedPtr<FLoadingProgress> Pinned = WeakProgress.Pin();
+					return FText::FromString(FString::Printf(TEXT("%d%%"), FMath::FloorToInt((Pinned.IsValid() ? Pinned->GetShown() : 0.0f) * 100.0f)));
+				})
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
+		[
+			SNew(SLoadingProgressBar).Progress(Progress)
+		];
+}
+
 TSharedRef<SWidget> SLoadingScreen::MakeSimple(const FArguments& InArgs)
 {
 	return SNew(SOverlay)
@@ -101,7 +184,7 @@ TSharedRef<SWidget> SLoadingScreen::MakeSimple(const FArguments& InArgs)
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 			[
-				SNew(SLoadingIndicator).bRing(true).Size(FVector2D(40, 40))
+				SNew(SLoadingIndicator).Size(FVector2D(40, 40))
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 24, 0, 0)
 			[
@@ -110,10 +193,16 @@ TSharedRef<SWidget> SLoadingScreen::MakeSimple(const FArguments& InArgs)
 		]
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Bottom)
-		.Padding(56, 0, 0, 40)
+		.VAlign(VAlign_Top)
+		.Padding(56, 40, 0, 0)
 		[
 			SNew(STextBlock).Text(FText::FromString(TEXT("DimHallow"))).Font(WordmarkFont(24)).ColorAndOpacity(SilentFog::Muted.CopyWithNewOpacity(0.6f))
+		]
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Bottom)
+		.Padding(96, 0, 96, 64)
+		[
+			MakeProgressRow(FText::GetEmpty())
 		];
 }
 
@@ -178,14 +267,6 @@ TSharedRef<SWidget> SLoadingScreen::MakeMapCard(const FArguments& InArgs)
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(96, 40, 96, 64)
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(STextBlock).Text(InArgs._Message).Font(SilentFog::Font(15)).ColorAndOpacity(SilentFog::Muted)
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0)
-			[
-				SNew(SLoadingIndicator).bRing(false).Size(FVector2D(100, 4))
-			]
+			MakeProgressRow(InArgs._Message)
 		];
 }

@@ -37,13 +37,22 @@ void ARoundState::UpdatePlayersLoaded()
 {
     if (bAllPlayersLoaded) return;
     auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
-    bool bAllReady = !Sessions || !Sessions->IsAwaitingPlayers();
-    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It && bAllReady; ++It)
-        if (const auto* PC = Cast<AgogamesoPlayerController>(It->Get())) bAllReady = PC->IsLoadingReady();
+    // 아직 맵에 도착하지 않은 인원 + 도착한 인원이 이번 판의 전체 인원입니다.
+    int32 Arrived = 0, Loaded = 0;
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        if (const auto* PC = Cast<AgogamesoPlayerController>(It->Get()))
+        {
+            ++Arrived;
+            if (PC->IsLoadingReady()) ++Loaded;
+        }
+    LoadedPlayers = Loaded;
+    ExpectedPlayers = Arrived + (Sessions ? Sessions->GetAwaitingPlayerCount() : 0);
+    const bool bAllReady = ExpectedPlayers > 0 && Loaded == ExpectedPlayers;
     // 응답이 없는 플레이어 때문에 모두의 로딩 화면이 멈추지 않게 합니다.
     const bool bTimedOut = StartupSeconds >= GetDefault<ULoadingScreenSettings>()->MaxPlayerWait;
     if (!bAllReady && !bTimedOut) return;
     bAllPlayersLoaded = true;
+    LoadedPlayers = ExpectedPlayers;
     ForceNetUpdate();
     UE_LOG(LogTemp, Display, TEXT("[Loading][Server] All players loaded after %.1f s%s"), StartupSeconds, bAllReady ? TEXT("") : TEXT(" (gave up waiting)"));
 }
@@ -101,4 +110,6 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, EscapedCount);
     DOREPLIFETIME(ARoundState, PlayerCount);
     DOREPLIFETIME(ARoundState, bAllPlayersLoaded);
+    DOREPLIFETIME(ARoundState, LoadedPlayers);
+    DOREPLIFETIME(ARoundState, ExpectedPlayers);
 }
