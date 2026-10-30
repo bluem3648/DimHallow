@@ -78,13 +78,6 @@ TSharedRef<SWidget> UTitleScreenWidget::RebuildWidget()
 	BackgroundSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 	BackgroundSlot->SetOffsets(FMargin(0));
 
-	// A thin ivory accent follows the Silent Fog palette.
-	UBorder* Accent = WidgetTree->ConstructWidget<UBorder>();
-	Accent->SetBrushColor(FLinearColor(0.90f, 0.88f, 0.82f));
-	auto* AccentSlot = Root->AddChildToCanvas(Accent);
-	AccentSlot->SetAnchors(FAnchors(0.08f, 0.25f));
-	AccentSlot->SetSize(FVector2D(44, 1));
-
 	UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
 	auto* ContentSlot = Root->AddChildToCanvas(Content);
 	ContentSlot->SetAnchors(FAnchors(0.08f, 0.30f));
@@ -100,7 +93,24 @@ TSharedRef<SWidget> UTitleScreenWidget::RebuildWidget()
 		Label->SetColorAndOpacity(Color);
 		Content->AddChildToVerticalBox(Label)->SetPadding(FMargin(0, 0, 0, Bottom));
 	};
-	AddText(GameTitle, 76, FLinearColor(0.90f, 0.88f, 0.82f), 64);
+	// 제목은 로고 이미지로 보여 줍니다. 이미지가 없으면 글자로 대신합니다.
+	if (UTexture2D* Logo = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/SilentFog/T_TitleLogo.T_TitleLogo")))
+	{
+		auto* LogoImage = WidgetTree->ConstructWidget<UImage>();
+		LogoImage->SetBrushFromTexture(Logo, true);
+		// 크기 상자로 감싸야 화면에서 정한 크기 그대로 그려집니다.
+		auto* LogoSize = WidgetTree->ConstructWidget<USizeBox>();
+		LogoSize->SetWidthOverride(LogoWidth);
+		LogoSize->SetHeightOverride(LogoWidth * Logo->GetSizeY() / FMath::Max(Logo->GetSizeX(), 1));
+		LogoSize->SetContent(LogoImage);
+		auto* LogoSlot = Content->AddChildToVerticalBox(LogoSize);
+		LogoSlot->SetHorizontalAlignment(HAlign_Left);
+		LogoSlot->SetPadding(FMargin(0, 0, 0, 40));
+	}
+	else
+	{
+		AddText(GameTitle, 76, FLinearColor(0.90f, 0.88f, 0.82f), 64);
+	}
 	auto AddButton = [this, Content](const FText& Text)
 	{
 		auto* Button = WidgetTree->ConstructWidget<UButton>();

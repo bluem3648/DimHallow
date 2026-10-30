@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Types/SlateEnums.h"
@@ -24,8 +24,10 @@ protected:
 	UFUNCTION() void HandleStart();
 	/** Exits the game through Unreal's standard quit handling. */
 	UFUNCTION() void HandleQuit();
-	/** Placeholder name until the final title is decided. */
+	/** Title shown as text when the logo image is missing. */
 	UPROPERTY(EditDefaultsOnly, Category="Title") FText GameTitle = FText::FromString(TEXT("DimHallow"));
+	/** Width of the title logo image on screen. Height follows the image's aspect ratio */
+	UPROPERTY(EditDefaultsOnly, Category="Title", meta = (ClampMin = 1)) float LogoWidth = 630.0f;
 	/** Disable to reveal the placed TitleCamera and the actual title map. */
 	UPROPERTY(EditDefaultsOnly, Category="Title") bool bUseForestBackdrop = true;
 	/** Optional settings panel visibility. */
