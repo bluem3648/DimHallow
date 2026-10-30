@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Types/SlateEnums.h"
 #include "TitleScreenWidget.generated.h"
 
 /** Temporary title screen; does not create or join a network session. */
@@ -23,18 +24,32 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Title") bool bUseForestBackdrop = true;
 	/** Optional settings panel visibility. */
 	UFUNCTION() void HandleSettings();
-	/** Cycles and saves the local graphics quality preset. */
-	UFUNCTION() void HandleQuality();
-	/** Toggles and saves vertical synchronization. */
-	UFUNCTION() void HandleVSync();
-	/** Refreshes the current settings labels. */
+	/** Builds the text shown for each dropdown entry and for the picked entry. */
+	UFUNCTION() class UWidget* MakeDropdownItem(FString Item);
+	/** Applies and saves the graphics quality preset picked from the dropdown. */
+	UFUNCTION() void HandleQualitySelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Applies and saves the vertical synchronization picked from the dropdown. */
+	UFUNCTION() void HandleVSyncSelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Applies and saves the screen mode picked from the dropdown. */
+	UFUNCTION() void HandleWindowModeSelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Applies and saves the screen resolution picked from the dropdown. */
+	UFUNCTION() void HandleResolutionSelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Applies and saves the screen mode and resolution. */
+	void ApplyScreenSettings();
+	/** Shows the current settings in the dropdowns. */
 	void RefreshSettings();
 	/** Local settings controls. */
 	UPROPERTY(Transient) TObjectPtr<class UVerticalBox> SettingsPanel;
-	/** Current quality preset label. */
-	UPROPERTY(Transient) TObjectPtr<class UTextBlock> QualityLabel;
-	/** Current vertical synchronization label. */
-	UPROPERTY(Transient) TObjectPtr<class UTextBlock> VSyncLabel;
+	/** Dropdown listing the graphics quality presets. */
+	UPROPERTY(Transient) TObjectPtr<class UComboBoxString> QualityBox;
+	/** Dropdown turning vertical synchronization on or off. */
+	UPROPERTY(Transient) TObjectPtr<class UComboBoxString> VSyncBox;
+	/** Dropdown listing fullscreen, borderless window and windowed mode. */
+	UPROPERTY(Transient) TObjectPtr<class UComboBoxString> WindowModeBox;
+	/** Dropdown listing the resolutions the monitor supports. */
+	UPROPERTY(Transient) TObjectPtr<class UComboBoxString> ResolutionBox;
+	/** Resolutions shown in the resolution dropdown, in the same order. */
+	TArray<FIntPoint> Resolutions;
 	/** Primary keyboard and mouse target. */
 	UPROPERTY(Transient) TObjectPtr<class UButton> StartButton;
 };
