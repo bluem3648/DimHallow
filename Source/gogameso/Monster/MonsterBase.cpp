@@ -303,7 +303,7 @@ bool AMonsterBase::ProjectToNav(FVector& InOutPoint, const FVector& Extent) cons
 	return false;
 }
 
-bool AMonsterBase::CanSeePoint(const FVector& Point, const AActor* IgnoreActor) const
+bool AMonsterBase::CanSeePoint(const FVector& Point, const AActor* IgnoreActor, bool bIgnoreCone) const
 {
 	const FVector Eyes = GetPawnViewLocation();
 	const FVector ToPoint = Point - Eyes;
@@ -317,7 +317,7 @@ bool AMonsterBase::CanSeePoint(const FVector& Point, const AActor* IgnoreActor) 
 	// inside the sight cone?
 	const float MinDot = FMath::Cos(FMath::DegreesToRadians(SightHalfAngle));
 
-	if (FVector::DotProduct(GetActorForwardVector(), ToPoint.GetSafeNormal()) < MinDot)
+	if (!bIgnoreCone && FVector::DotProduct(GetActorForwardVector(), ToPoint.GetSafeNormal()) < MinDot)
 	{
 		return false;
 	}

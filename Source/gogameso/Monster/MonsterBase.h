@@ -211,8 +211,8 @@ protected:
 	/** Moves the point onto the closest NavMesh location. Returns false if there is none nearby */
 	bool ProjectToNav(FVector& InOutPoint, const FVector& Extent = FVector(300.0f, 300.0f, 1000.0f)) const;
 
-	/** Returns true if the point is inside the sight cone with no obstacle in the way */
-	bool CanSeePoint(const FVector& Point, const AActor* IgnoreActor = nullptr) const;
+	/** Returns true if the point is inside the sight cone with no obstacle in the way. With bIgnoreCone, only range and obstacles count */
+	bool CanSeePoint(const FVector& Point, const AActor* IgnoreActor = nullptr, bool bIgnoreCone = false) const;
 
 	/** Returns every living player in sight */
 	void GetVisiblePlayers(TArray<APawn*>& OutPlayers) const;
