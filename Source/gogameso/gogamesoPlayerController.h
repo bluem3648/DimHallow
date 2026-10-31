@@ -76,6 +76,10 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UGeneratorRepairWidget> GeneratorRepairUI;
 	/** Local lobby roster, separate from the interactive Tab menu. */
 	UPROPERTY(Transient) TObjectPtr<class ULobbyHUDWidget> LobbyHUD;
+	/** Microphone indicator in the lobby, shown while the player is in a room. */
+	UPROPERTY(Transient) TObjectPtr<class UMicrophoneIndicatorWidget> LobbyMicrophone;
+	/** Local health, stamina and microphone presentation in gameplay maps. */
+	UPROPERTY(Transient) TObjectPtr<class USurvivalHUDWidget> SurvivalHUD;
 	bool bMultiplayerMenuOpen = false;
 	/** Settings popup opened from the Tab menu. */
 	UPROPERTY(Transient) TObjectPtr<class UGameSettingsWidget> SettingsPopup;

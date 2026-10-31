@@ -18,6 +18,8 @@
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Multiplayer/LobbyMenuWidget.h"
 #include "Multiplayer/LobbyHUDWidget.h"
+#include "Interaction/SurvivalHUDWidget.h"
+#include "Voice/MicrophoneIndicatorWidget.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Multiplayer/GameSettingsWidget.h"
 #include "Engine/GameInstance.h"
@@ -46,6 +48,23 @@ void AgogamesoPlayerController::BeginPlay()
 		{
 			LobbyHUD = CreateWidget<ULobbyHUDWidget>(this, ULobbyHUDWidget::StaticClass());
 			if (LobbyHUD) LobbyHUD->AddToPlayerScreen(10);
+			// 게임 맵과 같은 자리(화면 가운데 아래)에 마이크 표시를 둡니다. 방에 들어가 있을 때만 보입니다.
+			LobbyMicrophone = CreateWidget<UMicrophoneIndicatorWidget>(this, UMicrophoneIndicatorWidget::StaticClass());
+			if (LobbyMicrophone)
+			{
+				LobbyMicrophone->bOnlyInRoom = true;
+				LobbyMicrophone->AddToPlayerScreen(10);
+				LobbyMicrophone->SetAnchorsInViewport(FAnchors(0.5f, 1.f));
+				LobbyMicrophone->SetAlignmentInViewport(FVector2D(0.5f, 1.f));
+				LobbyMicrophone->SetPositionInViewport(FVector2D(0, -196), false);
+				LobbyMicrophone->SetDesiredSizeInViewport(LobbyMicrophone->IconSize);
+			}
+		}
+		else
+		{
+			// 체력·지구력과 마이크 표시는 게임 맵에서만 보입니다.
+			SurvivalHUD = CreateWidget<USurvivalHUDWidget>(this, USurvivalHUDWidget::StaticClass());
+			if (SurvivalHUD) SurvivalHUD->AddToPlayerScreen(10);
 		}
 		if (UClass* MenuClass = MultiplayerMenuClass.LoadSynchronous())
 		{
@@ -203,6 +222,10 @@ void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 	if (GeneratorRepairUI) GeneratorRepairUI->RemoveFromParent();
 	if (LobbyHUD) LobbyHUD->RemoveFromParent();
 	LobbyHUD = nullptr;
+	if (LobbyMicrophone) LobbyMicrophone->RemoveFromParent();
+	LobbyMicrophone = nullptr;
+	if (SurvivalHUD) SurvivalHUD->RemoveFromParent();
+	SurvivalHUD = nullptr;
 	GeneratorRepairUI = nullptr;
 	MultiplayerMenu = nullptr;
 	Super::EndPlay(EndPlayReason);
