@@ -1,0 +1,230 @@
+#include "Multiplayer/PlayerOptions.h"
+#include "gogameso.h"
+#include "AudioDevice.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Interfaces/VoiceCapture.h"
+#include "Net/VoiceConfig.h"
+#include "OnlineSubsystem.h"
+#include "OnlineSubsystemUtils.h"
+#include "VoiceEngineImpl.h"
+#include "VoiceInterfaceImpl.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <mmsystem.h>
+#include <dsound.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
+namespace
+{
+	/** Seconds between checks that the options are still applied */
+	constexpr float CheckInterval = 0.5f;
+
+	// 엔진은 마이크 캡처를 항상 시스템 기본 장치로 만들고, 다른 장치를 고르는 공개 함수가 없습니다.
+	// 엔진 클래스의 protected 멤버를 파생 클래스 이름으로 가리켜 캡처 객체에 접근합니다. 인스턴스는 만들지 않습니다.
+	struct FOnlineVoiceAccess : FOnlineVoiceImpl
+	{
+		static IVoiceEnginePtr& GetEngine(FOnlineVoiceImpl& Voice)
+		{
+			return Voice.*(&FOnlineVoiceAccess::VoiceEngine);
+		}
+	};
+
+	struct FVoiceEngineAccess : FVoiceEngineImpl
+	{
+		static TSharedPtr<IVoiceCapture> GetCapture(FVoiceEngineImpl& Engine)
+		{
+			TSharedPtr<IVoiceCapture>& (FVoiceEngineImpl::*Getter)() = &FVoiceEngineAccess::GetVoiceCapture;
+			return (Engine.*Getter)();
+		}
+	};
+
+	/** The voice chat's microphone capture, or null while voice chat hasn't started */
+	TSharedPtr<IVoiceCapture> FindVoiceCapture(const UWorld* World)
+	{
+		IOnlineSubsystem* Online = Online::GetSubsystem(World);
+
+		// only these subsystems use the engine's voice classes reached above
+		if (!Online || (Online->GetSubsystemName() != STEAM_SUBSYSTEM && Online->GetSubsystemName() != NULL_SUBSYSTEM))
+		{
+			return nullptr;
+		}
+
+		IOnlineVoicePtr Voice = Online->GetVoiceInterface();
+		IVoiceEnginePtr Engine = Voice.IsValid() ? FOnlineVoiceAccess::GetEngine(static_cast<FOnlineVoiceImpl&>(*Voice)) : nullptr;
+		return Engine.IsValid() ? FVoiceEngineAccess::GetCapture(static_cast<FVoiceEngineImpl&>(*Engine)) : nullptr;
+	}
+
+#if PLATFORM_WINDOWS
+	/** Adds each recording device's name, the same names the engine's voice capture looks devices up by */
+	BOOL CALLBACK AddMicrophone(LPGUID Guid, LPCWSTR Description, LPCWSTR Module, LPVOID Context)
+	{
+		// the first entry without an id is the "primary capture driver", which is the system default
+		if (Guid)
+		{
+			static_cast<TArray<FString>*>(Context)->AddUnique(FString(Description));
+		}
+		return true;
+	}
+#endif
+}
+
+void UPlayerOptionsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::Tick), CheckInterval);
+}
+
+void UPlayerOptionsSubsystem::Deinitialize()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+
+	Super::Deinitialize();
+}
+
+TArray<FString> UPlayerOptionsSubsystem::GetMicrophoneDevices()
+{
+	TArray<FString> Devices;
+#if PLATFORM_WINDOWS
+	DirectSoundCaptureEnumerateW(&AddMicrophone, &Devices);
+#endif
+	return Devices;
+}
+
+float UPlayerOptionsSubsystem::GetMicrophoneLevel(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	TSharedPtr<IVoiceCapture> Capture = World ? FindVoiceCapture(World) : nullptr;
+
+	// the level stops updating while the microphone isn't recording
+	if (!Capture.IsValid() || !Capture->IsCapturing())
+	{
+		return -1.0f;
+	}
+
+	return FMath::Max(Capture->GetCurrentAmplitude(), 0.0f);
+}
+
+void UPlayerOptionsSubsystem::ApplyNow()
+{
+	Tick(0.0f);
+}
+
+bool UPlayerOptionsSubsystem::Tick(float DeltaTime)
+{
+	if (!GetWorld())
+	{
+		return true;
+	}
+
+	ApplyVolume();
+
+	// the engine reads the gain every time it records, so setting it is enough
+	static IConsoleVariable* MicGain = IConsoleManager::Get().FindConsoleVariable(TEXT("voice.MicInputGain"));
+	const float Gain = FMath::Clamp(UPlayerOptions::Get()->MicrophoneGain, UPlayerOptions::MinMicrophoneGain, UPlayerOptions::MaxMicrophoneGain);
+
+	if (MicGain && MicGain->GetFloat() != Gain)
+	{
+		MicGain->Set(Gain, ECVF_SetByGameSetting);
+	}
+
+	ApplyMicrophoneDevice();
+	ApplySpeakerDevice();
+
+	return true;
+}
+
+void UPlayerOptionsSubsystem::ApplyVolume()
+{
+	FAudioDeviceHandle AudioDevice = GetWorld()->GetAudioDevice();
+
+	if (!AudioDevice)
+	{
+		return;
+	}
+
+	const float Volume = FMath::Clamp(UPlayerOptions::Get()->MasterVolume, UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume);
+
+	// a world can come with a different audio device, which starts at full volume
+	if (AudioDevice.GetDeviceID() != AppliedVolumeDeviceId || Volume != AppliedVolume)
+	{
+		AudioDevice->SetTransientPrimaryVolume(Volume);
+		AppliedVolumeDeviceId = AudioDevice.GetDeviceID();
+		AppliedVolume = Volume;
+	}
+}
+
+void UPlayerOptionsSubsystem::ApplyMicrophoneDevice()
+{
+	TSharedPtr<IVoiceCapture> Capture = FindVoiceCapture(GetWorld());
+
+	// the capture is made when voice chat starts, and again after the engine resets it
+	if (!Capture.IsValid())
+	{
+		return;
+	}
+
+	const FString& Device = UPlayerOptions::Get()->MicrophoneDevice;
+
+	if (Capture == AppliedCapture.Pin() && Device == AppliedMicrophoneDevice)
+	{
+		return;
+	}
+
+	AppliedCapture = Capture;
+	AppliedMicrophoneDevice = Device;
+
+	// changing the device stops the recording, so it is restarted if it was running
+	const bool bWasCapturing = Capture->IsCapturing();
+	const int32 SampleRate = UVOIPStatics::GetVoiceSampleRate();
+	const int32 NumChannels = UVOIPStatics::GetVoiceNumChannels();
+
+	bool bChanged = Capture->ChangeDevice(Device, SampleRate, NumChannels);
+
+	if (!bChanged && !Device.IsEmpty())
+	{
+		// the chosen microphone may have been unplugged
+		UE_LOG(Loggogameso, Warning, TEXT("[Options] Microphone '%s' is not available, using the system default"), *Device);
+		bChanged = Capture->ChangeDevice(FString(), SampleRate, NumChannels);
+	}
+
+	if (bChanged && bWasCapturing)
+	{
+		Capture->Start();
+	}
+
+	UE_LOG(Loggogameso, Log, TEXT("[Options] Microphone set to %s"), Device.IsEmpty() ? TEXT("system default") : *Device);
+}
+
+void UPlayerOptionsSubsystem::ApplySpeakerDevice()
+{
+	const FString& DeviceId = UPlayerOptions::Get()->SpeakerDeviceId;
+
+	// the sound already starts on the system default, so there is nothing to switch until a device is picked
+	if (AppliedSpeakerDeviceId.IsSet() ? AppliedSpeakerDeviceId.GetValue() == DeviceId : DeviceId.IsEmpty())
+	{
+		return;
+	}
+
+	AppliedSpeakerDeviceId = DeviceId;
+
+	FOnCompletedDeviceSwap OnSwapped;
+	OnSwapped.BindDynamic(this, &ThisClass::HandleSpeakerSwapped);
+	UAudioMixerBlueprintLibrary::SwapAudioOutputDevice(GetWorld(), DeviceId, OnSwapped);
+}
+
+void UPlayerOptionsSubsystem::HandleSpeakerSwapped(const FSwapAudioOutputResult& Result)
+{
+	if (Result.Result == ESwapAudioOutputDeviceResultState::Success)
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Options] Speakers set to %s"), Result.RequestedDeviceId.IsEmpty() ? TEXT("system default") : *Result.RequestedDeviceId);
+	}
+	else
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Options] Could not switch speakers to %s"), *Result.RequestedDeviceId);
+	}
+}

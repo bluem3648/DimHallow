@@ -2,12 +2,18 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Types/SlateEnums.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "GameSettingsWidget.generated.h"
 
 class UComboBoxString;
+class UEditableText;
+class USlider;
+class UTextBlock;
+class UVerticalBox;
 
 /**
- *  Screen and graphics settings (window mode, resolution, frame limit, quality, vsync), applied and saved as soon as they change.
+ *  Screen and graphics settings (window mode, resolution, frame limit, quality, vsync), and sound and control settings
+ *  (microphone, speakers, volumes, aim sensitivity), applied and saved as soon as they change.
  *  Embedded in the title screen, and opened as a framed popup from the Tab menu in the lobby, room and game
  */
 UCLASS()
@@ -42,6 +48,8 @@ protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	/** Fills the dropdowns with the current settings. */
 	virtual void NativeConstruct() override;
+	/** Saves slider values that were changed without being released, such as with the keyboard. */
+	virtual void NativeDestruct() override;
 	/** Esc and Tab close the popup. */
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
@@ -57,10 +65,30 @@ protected:
 	UFUNCTION() void HandleQualitySelected(FString Item, ESelectInfo::Type SelectionType);
 	/** Applies and saves the vertical synchronization picked from the dropdown. */
 	UFUNCTION() void HandleVSyncSelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Records with the microphone picked from the dropdown. */
+	UFUNCTION() void HandleMicrophoneSelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Plays sound on the speakers picked from the dropdown. */
+	UFUNCTION() void HandleSpeakerSelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Fills the speaker dropdown once the engine has listed the playback devices. */
+	UFUNCTION() void HandleSpeakersListed(const TArray<FAudioOutputDeviceInfo>& Devices);
+	/** Applies the microphone volume while its slider moves. */
+	UFUNCTION() void HandleMicrophoneVolumeChanged(float Value);
+	/** Applies the game volume while its slider moves. */
+	UFUNCTION() void HandleVolumeChanged(float Value);
+	/** Applies the aim sensitivity while its slider moves. */
+	UFUNCTION() void HandleAimSensitivityChanged(float Value);
+	/** Applies and saves an aim sensitivity typed beside the slider, kept within the slider's range. */
+	UFUNCTION() void HandleAimSensitivityTyped(const FText& Text, ETextCommit::Type CommitType);
+	/** Saves the slider values once a slider is let go. */
+	UFUNCTION() void HandleSliderReleased();
 	/** Asks the owner to close the popup. */
 	UFUNCTION() void HandleClose();
 	/** Applies and saves the screen mode and resolution. */
 	void ApplyScreenSettings();
+	/** Applies the sound options right away and remembers to save them. */
+	void ApplySoundOptions();
+	/** Shows each slider's value beside it. */
+	void RefreshSliderValues();
 
 	/** Dropdown listing fullscreen, borderless window and windowed mode. */
 	UPROPERTY(Transient) TObjectPtr<UComboBoxString> WindowModeBox;
@@ -74,4 +102,24 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UComboBoxString> VSyncBox;
 	/** Resolutions shown in the resolution dropdown, in the same order. */
 	TArray<FIntPoint> Resolutions;
+
+	/** Dropdown listing the microphones connected to this computer. */
+	UPROPERTY(Transient) TObjectPtr<UComboBoxString> MicrophoneBox;
+	/** Dropdown listing the speakers and headphones connected to this computer. */
+	UPROPERTY(Transient) TObjectPtr<UComboBoxString> SpeakerBox;
+	/** Slider for how loud the player's own microphone is sent. */
+	UPROPERTY(Transient) TObjectPtr<USlider> MicrophoneVolumeSlider;
+	/** Slider for the volume of every sound in the game. */
+	UPROPERTY(Transient) TObjectPtr<USlider> VolumeSlider;
+	/** Slider for mouse and gamepad look speed. */
+	UPROPERTY(Transient) TObjectPtr<USlider> AimSensitivitySlider;
+	/** Value shown to the right of each slider. */
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> MicrophoneVolumeText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> VolumeText;
+	/** Field beside the aim sensitivity slider that shows the value and also takes a typed one. */
+	UPROPERTY(Transient) TObjectPtr<UEditableText> AimSensitivityInput;
+	/** Speaker ids shown in the speaker dropdown, in the same order. Empty for the system default */
+	TArray<FString> SpeakerDeviceIds;
+	/** Set while a slider has changed an option that hasn't been saved yet. */
+	bool bOptionsDirty = false;
 };

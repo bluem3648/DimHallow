@@ -1,0 +1,114 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Containers/Ticker.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "AudioMixerBlueprintLibrary.h"
+#include "PlayerOptions.generated.h"
+
+class IVoiceCapture;
+
+/**
+ *  Sound and control options the player picks in the settings, saved to GameUserSettings.ini.
+ *  Read and changed through the class default object
+ */
+UCLASS(Config=GameUserSettings)
+class GOGAMESO_API UPlayerOptions : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Lowest and highest values the settings offer */
+	static constexpr float MinVolume = 0.0f;
+	static constexpr float MaxVolume = 1.0f;
+	static constexpr float MinMicrophoneGain = 0.0f;
+	static constexpr float MaxMicrophoneGain = 2.0f;
+	static constexpr float MinAimSensitivity = 0.1f;
+	static constexpr float MaxAimSensitivity = 3.0f;
+
+	/** Volume of every sound in the game, voices included */
+	UPROPERTY(Config)
+	float MasterVolume = 1.0f;
+
+	/** How much the player's own microphone is amplified before it is sent. 1 leaves it as recorded */
+	UPROPERTY(Config)
+	float MicrophoneGain = 1.0f;
+
+	/** Name of the microphone to record from. Empty for the system's default recording device */
+	UPROPERTY(Config)
+	FString MicrophoneDevice;
+
+	/** Id of the speakers or headphones to play sound on. Empty for the system's default playback device */
+	UPROPERTY(Config)
+	FString SpeakerDeviceId;
+
+	/** Multiplier on mouse and gamepad look speed */
+	UPROPERTY(Config)
+	float AimSensitivity = 1.0f;
+
+	/** Options shared by the whole game */
+	static UPlayerOptions* Get() { return GetMutableDefault<UPlayerOptions>(); }
+
+	/** Writes the options to GameUserSettings.ini */
+	void Save() { SaveConfig(); }
+};
+
+/**
+ *  Applies the player's sound options while the game runs.
+ *  The engine recreates its microphone capture and audio devices on its own, so the options are checked again regularly
+ */
+UCLASS()
+class GOGAMESO_API UPlayerOptionsSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Starts applying the saved options */
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	/** Stops applying the options */
+	virtual void Deinitialize() override;
+
+	/** Applies changed options right away instead of waiting for the next check */
+	void ApplyNow();
+
+	/** Names of the microphones connected to this computer, the system default first */
+	static TArray<FString> GetMicrophoneDevices();
+
+	/** How loud the player's microphone is right now, from 0 for silence. -1 while voice chat isn't recording */
+	static float GetMicrophoneLevel(const UObject* WorldContext);
+
+private:
+
+	/** Applies any option that differs from what was last applied */
+	bool Tick(float DeltaTime);
+
+	/** Sets the volume of the current world's audio device */
+	void ApplyVolume();
+
+	/** Points the voice chat's microphone capture at the chosen device */
+	void ApplyMicrophoneDevice();
+
+	/** Switches sound to the chosen speakers */
+	void ApplySpeakerDevice();
+
+	/** Called by the engine when a speaker switch has been tried */
+	UFUNCTION()
+	void HandleSpeakerSwapped(const FSwapAudioOutputResult& Result);
+
+	/** Handle for the regular check */
+	FTSTicker::FDelegateHandle TickHandle;
+
+	/** Audio device and volume last applied */
+	uint32 AppliedVolumeDeviceId = INDEX_NONE;
+	float AppliedVolume = -1.0f;
+
+	/** Microphone capture and device last applied, so a capture the engine recreates gets the device again */
+	TWeakPtr<IVoiceCapture> AppliedCapture;
+	FString AppliedMicrophoneDevice;
+
+	/** Speaker device last requested. Unset until the first request */
+	TOptional<FString> AppliedSpeakerDeviceId;
+};

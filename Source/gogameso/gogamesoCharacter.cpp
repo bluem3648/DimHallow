@@ -23,6 +23,7 @@
 #include "Items/ItemBase.h"
 #include "Interaction/GeneratorActor.h"
 #include "Inventory/InventoryComponent.h"
+#include "Multiplayer/PlayerOptions.h"
 #include "Monster/HealthComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
@@ -168,8 +169,9 @@ void AgogamesoCharacter::MoveInput(const FInputActionValue& Value)
 
 void AgogamesoCharacter::LookInput(const FInputActionValue& Value)
 {
-	// get the Vector2D look axis
-	FVector2D LookAxisVector = Value.Get<FVector2D>();
+	// get the Vector2D look axis, scaled by the aim sensitivity from the settings
+	const float Sensitivity = FMath::Clamp(UPlayerOptions::Get()->AimSensitivity, UPlayerOptions::MinAimSensitivity, UPlayerOptions::MaxAimSensitivity);
+	FVector2D LookAxisVector = Value.Get<FVector2D>() * Sensitivity;
 
 	// pass the axis values to the aim input
 	DoAim(LookAxisVector.X, LookAxisVector.Y);

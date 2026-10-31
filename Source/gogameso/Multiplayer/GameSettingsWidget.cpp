@@ -8,6 +8,10 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/Slider.h"
+#include "Components/EditableText.h"
+#include "Engine/GameInstance.h"
+#include "Multiplayer/PlayerOptions.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -89,9 +93,23 @@ void UGameSettingsWidget::ApplyStartupScreenSettings()
 
 TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 {
-	UVerticalBox* Rows = WidgetTree->ConstructWidget<UVerticalBox>();
-	// 설정은 모두 누르면 아래로 목록이 펼쳐지는 드롭다운입니다. 숲 배경 위에서도 읽히도록 어두운 바탕에 큰 글씨를 씁니다.
-	auto AddDropdown = [this, Rows](const FText& Name, TArrayView<const FString> Options)
+	// 화면 설정은 왼쪽, 소리·조작 설정은 오른쪽 열에 두어 작은 창에서도 한 화면에 들어오게 합니다.
+	auto* Rows = WidgetTree->ConstructWidget<UHorizontalBox>();
+	auto* ScreenColumn = WidgetTree->ConstructWidget<UVerticalBox>();
+	auto* SoundColumn = WidgetTree->ConstructWidget<UVerticalBox>();
+	Rows->AddChildToHorizontalBox(ScreenColumn);
+	Rows->AddChildToHorizontalBox(SoundColumn)->SetPadding(FMargin(48, 0, 0, 0));
+
+	auto AddHeading = [this](UVerticalBox* Column, const FText& Name)
+	{
+		auto* Heading = WidgetTree->ConstructWidget<UTextBlock>();
+		Heading->SetText(Name);
+		Heading->SetFont(SilentFog::Font(15));
+		Heading->SetColorAndOpacity(SilentFog::Muted);
+		Column->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0, Column->GetChildrenCount() > 0 ? 14 : 0, 0, 2));
+	};
+	// 각 행은 왼쪽에 이름을 두고 오른쪽에 드롭다운이나 막대를 둡니다.
+	auto AddRow = [this](UVerticalBox* Column, const FText& Name)
 	{
 		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
 		auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
@@ -102,7 +120,13 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		auto* LabelSize = WidgetTree->ConstructWidget<USizeBox>();
 		LabelSize->SetWidthOverride(140); LabelSize->SetContent(Label);
 		Row->AddChildToHorizontalBox(LabelSize)->SetVerticalAlignment(VAlign_Center);
-
+		Column->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 6));
+		return Row;
+	};
+	// 설정은 모두 누르면 아래로 목록이 펼쳐지는 드롭다운입니다. 숲 배경 위에서도 읽히도록 어두운 바탕에 큰 글씨를 씁니다.
+	auto AddDropdown = [this, AddRow](UVerticalBox* Column, const FText& Name, TArrayView<const FString> Options)
+	{
+		auto* Row = AddRow(Column, Name);
 		auto* Box = WidgetTree->ConstructWidget<UComboBoxString>();
 		FComboBoxStyle Style = Box->GetWidgetStyle();
 		auto Tint = [](FSlateBrush& Brush, const FLinearColor& Color)
@@ -136,16 +160,62 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		auto* BoxSize = WidgetTree->ConstructWidget<USizeBox>();
 		BoxSize->SetWidthOverride(240); BoxSize->SetContent(Box);
 		Row->AddChildToHorizontalBox(BoxSize);
-		Rows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 6));
 		return Box;
 	};
+	// 볼륨과 감도는 좌우로 끄는 막대이고, 막대 오른쪽에 현재 값을 보여 줍니다.
+	auto MakeValueText = [this](TObjectPtr<UTextBlock>& OutValueText) -> UWidget*
+	{
+		OutValueText = WidgetTree->ConstructWidget<UTextBlock>();
+		OutValueText->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 17));
+		OutValueText->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+		OutValueText->SetJustification(ETextJustify::Right);
+		return OutValueText;
+	};
+	// 직접 입력할 수 있는 값은 드롭다운과 같은 테두리 칸에 둡니다. Enter를 누르거나 칸을 벗어나면 적용됩니다.
+	auto MakeValueInput = [this](TObjectPtr<UEditableText>& OutValueInput) -> UWidget*
+	{
+		OutValueInput = WidgetTree->ConstructWidget<UEditableText>();
+		FEditableTextStyle InputStyle = OutValueInput->WidgetStyle;
+		InputStyle.SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 17));
+		InputStyle.SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+		OutValueInput->SetWidgetStyle(InputStyle);
+		OutValueInput->SetJustification(ETextJustify::Right);
+		OutValueInput->SetSelectAllTextWhenFocused(true);
+		auto* Field = WidgetTree->ConstructWidget<UBorder>();
+		Field->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.03f, 0.035f, 0.92f), 4.f, FLinearColor(0.90f, 0.88f, 0.82f, 0.35f), 1.f));
+		Field->SetPadding(FMargin(6, 2));
+		Field->SetContent(OutValueInput);
+		return Field;
+	};
+	auto AddSlider = [this, AddRow](UVerticalBox* Column, const FText& Name, float Min, float Max, float Step, UWidget* ValueWidget)
+	{
+		auto* Row = AddRow(Column, Name);
+		auto* Slider = WidgetTree->ConstructWidget<USlider>();
+		Slider->SetMinValue(Min);
+		Slider->SetMaxValue(Max);
+		Slider->SetStepSize(Step);
+		Slider->SetSliderBarColor(FLinearColor(0.90f, 0.88f, 0.82f, 0.35f));
+		Slider->SetSliderHandleColor(FLinearColor(0.92f, 0.92f, 0.87f));
+		Slider->OnMouseCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
+		Slider->OnControllerCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
+		auto* SliderSize = WidgetTree->ConstructWidget<USizeBox>();
+		SliderSize->SetWidthOverride(180); SliderSize->SetContent(Slider);
+		Row->AddChildToHorizontalBox(SliderSize)->SetVerticalAlignment(VAlign_Center);
+
+		auto* ValueSize = WidgetTree->ConstructWidget<USizeBox>();
+		ValueSize->SetWidthOverride(60); ValueSize->SetContent(ValueWidget);
+		Row->AddChildToHorizontalBox(ValueSize)->SetVerticalAlignment(VAlign_Center);
+		return Slider;
+	};
+
+	AddHeading(ScreenColumn, NSLOCTEXT("Title", "ScreenHeading", "화면"));
 	const FString WindowModes[] = { TEXT("전체화면"), TEXT("창 전체화면"), TEXT("창 모드") };
-	WindowModeBox = AddDropdown(NSLOCTEXT("Title", "WindowMode", "화면 모드"), WindowModes);
+	WindowModeBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "WindowMode", "화면 모드"), WindowModes);
 	WindowModeBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleWindowModeSelected);
 	UKismetSystemLibrary::GetSupportedFullscreenResolutions(Resolutions);
 	TArray<FString> ResolutionNames;
 	for (const FIntPoint& Size : Resolutions) ResolutionNames.Add(FString::Printf(TEXT("%d × %d"), Size.X, Size.Y));
-	ResolutionBox = AddDropdown(NSLOCTEXT("Title", "Resolution", "해상도"), ResolutionNames);
+	ResolutionBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "Resolution", "해상도"), ResolutionNames);
 	ResolutionBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleResolutionSelected);
 	// 모니터 주사율보다 높은 선택지는 빼고, 주사율 자체(75Hz 등 목록에 없는 값 포함)는 마지막에 둡니다.
 	const int32 MaxRefresh = GetMaxMonitorRefreshRate();
@@ -153,14 +223,33 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	for (const int32 Limit : FrameRateOptions)
 		if (Limit < MaxRefresh) FrameRateNames.Add(FString::Printf(TEXT("%d FPS"), Limit));
 	FrameRateNames.Add(FString::Printf(TEXT("%d FPS"), MaxRefresh));
-	FrameRateBox = AddDropdown(NSLOCTEXT("Title", "FrameRate", "프레임 제한"), FrameRateNames);
+	FrameRateBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "FrameRate", "프레임 제한"), FrameRateNames);
 	FrameRateBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleFrameRateSelected);
 	const FString Qualities[] = { TEXT("낮음"), TEXT("중간"), TEXT("높음"), TEXT("최고") };
-	QualityBox = AddDropdown(NSLOCTEXT("Title", "Quality", "그래픽 품질"), Qualities);
+	QualityBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "Quality", "그래픽 품질"), Qualities);
 	QualityBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleQualitySelected);
 	const FString VSyncModes[] = { TEXT("꺼짐"), TEXT("켜짐") };
-	VSyncBox = AddDropdown(NSLOCTEXT("Title", "VSync", "수직 동기화"), VSyncModes);
+	VSyncBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "VSync", "수직 동기화"), VSyncModes);
 	VSyncBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleVSyncSelected);
+
+	// 장치 목록은 창을 열 때마다 다시 읽어 새로 연결한 장치도 보이게 합니다.
+	AddHeading(SoundColumn, NSLOCTEXT("Title", "SoundHeading", "소리"));
+	MicrophoneBox = AddDropdown(SoundColumn, NSLOCTEXT("Title", "Microphone", "마이크 장치"), TArrayView<const FString>());
+	MicrophoneBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleMicrophoneSelected);
+	MicrophoneVolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "MicrophoneVolume", "마이크 볼륨"),
+		UPlayerOptions::MinMicrophoneGain, UPlayerOptions::MaxMicrophoneGain, 0.01f, MakeValueText(MicrophoneVolumeText));
+	MicrophoneVolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleMicrophoneVolumeChanged);
+	SpeakerBox = AddDropdown(SoundColumn, NSLOCTEXT("Title", "Speaker", "스피커 장치"), TArrayView<const FString>());
+	SpeakerBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleSpeakerSelected);
+	VolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "Volume", "볼륨"),
+		UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume, 0.01f, MakeValueText(VolumeText));
+	VolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleVolumeChanged);
+
+	AddHeading(SoundColumn, NSLOCTEXT("Title", "ControlHeading", "조작"));
+	AimSensitivitySlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "AimSensitivity", "조준 감도"),
+		UPlayerOptions::MinAimSensitivity, UPlayerOptions::MaxAimSensitivity, 0.05f, MakeValueInput(AimSensitivityInput));
+	AimSensitivitySlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleAimSensitivityChanged);
+	AimSensitivityInput->OnTextCommitted.AddDynamic(this, &ThisClass::HandleAimSensitivityTyped);
 
 	if (!bPopup)
 	{
@@ -209,7 +298,31 @@ void UGameSettingsWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	SetIsFocusable(bPopup);
+
+	// 창을 열 때마다 장치 목록을 새로 읽습니다. 첫 항목은 시스템 기본 장치입니다.
+	MicrophoneBox->ClearOptions();
+	MicrophoneBox->AddOption(TEXT("시스템 기본 장치"));
+	for (const FString& Device : UPlayerOptionsSubsystem::GetMicrophoneDevices()) MicrophoneBox->AddOption(Device);
+
+	// 스피커 목록은 오디오 스레드에서 받아 오므로 도착하면 채웁니다.
+	SpeakerBox->ClearOptions();
+	SpeakerBox->AddOption(TEXT("시스템 기본 장치"));
+	SpeakerDeviceIds = { FString() };
+	FOnAudioOutputDevicesObtained OnListed;
+	OnListed.BindDynamic(this, &ThisClass::HandleSpeakersListed);
+	UAudioMixerBlueprintLibrary::GetAvailableAudioOutputDevices(this, OnListed);
+
 	RefreshSettings();
+}
+
+void UGameSettingsWidget::NativeDestruct()
+{
+	if (bOptionsDirty)
+	{
+		UPlayerOptions::Get()->Save();
+		bOptionsDirty = false;
+	}
+	Super::NativeDestruct();
 }
 
 FReply UGameSettingsWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
@@ -234,6 +347,104 @@ UWidget* UGameSettingsWidget::MakeDropdownItem(FString Item)
 void UGameSettingsWidget::HandleClose()
 {
 	OnCloseRequested.Broadcast();
+}
+
+void UGameSettingsWidget::HandleMicrophoneSelected(FString Item, ESelectInfo::Type SelectionType)
+{
+	if (SelectionType == ESelectInfo::Direct) return;
+	UPlayerOptions* Options = UPlayerOptions::Get();
+	Options->MicrophoneDevice = MicrophoneBox->GetSelectedIndex() <= 0 ? FString() : Item;
+	Options->Save();
+	ApplySoundOptions();
+}
+
+void UGameSettingsWidget::HandleSpeakerSelected(FString Item, ESelectInfo::Type SelectionType)
+{
+	if (SelectionType == ESelectInfo::Direct) return;
+	const int32 Index = SpeakerBox->GetSelectedIndex();
+	if (!SpeakerDeviceIds.IsValidIndex(Index)) return;
+	UPlayerOptions* Options = UPlayerOptions::Get();
+	Options->SpeakerDeviceId = SpeakerDeviceIds[Index];
+	Options->Save();
+	ApplySoundOptions();
+}
+
+void UGameSettingsWidget::HandleSpeakersListed(const TArray<FAudioOutputDeviceInfo>& Devices)
+{
+	// 창을 빠르게 다시 열면 응답이 두 번 올 수 있으므로 매번 목록을 새로 만듭니다.
+	SpeakerBox->ClearOptions();
+	SpeakerBox->AddOption(TEXT("시스템 기본 장치"));
+	SpeakerDeviceIds = { FString() };
+	for (const FAudioOutputDeviceInfo& Device : Devices)
+	{
+		SpeakerBox->AddOption(Device.Name);
+		SpeakerDeviceIds.Add(Device.DeviceId);
+	}
+	RefreshSettings();
+}
+
+void UGameSettingsWidget::HandleMicrophoneVolumeChanged(float Value)
+{
+	UPlayerOptions::Get()->MicrophoneGain = Value;
+	ApplySoundOptions();
+}
+
+void UGameSettingsWidget::HandleVolumeChanged(float Value)
+{
+	UPlayerOptions::Get()->MasterVolume = Value;
+	ApplySoundOptions();
+}
+
+void UGameSettingsWidget::HandleAimSensitivityChanged(float Value)
+{
+	// 캐릭터가 시점을 돌릴 때마다 읽으므로 값만 바꾸면 됩니다.
+	UPlayerOptions::Get()->AimSensitivity = Value;
+	bOptionsDirty = true;
+	RefreshSliderValues();
+}
+
+void UGameSettingsWidget::HandleSliderReleased()
+{
+	// 끄는 동안에는 매번 파일에 쓰지 않고, 놓았을 때 저장합니다.
+	if (bOptionsDirty)
+	{
+		UPlayerOptions::Get()->Save();
+		bOptionsDirty = false;
+	}
+}
+
+void UGameSettingsWidget::ApplySoundOptions()
+{
+	bOptionsDirty = true;
+	if (UGameInstance* GameInstance = GetGameInstance())
+		if (auto* Applier = GameInstance->GetSubsystem<UPlayerOptionsSubsystem>()) Applier->ApplyNow();
+	RefreshSliderValues();
+}
+
+void UGameSettingsWidget::RefreshSliderValues()
+{
+	const UPlayerOptions* Options = UPlayerOptions::Get();
+	MicrophoneVolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->MicrophoneGain * 100.f))));
+	VolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->MasterVolume * 100.f))));
+	// 입력 중인 값을 막대 이동으로 덮어쓰지 않도록, 입력 칸에 커서가 있을 때는 그대로 둡니다.
+	if (!AimSensitivityInput->HasKeyboardFocus())
+		AimSensitivityInput->SetText(FText::FromString(FString::Printf(TEXT("%.2f"), Options->AimSensitivity)));
+}
+
+void UGameSettingsWidget::HandleAimSensitivityTyped(const FText& Text, ETextCommit::Type CommitType)
+{
+	// 숫자가 아니면 바꾸지 않고, 범위를 벗어나면 가장 가까운 허용 값으로 맞춥니다.
+	const FString Typed = Text.ToString().TrimStartAndEnd();
+	if (Typed.IsNumeric())
+	{
+		const float Value = FMath::Clamp(FCString::Atof(*Typed), UPlayerOptions::MinAimSensitivity, UPlayerOptions::MaxAimSensitivity);
+		UPlayerOptions* Options = UPlayerOptions::Get();
+		Options->AimSensitivity = Value;
+		Options->Save();
+		bOptionsDirty = false;
+		AimSensitivitySlider->SetValue(Value);
+	}
+	AimSensitivityInput->SetText(FText::FromString(FString::Printf(TEXT("%.2f"), UPlayerOptions::Get()->AimSensitivity)));
 }
 
 void UGameSettingsWidget::HandleQualitySelected(FString Item, ESelectInfo::Type SelectionType)
@@ -332,4 +543,20 @@ void UGameSettingsWidget::RefreshSettings()
 		QualityBox->SetSelectedOption(Custom);
 	}
 	VSyncBox->SetSelectedIndex(Settings->IsVSyncEnabled() ? 1 : 0);
+
+	const UPlayerOptions* Options = UPlayerOptions::Get();
+	// 저장된 장치가 지금 연결되어 있지 않으면 목록 맨 아래에 따로 보여 줍니다. 적용할 때는 기본 장치를 씁니다.
+	if (Options->MicrophoneDevice.IsEmpty()) MicrophoneBox->SetSelectedIndex(0);
+	else
+	{
+		if (MicrophoneBox->FindOptionIndex(Options->MicrophoneDevice) == INDEX_NONE) MicrophoneBox->AddOption(Options->MicrophoneDevice);
+		MicrophoneBox->SetSelectedOption(Options->MicrophoneDevice);
+	}
+	const int32 SpeakerIndex = SpeakerDeviceIds.IndexOfByKey(Options->SpeakerDeviceId);
+	SpeakerBox->SetSelectedIndex(SpeakerIndex != INDEX_NONE ? SpeakerIndex : 0);
+
+	MicrophoneVolumeSlider->SetValue(Options->MicrophoneGain);
+	VolumeSlider->SetValue(Options->MasterVolume);
+	AimSensitivitySlider->SetValue(Options->AimSensitivity);
+	RefreshSliderValues();
 }
