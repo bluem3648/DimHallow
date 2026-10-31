@@ -22,7 +22,7 @@
 |---|---|---|
 | 생성 방식 | [확정] | 수작업 모듈 + 절차적 배치 하이브리드 |
 | 시드 | [확정] | 시드값은 **랜덤으로 생성**된다 |
-| 시드 공유 방식 | [미결정] | 누가 시드를 정하고 어떻게 공유할지는 멀티플레이 담당과 협의 후 결정 |
+| 시드 공유 방식 | [확정] | 서버(방장)가 게임 맵 BeginPlay에서 무작위 시드를 정하고 `ActiveSeed`로 복제한다. 클라이언트는 받은 시드로 같은 배치를 직접 스트리밍한다 |
 | 모듈 배치 | [확정] | 맵 전체에 걸친 **고정 앵커 슬롯**에 어떤 모듈을 넣을지를 시드로 결정 (위치는 고정, 내용은 랜덤) |
 | 빈 슬롯 | [확정] | 일정 비율의 슬롯은 비워 두고 그 자리는 숲으로 채운다. **비율은 조절 가능**하게 만든다 |
 | 숲 채우기 | [확정] | 언리얼 PCG(Procedural Content Generation) 프레임워크 사용 |
@@ -280,9 +280,17 @@
 
 ## 7. 멀티플레이 연동
 
-- 멀티플레이 구현 정도와 동기화 방식은 **멀티플레이 담당의 진행 상황을 확인한 뒤 협의**해서 정한다.
-- 맵 생성 쪽에서는 지금 멀티플레이 동기화나 테스트를 고려해 설계를 바꾸지 않는다.
-- 같은 시드에서 같은 맵 배치가 나오도록 슬롯 배정을 시드 기반으로 구성하는 정도만 유지한다.
+### 게임 시작 흐름 [확정]
+1. 로비에서 방장이 게임을 시작하면 `UMultiplayerSessionSubsystem`이 seamless `ServerTravel`로 게임 맵에 간다.
+   - 게임 맵은 프로젝트 설정 **Game > Multiplayer Maps > GameMap**(`Config/DefaultGame.ini`)이 정한다. 기본값은 `Lv_MapGen_Main`이다.
+   - 값을 비우면 예전 테스트 맵 `L_MultiplayerTest`로 간다(`UMultiplayerSessionSubsystem::GetGameMapPath()`).
+2. `Lv_MapGen_Main`의 GameMode는 `BP_MultiplayerTestGameMode`이고(L_MultiplayerTest와 같음), PlayerStart는 남쪽 경계 근처에 4개 있다.
+3. 서버의 `AMapGenDirector::BeginPlay`가 무작위 시드로 배치하고, `ActiveSeed`가 복제되면 클라이언트도 같은 시드로 `Generate`한다.
+4. 모듈은 `ULevelStreamingDynamic`으로 스트리밍한다. 레벨 이름은 `MapGen_Slot%02d_<ModuleId>`로 서버와 클라이언트가 같다. 나중에 모듈 안에 복제 액터(발전기 등)를 넣어도 같은 객체로 맞춰지게 하는 규칙이다.
+5. `AMapGenDirector::IsMapReady()`는 시드를 받았고 모든 모듈 레벨이 보이면 true다. 준비되면 `OnMapReady`를 한 번 브로드캐스트하고 `MapGenDirector: seed N ready, M modules (server|client)` 로그를 남긴다.
+6. 로딩 화면(`ULoadingScreenSubsystem::IsWorldReady`)은 월드에 Director가 있으면 `IsMapReady()`까지 기다린다. 그래서 서버의 모든 플레이어 로딩 완료 판정도 맵 생성 이후가 된다. `MaxPlayerWait`(60초)를 넘기면 경고를 남기고 진행한다.
+- 자동화 테스트: `gogameso.MapGen.Assignment`(`Source/gogameso/Tests/MapGenDirectorTest.cpp`). 같은 시드면 같은 배치, 시드가 다르면 다른 배치, 탈출구·발전기 수, 등급 일치, MaxCount를 시드 50개로 검사한다.
+- 아직 연결하지 않은 것: 모듈 안의 `BP_Generator`·`BP_ExitGate`, 맵 생성 후 탈출문 `RefreshObjectives` 호출, 아이템·시작 장비 배치
 
 ---
 
@@ -300,7 +308,7 @@
 
 ## 9. 미결정 항목 요약
 
-- [ ] 시드 공유 방식 (멀티플레이 담당과 협의)
+- [x] 시드 공유 방식 → 서버가 정해 복제
 - [ ] 도달 가능성 검증을 쓸지, 쓴다면 어떤 방식으로 쓸지 (선택 사항)
 - [ ] 모듈의 출입구 방향 정보, 괴물 스폰 슬롯, 조건 슬롯
 - [ ] 모듈별 아이템 스폰 장소의 구체적인 구조
