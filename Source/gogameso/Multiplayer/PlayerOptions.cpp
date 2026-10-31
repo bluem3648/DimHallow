@@ -4,6 +4,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Interfaces/VoiceCapture.h"
 #include "Net/VoiceConfig.h"
 #include "OnlineSubsystem.h"
@@ -72,6 +73,13 @@ namespace
 #endif
 }
 
+void UPlayerOptions::Save()
+{
+	SaveConfig();
+	// 설정 파일은 보통 게임을 끌 때 기록되므로, 튕겨도 남도록 바로 씁니다.
+	GConfig->Flush(false, GetClass()->GetConfigName());
+}
+
 void UPlayerOptionsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -100,13 +108,13 @@ float UPlayerOptionsSubsystem::GetMicrophoneLevel(const UObject* WorldContext)
 	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
 	TSharedPtr<IVoiceCapture> Capture = World ? FindVoiceCapture(World) : nullptr;
 
-	// the level stops updating while the microphone isn't recording
-	if (!Capture.IsValid() || !Capture->IsCapturing())
+	if (!Capture.IsValid())
 	{
 		return -1.0f;
 	}
 
-	return FMath::Max(Capture->GetCurrentAmplitude(), 0.0f);
+	// with push-to-talk the microphone only records while the player talks, and is silent in between
+	return Capture->IsCapturing() ? FMath::Max(Capture->GetCurrentAmplitude(), 0.0f) : 0.0f;
 }
 
 void UPlayerOptionsSubsystem::ApplyNow()

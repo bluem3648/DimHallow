@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "InputCoreTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "PlayerOptions.generated.h"
@@ -39,6 +40,14 @@ public:
 	UPROPERTY(Config)
 	FString MicrophoneDevice;
 
+	/** Set to send the player's voice only while the push-to-talk key is held. Otherwise the microphone is always open */
+	UPROPERTY(Config)
+	bool bPushToTalk = false;
+
+	/** Key held to talk when push-to-talk is on */
+	UPROPERTY(Config)
+	FKey PushToTalkKey = EKeys::V;
+
 	/** Id of the speakers or headphones to play sound on. Empty for the system's default playback device */
 	UPROPERTY(Config)
 	FString SpeakerDeviceId;
@@ -50,8 +59,8 @@ public:
 	/** Options shared by the whole game */
 	static UPlayerOptions* Get() { return GetMutableDefault<UPlayerOptions>(); }
 
-	/** Writes the options to GameUserSettings.ini */
-	void Save() { SaveConfig(); }
+	/** Writes the options to GameUserSettings.ini right away, so they are kept even if the game doesn't close normally */
+	void Save();
 };
 
 /**
@@ -77,7 +86,7 @@ public:
 	/** Names of the microphones connected to this computer, the system default first */
 	static TArray<FString> GetMicrophoneDevices();
 
-	/** How loud the player's microphone is right now, from 0 for silence. -1 while voice chat isn't recording */
+	/** How loud the player's microphone is right now, from 0 for silence. -1 while voice chat hasn't been set up */
 	static float GetMicrophoneLevel(const UObject* WorldContext);
 
 private:

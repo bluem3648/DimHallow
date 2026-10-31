@@ -81,7 +81,7 @@ int32 UMicrophoneIndicatorWidget::NativePaint(const FPaintArgs& Args, const FGeo
 	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), { At(12.f, 18.5f), At(12.f, 26.f) }, ESlateDrawEffect::None, Color, true, Thickness);
 	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), { At(7.f, 26.f), At(17.f, 26.f) }, ESlateDrawEffect::None, Color, true, Thickness);
 
-	// slash while voice chat isn't recording
+	// slash while voice chat hasn't been set up
 	if (!bRecording)
 	{
 		++LayerId;

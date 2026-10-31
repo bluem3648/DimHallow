@@ -10,6 +10,9 @@
 #include "Components/SizeBox.h"
 #include "Components/Slider.h"
 #include "Components/EditableText.h"
+#include "Components/InputKeySelector.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
 #include "Engine/GameInstance.h"
 #include "Multiplayer/PlayerOptions.h"
 #include "Components/TextBlock.h"
@@ -28,11 +31,69 @@
 
 namespace
 {
+	/**
+	 *  What a key already does in the game, or empty when it is free.
+	 *  Checks the keys bound in code and the input mapping assets the game controllers use
+	 */
+	FString FindGameKeyUse(const FKey& Key)
+	{
+		// 캐릭터와 컨트롤러 코드에서 직접 연결한 키입니다.
+		static const TPair<FKey, const TCHAR*> CodeKeys[] = {
+			{ EKeys::SpaceBar, TEXT("점프") },
+			{ EKeys::E, TEXT("상호작용") },
+			{ EKeys::One, TEXT("아이템 슬롯 1") },
+			{ EKeys::Two, TEXT("아이템 슬롯 2") },
+			{ EKeys::MouseScrollUp, TEXT("아이템 전환") },
+			{ EKeys::MouseScrollDown, TEXT("아이템 전환") },
+			{ EKeys::G, TEXT("아이템 버리기") },
+			{ EKeys::LeftMouseButton, TEXT("아이템 사용") },
+			{ EKeys::R, TEXT("재장전") },
+			{ EKeys::Tab, TEXT("메뉴") },
+			{ EKeys::Escape, TEXT("메뉴 닫기") },
+		};
+		for (const auto& Pair : CodeKeys)
+			if (Pair.Key == Key) return Pair.Value;
+
+		// 입력 매핑 에셋의 키는 액션 이름으로 용도를 찾습니다.
+		static const TPair<FName, const TCHAR*> ActionUses[] = {
+			{ TEXT("IA_Move"), TEXT("이동") },
+			{ TEXT("IA_Look"), TEXT("시점 회전") },
+			{ TEXT("IA_MouseLook"), TEXT("시점 회전") },
+			{ TEXT("IA_Jump"), TEXT("점프") },
+			{ TEXT("IA_Sprint"), TEXT("달리기") },
+			{ TEXT("IA_Flashlight"), TEXT("손전등") },
+		};
+		static const TCHAR* Contexts[] = {
+			TEXT("/Game/Input/IMC_Default.IMC_Default"),
+			TEXT("/Game/Input/IMC_MouseLook.IMC_MouseLook"),
+			TEXT("/Game/Variant_Horror/Input/IMC_Horror.IMC_Horror"),
+		};
+		for (const TCHAR* Path : Contexts)
+		{
+			const UInputMappingContext* Context = LoadObject<UInputMappingContext>(nullptr, Path);
+			if (!Context) continue;
+			for (const FEnhancedActionKeyMapping& Mapping : Context->GetMappings())
+			{
+				if (Mapping.Key != Key || !Mapping.Action) continue;
+				const FName ActionName = Mapping.Action->GetFName();
+				for (const auto& Use : ActionUses)
+					if (Use.Key == ActionName) return Use.Value;
+				return ActionName.ToString().Replace(TEXT("IA_"), TEXT(""));
+			}
+		}
+		return FString();
+	}
+
 	/** Section in GameUserSettings.ini for our own screen settings. Kept from when the settings lived on the title screen */
 	const TCHAR* ScreenSettingsSection = TEXT("/Script/gogameso.TitleScreenWidget");
 
 	/** Set once the player has picked a resolution themselves */
 	const TCHAR* ResolutionChosenKey = TEXT("bResolutionChosen");
+}
+
+FString UGameSettingsWidget::FindKeyUse(const FKey& Key)
+{
+	return FindGameKeyUse(Key);
 }
 
 int32 UGameSettingsWidget::GetMaxMonitorRefreshRate()
@@ -239,14 +300,56 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	MicrophoneVolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "MicrophoneVolume", "마이크 볼륨"),
 		UPlayerOptions::MinMicrophoneGain, UPlayerOptions::MaxMicrophoneGain, 0.01f, MakeValueText(MicrophoneVolumeText));
 	MicrophoneVolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleMicrophoneVolumeChanged);
+	const FString TalkModes[] = { TEXT("열린 마이크"), TEXT("눌러서 말하기") };
+	TalkModeBox = AddDropdown(SoundColumn, NSLOCTEXT("Title", "TalkMode", "말하기 방식"), TalkModes);
+	TalkModeBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleTalkModeSelected);
+	{
+		// 누르면 "키를 누르세요"로 바뀌고, 다음에 누른 키나 마우스 버튼이 말하기 키가 됩니다. Esc는 취소입니다.
+		auto* Row = AddRow(SoundColumn, NSLOCTEXT("Title", "PushToTalkKey", "말하기 키"));
+		PushToTalkKeySelector = WidgetTree->ConstructWidget<UInputKeySelector>();
+		FButtonStyle KeyStyle = PushToTalkKeySelector->GetButtonStyle();
+		auto Fill = [](const FLinearColor& Color) { return FSlateRoundedBoxBrush(Color, 4.f, FLinearColor(0.90f, 0.88f, 0.82f, 0.35f), 1.f); };
+		KeyStyle.SetNormal(Fill(FLinearColor(0.02f, 0.03f, 0.035f, 0.92f)));
+		KeyStyle.SetHovered(Fill(FLinearColor(0.08f, 0.10f, 0.11f, 0.95f)));
+		KeyStyle.SetPressed(Fill(FLinearColor(0.12f, 0.14f, 0.15f, 0.95f)));
+		KeyStyle.SetDisabled(Fill(FLinearColor(0.02f, 0.03f, 0.035f, 0.5f)));
+		PushToTalkKeySelector->SetButtonStyle(KeyStyle);
+		FTextBlockStyle KeyText = PushToTalkKeySelector->GetTextStyle();
+		KeyText.SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 17));
+		KeyText.SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+		PushToTalkKeySelector->SetTextStyle(KeyText);
+		PushToTalkKeySelector->SetMargin(FMargin(12, 6));
+		PushToTalkKeySelector->SetAllowModifierKeys(false);
+		PushToTalkKeySelector->SetAllowGamepadKeys(true);
+		PushToTalkKeySelector->SetKeySelectionText(NSLOCTEXT("Title", "PressKey", "키를 누르세요"));
+		PushToTalkKeySelector->SetNoKeySpecifiedText(NSLOCTEXT("Title", "NoKey", "없음"));
+		PushToTalkKeySelector->SetEscapeKeys({ EKeys::Escape });
+		PushToTalkKeySelector->OnKeySelected.AddDynamic(this, &ThisClass::HandlePushToTalkKeySelected);
+		auto* KeySize = WidgetTree->ConstructWidget<USizeBox>();
+		KeySize->SetWidthOverride(240); KeySize->SetContent(PushToTalkKeySelector);
+		Row->AddChildToHorizontalBox(KeySize);
+
+		// 이미 쓰는 키를 고르면 키 칸 아래에 잠시 알려 줍니다. 자리는 미리 잡아 두어 줄이 밀리지 않게 합니다.
+		KeyNoticeText = WidgetTree->ConstructWidget<UTextBlock>();
+		KeyNoticeText->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 14));
+		KeyNoticeText->SetColorAndOpacity(FLinearColor(0.92f, 0.45f, 0.38f));
+		KeyNoticeText->SetJustification(ETextJustify::Right);
+		KeyNoticeText->SetText(NSLOCTEXT("Title", "KeyInUse", "이미 기능이 있는 키입니다."));
+		KeyNoticeText->SetVisibility(ESlateVisibility::Hidden);
+		// 행 폭(380)을 넘지 않게 묶어 두어 문구 때문에 설정 창이 넓어지지 않게 합니다.
+		auto* NoticeSize = WidgetTree->ConstructWidget<USizeBox>();
+		NoticeSize->SetWidthOverride(380); NoticeSize->SetContent(KeyNoticeText);
+		SoundColumn->AddChildToVerticalBox(NoticeSize)->SetPadding(FMargin(0, 0, 0, 2));
+	}
 	SpeakerBox = AddDropdown(SoundColumn, NSLOCTEXT("Title", "Speaker", "스피커 장치"), TArrayView<const FString>());
 	SpeakerBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleSpeakerSelected);
 	VolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "Volume", "볼륨"),
 		UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume, 0.01f, MakeValueText(VolumeText));
 	VolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleVolumeChanged);
 
-	AddHeading(SoundColumn, NSLOCTEXT("Title", "ControlHeading", "조작"));
-	AimSensitivitySlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "AimSensitivity", "조준 감도"),
+	// 소리 항목이 늘어 조작은 왼쪽 열 아래에 둡니다.
+	AddHeading(ScreenColumn, NSLOCTEXT("Title", "ControlHeading", "조작"));
+	AimSensitivitySlider = AddSlider(ScreenColumn, NSLOCTEXT("Title", "AimSensitivity", "조준 감도"),
 		UPlayerOptions::MinAimSensitivity, UPlayerOptions::MaxAimSensitivity, 0.05f, MakeValueInput(AimSensitivityInput));
 	AimSensitivitySlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleAimSensitivityChanged);
 	AimSensitivityInput->OnTextCommitted.AddDynamic(this, &ThisClass::HandleAimSensitivityTyped);
@@ -315,6 +418,16 @@ void UGameSettingsWidget::NativeConstruct()
 	RefreshSettings();
 }
 
+void UGameSettingsWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
+{
+	Super::NativeTick(Geometry, DeltaTime);
+	if (KeyNoticeTime > 0.f)
+	{
+		KeyNoticeTime -= DeltaTime;
+		if (KeyNoticeTime <= 0.f) KeyNoticeText->SetVisibility(ESlateVisibility::Hidden);
+	}
+}
+
 void UGameSettingsWidget::NativeDestruct()
 {
 	if (bOptionsDirty)
@@ -327,7 +440,9 @@ void UGameSettingsWidget::NativeDestruct()
 
 FReply UGameSettingsWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
-	if (bPopup && (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::Tab))
+	// 말하기 키를 고르는 중에는 Esc(취소)와 Tab도 키 선택 칸이 받습니다.
+	const bool bSelectingKey = PushToTalkKeySelector && PushToTalkKeySelector->GetIsSelectingKey();
+	if (bPopup && !bSelectingKey && (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::Tab))
 	{
 		HandleClose();
 		return FReply::Handled();
@@ -341,6 +456,9 @@ UWidget* UGameSettingsWidget::MakeDropdownItem(FString Item)
 	Label->SetText(FText::FromString(Item));
 	Label->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 17));
 	Label->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+	// 긴 장치 이름은 칸 밖으로 넘치지 않고 "…"로 줄입니다. 펼친 목록에서는 전체 이름이 보입니다.
+	Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	Label->SetClipping(EWidgetClipping::ClipToBounds);
 	return Label;
 }
 
@@ -356,6 +474,38 @@ void UGameSettingsWidget::HandleMicrophoneSelected(FString Item, ESelectInfo::Ty
 	Options->MicrophoneDevice = MicrophoneBox->GetSelectedIndex() <= 0 ? FString() : Item;
 	Options->Save();
 	ApplySoundOptions();
+}
+
+void UGameSettingsWidget::HandleTalkModeSelected(FString Item, ESelectInfo::Type SelectionType)
+{
+	if (SelectionType == ESelectInfo::Direct) return;
+	UPlayerOptions* Options = UPlayerOptions::Get();
+	// 플레이어 컨트롤러가 매 프레임 이 값을 읽어 음성 전송을 바로 바꿉니다.
+	Options->bPushToTalk = TalkModeBox->GetSelectedIndex() == 1;
+	Options->Save();
+	RefreshSettings();
+}
+
+void UGameSettingsWidget::HandlePushToTalkKeySelected(FInputChord SelectedKey)
+{
+	// 아래에서 키를 되돌릴 때 이 함수가 한 번 더 불리므로, 그때는 안내를 지우지 않도록 건너뜁니다.
+	if (bRestoringKey) return;
+	// 게임에서 이미 쓰는 키는 받지 않고, 안내를 띄운 뒤 이전 키로 되돌립니다.
+	const FKey Key = SelectedKey.Key;
+	UPlayerOptions* Options = UPlayerOptions::Get();
+	if (Key.IsValid() && !FindKeyUse(Key).IsEmpty())
+	{
+		KeyNoticeText->SetVisibility(ESlateVisibility::HitTestInvisible);
+		KeyNoticeTime = KeyNoticeDuration;
+	}
+	else if (Key.IsValid())
+	{
+		Options->PushToTalkKey = Key;
+		Options->Save();
+		KeyNoticeText->SetVisibility(ESlateVisibility::Hidden);
+	}
+	TGuardValue<bool> Restoring(bRestoringKey, true);
+	PushToTalkKeySelector->SetSelectedKey(FInputChord(Options->PushToTalkKey));
 }
 
 void UGameSettingsWidget::HandleSpeakerSelected(FString Item, ESelectInfo::Type SelectionType)
@@ -558,5 +708,9 @@ void UGameSettingsWidget::RefreshSettings()
 	MicrophoneVolumeSlider->SetValue(Options->MicrophoneGain);
 	VolumeSlider->SetValue(Options->MasterVolume);
 	AimSensitivitySlider->SetValue(Options->AimSensitivity);
+	TalkModeBox->SetSelectedIndex(Options->bPushToTalk ? 1 : 0);
+	PushToTalkKeySelector->SetSelectedKey(FInputChord(Options->PushToTalkKey));
+	// 열린 마이크에서는 말하기 키를 쓰지 않으므로 고를 수 없게 둡니다.
+	PushToTalkKeySelector->SetIsEnabled(Options->bPushToTalk);
 	RefreshSliderValues();
 }

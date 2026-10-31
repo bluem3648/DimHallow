@@ -7,7 +7,7 @@
 
 /**
  *  Microphone icon that turns from gray to white while the player's microphone picks up sound.
- *  The icon is drawn in code, so it stays sharp at any size. A slash is drawn over it while voice chat isn't recording
+ *  The icon is drawn in code, so it stays sharp at any size. A slash is drawn over it while voice chat hasn't been set up
  */
 UCLASS()
 class GOGAMESO_API UMicrophoneIndicatorWidget : public UUserWidget
@@ -40,7 +40,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Microphone")
 	FLinearColor LitColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 
-	/** Color of the slash drawn while the microphone isn't recording */
+	/** Color of the slash drawn while voice chat hasn't been set up */
 	UPROPERTY(EditDefaultsOnly, Category="Microphone")
 	FLinearColor OffColor = FLinearColor(0.80f, 0.32f, 0.26f, 0.9f);
 
@@ -61,7 +61,7 @@ private:
 	/** How lit the icon is, from 0 to 1, smoothed over time */
 	float LitAmount = 0.0f;
 
-	/** Set while voice chat is recording */
+	/** Set once voice chat has a microphone */
 	bool bRecording = false;
 
 	/** White rounded shape tinted when drawn */

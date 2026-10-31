@@ -5,6 +5,8 @@
 #include "gogamesoCharacter.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
+#include "Items/RadioItem.h"
+#include "Multiplayer/PlayerOptions.h"
 #include "EngineUtils.h"
 #include "Match/RoundState.h"
 #include "Interaction/GeneratorRepairWidget.h"
@@ -32,6 +34,30 @@ AgogamesoPlayerController::AgogamesoPlayerController()
 	// set the player camera manager class
 	PlayerCameraManagerClass = AgogamesoCameraManager::StaticClass();
 	MultiplayerMenuClass = TSoftClassPtr<ULobbyMenuWidget>(FSoftObjectPath(TEXT("/Game/UI/Multiplayer/WBP_LobbyMenu.WBP_LobbyMenu_C")));
+}
+
+void AgogamesoPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	if (IsLocalController()) UpdateVoiceSending(false);
+}
+
+void AgogamesoPlayerController::ClientEnableNetworkVoice_Implementation(bool bEnable)
+{
+	// 서버는 접속·맵 이동 때마다 열린 마이크 기준으로 음성을 켭니다. 설정의 말하기 방식을 다시 적용합니다.
+	UpdateVoiceSending(true);
+}
+
+void AgogamesoPlayerController::UpdateVoiceSending(bool bForce)
+{
+	const UPlayerOptions* Options = UPlayerOptions::Get();
+	const bool bKeyHeld = Options->bPushToTalk && Options->PushToTalkKey.IsValid() && IsInputKeyDown(Options->PushToTalkKey);
+	// 무전기로 송신 중이면 말하기 방식과 관계없이 음성을 보냅니다.
+	const bool bRadio = ARadioItem::IsPawnTransmitting(GetPawn());
+	const bool bSend = !Options->bPushToTalk || bKeyHeld || bRadio;
+	if (!bForce && bSend == bSendingVoice) return;
+	bSendingVoice = bSend;
+	ToggleSpeaking(bSend);
 }
 
 void AgogamesoPlayerController::BeginPlay()

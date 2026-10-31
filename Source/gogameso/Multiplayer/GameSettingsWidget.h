@@ -3,6 +3,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Types/SlateEnums.h"
 #include "AudioMixerBlueprintLibrary.h"
+#include "Framework/Commands/InputChord.h"
 #include "GameSettingsWidget.generated.h"
 
 class UComboBoxString;
@@ -28,6 +29,8 @@ public:
 	static void ApplyStartupScreenSettings();
 	/** Highest refresh rate the monitor offers, or 60 when it can't be read. */
 	static int32 GetMaxMonitorRefreshRate();
+	/** What a key already does in the game, such as "이동", or empty when the key is free for push-to-talk. */
+	static FString FindKeyUse(const FKey& Key);
 
 	/** Shows the current settings in the dropdowns. */
 	void RefreshSettings();
@@ -50,6 +53,8 @@ protected:
 	virtual void NativeConstruct() override;
 	/** Saves slider values that were changed without being released, such as with the keyboard. */
 	virtual void NativeDestruct() override;
+	/** Hides the key notice after a while. */
+	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 	/** Esc and Tab close the popup. */
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
@@ -67,6 +72,10 @@ protected:
 	UFUNCTION() void HandleVSyncSelected(FString Item, ESelectInfo::Type SelectionType);
 	/** Records with the microphone picked from the dropdown. */
 	UFUNCTION() void HandleMicrophoneSelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Switches between an open microphone and push-to-talk. */
+	UFUNCTION() void HandleTalkModeSelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Saves the key picked for push-to-talk. A key the game already uses is refused with a notice of what it does. */
+	UFUNCTION() void HandlePushToTalkKeySelected(FInputChord SelectedKey);
 	/** Plays sound on the speakers picked from the dropdown. */
 	UFUNCTION() void HandleSpeakerSelected(FString Item, ESelectInfo::Type SelectionType);
 	/** Fills the speaker dropdown once the engine has listed the playback devices. */
@@ -105,6 +114,19 @@ protected:
 
 	/** Dropdown listing the microphones connected to this computer. */
 	UPROPERTY(Transient) TObjectPtr<UComboBoxString> MicrophoneBox;
+	/** Dropdown choosing an open microphone or push-to-talk. */
+	UPROPERTY(Transient) TObjectPtr<UComboBoxString> TalkModeBox;
+	/** Button that shows the push-to-talk key and takes the next key pressed after it is clicked. */
+	UPROPERTY(Transient) TObjectPtr<class UInputKeySelector> PushToTalkKeySelector;
+	/** Line under the push-to-talk key telling what a key picked for it is already used for. */
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> KeyNoticeText;
+	/** How long the key notice stays up. */
+	UPROPERTY(EditDefaultsOnly, Category="Settings", meta = (ClampMin = 0.5, Units = "s"))
+	float KeyNoticeDuration = 3.0f;
+	/** Time left before the key notice is hidden. */
+	float KeyNoticeTime = 0.f;
+	/** Set while the key selector is put back to the saved key, which reports the key as picked again. */
+	bool bRestoringKey = false;
 	/** Dropdown listing the speakers and headphones connected to this computer. */
 	UPROPERTY(Transient) TObjectPtr<UComboBoxString> SpeakerBox;
 	/** Slider for how loud the player's own microphone is sent. */
