@@ -70,4 +70,17 @@ private:
     UFUNCTION() void HandleSettings();
     /** Created in code above the leave button, so the menu blueprint does not need to change. */
     UPROPERTY(Transient) TObjectPtr<UButton> SettingsButton;
+    /** Panel left of the menu with a voice volume slider for each other player in the room. Created in code. */
+    UPROPERTY(Transient) TObjectPtr<class UBorder> VoicePanel;
+    /** Rows of the voice panel, one per other player. */
+    UPROPERTY(Transient) TObjectPtr<class UVerticalBox> VoiceRows;
+    /** Shown in the voice panel while the player is alone in the room. */
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> VoiceEmptyText;
+    /** Players the voice rows were last built for. */
+    FString LastVoiceSignature;
+protected:
+    /** Heading of the voice panel. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText VoiceHeading = NSLOCTEXT("LobbyUI", "VoiceHeading", "플레이어 음성");
+    /** Shown in the voice panel when no one else is in the room. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText VoiceEmptyLabel = NSLOCTEXT("LobbyUI", "VoiceEmpty", "다른 플레이어가 없습니다.");
 };

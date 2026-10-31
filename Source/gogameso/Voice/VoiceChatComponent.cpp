@@ -3,6 +3,7 @@
 #include "Items/RadioItem.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/SoundSourceSubsystem.h"
+#include "Multiplayer/PlayerOptions.h"
 #include "Components/AudioComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -144,7 +145,8 @@ void UVoiceChatComponent::UpdateRadio()
 		// an utterance that started the other way can't be switched, so silence the rest of it.
 		// This also stops a voice that started over the radio from carrying on everywhere after the transmission ends
 		const float Volume = bActiveOverRadio != bOverRadio ? 0.0f : (bActiveOverRadio ? RadioVolume : 1.0f);
-		Audio->SetVolumeMultiplier(Volume);
+		// the volume this player picked for the speaker in the Tab menu, applied while they keep talking
+		Audio->SetVolumeMultiplier(Volume * UPlayerOptions::GetPlayerVoiceVolume(GetOwner<APawn>()->GetPlayerState()));
 	}
 }
 
@@ -185,7 +187,8 @@ void UVoiceChatComponent::OnTalkingBegin(UAudioComponent* AudioComponent)
 
 	if (AudioComponent)
 	{
-		AudioComponent->SetVolumeMultiplier(bActiveOverRadio ? RadioVolume : 1.0f);
+		const APawn* Pawn = GetOwner<APawn>();
+		AudioComponent->SetVolumeMultiplier((bActiveOverRadio ? RadioVolume : 1.0f) * UPlayerOptions::GetPlayerVoiceVolume(Pawn ? Pawn->GetPlayerState() : nullptr));
 	}
 }
 
