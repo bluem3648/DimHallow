@@ -54,6 +54,8 @@ public:
     static const TCHAR* LobbyMap;
     static const TCHAR* GameMap;
     static const TCHAR* TitleMap;
+    // 게임 시작 시 이동할 맵의 패키지 경로. 프로젝트 설정(Multiplayer Maps)이 비어 있으면 GameMap을 씁니다.
+    static FString GetGameMapPath();
 
 private:
     // 중복 요청과 맵 이동 중의 입력을 막기 위한 상태입니다.
