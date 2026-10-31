@@ -9,6 +9,14 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/Slider.h"
+#include "Components/ProgressBar.h"
+#include "Components/Image.h"
+#include "Interfaces/VoiceCapture.h"
+#include "VoiceModule.h"
+#include "Net/VoiceConfig.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "Components/EditableText.h"
 #include "Components/InputKeySelector.h"
 #include "InputAction.h"
@@ -179,7 +187,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		Label->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
 		Label->SetShadowOffset(FVector2D(1, 1)); Label->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f));
 		auto* LabelSize = WidgetTree->ConstructWidget<USizeBox>();
-		LabelSize->SetWidthOverride(140); LabelSize->SetContent(Label);
+		LabelSize->SetWidthOverride(150); LabelSize->SetContent(Label);
 		Row->AddChildToHorizontalBox(LabelSize)->SetVerticalAlignment(VAlign_Center);
 		Column->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 6));
 		return Row;
@@ -219,7 +227,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		for (const FString& Option : Options) Box->AddOption(Option);
 
 		auto* BoxSize = WidgetTree->ConstructWidget<USizeBox>();
-		BoxSize->SetWidthOverride(240); BoxSize->SetContent(Box);
+		BoxSize->SetWidthOverride(230); BoxSize->SetContent(Box);
 		Row->AddChildToHorizontalBox(BoxSize);
 		return Box;
 	};
@@ -260,7 +268,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		Slider->OnMouseCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
 		Slider->OnControllerCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
 		auto* SliderSize = WidgetTree->ConstructWidget<USizeBox>();
-		SliderSize->SetWidthOverride(180); SliderSize->SetContent(Slider);
+		SliderSize->SetWidthOverride(170); SliderSize->SetContent(Slider);
 		Row->AddChildToHorizontalBox(SliderSize)->SetVerticalAlignment(VAlign_Center);
 
 		auto* ValueSize = WidgetTree->ConstructWidget<USizeBox>();
@@ -292,6 +300,12 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	const FString VSyncModes[] = { TEXT("꺼짐"), TEXT("켜짐") };
 	VSyncBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "VSync", "수직 동기화"), VSyncModes);
 	VSyncBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleVSyncSelected);
+	BrightnessSlider = AddSlider(ScreenColumn, NSLOCTEXT("Title", "Brightness", "밝기"),
+		UPlayerOptions::MinBrightness, UPlayerOptions::MaxBrightness, 0.01f, MakeValueText(BrightnessText));
+	BrightnessSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleBrightnessChanged);
+	FieldOfViewSlider = AddSlider(ScreenColumn, NSLOCTEXT("Title", "FieldOfView", "시야각"),
+		UPlayerOptions::MinFieldOfView, UPlayerOptions::MaxFieldOfView, 1.f, MakeValueText(FieldOfViewText));
+	FieldOfViewSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleFieldOfViewChanged);
 
 	// 장치 목록은 창을 열 때마다 다시 읽어 새로 연결한 장치도 보이게 합니다.
 	AddHeading(SoundColumn, NSLOCTEXT("Title", "SoundHeading", "소리"));
@@ -300,6 +314,47 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	MicrophoneVolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "MicrophoneVolume", "마이크 볼륨"),
 		UPlayerOptions::MinMicrophoneGain, UPlayerOptions::MaxMicrophoneGain, 0.01f, MakeValueText(MicrophoneVolumeText));
 	MicrophoneVolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleMicrophoneVolumeChanged);
+	{
+		// 말해 보면 막대가 차오릅니다. 오른쪽 버튼으로 녹음해서 다시 들어 볼 수 있습니다.
+		auto* Row = AddRow(SoundColumn, NSLOCTEXT("Title", "MicrophoneTest", "마이크 테스트"));
+		MicrophoneTestBar = WidgetTree->ConstructWidget<UProgressBar>();
+		FProgressBarStyle BarStyle;
+		BarStyle.BackgroundImage = FSlateRoundedBoxBrush(FLinearColor(0.f, 0.f, 0.f, 0.45f), 4.f, FLinearColor(0.90f, 0.88f, 0.82f, 0.35f), 1.f);
+		BarStyle.FillImage = FSlateRoundedBoxBrush(FLinearColor::White, 4.f);
+		MicrophoneTestBar->SetWidgetStyle(BarStyle);
+		MicrophoneTestBar->SetBorderPadding(FVector2D::ZeroVector);
+		MicrophoneTestBar->SetFillColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+		MicrophoneTestBar->SetPercent(0.f);
+		auto* BarSize = WidgetTree->ConstructWidget<USizeBox>();
+		BarSize->SetWidthOverride(170); BarSize->SetHeightOverride(10); BarSize->SetContent(MicrophoneTestBar);
+		auto* BarSlot = Row->AddChildToHorizontalBox(BarSize);
+		BarSlot->SetVerticalAlignment(VAlign_Center); BarSlot->SetPadding(FMargin(10, 0, 0, 0));
+
+		// 녹음 버튼: 대기 중에는 원, 녹음 중에는 빨간 네모(녹음 종료), 다시 듣는 중에는 흰 네모(재생 중지)입니다.
+		MicrophoneTestButton = WidgetTree->ConstructWidget<UButton>();
+		FButtonStyle TestStyle = MicrophoneTestButton->GetStyle();
+		auto Fill = [](const FLinearColor& Color) { return FSlateRoundedBoxBrush(Color, 4.f, FLinearColor(0.90f, 0.88f, 0.82f, 0.35f), 1.f); };
+		TestStyle.SetNormal(Fill(FLinearColor(0.02f, 0.03f, 0.035f, 0.92f)));
+		TestStyle.SetHovered(Fill(FLinearColor(0.08f, 0.10f, 0.11f, 0.95f)));
+		TestStyle.SetPressed(Fill(FLinearColor(0.12f, 0.14f, 0.15f, 0.95f)));
+		// 기본 안쪽 여백이 폭 40 버튼을 깎아 아이콘이 찌그러지므로 여백을 없앱니다.
+		TestStyle.SetNormalPadding(FMargin(0)); TestStyle.SetPressedPadding(FMargin(0));
+		MicrophoneTestButton->SetStyle(TestStyle);
+		MicrophoneTestIcon = WidgetTree->ConstructWidget<UImage>();
+		auto* IconSize = WidgetTree->ConstructWidget<USizeBox>();
+		IconSize->SetWidthOverride(12); IconSize->SetHeightOverride(12); IconSize->SetContent(MicrophoneTestIcon);
+		MicrophoneTestButton->SetContent(IconSize);
+		if (auto* IconSlot = Cast<UButtonSlot>(IconSize->Slot))
+		{
+			IconSlot->SetHorizontalAlignment(HAlign_Center); IconSlot->SetVerticalAlignment(VAlign_Center); IconSlot->SetPadding(FMargin(0));
+		}
+		MicrophoneTestButton->OnClicked.AddDynamic(this, &ThisClass::HandleMicrophoneTestClicked);
+		auto* ButtonSize = WidgetTree->ConstructWidget<USizeBox>();
+		ButtonSize->SetWidthOverride(40); ButtonSize->SetHeightOverride(28); ButtonSize->SetContent(MicrophoneTestButton);
+		auto* ButtonSlot = Row->AddChildToHorizontalBox(ButtonSize);
+		ButtonSlot->SetVerticalAlignment(VAlign_Center); ButtonSlot->SetPadding(FMargin(10, 0, 0, 0));
+		RefreshMicrophoneTestButton();
+	}
 	const FString TalkModes[] = { TEXT("열린 마이크"), TEXT("눌러서 말하기") };
 	TalkModeBox = AddDropdown(SoundColumn, NSLOCTEXT("Title", "TalkMode", "말하기 방식"), TalkModes);
 	TalkModeBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleTalkModeSelected);
@@ -326,7 +381,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		PushToTalkKeySelector->SetEscapeKeys({ EKeys::Escape });
 		PushToTalkKeySelector->OnKeySelected.AddDynamic(this, &ThisClass::HandlePushToTalkKeySelected);
 		auto* KeySize = WidgetTree->ConstructWidget<USizeBox>();
-		KeySize->SetWidthOverride(240); KeySize->SetContent(PushToTalkKeySelector);
+		KeySize->SetWidthOverride(230); KeySize->SetContent(PushToTalkKeySelector);
 		Row->AddChildToHorizontalBox(KeySize);
 
 		// 이미 쓰는 키를 고르면 키 칸 아래에 잠시 알려 줍니다. 자리는 미리 잡아 두어 줄이 밀리지 않게 합니다.
@@ -421,6 +476,7 @@ void UGameSettingsWidget::NativeConstruct()
 void UGameSettingsWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 {
 	Super::NativeTick(Geometry, DeltaTime);
+	UpdateMicrophoneTest(DeltaTime);
 	if (KeyNoticeTime > 0.f)
 	{
 		KeyNoticeTime -= DeltaTime;
@@ -428,8 +484,211 @@ void UGameSettingsWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	}
 }
 
+void UGameSettingsWidget::UpdateMicrophoneTest(float DeltaTime)
+{
+	float Level = 0.f;
+	// 녹음 버튼을 누른 동안에는 소리를 모아야 하므로, 음성 채팅이 녹음 중이어도 따로 녹음합니다.
+	if (MicrophoneTestState != EMicrophoneTestState::Recording && UPlayerOptionsSubsystem::IsMicrophoneRecording(this))
+	{
+		// 음성 채팅이 이미 녹음 중이면 그 마이크를 그대로 읽습니다.
+		StopMicrophoneTest();
+		Level = UPlayerOptionsSubsystem::GetMicrophoneLevel(this);
+	}
+	else
+	{
+		// 타이틀·방 밖·눌러서 말하기 대기 중에는 설정 창이 열린 동안만 따로 녹음해서 확인합니다.
+		const FString& Device = UPlayerOptions::Get()->MicrophoneDevice;
+		if (!TestCapture.IsValid() || TestCaptureDevice != Device)
+		{
+			StopMicrophoneTest();
+			if (FVoiceModule::IsAvailable() && FVoiceModule::Get().IsVoiceEnabled())
+			{
+				TestCapture = FVoiceModule::Get().CreateVoiceCapture(Device);
+				// 고른 마이크가 뽑혀 있으면 기본 장치로 확인합니다.
+				if (!TestCapture.IsValid() && !Device.IsEmpty()) TestCapture = FVoiceModule::Get().CreateVoiceCapture(FString());
+			}
+			if (TestCapture.IsValid()) TestCapture->Start();
+			TestCaptureDevice = Device;
+		}
+		if (TestCapture.IsValid())
+		{
+			// 녹음 중이면 모아 두고, 아니면 버퍼가 넘치지 않게 비워 둡니다.
+			uint32 Available = 0;
+			if (TestCapture->GetCaptureState(Available) == EVoiceCaptureState::Ok && Available > 0)
+			{
+				TestBuffer.SetNumUninitialized(Available);
+				uint32 Written = 0;
+				TestCapture->GetVoiceData(TestBuffer.GetData(), Available, Written);
+				if (MicrophoneTestState == EMicrophoneTestState::Recording)
+				{
+					// 엔진은 조용한 구간을 건너뛰고 말소리만 내보냅니다. 건너뛴 시간만큼 침묵을 채워 말한 타이밍 그대로 들리게 합니다.
+					const int32 Received = int32(FMath::Min(Written, Available)) & ~1;
+					PadMicrophoneRecording(Received);
+					RecordedVoice.Append(TestBuffer.GetData(), Received);
+				}
+			}
+			Level = FMath::Max(TestCapture->GetCurrentAmplitude(), 0.f);
+		}
+	}
+
+	// 너무 길어지지 않게 최대 길이가 되면 녹음을 끝내고 들려줍니다.
+	if (MicrophoneTestState == EMicrophoneTestState::Recording)
+	{
+		MicrophoneRecordingTime += DeltaTime;
+		if (MicrophoneRecordingTime >= MaxMicrophoneTestSeconds) FinishMicrophoneRecording();
+	}
+	if (MicrophoneTestState == EMicrophoneTestState::Playing)
+	{
+		PlaybackTimeLeft -= DeltaTime;
+		if (PlaybackTimeLeft <= 0.f || !PlaybackAudio) StopMicrophonePlayback();
+	}
+	// 마이크 아이콘과 같은 기준으로, 말소리면 막대가 거의 다 찹니다.
+	const float Target = FMath::Clamp(Level / MicrophoneTestFullLevel, 0.f, 1.f);
+	MicrophoneTestPercent = FMath::FInterpTo(MicrophoneTestPercent, Target, DeltaTime, Target > MicrophoneTestPercent ? 20.f : 6.f);
+	MicrophoneTestBar->SetPercent(MicrophoneTestPercent);
+}
+
+void UGameSettingsWidget::HandleMicrophoneTestClicked()
+{
+	switch (MicrophoneTestState)
+	{
+	case EMicrophoneTestState::Idle:
+		// 버튼을 누른 뒤의 소리만 담도록, 그 전에 쌓인 소리는 버립니다.
+		if (TestCapture.IsValid())
+		{
+			uint32 Available = 0;
+			if (TestCapture->GetCaptureState(Available) == EVoiceCaptureState::Ok && Available > 0)
+			{
+				TestBuffer.SetNumUninitialized(Available);
+				uint32 Written = 0;
+				TestCapture->GetVoiceData(TestBuffer.GetData(), Available, Written);
+			}
+		}
+		RecordedVoice.Reset();
+		MicrophoneRecordingTime = 0.f;
+		MicrophoneTestState = EMicrophoneTestState::Recording;
+		break;
+	case EMicrophoneTestState::Recording:
+		FinishMicrophoneRecording();
+		break;
+	case EMicrophoneTestState::Playing:
+		StopMicrophonePlayback();
+		break;
+	}
+	RefreshMicrophoneTestButton();
+}
+
+void UGameSettingsWidget::FinishMicrophoneRecording()
+{
+	const int32 SampleRate = UVOIPStatics::GetVoiceSampleRate();
+	const int32 NumChannels = UVOIPStatics::GetVoiceNumChannels();
+	const int32 BytesPerSecond = SampleRate * NumChannels * sizeof(int16);
+	// 마지막 말 뒤의 조용한 시간도 채워, 누른 시간 전체를 들려줍니다.
+	PadMicrophoneRecording(0);
+	if (RecordedVoice.Num() < BytesPerSecond / 10)
+	{
+		// 0.1초도 안 되면 들려줄 것이 없으므로 처음 상태로 돌아갑니다.
+		MicrophoneTestState = EMicrophoneTestState::Idle;
+		RefreshMicrophoneTestButton();
+		return;
+	}
+	// 녹음된 16비트 소리를 그대로 흘려 보내는 사운드로 만들어 2D로 재생합니다.
+	PlaybackWave = NewObject<USoundWaveProcedural>(this);
+	PlaybackWave->SetSampleRate(SampleRate);
+	PlaybackWave->NumChannels = NumChannels;
+	PlaybackWave->Duration = float(RecordedVoice.Num()) / BytesPerSecond;
+	PlaybackWave->SoundGroup = SOUNDGROUP_Voice;
+	PlaybackWave->bLooping = false;
+	PlaybackWave->QueueAudio(RecordedVoice.GetData(), RecordedVoice.Num());
+	PlaybackAudio = UGameplayStatics::CreateSound2D(this, PlaybackWave, 1.f, 1.f, 0.f, nullptr, false, false);
+	if (!PlaybackAudio)
+	{
+		MicrophoneTestState = EMicrophoneTestState::Idle;
+		RefreshMicrophoneTestButton();
+		return;
+	}
+	// 일시정지 메뉴에서도 들리도록 UI 소리로 재생합니다.
+	PlaybackAudio->bIsUISound = true;
+	PlaybackAudio->Play();
+	PlaybackTimeLeft = PlaybackWave->Duration + 0.2f;
+	MicrophoneTestState = EMicrophoneTestState::Playing;
+	RefreshMicrophoneTestButton();
+}
+
+void UGameSettingsWidget::StopMicrophonePlayback()
+{
+	if (PlaybackAudio)
+	{
+		PlaybackAudio->Stop();
+		PlaybackAudio->DestroyComponent();
+	}
+	PlaybackAudio = nullptr;
+	PlaybackWave = nullptr;
+	MicrophoneTestState = EMicrophoneTestState::Idle;
+	RefreshMicrophoneTestButton();
+}
+
+void UGameSettingsWidget::PadMicrophoneRecording(int32 IncomingBytes)
+{
+	const int32 BytesPerSecond = UVOIPStatics::GetVoiceSampleRate() * UVOIPStatics::GetVoiceNumChannels() * sizeof(int16);
+	// 지금까지 녹음한 시간에 맞는 길이에서, 막 들어온 소리만큼을 뺀 자리까지 침묵을 넣습니다.
+	const int32 Expected = (FMath::RoundToInt(MicrophoneRecordingTime * BytesPerSecond) & ~1) - IncomingBytes;
+	const int32 Slack = BytesPerSecond / 20;
+	if (Expected - RecordedVoice.Num() > Slack) RecordedVoice.AddZeroed(Expected - RecordedVoice.Num());
+}
+
+void UGameSettingsWidget::RefreshMicrophoneTestButton()
+{
+	if (!MicrophoneTestIcon) return;
+	// 크기를 정한 이미지로 그려서 버튼 안에서 늘어나지 않게 합니다.
+	auto Icon = [](const FLinearColor& Color, float Radius)
+	{
+		FSlateRoundedBoxBrush Brush(Color, Radius);
+		Brush.ImageSize = FVector2D(12, 12);
+		return Brush;
+	};
+	switch (MicrophoneTestState)
+	{
+	case EMicrophoneTestState::Idle:
+		MicrophoneTestIcon->SetBrush(Icon(FLinearColor(0.92f, 0.92f, 0.87f), 6.f));
+		break;
+	case EMicrophoneTestState::Recording:
+		MicrophoneTestIcon->SetBrush(Icon(FLinearColor(0.85f, 0.16f, 0.13f), 2.f));
+		break;
+	case EMicrophoneTestState::Playing:
+		MicrophoneTestIcon->SetBrush(Icon(FLinearColor(0.92f, 0.92f, 0.87f), 2.f));
+		break;
+	}
+}
+
+void UGameSettingsWidget::StopMicrophoneTest()
+{
+	if (TestCapture.IsValid())
+	{
+		TestCapture->Shutdown();
+		TestCapture.Reset();
+	}
+	TestCaptureDevice.Reset();
+}
+
+void UGameSettingsWidget::HandleBrightnessChanged(float Value)
+{
+	UPlayerOptions::Get()->Brightness = Value;
+	ApplySoundOptions();
+}
+
+void UGameSettingsWidget::HandleFieldOfViewChanged(float Value)
+{
+	UPlayerOptions::Get()->FieldOfView = Value;
+	ApplySoundOptions();
+}
+
 void UGameSettingsWidget::NativeDestruct()
 {
+	// 창을 닫으면 녹음과 재생을 모두 멈춥니다.
+	StopMicrophoneTest();
+	StopMicrophonePlayback();
+	RecordedVoice.Reset();
 	if (bOptionsDirty)
 	{
 		UPlayerOptions::Get()->Save();
@@ -574,6 +833,8 @@ void UGameSettingsWidget::ApplySoundOptions()
 void UGameSettingsWidget::RefreshSliderValues()
 {
 	const UPlayerOptions* Options = UPlayerOptions::Get();
+	BrightnessText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->Brightness * 100.f))));
+	FieldOfViewText->SetText(FText::FromString(FString::Printf(TEXT("%d°"), FMath::RoundToInt(Options->FieldOfView))));
 	MicrophoneVolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->MicrophoneGain * 100.f))));
 	VolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->MasterVolume * 100.f))));
 	// 입력 중인 값을 막대 이동으로 덮어쓰지 않도록, 입력 칸에 커서가 있을 때는 그대로 둡니다.
@@ -708,6 +969,8 @@ void UGameSettingsWidget::RefreshSettings()
 	MicrophoneVolumeSlider->SetValue(Options->MicrophoneGain);
 	VolumeSlider->SetValue(Options->MasterVolume);
 	AimSensitivitySlider->SetValue(Options->AimSensitivity);
+	BrightnessSlider->SetValue(Options->Brightness);
+	FieldOfViewSlider->SetValue(Options->FieldOfView);
 	TalkModeBox->SetSelectedIndex(Options->bPushToTalk ? 1 : 0);
 	PushToTalkKeySelector->SetSelectedKey(FInputChord(Options->PushToTalkKey));
 	// 열린 마이크에서는 말하기 키를 쓰지 않으므로 고를 수 없게 둡니다.

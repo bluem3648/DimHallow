@@ -27,6 +27,24 @@ public:
 	static constexpr float MaxMicrophoneGain = 2.0f;
 	static constexpr float MinAimSensitivity = 0.1f;
 	static constexpr float MaxAimSensitivity = 3.0f;
+	static constexpr float MinBrightness = 0.5f;
+	static constexpr float MaxBrightness = 1.5f;
+	static constexpr float MinFieldOfView = 70.0f;
+	static constexpr float MaxFieldOfView = 110.0f;
+	static constexpr float MinPlayerVoiceVolume = 0.0f;
+	static constexpr float MaxPlayerVoiceVolume = 2.0f;
+
+	/** Screen brightness. 1 keeps the engine's display gamma, lower is darker and higher is brighter */
+	UPROPERTY(Config)
+	float Brightness = 1.0f;
+
+	/** Horizontal field of view of the player's camera, in degrees */
+	UPROPERTY(Config)
+	float FieldOfView = 90.0f;
+
+	/** Volume of each other player's voice, by their online id. Players not listed play at 1 */
+	UPROPERTY(Config)
+	TMap<FString, float> PlayerVoiceVolumes;
 
 	/** Volume of every sound in the game, voices included */
 	UPROPERTY(Config)
@@ -61,6 +79,12 @@ public:
 
 	/** Writes the options to GameUserSettings.ini right away, so they are kept even if the game doesn't close normally */
 	void Save();
+
+	/** Volume picked for a player's voice, 1 when none has been picked */
+	static float GetPlayerVoiceVolume(const class APlayerState* Player);
+
+	/** Sets a player's voice volume. Saved by the caller once the player stops adjusting it */
+	static void SetPlayerVoiceVolume(const class APlayerState* Player, float Volume);
 };
 
 /**
@@ -89,6 +113,9 @@ public:
 	/** How loud the player's microphone is right now, from 0 for silence. -1 while voice chat hasn't been set up */
 	static float GetMicrophoneLevel(const UObject* WorldContext);
 
+	/** Whether voice chat is recording the player's microphone right now */
+	static bool IsMicrophoneRecording(const UObject* WorldContext);
+
 private:
 
 	/** Applies any option that differs from what was last applied */
@@ -102,6 +129,12 @@ private:
 
 	/** Switches sound to the chosen speakers */
 	void ApplySpeakerDevice();
+
+	/** Sets the engine's display gamma from the brightness */
+	void ApplyBrightness();
+
+	/** Sets the field of view of the local player's camera */
+	void ApplyFieldOfView();
 
 	/** Called by the engine when a speaker switch has been tried */
 	UFUNCTION()
@@ -120,4 +153,7 @@ private:
 
 	/** Speaker device last requested. Unset until the first request */
 	TOptional<FString> AppliedSpeakerDeviceId;
+
+	/** The engine's display gamma before the brightness option changed it */
+	float BaseDisplayGamma = 2.2f;
 };

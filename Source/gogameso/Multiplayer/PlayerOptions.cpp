@@ -1,6 +1,11 @@
 #include "Multiplayer/PlayerOptions.h"
 #include "gogameso.h"
 #include "AudioDevice.h"
+#include "Camera/CameraComponent.h"
+#include "Engine/Engine.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -80,9 +85,34 @@ void UPlayerOptions::Save()
 	GConfig->Flush(false, GetClass()->GetConfigName());
 }
 
+float UPlayerOptions::GetPlayerVoiceVolume(const APlayerState* Player)
+{
+	if (!Player || !Player->GetUniqueId().IsValid())
+	{
+		return 1.0f;
+	}
+
+	const float* Volume = Get()->PlayerVoiceVolumes.Find(Player->GetUniqueId().ToString());
+	return Volume ? FMath::Clamp(*Volume, MinPlayerVoiceVolume, MaxPlayerVoiceVolume) : 1.0f;
+}
+
+void UPlayerOptions::SetPlayerVoiceVolume(const APlayerState* Player, float Volume)
+{
+	// 플레이어는 온라인 id로 기억해서, 다음 방에서 같은 사람을 만나도 볼륨이 유지됩니다.
+	if (Player && Player->GetUniqueId().IsValid())
+	{
+		Get()->PlayerVoiceVolumes.Add(Player->GetUniqueId().ToString(), FMath::Clamp(Volume, MinPlayerVoiceVolume, MaxPlayerVoiceVolume));
+	}
+}
+
 void UPlayerOptionsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	if (GEngine)
+	{
+		BaseDisplayGamma = GEngine->DisplayGamma;
+	}
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::Tick), CheckInterval);
 }
@@ -117,6 +147,13 @@ float UPlayerOptionsSubsystem::GetMicrophoneLevel(const UObject* WorldContext)
 	return Capture->IsCapturing() ? FMath::Max(Capture->GetCurrentAmplitude(), 0.0f) : 0.0f;
 }
 
+bool UPlayerOptionsSubsystem::IsMicrophoneRecording(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	TSharedPtr<IVoiceCapture> Capture = World ? FindVoiceCapture(World) : nullptr;
+	return Capture.IsValid() && Capture->IsCapturing();
+}
+
 void UPlayerOptionsSubsystem::ApplyNow()
 {
 	Tick(0.0f);
@@ -142,8 +179,35 @@ bool UPlayerOptionsSubsystem::Tick(float DeltaTime)
 
 	ApplyMicrophoneDevice();
 	ApplySpeakerDevice();
+	ApplyBrightness();
+	ApplyFieldOfView();
 
 	return true;
+}
+
+void UPlayerOptionsSubsystem::ApplyBrightness()
+{
+	// 화면 감마를 높이면 어두운 부분이 밝아집니다. 1이면 엔진 기본값 그대로입니다.
+	const float Gamma = BaseDisplayGamma * FMath::Clamp(UPlayerOptions::Get()->Brightness, UPlayerOptions::MinBrightness, UPlayerOptions::MaxBrightness);
+
+	if (GEngine && GEngine->DisplayGamma != Gamma)
+	{
+		GEngine->DisplayGamma = Gamma;
+	}
+}
+
+void UPlayerOptionsSubsystem::ApplyFieldOfView()
+{
+	// 카메라는 이 컴퓨터의 플레이어 캐릭터에만 적용합니다. 다른 플레이어에게는 영향이 없습니다.
+	const APlayerController* Controller = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	UCameraComponent* Camera = Pawn ? Pawn->FindComponentByClass<UCameraComponent>() : nullptr;
+	const float FieldOfView = FMath::Clamp(UPlayerOptions::Get()->FieldOfView, UPlayerOptions::MinFieldOfView, UPlayerOptions::MaxFieldOfView);
+
+	if (Camera && Camera->FieldOfView != FieldOfView)
+	{
+		Camera->SetFieldOfView(FieldOfView);
+	}
 }
 
 void UPlayerOptionsSubsystem::ApplyVolume()

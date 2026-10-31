@@ -84,6 +84,24 @@ protected:
 	UFUNCTION() void HandleMicrophoneVolumeChanged(float Value);
 	/** Applies the game volume while its slider moves. */
 	UFUNCTION() void HandleVolumeChanged(float Value);
+	/** Applies the brightness while its slider moves. */
+	UFUNCTION() void HandleBrightnessChanged(float Value);
+	/** Applies the field of view while its slider moves. */
+	UFUNCTION() void HandleFieldOfViewChanged(float Value);
+	/** Shows the microphone level, recording on its own while voice chat isn't. */
+	void UpdateMicrophoneTest(float DeltaTime);
+	/** Starts recording, stops recording and plays it back, or stops the playback, depending on the test's state. */
+	UFUNCTION() void HandleMicrophoneTestClicked();
+	/** Ends the test recording and plays it back. */
+	void FinishMicrophoneRecording();
+	/** Stops the test playback and returns the button to its idle look. */
+	void StopMicrophonePlayback();
+	/** Fills the time the engine skipped as silence, leaving room for the bytes about to be added. */
+	void PadMicrophoneRecording(int32 IncomingBytes);
+	/** Draws the test button's icon for the current state. */
+	void RefreshMicrophoneTestButton();
+	/** Stops the settings' own microphone recording. */
+	void StopMicrophoneTest();
 	/** Applies the aim sensitivity while its slider moves. */
 	UFUNCTION() void HandleAimSensitivityChanged(float Value);
 	/** Applies and saves an aim sensitivity typed beside the slider, kept within the slider's range. */
@@ -142,6 +160,42 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UEditableText> AimSensitivityInput;
 	/** Speaker ids shown in the speaker dropdown, in the same order. Empty for the system default */
 	TArray<FString> SpeakerDeviceIds;
+	/** Slider for the screen brightness, and its value. */
+	UPROPERTY(Transient) TObjectPtr<USlider> BrightnessSlider;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> BrightnessText;
+	/** Slider for the camera's field of view, and its value. */
+	UPROPERTY(Transient) TObjectPtr<USlider> FieldOfViewSlider;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FieldOfViewText;
+	/** Bar that fills with the microphone level. */
+	UPROPERTY(Transient) TObjectPtr<class UProgressBar> MicrophoneTestBar;
+	/** Microphone level, from 0 to 1, at which the test bar is full. */
+	UPROPERTY(EditDefaultsOnly, Category="Settings", meta = (ClampMin = 0.001, ClampMax = 1))
+	float MicrophoneTestFullLevel = 0.15f;
+	/** Smoothed fill of the test bar. */
+	float MicrophoneTestPercent = 0.f;
+	/** The settings' own microphone recording, used while voice chat isn't recording, and the device it records. */
+	TSharedPtr<class IVoiceCapture> TestCapture;
+	FString TestCaptureDevice;
+	/** Receives the test recording so its buffer doesn't overflow. */
+	TArray<uint8> TestBuffer;
+	/** What the microphone test is doing. */
+	enum class EMicrophoneTestState : uint8 { Idle, Recording, Playing };
+	EMicrophoneTestState MicrophoneTestState = EMicrophoneTestState::Idle;
+	/** Button right of the test bar, and the shape drawn on it. */
+	UPROPERTY(Transient) TObjectPtr<class UButton> MicrophoneTestButton;
+	UPROPERTY(Transient) TObjectPtr<class UImage> MicrophoneTestIcon;
+	/** Longest test recording. Recording stops and plays back on its own at this length. */
+	UPROPERTY(EditDefaultsOnly, Category="Settings", meta = (ClampMin = 1, Units = "s"))
+	float MaxMicrophoneTestSeconds = 10.f;
+	/** 16-bit sound recorded for the test. */
+	TArray<uint8> RecordedVoice;
+	/** Plays the test recording back. */
+	UPROPERTY(Transient) TObjectPtr<class USoundWaveProcedural> PlaybackWave;
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> PlaybackAudio;
+	/** Time left until the playback has finished. */
+	float PlaybackTimeLeft = 0.f;
+	/** Time since the test recording started. */
+	float MicrophoneRecordingTime = 0.f;
 	/** Set while a slider has changed an option that hasn't been saved yet. */
 	bool bOptionsDirty = false;
 };
