@@ -11,28 +11,50 @@ public class gogameso : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
+			"CoreOnline", // 복제된 플레이어 Steam ID(FUniqueNetIdRepl)의 문자열 변환
 			"Engine",
+			"AudioExtensions",
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
+			"NavigationSystem",
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
 			"Slate",
+			"SlateCore",
 			"PCG"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"OnlineSubsystem", //세션 생성, 검색, 참가에 사용할 인터페이스
+			"OnlineSubsystemUtils", //현재 게임 월드에 맞는 온라인 기능을 가져오는 보조 도구
+			"Synthesis", // 무전기 음성의 필터·비트크러셔 이펙트
+			"MoviePlayer", // 맵을 불러오는 동안 로딩 화면 표시
+			"DeveloperSettings", // 프로젝트 설정의 Loading Screen 항목
+			"RenderCore", // 로딩 화면이 셰이더 컴파일 완료를 기다림
+			"RHI",
+			"SlateCore"
+		});
 
 		PublicIncludePaths.AddRange(new string[] {
 			"gogameso",
+			"gogameso/Interaction",
+			"gogameso/Inventory",
+			"gogameso/Items",
 			"gogameso/MapGen",
+			"gogameso/Match",
+			"gogameso/Monster",
+			"gogameso/Multiplayer",
+			"gogameso/Tests",
 			"gogameso/Variant_Horror",
 			"gogameso/Variant_Horror/UI",
 			"gogameso/Variant_Shooter",
 			"gogameso/Variant_Shooter/AI",
 			"gogameso/Variant_Shooter/UI",
-			"gogameso/Variant_Shooter/Weapons"
+			"gogameso/Variant_Shooter/Weapons",
+			"gogameso/Voice"
 		});
 
 		// Uncomment if you are using Slate UI

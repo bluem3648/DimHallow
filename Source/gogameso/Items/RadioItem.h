@@ -1,0 +1,89 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Items/ItemBase.h"
+#include "RadioItem.generated.h"
+
+class USoundBase;
+
+/**
+ *  Radio item. Transmits the holder's voice while they keep the mouse button pressed.
+ *  Players carrying a radio anywhere in their inventory hear the transmission through a radio effect
+ *  once they are too far away to hear the voice itself. The voice playback is done by UVoiceChatComponent
+ */
+UCLASS()
+class GOGAMESO_API ARadioItem : public AItemBase
+{
+	GENERATED_BODY()
+
+public:
+
+	/** How far monsters can hear the voice coming out of the other players' radios while this one transmits. 0 keeps receiving radios silent to monsters */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Radio", meta = (ClampMin = 0, Units = "cm"))
+	float ReceiverNoiseRadius = 0.0f;
+
+	/** Time interval between noises reported at the receiving radios while the holder keeps talking */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Radio", meta = (ClampMin = 0.05, Units = "s"))
+	float ReceiverNoiseInterval = 0.5f;
+
+	/** Sound played to players carrying a radio when a transmission starts */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Radio")
+	USoundBase* TransmitStartSound;
+
+	/** Sound played to players carrying a radio when a transmission ends */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Radio")
+	USoundBase* TransmitEndSound;
+
+protected:
+
+	/** If true, the holder is transmitting on this radio */
+	UPROPERTY(ReplicatedUsing = OnRep_Transmitting)
+	bool bTransmitting = false;
+
+	/** Timer for the next noise reported at the receiving radios */
+	FTimerHandle ReceiverNoiseTimer;
+
+public:
+
+	/** Constructor */
+	ARadioItem();
+
+	/** Replicated properties */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Adds the transmitting state to the slot label */
+	virtual FText GetSlotLabel() const override;
+
+	/** Returns true if the holder is transmitting on this radio */
+	bool IsTransmitting() const { return bTransmitting; }
+
+	/** Returns true if the pawn is transmitting on a radio. Works on every machine */
+	static bool IsPawnTransmitting(const APawn* Pawn);
+
+	/** Returns true if the pawn carries a radio in any slot. Works on every machine */
+	static bool DoesPawnCarryRadio(const APawn* Pawn);
+
+protected:
+
+	/** Gameplay cleanup */
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Starts transmitting */
+	virtual void StartUse() override;
+
+	/** Stops transmitting */
+	virtual void StopUse() override;
+
+	/** Server: changes the transmitting state */
+	void SetTransmitting(bool bNewTransmitting);
+
+	/** Called on clients when the transmitting state is replicated */
+	UFUNCTION()
+	void OnRep_Transmitting();
+
+	/** Plays the start or end sound if this machine's player carries a radio */
+	void PlayTransmitSound() const;
+
+	/** Server: lets monsters hear the voice at the other players' radios while the holder is talking */
+	void ReportReceiverNoise();
+};

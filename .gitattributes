@@ -1,6 +1,5 @@
 *.uasset filter=lfs diff=lfs merge=lfs -text
 *.umap filter=lfs diff=lfs merge=lfs -text
-
 # 원본 아트 (DCC 파일)
 *.blend filter=lfs diff=lfs merge=lfs -text
 *.fbx filter=lfs diff=lfs merge=lfs -text
@@ -23,3 +22,7 @@
 *.mp3 filter=lfs diff=lfs merge=lfs -text
 *.ogg filter=lfs diff=lfs merge=lfs -text
 *.mp4 filter=lfs diff=lfs merge=lfs -text
+
+# Merge_Branch 규칙 (위 *.png 규칙에 이미 포함됨)
+SourceArt/**/*.png filter=lfs diff=lfs merge=lfs -text
+[Dd]ocs/ui/drafts/**/*.png filter=lfs diff=lfs merge=lfs -text

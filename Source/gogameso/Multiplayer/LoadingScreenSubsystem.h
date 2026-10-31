@@ -1,0 +1,169 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DeveloperSettings.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "Containers/Ticker.h"
+#include "LoadingScreenSubsystem.generated.h"
+
+class UTexture2D;
+class SWidget;
+class FLoadingProgress;
+struct FWorldContext;
+
+/** What a game map shows on its loading screen. */
+USTRUCT()
+struct FLoadingScreenMapInfo
+{
+	GENERATED_BODY()
+
+	/** Map this entry describes. */
+	UPROPERTY(EditAnywhere, Category="Loading")
+	TSoftObjectPtr<UWorld> Map;
+
+	/** Name shown in large type. */
+	UPROPERTY(EditAnywhere, Category="Loading")
+	FText DisplayName;
+
+	/** One line under the name. Hidden when empty. */
+	UPROPERTY(EditAnywhere, Category="Loading")
+	FText Description;
+
+	/** Preview picture. An empty frame is shown while the map has none. */
+	UPROPERTY(EditAnywhere, Category="Loading")
+	TSoftObjectPtr<UTexture2D> Image;
+};
+
+/** Loading screen options, under Project Settings > Game > Loading Screen. */
+UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Loading Screen"))
+class GOGAMESO_API ULoadingScreenSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+public:
+	/** Adds the current test map so it has a readable name. */
+	ULoadingScreenSettings();
+
+	/** Game maps with their name, description and preview picture. They are numbered MAP 01, MAP 02... in this order. */
+	UPROPERTY(Config, EditAnywhere, Category="Loading")
+	TArray<FLoadingScreenMapInfo> Maps;
+
+	/** Shortest time the screen stays up, so quick loads don't flash. */
+	UPROPERTY(Config, EditAnywhere, Category="Loading", meta = (ClampMin = 0, Units = "s"))
+	float MinimumDisplayTime = 0.8f;
+
+	/** Time the screen takes to fade out once loading is done. */
+	UPROPERTY(Config, EditAnywhere, Category="Loading", meta = (ClampMin = 0, Units = "s"))
+	float FadeOutTime = 0.35f;
+
+	/** Longest wait for shaders to finish compiling after the map has loaded. */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
+	float MaxShaderWait = 30.0f;
+
+	/** Longest wait for textures to finish streaming in after the map has loaded. */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
+	float MaxTextureWait = 10.0f;
+
+	/** Longest wait for every player to finish loading the game map. The server also stops waiting after this long. */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
+	float MaxPlayerWait = 60.0f;
+
+	/** The screen is removed after this long no matter what, so a stuck request can't hide the game for good. */
+	UPROPERTY(Config, EditAnywhere, Category="Loading", meta = (ClampMin = 1, Units = "s"))
+	float MaximumDisplayTime = 120.0f;
+};
+
+/**
+ *  Covers the screen while moving between title, lobby, room and game maps.
+ *  Drawn on the game viewport while the game keeps running (session requests, seamless travel)
+ *  and handed to the movie player while a map load blocks the game thread
+ */
+UCLASS()
+class GOGAMESO_API ULoadingScreenSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	/** Hooks map loading and travel notifications. */
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	/** Removes the hooks and the screen. */
+	virtual void Deinitialize() override;
+
+	/** Shows the plain screen with a short message until the next map finishes loading. */
+	void ShowMessage(const FText& Message);
+	/** Shows the map card for a map package path until that map finishes loading. */
+	void ShowMap(const FString& MapPackage);
+	/** Fades the screen out once it has been up for the minimum display time. */
+	void Hide();
+	/** Whether the screen is up or fading out. */
+	bool IsShowing() const { return bActive; }
+
+private:
+	/** Hands the screen to the movie player when a blocking map load starts. */
+	void HandlePreLoadMap(const FWorldContext& Context, const FString& LoadingMap);
+	/** Starts checking whether the destination map is ready to play. */
+	void HandlePostLoadMap(UWorld* World);
+	/** Seamless travel is started by the host for everyone, so each player shows the screen here. */
+	void HandleSeamlessTravelStart(UWorld* World, const FString& TravelMap);
+	/** Puts the screen up and speeds up shader compiling while it is up. */
+	void BeginShow();
+	/**
+	 *  Whether the loaded map can be shown: streaming done, own controller, pawn and HUD set up,
+	 *  shaders compiled, textures streamed in and, on game maps, every player loaded.
+	 *  Shader, texture and player waits each give up after their limit in the settings.
+	 *  OutFraction is how much of that is done, 0 to 1, for the progress bar
+	 */
+	bool IsWorldReady(double Waited, float& OutFraction);
+	/** Waits for the world to be ready, then runs the fade out; also enforces the safety timeout. */
+	bool Tick(float DeltaTime);
+	/** Builds a new screen widget from the current content. */
+	TSharedRef<SWidget> MakeScreen() const;
+	/** Puts the screen on top of the game viewport, replacing an earlier copy. */
+	void AddToViewport();
+	/** Takes the screen off the game viewport. */
+	void RemoveFromViewport();
+	/** Whether a world belongs to this game instance, since PIE runs several at once. */
+	bool IsOwnWorld(const UWorld* World) const;
+
+	/** True from Show until the fade out finishes. */
+	bool bActive = false;
+	/** True once loading is done and the screen is waiting to fade out. */
+	bool bHiding = false;
+	/** When the screen was shown. */
+	double ShowTime = 0.0;
+	/** When loading was reported done. */
+	double HideRequestTime = 0.0;
+	/** True between the destination map loading and the world being ready. */
+	bool bWaitingForWorld = false;
+	/** When the destination map finished loading. */
+	double WorldLoadedTime = 0.0;
+	/** Set once this player has told the server it finished loading. */
+	bool bReportedReady = false;
+	/** When the progress bar first showed 100%, so the screen fades only after the bar is full. */
+	double BarFullTime = 0.0;
+	/** Progress shown by the bar, shared with the screens. Replaced each time the screen is shown */
+	TSharedPtr<FLoadingProgress> Progress;
+	/** Map being loaded in the background by seamless travel, whose load percentage feeds the bar. */
+	FString AsyncLoadingMap;
+	/** Most shader and texture work seen since the map loaded, so the remaining work can be shown as a fraction. */
+	int64 ShaderWorkPeak = 0, TextureWorkPeak = 0;
+
+	/** Line under the spinner or above the progress line. */
+	FText Message;
+	/** Shows the map card instead of the plain screen. */
+	bool bMapCard = false;
+	/** MAP 01 style label. */
+	FText MapLabel;
+	/** Map name on the card. */
+	FText MapName;
+	/** Map description on the card. */
+	FText MapDescription;
+	/** Map picture, kept loaded while the screen is up. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> MapImage;
+
+	/** Copy of the screen on the game viewport. */
+	TSharedPtr<SWidget> ViewportScreen;
+	/** Map loading and travel hooks. */
+	FDelegateHandle PreLoadHandle, PostLoadHandle, SeamlessHandle;
+	/** Per-frame update for the fade out. */
+	FTSTicker::FDelegateHandle TickHandle;
+};

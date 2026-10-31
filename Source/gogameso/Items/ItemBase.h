@@ -1,0 +1,137 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Interaction/Interactable.h"
+#include "ItemBase.generated.h"
+
+class APawn;
+class UStaticMeshComponent;
+class UTexture2D;
+
+/**
+ *  An item that lies in the world and can be carried in a player's inventory.
+ *  Picking it up keeps the same actor alive: it's hidden, attached to the holder's camera and keeps its own state
+ *  (ammo, on/off), so the state follows the item when it's dropped and picked up by someone else.
+ *  All state changes run on the server. Use requests are sent through this actor, which the holder owns
+ */
+UCLASS()
+class GOGAMESO_API AItemBase : public AActor, public IInteractable
+{
+	GENERATED_BODY()
+	friend class FItemUseTest;
+	friend class FMedkitTest;
+
+protected:
+
+	/** Shape of the item on the floor. Also used to draw it in the holder's hands */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Item")
+	TObjectPtr<UStaticMeshComponent> ItemMesh;
+
+	/** Prompt shown when looking at the item on the floor */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	FText InteractionText;
+
+	/** Name shown in the inventory slot */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	FText DisplayName;
+
+	/** Picture of the item shown in the inventory slot */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	TObjectPtr<UTexture2D> Icon;
+
+	/** Offset from the holder's camera while carried. Lights and muzzles on the item point along its forward axis */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	FTransform HeldOffset = FTransform(FVector(30.0f, 17.5f, -5.0f));
+
+	/** Pawn carrying this item. Null while it lies in the world */
+	UPROPERTY(ReplicatedUsing = OnRep_HeldState)
+	TObjectPtr<APawn> Holder;
+
+	/** If true, the holder has this item in the selected slot */
+	UPROPERTY(ReplicatedUsing = OnRep_HeldState)
+	bool bEquipped = false;
+
+public:
+
+	/** Constructor */
+	AItemBase();
+
+	/** Replicated properties */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Returns the pickup prompt */
+	virtual FText GetInteractionText_Implementation() const override;
+
+	/** Returns the label shown in the inventory slot, such as the name and ammo count */
+	virtual FText GetSlotLabel() const;
+
+	/** Returns the picture shown in the inventory slot, or null */
+	UTexture2D* GetIcon() const { return Icon; }
+
+	/** Returns the floor mesh */
+	const UStaticMeshComponent* GetItemMesh() const { return ItemMesh; }
+
+	/** Returns the pawn carrying this item, or null */
+	APawn* GetHolder() const { return Holder; }
+
+	/** Returns true if the holder has this item in hand */
+	bool IsEquipped() const { return bEquipped; }
+
+	/** Server: hands the item to a pawn. The item stays alive and hidden */
+	virtual void OnPickedUp(APawn* NewHolder);
+
+	/** Server: puts the item back into the world at the given location */
+	virtual void OnDropped(const FVector& Location);
+
+	/** Server: puts the item in or out of the holder's hands */
+	void SetEquipped(bool bNewEquipped);
+
+	/** Server: ends a held use without unequipping, such as when the holder is downed */
+	void CancelUseOnServer();
+
+	/** Local: asks the server to start using the item (mouse button pressed) */
+	void RequestStartUse();
+
+	/** Local: asks the server to stop using the item (mouse button released) */
+	void RequestStopUse();
+
+	/** Local: asks the server to reload the item */
+	void RequestReload();
+
+protected:
+
+	/** Server RPC for starting to use the item */
+	UFUNCTION(Server, Reliable)
+	void ServerStartUse();
+
+	/** Server RPC for stopping using the item */
+	UFUNCTION(Server, Reliable)
+	void ServerStopUse();
+
+	/** Server RPC for reloading the item */
+	UFUNCTION(Server, Reliable)
+	void ServerReload();
+
+	/** Server: item specific use. Only called while equipped by a player who can act */
+	virtual void StartUse() {}
+
+	/** Server: item specific release. Also called when the item leaves the holder's hands */
+	virtual void StopUse() {}
+
+	/** Server: item specific reload */
+	virtual void Reload() {}
+
+	/** Called on every machine when the holder or equipped state changes */
+	UFUNCTION()
+	void OnRep_HeldState();
+
+	/** Applies visibility, collision and attachment for the current holder. Subclasses update their lights or sounds */
+	virtual void ApplyHeldState();
+
+	/** Returns true if the holder is a local player who may use the item right now */
+	bool CanHolderRequest() const;
+
+	/** Returns true on the server if the holder may use the item right now */
+	bool CanHolderUse() const;
+};
