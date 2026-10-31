@@ -187,6 +187,59 @@ void AMapGenDirector::Generate(int32 InSeed)
 	SpawnAssignments();
 
 	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: seed %d placed %d modules"), ActiveSeed, Assignments.Num());
+
+	// layouts with nothing to stream (or editor previews) are ready right away
+	CheckReady();
+}
+
+AMapGenDirector* AMapGenDirector::Find(const UWorld* World)
+{
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	for (TActorIterator<AMapGenDirector> It(World); It; ++It)
+	{
+		return *It;
+	}
+	return nullptr;
+}
+
+bool AMapGenDirector::IsMapReady() const
+{
+	if (ActiveSeed == 0)
+	{
+		return false;
+	}
+
+	// a module that failed to stream is skipped rather than waited on forever
+	for (const ULevelStreamingDynamic* Level : SpawnedLevels)
+	{
+		if (Level && !Level->IsLevelVisible())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void AMapGenDirector::HandleModuleShown()
+{
+	CheckReady();
+}
+
+void AMapGenDirector::CheckReady()
+{
+	if (bReadyBroadcast || !IsMapReady())
+	{
+		return;
+	}
+
+	bReadyBroadcast = true;
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: seed %d ready, %d modules (%s)"), ActiveSeed, Assignments.Num(),
+		HasAuthority() ? TEXT("server") : TEXT("client"));
+	OnMapReady.Broadcast(ActiveSeed);
 }
 
 void AMapGenDirector::Clear()
@@ -210,6 +263,7 @@ void AMapGenDirector::Clear()
 	PreviewActors.Reset();
 
 	Assignments.Reset();
+	bReadyBroadcast = false;
 }
 
 void AMapGenDirector::SpawnAssignments()
@@ -226,12 +280,18 @@ void AMapGenDirector::SpawnAssignments()
 
 		if (World->IsGameWorld())
 		{
-			// stream the module in; a unique name keeps repeated modules apart
+			// stream the module in. The name keeps repeated modules apart and must match on server and clients,
+			// so replicated actors placed inside modules resolve to the same objects everywhere
 			bool bSuccess = false;
 			const FString Name = FString::Printf(TEXT("MapGen_Slot%02d_%s"), Entry.SlotIndex, *Entry.ModuleId.ToString());
 			if (ULevelStreamingDynamic* Streamed = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(this, Level, Entry.Transform, bSuccess, Name))
 			{
+				Streamed->OnLevelShown.AddUniqueDynamic(this, &AMapGenDirector::HandleModuleShown);
 				SpawnedLevels.Add(Streamed);
+			}
+			else
+			{
+				UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: failed to stream %s into slot %d"), *Entry.ModuleId.ToString(), Entry.SlotIndex);
 			}
 		}
 		else

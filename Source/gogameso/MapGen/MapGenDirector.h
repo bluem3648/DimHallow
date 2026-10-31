@@ -9,6 +9,8 @@
 
 class ULevelStreamingDynamic;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMapGenReady, int32, Seed);
+
 /** Result of assigning one slot. Also the source data for the map UI */
 USTRUCT(BlueprintType)
 struct FMapGenSlotAssignment
@@ -91,7 +93,21 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> PreviewActors;
 
+	/** If true, OnMapReady has fired for the current layout */
+	bool bReadyBroadcast = false;
+
 public:
+
+	/** Fires once on every machine when all modules of the current layout are loaded and visible */
+	UPROPERTY(BlueprintAssignable, Category="MapGen")
+	FOnMapGenReady OnMapReady;
+
+	/** Returns the director placed in the world, if any */
+	static AMapGenDirector* Find(const UWorld* World);
+
+	/** True once the seed is known and every streamed module is visible. Clients stay false until the seed replicates */
+	UFUNCTION(BlueprintPure, Category="MapGen")
+	bool IsMapReady() const;
 
 	/** Constructor */
 	AMapGenDirector();
@@ -141,4 +157,11 @@ protected:
 
 	/** Spawns the modules in Assignments */
 	void SpawnAssignments();
+
+	/** Called by each streamed module when it becomes visible */
+	UFUNCTION()
+	void HandleModuleShown();
+
+	/** Fires OnMapReady once the layout is ready */
+	void CheckReady();
 };
