@@ -36,6 +36,7 @@ public class gogameso : ModuleRules
 			"DeveloperSettings", // 프로젝트 설정의 Loading Screen 항목
 			"RenderCore", // 로딩 화면이 셰이더 컴파일 완료를 기다림
 			"RHI",
+			"AnimationCore", // 아이템을 든 팔의 2본 IK
 			"SlateCore"
 		});
 

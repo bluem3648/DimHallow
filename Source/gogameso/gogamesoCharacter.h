@@ -74,6 +74,8 @@ public:
 	AgogamesoCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	UFUNCTION(BlueprintPure, Category="Escape") bool HasEscaped() const { return bEscaped; }
 	UFUNCTION(BlueprintPure, Category="Downed") bool IsDowned() const { return bDowned; }
+	/** Whether the right arm should hold the equipped item forward instead of swinging. */
+	bool ShouldHoldItemForward() const;
 	// 정상 플레이 제한 상태입니다. 기절 시 느린 이동만 별도로 허용합니다.
 	bool IsOutOfPlay() const;
 	bool CanPlay() const;
@@ -205,6 +207,74 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
 	FTransform HeldItemOffset = FTransform::Identity;
+
+	/** Hand position while holding an item, from the head along the look direction: X forward, Y right, Z up */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (Units = "cm"))
+	FVector HeldHandOffset = FVector(50.0f, 20.0f, -14.0f);
+
+	/** Point the elbow bends toward while holding an item, from the head along the look direction */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (Units = "cm"))
+	FVector HeldElbowHint = FVector(0.0f, 45.0f, -70.0f);
+
+	/** Hand rotation while holding an item, relative to the look direction. Zero points the hand bone's X axis where the player looks */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose")
+	FRotator HeldHandRotation = FRotator(0.0f, 180.0f, 0.0f);
+
+	/**
+	 *  Where the held item sits relative to the hand while holding it, along the look direction: X forward, Y right, Z up.
+	 *  The item always points where the player looks, whatever the hand rotation
+	 */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (Units = "cm"))
+	FVector HeldItemGripOffset = FVector(12.0f, -5.0f, 0.0f);
+
+	/** How far each finger joint bends toward the palm to close around the held item. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float HeldFingerCurl = 35.0f;
+
+	/** How far each thumb joint bends over the held item. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float HeldThumbCurl = 15.0f;
+
+	/** Right hand position while holding a two-handed item, from the head along the look direction. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
+	FVector TwoHandRightOffset = FVector(28.0f, 15.0f, -15.0f);
+
+	/** Left hand position supporting a two-handed item, from the head along the look direction. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
+	FVector TwoHandLeftOffset = FVector(52.0f, 8.0f, -17.0f);
+
+	/** Point the left elbow bends toward while supporting a two-handed item. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
+	FVector TwoHandLeftElbowHint = FVector(10.0f, -40.0f, -70.0f);
+
+	/** Left hand rotation relative to the look direction. The default holds the palm up under the item, fingers forward */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands")
+	FRotator TwoHandLeftRotation = FRotator(0.0f, 20.0f, -90.0f);
+
+	/** Where a two-handed item sits relative to the right hand, along the look direction. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
+	FVector TwoHandGripOffset = FVector(26.0f, -4.0f, 0.0f);
+
+	/** Keeps the held item in the palm and pointing forward while the arm holds it. */
+	void UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset) const;
+
+	/** How fast the arm moves into the hold pose and back, in full poses per second. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0.1, Units = "x"))
+	float HoldPoseBlendSpeed = 5.0f;
+
+	/** How far the hold pose is applied right now, 0 (arm swings freely) to 1 (holding forward). */
+	float HoldPoseAlpha = 0.0f;
+	/** How far the left hand supports a two-handed item right now, 0 to 1. */
+	float TwoHandAlpha = 0.0f;
+	/** Bone-finalized callbacks on the body and first-person meshes that apply the code poses. */
+	FDelegateHandle BodyHoldPoseHandle, ArmsHoldPoseHandle;
+	/**
+	 *  Applies the held-item pose once the mesh's animation has finished for the frame.
+	 *  Only the mesh this machine actually shows is posed: the first-person arms for the own player, the body for others
+	 */
+	void ApplyBodyPose(USkeletalMeshComponent* PoseMesh);
+	/** Whether the equipped item is held with both hands. */
+	bool IsHoldingTwoHanded() const;
 
 	UPROPERTY(Transient)
 	TSubclassOf<AItemBase> DisplayedItemClass;

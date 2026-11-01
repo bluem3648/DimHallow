@@ -27,6 +27,9 @@ public:
     UFUNCTION(Server, Reliable) void ServerTestDown();
 	/** Development only: opens the Tab menu and the settings popup, for checking the layout. */
 	UFUNCTION(Exec) void TestOpenSettings();
+	/** Development only: puts an item, such as Shotgun for BP_Item_Shotgun, in the player's hands. */
+	UFUNCTION(Exec) void TestGiveItem(const FString& ItemName);
+	UFUNCTION(Server, Reliable) void ServerTestGiveItem(const FString& ItemName);
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();

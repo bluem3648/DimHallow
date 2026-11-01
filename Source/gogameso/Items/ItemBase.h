@@ -40,6 +40,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	TObjectPtr<UTexture2D> Icon;
 
+	/** Held with both hands, like the shotgun: the left hand supports the front of the item. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item")
+	bool bHeldWithBothHands = false;
+
 	/** Offset from the holder's camera while carried. Lights and muzzles on the item point along its forward axis */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	FTransform HeldOffset = FTransform(FVector(30.0f, 17.5f, -5.0f));
@@ -71,6 +75,8 @@ public:
 
 	/** Returns the floor mesh */
 	const UStaticMeshComponent* GetItemMesh() const { return ItemMesh; }
+	/** Whether the holder supports this item with the left hand too. */
+	bool IsHeldWithBothHands() const { return bHeldWithBothHands; }
 
 	/** Returns the pawn carrying this item, or null */
 	APawn* GetHolder() const { return Holder; }

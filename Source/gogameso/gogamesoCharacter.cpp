@@ -9,6 +9,7 @@
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "PlayerBodyPose.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InputComponent.h"
@@ -96,6 +97,14 @@ void AgogamesoCharacter::BeginPlay()
 	// 캐릭터 블루프린트에 모서리 걸어 내려가기가 꺼져 있어, 올라간 물체에서 점프해야만 내려올 수 있었습니다.
 	GetCharacterMovement()->bCanWalkOffLedges = true;
 	GetCharacterMovement()->bCanWalkOffLedgesWhenCrouching = true;
+	// 애니메이션이 끝난 뒤 아이템을 든 오른팔 자세를 덧씌웁니다. 1인칭 팔(내 화면)과 몸(다른 사람 화면) 각각에 적용합니다.
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		BodyHoldPoseHandle = GetMesh()->RegisterOnBoneTransformsFinalizedDelegate(
+			FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ThisClass::ApplyBodyPose, GetMesh()));
+		ArmsHoldPoseHandle = FirstPersonMesh->RegisterOnBoneTransformsFinalizedDelegate(
+			FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ThisClass::ApplyBodyPose, FirstPersonMesh));
+	}
 	// Each new pawn receives its own item. Clients receive the inventory through replication.
 	if (!HasAuthority() || !StartingItemClass || !Inventory) return;
 	FActorSpawnParameters Spawn;
@@ -225,6 +234,10 @@ void AgogamesoCharacter::DoJumpEnd()
 void AgogamesoCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
+	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
+	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset);
+	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset);
     if (!ARoundState::IsPlaying(GetWorld()))
     {
         GetCharacterMovement()->StopMovementImmediately();
@@ -730,8 +743,62 @@ void AgogamesoCharacter::ResolveSkillCheck(int32 Result)
 
 void AgogamesoCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (GetMesh()) GetMesh()->UnregisterOnBoneTransformsFinalizedDelegate(BodyHoldPoseHandle);
+	if (FirstPersonMesh) FirstPersonMesh->UnregisterOnBoneTransformsFinalizedDelegate(ArmsHoldPoseHandle);
 	StopRepairOnServer();
 	Super::EndPlay(Reason);
+}
+
+void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
+{
+	// 1인칭 팔은 몸 자세를 복사해 옵니다. 내 몸까지 고치면 복사 시점에 따라 두 번 적용돼 떨리므로, 화면에 보이는 쪽만 고칩니다.
+	if ((PoseMesh == FirstPersonMesh) != IsLocallyControlled()) return;
+	// 메시와 액터는 같이 돌아가므로, 좌우 회전은 빼고 위아래 시선만 메시 기준으로 바꿉니다. 회전할 때 손이 늦게 따라오지 않습니다.
+	const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
+	const float Pitch = FRotator::NormalizeAxis(GetBaseAimRotation().Pitch);
+	const FQuat Look = MeshToActor * FRotator(Pitch, 0.0f, 0.0f).Quaternion();
+
+	if (HoldPoseAlpha <= 0.0f) return;
+	PlayerBodyPose::FArmSettings Right;
+	Right.HandOffset = FMath::Lerp(HeldHandOffset, TwoHandRightOffset, TwoHandAlpha);
+	Right.ElbowHint = HeldElbowHint;
+	Right.HandRotation = HeldHandRotation.Quaternion();
+	Right.FingerCurl = HeldFingerCurl;
+	Right.ThumbCurl = HeldThumbCurl;
+	PlayerBodyPose::ApplyArm(PoseMesh, Look, Right, HoldPoseAlpha);
+	if (TwoHandAlpha <= 0.0f) return;
+	PlayerBodyPose::FArmSettings Left;
+	Left.bLeft = true;
+	Left.HandOffset = TwoHandLeftOffset;
+	Left.ElbowHint = TwoHandLeftElbowHint;
+	Left.HandRotation = TwoHandLeftRotation.Quaternion();
+	Left.FingerCurl = HeldFingerCurl;
+	Left.ThumbCurl = HeldThumbCurl;
+	PlayerBodyPose::ApplyArm(PoseMesh, Look, Left, TwoHandAlpha);
+}
+
+bool AgogamesoCharacter::IsHoldingTwoHanded() const
+{
+	const AItemBase* Defaults = ThirdPersonDisplayedItemClass ? ThirdPersonDisplayedItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	return Defaults && Defaults->IsHeldWithBothHands();
+}
+
+void AgogamesoCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset) const
+{
+	// 손뼈에 붙은 아이템만 맞춥니다. 손 소켓이 없어 카메라에 붙은 경우는 그대로 둡니다.
+	if (!HeldMeshComponent || !HeldMeshComponent->IsVisible() || HeldMeshComponent->GetAttachSocketName().IsNone()) return;
+	// 손은 HeldHandRotation만큼 돌아가 있으므로, 그만큼 되돌려 아이템이 바라보는 방향을 향하게 합니다.
+	const FQuat HandRotation = HeldHandRotation.Quaternion();
+	const FQuat Grip = FQuat::Slerp(FQuat::Identity, HandRotation.Inverse(), HoldPoseAlpha);
+	const FVector GripOffset = FMath::Lerp(HeldItemGripOffset, TwoHandGripOffset, TwoHandAlpha);
+	HeldMeshComponent->SetRelativeLocationAndRotation(
+		Grip.RotateVector(GripOffset * HoldPoseAlpha + ItemOffset.GetLocation()), Grip * ItemOffset.GetRotation());
+}
+
+bool AgogamesoCharacter::ShouldHoldItemForward() const
+{
+	// 3인칭 표시용 메시는 모든 컴퓨터에서 복제된 장착 상태로 켜고 끕니다.
+	return ThirdPersonHeldMesh && ThirdPersonHeldMesh->IsVisible() && !IsDowned() && !HasEscaped();
 }
 
 void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,

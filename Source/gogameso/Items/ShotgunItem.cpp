@@ -1,4 +1,6 @@
 #include "Items/ShotgunItem.h"
+#include "gogamesoCharacter.h"
+#include "EngineUtils.h"
 #include "Inventory/InventoryComponent.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Engine/World.h"
@@ -16,6 +18,7 @@ AShotgunItem::AShotgunItem()
 {
 	InteractionText = NSLOCTEXT("Item", "PickupShotgun", "샷건 줍기");
 	DisplayName = NSLOCTEXT("Item", "Shotgun", "샷건");
+	bHeldWithBothHands = true;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultFire(TEXT("/Game/Weapons/GrenadeLauncher/Audio/FirstPersonTemplateWeaponFire02.FirstPersonTemplateWeaponFire02"));
 	if (DefaultFire.Succeeded()) FireSound = DefaultFire.Object;
 }
@@ -112,6 +115,8 @@ TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Star
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ShotgunShot), false, Holder);
 	QueryParams.AddIgnoredActor(this);
+	// 아군 사격은 없습니다. 산탄은 동료를 지나쳐 뒤에 있는 괴물에 맞습니다.
+	for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It) QueryParams.AddIgnoredActor(*It);
 
 	if (OutEnds) OutEnds->Reset();
 	TMap<AActor*, FShotgunPelletHits> Hits;

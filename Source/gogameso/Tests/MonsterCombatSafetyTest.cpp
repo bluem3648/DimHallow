@@ -46,10 +46,13 @@ bool FMonsterCombatSafetyTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Wall blocks melee damage"), Health->GetCurrentHealth(), Before);
     Box->SetCollisionEnabled(ECollisionEnabled::NoCollision); Wall->Destroy();
     Monster->DealAttackDamage();
-    TestEqual(TEXT("Unobstructed attack applies once"), Health->GetCurrentHealth(), Before - 10);
+    TestTrue(TEXT("Unobstructed attack downs the player"), Health->IsDead());
+    // 결과가 정해진 뒤의 공격은 피해를 주지 않습니다. 이미 기절했으므로 판이 끝나기 전에 일으켜 세운 뒤 확인합니다.
+    TestTrue(TEXT("Downed player revives"), Player->ReviveOnServer());
+    const float Revived = Health->GetCurrentHealth();
     auto* Round = World->SpawnActor<ARoundState>(); Round->Outcome = ERoundOutcome::Victory;
     Monster->DealAttackDamage();
-    TestEqual(TEXT("Queued attack after result does no damage"), Health->GetCurrentHealth(), Before - 10);
+    TestEqual(TEXT("Queued attack after result does no damage"), Health->GetCurrentHealth(), Revived);
     GEngine->DestroyWorldContext(World); World->DestroyWorld(false);
     return true;
 }

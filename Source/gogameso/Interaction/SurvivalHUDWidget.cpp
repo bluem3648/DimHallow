@@ -2,7 +2,6 @@
 #include "gogamesoCharacter.h"
 #include "SilentFogStyle.h"
 #include "Variant_Horror/HorrorCharacter.h"
-#include "Monster/HealthComponent.h"
 #include "Voice/MicrophoneIndicatorWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
@@ -29,17 +28,12 @@ TSharedRef<SWidget> USurvivalHUDWidget::RebuildWidget()
 		return TPair<UProgressBar*, USizeBox*>(Meter, Size);
 	};
 
-	// 체력은 테두리 없이 왼쪽 위에 막대만 둡니다. 기절·탈출 때만 막대 위에 상태를 적습니다.
-	auto* HealthColumn = WidgetTree->ConstructWidget<UVerticalBox>();
-	auto* HealthSlot = Root->AddChildToCanvas(HealthColumn);
-	HealthSlot->SetPosition(FVector2D(32, 28)); HealthSlot->SetAutoSize(true);
+	// 체력 막대는 없습니다(맞으면 바로 기절). 기절·탈출 때만 왼쪽 위에 상태를 적습니다.
 	StatusText = WidgetTree->ConstructWidget<UTextBlock>();
 	StatusText->SetFont(SilentFog::Font(15)); StatusText->SetColorAndOpacity(SilentFog::Ivory);
 	StatusText->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.8f)); StatusText->SetShadowOffset(FVector2D(1, 1));
-	HealthColumn->AddChildToVerticalBox(StatusText)->SetPadding(FMargin(0, 0, 0, 6));
-	const auto Health = Bar(260, 12);
-	HealthBar = Health.Key;
-	HealthColumn->AddChildToVerticalBox(Health.Value);
+	auto* StatusSlot = Root->AddChildToCanvas(StatusText);
+	StatusSlot->SetPosition(FVector2D(32, 28)); StatusSlot->SetAutoSize(true);
 
 	// 화면 가운데 아래에 마이크 표시, 그 아래에 지구력 막대를 둡니다. 발전기 수리 창(맨 아래 가운데)과 겹치지 않게 조금 띄웁니다.
 	auto* BottomColumn = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -66,11 +60,6 @@ void USurvivalHUDWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	SetRenderOpacity(Character ? 1.f : 0.f);
 	if (!Character) return;
 
-	const auto* HealthComponent = Character->FindComponentByClass<UHealthComponent>();
-	const float Percent = HealthComponent ? FMath::Clamp(HealthComponent->GetCurrentHealth() / FMath::Max(HealthComponent->MaxHealth, 1.f), 0.f, 1.f) : 1.f;
-	HealthBar->SetPercent(Percent);
-	// 가득 찼을 때는 흰색이고, 줄어들수록 빨개집니다.
-	HealthBar->SetFillColorAndOpacity(FMath::Lerp(LowHealthColor, FullHealthColor, Percent));
 	const TCHAR* Status = Character->IsDowned() ? TEXT("기절 · 구조 대기") : Character->HasEscaped() ? TEXT("탈출 완료") : TEXT("");
 	StatusText->SetText(FText::FromString(Status));
 	StatusText->SetVisibility(*Status ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);

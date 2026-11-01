@@ -279,6 +279,40 @@ void AgogamesoPlayerController::TestDown()
     ServerTestDown();
 #endif
 }
+void AgogamesoPlayerController::TestGiveItem(const FString& ItemName)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestGiveItem(ItemName);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestGiveItem_Implementation(const FString& ItemName)
+{
+#if !UE_BUILD_SHIPPING
+	auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
+	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
+	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path);
+	if (!Inventory || !ItemClass)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestGiveItem: %s not found"), *Path);
+		return;
+	}
+	// 빈 칸에 넣고 그 칸을 골라 손에 듭니다.
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AItemBase* Item = GetWorld()->SpawnActor<AItemBase>(ItemClass, PlayerPawn->GetActorTransform(), Spawn);
+	const int32 SlotIndex = Inventory->TryAddItem(Item);
+	if (SlotIndex == INDEX_NONE)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestGiveItem: inventory is full"));
+		Item->Destroy();
+		return;
+	}
+	Inventory->RequestSelectSlot(SlotIndex);
+#endif
+}
+
 void AgogamesoPlayerController::TestOpenSettings()
 {
 #if !UE_BUILD_SHIPPING
