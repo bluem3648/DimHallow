@@ -18,6 +18,11 @@ class GOGAMESO_API ALightSeekerMonster : public AMonsterBase
 {
 	GENERATED_BODY()
 
+public:
+
+	/** Constructor */
+	ALightSeekerMonster();
+
 protected:
 
 	/** Run speed while rushing at a light that is shining on us */

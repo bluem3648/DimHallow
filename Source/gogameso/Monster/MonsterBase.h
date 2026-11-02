@@ -6,6 +6,7 @@
 #include "MonsterBase.generated.h"
 
 class AAIController;
+class UAnimSequence;
 class UStaticMeshComponent;
 class ULightSourceComponent;
 
@@ -99,6 +100,146 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
 	float PerceptionInterval = 0.15f;
 
+	/** Size of the monster compared to its model. Scales the body and the collision capsule together */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Body", meta = (ClampMin = 0.1, ClampMax = 5))
+	float BodyScale = 1.0f;
+
+	/** Looping move animation for the body mesh, played faster or slower to match the move speed. If set along with a body mesh, the placeholder body is hidden */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation")
+	TObjectPtr<UAnimSequence> MoveAnimation;
+
+	/** Move speed at which the move animation plays at its normal rate */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation", meta = (ClampMin = 1, Units = "cm/s"))
+	float MoveAnimationSpeed = 600.0f;
+
+	/** Below this speed the move animation is paused */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation", meta = (ClampMin = 0, Units = "cm/s"))
+	float MoveAnimationMinSpeed = 20.0f;
+
+	/** Spine bones from the hips up. The hunch is spread evenly over them */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body")
+	TArray<FName> SpineBones = { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03") };
+
+	/** How much further forward the spine bends than the animation has it, in total */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float SpineHunch = 20.0f;
+
+	/** How much of the animation's hip swing the legs keep. Lower gives shorter, heavier strides */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = 0, ClampMax = 1))
+	float LegSwingScale = 1.0f;
+
+	/** How much of the animation's lift off the ground a foot keeps while it is behind the hip. Lower stops the feet kicking up behind */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = 0, ClampMax = 1))
+	float BackKickScale = 1.0f;
+
+	/** How far behind the hip a foot has to be for BackKickScale to apply in full. Closer in, the lift is eased between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = 1, Units = "cm"))
+	float BackKickBlendDistance = 25.0f;
+
+	/** Where each hand reaches while chasing, from its shoulder. X points away from the body, Y forward, Z up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body")
+	FVector ArmReachOffset = FVector(38.0f, 40.0f, -42.0f);
+
+	/** Where each elbow points while reaching, from its shoulder. Same axes as ArmReachOffset */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body")
+	FVector ArmReachElbowHint = FVector(60.0f, -15.0f, 30.0f);
+
+	/** How far each hand lunges forward and back while reaching, the two hands taking turns as if clawing at the target */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = 0, Units = "cm"))
+	float ArmGrabDistance = 4.0f;
+
+	/** Grabs per second for each hand, both the lunge and the clench of the fingers */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = 0, Units = "Hz"))
+	float ArmGrabRate = 1.6f;
+
+	/** How far the fingers point up from straight ahead while reaching. Negative points them down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float ClawFingerPitch = -30.0f;
+
+	/** How far the palms roll from facing the ground towards facing each other while reaching */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float ClawPalmTurnIn = 45.0f;
+
+	/** How far apart neighbouring fingers fan out while reaching. The thumb and little finger spread further */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = 0, ClampMax = 45, Units = "deg"))
+	float ClawSpread = 22.0f;
+
+	/** How far each finger joint hooks towards the palm while reaching */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float ClawCurl = 22.0f;
+
+	/** How much further each joint hooks at the peak of a clench, on top of ClawCurl */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float ClawFlex = 15.0f;
+
+	/** How fast the arms move into and out of the reach. Higher is snappier */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body", meta = (ClampMin = 0))
+	float ArmReachBlendSpeed = 6.0f;
+
+	/** Bone that carries the whole head. Steadied and twitched on top of the animation. Leave empty if the body has none */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head")
+	FName HeadBone = TEXT("head");
+
+	/** How much the head holds its rest orientation while moving at MoveAnimationSpeed, like a predator locked on. 0 lets it bob with the body */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, ClampMax = 1))
+	float HeadStabilize = 0.7f;
+
+	/** How far the head jerks in a twitch. 0 turns twitches off */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float HeadTwitchAngle = 20.0f;
+
+	/** How long a twitch lasts */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0.01, Units = "s"))
+	float HeadTwitchDuration = 0.2f;
+
+	/** Shortest time between twitches */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, Units = "s"))
+	float HeadTwitchIntervalMin = 1.5f;
+
+	/** Longest time between twitches */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, Units = "s"))
+	float HeadTwitchIntervalMax = 4.0f;
+
+	/** Lower jaw bone, opened and closed on top of the animation. Leave empty if the body has none */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth")
+	FName JawBone = TEXT("jaw");
+
+	/** Tongue bones from root to tip. They follow the jaw and sway on top of the animation */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth")
+	TArray<FName> TongueBones;
+
+	/** How far the jaw hangs open at rest */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float JawRestOpen = 4.0f;
+
+	/** How much the jaw opens and closes on top of JawRestOpen, as if breathing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float JawBreathOpen = 4.0f;
+
+	/** Breaths per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth", meta = (ClampMin = 0, Units = "Hz"))
+	float JawBreathRate = 0.5f;
+
+	/** How far the jaw opens while attacking */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float JawAttackOpen = 30.0f;
+
+	/** How fast the jaw moves into and out of the attack opening. Higher is snappier */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth", meta = (ClampMin = 0))
+	float JawAttackBlendSpeed = 10.0f;
+
+	/** How far each tongue bone swings back and forth */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float TongueSwayAngle = 8.0f;
+
+	/** How far each tongue bone swings from side to side */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float TongueSideSwayAngle = 5.0f;
+
+	/** Tongue swings per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth", meta = (ClampMin = 0, Units = "Hz"))
+	float TongueSwayRate = 0.8f;
+
 	/** If true, draws the current state, the sight cone, a line to the current target and the damage arc of each attack */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Debug")
 	bool bShowDebug = true;
@@ -145,6 +286,57 @@ private:
 	/** Attack windup and cooldown timer */
 	FTimerHandle AttackTimer;
 
+	/** Capsule radius at a BodyScale of 1 */
+	float BaseCapsuleRadius = 0.0f;
+
+	/** Capsule half height at a BodyScale of 1 */
+	float BaseCapsuleHalfHeight = 0.0f;
+
+	/** Returns true if a body mesh and a move animation are set, replacing the placeholder body */
+	bool HasAnimatedBody() const;
+
+	/** Matches the move animation's play rate to the current speed */
+	void UpdateMoveAnimation();
+
+	/** Runs ApplyBodyPose, ApplyHeadPose and ApplyMouthPose on the animated pose, in that order */
+	void ApplyFacePose();
+
+	/** Hunches the spine and, while chasing, holds the arms out to grab instead of swinging them */
+	void ApplyBodyPose(TArray<FTransform>& Pose);
+
+	/** Shortens one leg's swing and keeps its foot from kicking up behind. bLeft picks the side */
+	void ApplyLegWeight(TArray<FTransform>& Pose, bool bLeft);
+
+	/** Moves one arm towards its reach. bLeft picks the side */
+	void ApplyArmReach(TArray<FTransform>& Pose, bool bLeft);
+
+	/** How far into the chasing reach the arms are, from 0 to 1 */
+	float ArmReachAlpha = 0.0f;
+
+	/** Steadies the head while moving and adds the odd twitch */
+	void ApplyHeadPose(TArray<FTransform>& Pose);
+
+	/** Opens the jaw and sways the tongue */
+	void ApplyMouthPose(TArray<FTransform>& Pose);
+
+	/** Hook that runs ApplyFacePose after each animation update */
+	FDelegateHandle MouthPoseHandle;
+
+	/** How far into the attack opening the jaw is, from 0 to 1 */
+	float JawAttackAlpha = 0.0f;
+
+	/** How fast we're moving compared to MoveAnimationSpeed, from 0 to 1. Scales how much the head is steadied */
+	float HeadSpeedAlpha = 0.0f;
+
+	/** World time at which the current head twitch started */
+	float HeadTwitchStartTime = -100.0f;
+
+	/** World time at which the next head twitch starts */
+	float NextHeadTwitchTime = 0.0f;
+
+	/** Axis the current head twitch turns about, in component space */
+	FVector HeadTwitchAxis = FVector::ForwardVector;
+
 public:
 
 	/** Constructor */
@@ -164,6 +356,9 @@ public:
 	EMonsterState GetState() const { return State; }
 
 protected:
+
+	/** Hides the placeholder body once a real one is set up */
+	virtual void OnConstruction(const FTransform& Transform) override;
 
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;

@@ -7,7 +7,10 @@
 #include "AIController.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "Animation/AnimSequence.h"
+#include "TwoBoneIK.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/DamageType.h"
@@ -22,6 +25,49 @@
 #include "DrawDebugHelpers.h"
 #include "TimerManager.h"
 
+namespace
+{
+	/** Moves every bone below Bone the same way Bone moved, from Before to where it is now in Pose */
+	void CarryChildren(const FReferenceSkeleton& Skeleton, TArray<FTransform>& Pose, int32 Bone, const FTransform& Before)
+	{
+		const FTransform Move = Before.Inverse() * Pose[Bone];
+
+		// parents always come before their children
+		for (int32 Child = Bone + 1; Child < Pose.Num() && Child < Skeleton.GetNum(); ++Child)
+		{
+			for (int32 Parent = Skeleton.GetParentIndex(Child); Parent != INDEX_NONE; Parent = Skeleton.GetParentIndex(Parent))
+			{
+				if (Parent == Bone)
+				{
+					Pose[Child] = Pose[Child] * Move;
+					break;
+				}
+			}
+		}
+	}
+
+	/** Turns a bone about its own root and carries everything below it along */
+	void TurnBone(const FReferenceSkeleton& Skeleton, TArray<FTransform>& Pose, int32 Bone, const FQuat& Turn)
+	{
+		const FTransform Before = Pose[Bone];
+		Pose[Bone].SetRotation((Turn * Before.GetRotation()).GetNormalized());
+		CarryChildren(Skeleton, Pose, Bone, Before);
+	}
+
+	/** Reference pose of a bone in component space */
+	FTransform RefComponentTransform(const FReferenceSkeleton& Skeleton, int32 Bone)
+	{
+		FTransform Result = FTransform::Identity;
+
+		for (; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone))
+		{
+			Result = Result * Skeleton.GetRefBonePose()[Bone];
+		}
+
+		return Result;
+	}
+}
+
 AMonsterBase::AMonsterBase()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -34,6 +80,9 @@ AMonsterBase::AMonsterBase()
 	bUseControllerRotationYaw = false;
 	GetCharacterMovement()->bOrientRotationToMovement = true;
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
+
+	BaseCapsuleRadius = GetCapsuleComponent()->GetUnscaledCapsuleRadius();
+	BaseCapsuleHalfHeight = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
 
 	// create the placeholder body, sized to fill the capsule
 	PlaceholderMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderMesh"));
@@ -60,9 +109,33 @@ void AMonsterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AMonsterBase, DebugTargetLocation);
 }
 
+void AMonsterBase::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	// grow the capsule with the body and keep the feet on its bottom
+	const float HalfHeight = BaseCapsuleHalfHeight * BodyScale;
+	GetCapsuleComponent()->SetCapsuleSize(BaseCapsuleRadius * BodyScale, HalfHeight);
+	GetMesh()->SetRelativeScale3D(FVector(BodyScale));
+	GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -HalfHeight));
+	PlaceholderMesh->SetRelativeScale3D(FVector(BaseCapsuleRadius / 50.0f, BaseCapsuleRadius / 50.0f, BaseCapsuleHalfHeight / 50.0f) * BodyScale);
+
+	PlaceholderMesh->SetVisibility(!HasAnimatedBody());
+}
+
 void AMonsterBase::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// every machine animates the body itself, driven by the replicated movement
+	if (HasAnimatedBody())
+	{
+		GetMesh()->PlayAnimation(MoveAnimation, true);
+		GetMesh()->SetPlayRate(0.0f);
+
+		MouthPoseHandle = GetMesh()->RegisterOnBoneTransformsFinalizedDelegate(
+			FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &AMonsterBase::ApplyFacePose));
+	}
 
 	// AI only runs on the server
 	if (HasAuthority())
@@ -77,6 +150,8 @@ void AMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
 
+	GetMesh()->UnregisterOnBoneTransformsFinalizedDelegate(MouthPoseHandle);
+
 	GetWorld()->GetTimerManager().ClearTimer(PerceptionTimer);
 	GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
 }
@@ -84,6 +159,8 @@ void AMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AMonsterBase::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	UpdateMoveAnimation();
 
 #if ENABLE_DRAW_DEBUG
 	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
@@ -180,6 +257,340 @@ void AMonsterBase::SetState(EMonsterState NewState)
 
 	bWanderMoving = false;
 	NextWanderTime = 0.0f;
+}
+
+bool AMonsterBase::HasAnimatedBody() const
+{
+	return MoveAnimation && GetMesh()->GetSkeletalMeshAsset();
+}
+
+void AMonsterBase::UpdateMoveAnimation()
+{
+	if (!HasAnimatedBody())
+	{
+		return;
+	}
+
+	// pause on the spot rather than running in place
+	const float Speed = GetVelocity().Size2D();
+	GetMesh()->SetPlayRate(Speed >= MoveAnimationMinSpeed ? Speed / MoveAnimationSpeed : 0.0f);
+
+	// State is replicated, so every machine opens the jaw for the attack
+	const float AttackTarget = State == EMonsterState::Attack ? 1.0f : 0.0f;
+	JawAttackAlpha = FMath::FInterpTo(JawAttackAlpha, AttackTarget, GetWorld()->GetDeltaSeconds(), JawAttackBlendSpeed);
+
+	HeadSpeedAlpha = FMath::Clamp(Speed / MoveAnimationSpeed, 0.0f, 1.0f);
+
+	// attacks will bring their own arm swing, so the reach is for the chase alone
+	ArmReachAlpha = FMath::FInterpTo(ArmReachAlpha, State == EMonsterState::Chase ? 1.0f : 0.0f, GetWorld()->GetDeltaSeconds(), ArmReachBlendSpeed);
+
+	// every machine picks its own twitches; they are only for show
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	if (HeadTwitchAngle > 0.0f && Now >= NextHeadTwitchTime)
+	{
+		HeadTwitchStartTime = Now;
+		HeadTwitchAxis = FVector(FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(-0.3f, 0.3f), FMath::FRandRange(-1.0f, 1.0f)).GetSafeNormal();
+		NextHeadTwitchTime = Now + FMath::FRandRange(HeadTwitchIntervalMin, HeadTwitchIntervalMax);
+	}
+}
+
+void AMonsterBase::ApplyFacePose()
+{
+	// the engine hands these out read-only, but changing them right after the animation finishes still draws this frame
+	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(GetMesh()->GetComponentSpaceTransforms());
+
+	ApplyBodyPose(Pose);
+	ApplyHeadPose(Pose);
+	ApplyMouthPose(Pose);
+}
+
+void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+
+	// the body faces +Y with +X to its left, so bending about X tips the chest forward
+	if (SpineBones.Num() > 0)
+	{
+		const FQuat Bend(FVector::XAxisVector, -FMath::DegreesToRadians(SpineHunch / SpineBones.Num()));
+
+		for (const FName& Name : SpineBones)
+		{
+			const int32 Bone = Body->GetBoneIndex(Name);
+
+			if (Pose.IsValidIndex(Bone))
+			{
+				const FTransform Before = Pose[Bone];
+				Pose[Bone].SetRotation(Bend * Before.GetRotation());
+				CarryChildren(Skeleton, Pose, Bone, Before);
+			}
+		}
+	}
+
+	ApplyLegWeight(Pose, true);
+	ApplyLegWeight(Pose, false);
+
+	if (ArmReachAlpha > KINDA_SMALL_NUMBER)
+	{
+		ApplyArmReach(Pose, true);
+		ApplyArmReach(Pose, false);
+	}
+}
+
+void AMonsterBase::ApplyLegWeight(TArray<FTransform>& Pose, bool bLeft)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+
+	const int32 Thigh = Body->GetBoneIndex(bLeft ? TEXT("thigh_l") : TEXT("thigh_r"));
+	const int32 Calf = Body->GetBoneIndex(bLeft ? TEXT("calf_l") : TEXT("calf_r"));
+	const int32 Foot = Body->GetBoneIndex(bLeft ? TEXT("foot_l") : TEXT("foot_r"));
+	const int32 Pelvis = Skeleton.GetParentIndex(Thigh);
+
+	if (!Pose.IsValidIndex(Thigh) || !Pose.IsValidIndex(Calf) || !Pose.IsValidIndex(Foot) || !Pose.IsValidIndex(Pelvis))
+	{
+		return;
+	}
+
+	// shorten the stride by pulling the hip's swing part of the way back to its rest pose
+	const FTransform ThighBefore = Pose[Thigh];
+	FTransform Local = ThighBefore.GetRelativeTransform(Pose[Pelvis]);
+	Local.SetRotation(FQuat::Slerp(Skeleton.GetRefBonePose()[Thigh].GetRotation(), Local.GetRotation(), LegSwingScale));
+	Pose[Thigh] = Local * Pose[Pelvis];
+	CarryChildren(Skeleton, Pose, Thigh, ThighBefore);
+
+	// the body faces +Y, so a foot behind the hip has the lower Y. The further back it is, the closer to the ground it stays
+	const float Behind = FMath::Clamp((Pose[Thigh].GetLocation().Y - Pose[Foot].GetLocation().Y) / BackKickBlendDistance, 0.0f, 1.0f);
+	const float Ground = RefComponentTransform(Skeleton, Foot).GetLocation().Z;
+	FVector Target = Pose[Foot].GetLocation();
+	Target.Z = Ground + FMath::Max(0.0f, Target.Z - Ground) * FMath::Lerp(1.0f, BackKickScale, Behind);
+
+	// the knee bends in the same plane the animation had it in, and the foot keeps its angle
+	const FTransform FootBefore = Pose[Foot];
+	const FVector Knee = Pose[Calf].GetLocation();
+	AnimationCore::SolveTwoBoneIK(Pose[Thigh], Pose[Calf], Pose[Foot], Knee, Target, false, 1.0, 1.0);
+	Pose[Foot].SetRotation(FootBefore.GetRotation());
+	CarryChildren(Skeleton, Pose, Foot, FootBefore);
+}
+
+void AMonsterBase::ApplyArmReach(TArray<FTransform>& Pose, bool bLeft)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+
+	const int32 Upper = Body->GetBoneIndex(bLeft ? TEXT("upperarm_l") : TEXT("upperarm_r"));
+	const int32 Lower = Body->GetBoneIndex(bLeft ? TEXT("lowerarm_l") : TEXT("lowerarm_r"));
+	const int32 Hand = Body->GetBoneIndex(bLeft ? TEXT("hand_l") : TEXT("hand_r"));
+
+	if (!Pose.IsValidIndex(Upper) || !Pose.IsValidIndex(Lower) || !Pose.IsValidIndex(Hand))
+	{
+		return;
+	}
+
+	// mirror the offsets for the right side, and take turns lunging each hand forward
+	const float Outward = bLeft ? 1.0f : -1.0f;
+	const float Phase = GetWorld()->GetTimeSeconds() * ArmGrabRate * UE_TWO_PI + (bLeft ? 0.0f : UE_PI);
+	const FVector Shoulder = Pose[Upper].GetLocation();
+	const FVector Reach = ArmReachOffset + FVector(0.0f, ArmGrabDistance * FMath::Sin(Phase), 0.0f);
+	const FVector Effector = Shoulder + FVector(Reach.X * Outward, Reach.Y, Reach.Z);
+	const FVector ElbowTarget = Shoulder + FVector(ArmReachElbowHint.X * Outward, ArmReachElbowHint.Y, ArmReachElbowHint.Z);
+
+	FTransform UpperTo = Pose[Upper], LowerTo = Pose[Lower], HandTo = Pose[Hand];
+	AnimationCore::SolveTwoBoneIK(UpperTo, LowerTo, HandTo, ElbowTarget, Effector, false, 1.0, 1.0);
+
+	// the hand's own finger and palm directions, worked out from the rest pose
+	const TCHAR* Side = bLeft ? TEXT("l") : TEXT("r");
+	const int32 Middle = Body->GetBoneIndex(FName(FString::Printf(TEXT("middle_01_%s"), Side)));
+	const int32 Thumb = Body->GetBoneIndex(FName(FString::Printf(TEXT("thumb_01_%s"), Side)));
+
+	if (Pose.IsValidIndex(Middle) && Pose.IsValidIndex(Thumb))
+	{
+		const FTransform HandRest = RefComponentTransform(Skeleton, Hand);
+		const FVector FingersRest = (RefComponentTransform(Skeleton, Middle).GetLocation() - HandRest.GetLocation()).GetSafeNormal();
+		const FVector ThumbRest = (RefComponentTransform(Skeleton, Thumb).GetLocation() - HandRest.GetLocation()).GetSafeNormal();
+		FVector PalmRest = FVector::CrossProduct(FingersRest, ThumbRest).GetSafeNormal();
+
+		// at rest the palm faces the body
+		if (PalmRest.X * Outward > 0.0f)
+		{
+			PalmRest = -PalmRest;
+		}
+
+		// fingers pitched up or down from straight ahead, the palm facing the ground and rolled in towards the other hand as if to close on the target
+		const float Pitch = FMath::DegreesToRadians(ClawFingerPitch);
+		const float Roll = FMath::DegreesToRadians(ClawPalmTurnIn);
+		const FVector Fingers(0.0f, FMath::Cos(Pitch), FMath::Sin(Pitch));
+		const FVector Down = (-FVector::ZAxisVector + Fingers * Fingers.Z).GetSafeNormal();
+		const FVector Inward = FVector::CrossProduct(Fingers, Down).GetSafeNormal() * (FVector::CrossProduct(Fingers, Down).X * Outward > 0.0f ? -1.0f : 1.0f);
+		const FVector Palm = (Down * FMath::Cos(Roll) + Inward * FMath::Sin(Roll)).GetSafeNormal();
+
+		const FQuat RestFrame = FRotationMatrix::MakeFromXY(FingersRest, PalmRest).ToQuat();
+		const FQuat ReachFrame = FRotationMatrix::MakeFromXY(Fingers, Palm).ToQuat();
+		HandTo.SetRotation(ReachFrame * RestFrame.Inverse() * HandRest.GetRotation());
+	}
+	else
+	{
+		// no fingers to aim, so the hand just keeps its angle to the forearm
+		HandTo.SetRotation(LowerTo.GetRotation() * Pose[Lower].GetRotation().Inverse() * Pose[Hand].GetRotation());
+	}
+
+	const FTransform HandBefore = Pose[Hand];
+	Pose[Upper].Blend(Pose[Upper], UpperTo, ArmReachAlpha);
+	Pose[Lower].Blend(Pose[Lower], LowerTo, ArmReachAlpha);
+	Pose[Hand].Blend(Pose[Hand], HandTo, ArmReachAlpha);
+	CarryChildren(Skeleton, Pose, Hand, HandBefore);
+
+	if (!Pose.IsValidIndex(Middle) || !Pose.IsValidIndex(Thumb))
+	{
+		return;
+	}
+
+	// spread the fingers wide and hook them like claws, flexing as if itching to grab
+	const FVector PalmNow = (Pose[Middle].GetLocation() - Pose[Hand].GetLocation()).GetSafeNormal();
+	const FVector ThumbSide = Pose[Thumb].GetLocation() - Pose[Middle].GetLocation();
+	FVector PalmNormal = FVector::CrossProduct(PalmNow, ThumbSide).GetSafeNormal();
+
+	// the palm faces down while reaching
+	if (PalmNormal.Z > 0.0f)
+	{
+		PalmNormal = -PalmNormal;
+	}
+
+	const float Flex = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * ArmGrabRate * UE_TWO_PI + (bLeft ? 0.0f : UE_PI));
+	const float Curl = FMath::DegreesToRadians((ClawCurl + ClawFlex * Flex) * ArmReachAlpha);
+
+	struct FFinger { const TCHAR* Name; float Spread; float CurlScale; };
+	static const FFinger Fingers[] = {
+		{ TEXT("thumb"), 2.5f, 0.5f }, { TEXT("index"), 1.0f, 1.0f }, { TEXT("middle"), 0.0f, 1.0f },
+		{ TEXT("ring"), -1.0f, 1.0f }, { TEXT("pinky"), -2.0f, 1.0f } };
+
+	for (const FFinger& Finger : Fingers)
+	{
+		int32 Joints[3];
+
+		for (int32 Joint = 0; Joint < 3; ++Joint)
+		{
+			Joints[Joint] = Body->GetBoneIndex(FName(FString::Printf(TEXT("%s_%02d_%s"), Finger.Name, Joint + 1, Side)));
+		}
+
+		if (!Pose.IsValidIndex(Joints[0]) || !Pose.IsValidIndex(Joints[2]))
+		{
+			continue;
+		}
+
+		// fan out about the palm normal, towards the thumb side for positive spread
+		const FVector Direction = (Pose[Joints[1]].GetLocation() - Pose[Joints[0]].GetLocation()).GetSafeNormal();
+		const float SpreadSign = FVector::DotProduct(FVector::CrossProduct(PalmNormal, Direction), ThumbSide) > 0.0f ? 1.0f : -1.0f;
+		TurnBone(Skeleton, Pose, Joints[0], FQuat(PalmNormal, SpreadSign * FMath::DegreesToRadians(ClawSpread * Finger.Spread * ArmReachAlpha)));
+
+		// bend each joint towards the palm. The last joint has no bone after it, so it bends across the segment before it
+		for (int32 Joint = 0; Joint < 3; ++Joint)
+		{
+			const int32 From = Joint < 2 ? Joints[Joint] : Joints[1];
+			const int32 To = Joint < 2 ? Joints[Joint + 1] : Joints[2];
+
+			if (!Pose.IsValidIndex(Joints[Joint]) || !Pose.IsValidIndex(From) || !Pose.IsValidIndex(To))
+			{
+				continue;
+			}
+
+			const FVector Along = (Pose[To].GetLocation() - Pose[From].GetLocation()).GetSafeNormal();
+			const FVector Hinge = FVector::CrossProduct(Along, PalmNormal).GetSafeNormal();
+			TurnBone(Skeleton, Pose, Joints[Joint], FQuat(Hinge, Curl * Finger.CurlScale));
+		}
+	}
+}
+
+void AMonsterBase::ApplyHeadPose(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const int32 Head = Body->GetBoneIndex(HeadBone);
+
+	if (!Pose.IsValidIndex(Head))
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+
+	// the head's rest orientation looks straight ahead; hold it there while the body heaves underneath
+	FTransform Rest = FTransform::Identity;
+
+	for (int32 Bone = Head; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone))
+	{
+		Rest = Rest * Skeleton.GetRefBonePose()[Bone];
+	}
+
+	const FTransform Before = Pose[Head];
+	FQuat Rotation = FQuat::Slerp(Before.GetRotation(), Rest.GetRotation(), HeadStabilize * HeadSpeedAlpha);
+
+	// a sharp jerk that snaps out and eases back
+	const float TwitchTime = GetWorld()->GetTimeSeconds() - HeadTwitchStartTime;
+
+	if (TwitchTime < HeadTwitchDuration)
+	{
+		const float Twitch = FMath::Sin(UE_PI * FMath::Pow(TwitchTime / HeadTwitchDuration, 0.4f));
+		Rotation = FQuat(HeadTwitchAxis, FMath::DegreesToRadians(HeadTwitchAngle * Twitch)) * Rotation;
+	}
+
+	Pose[Head].SetRotation(Rotation.GetNormalized());
+
+	// everything on the head turns with it
+	CarryChildren(Skeleton, Pose, Head, Before);
+}
+
+void AMonsterBase::ApplyMouthPose(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const int32 Jaw = Body->GetBoneIndex(JawBone);
+
+	if (!Pose.IsValidIndex(Jaw))
+	{
+		return;
+	}
+
+	const float Time = GetWorld()->GetTimeSeconds();
+	const float Breath = 0.5f + 0.5f * FMath::Sin(Time * JawBreathRate * UE_TWO_PI);
+	const float Open = FMath::Lerp(JawRestOpen + JawBreathOpen * Breath, JawAttackOpen, JawAttackAlpha);
+
+	// the jaw's own side axis is its hinge; turning its front downwards opens the mouth
+	const FTransform JawBefore = Pose[Jaw];
+	const FVector Side = JawBefore.GetUnitAxis(EAxis::X);
+	const FVector Up = JawBefore.GetUnitAxis(EAxis::Z);
+	Pose[Jaw] = FTransform(FQuat(FVector::XAxisVector, -FMath::DegreesToRadians(Open))) * JawBefore;
+
+	// the tongue rests on the jaw, so it swings down with it before swaying on its own
+	const FTransform JawMove = JawBefore.Inverse() * Pose[Jaw];
+
+	TArray<int32> Tongue;
+
+	for (const FName& Bone : TongueBones)
+	{
+		const int32 Index = Body->GetBoneIndex(Bone);
+
+		if (Pose.IsValidIndex(Index))
+		{
+			Pose[Index] = Pose[Index] * JawMove;
+			Tongue.Add(Index);
+		}
+	}
+
+	// each bone turns about its own root and carries the bones after it, lagging a little behind the one before
+	for (int32 i = 0; i < Tongue.Num(); ++i)
+	{
+		const float Phase = Time * TongueSwayRate * UE_TWO_PI - i * 0.8f;
+		const FQuat Sway = FQuat(Side, FMath::DegreesToRadians(TongueSwayAngle * FMath::Sin(Phase)))
+			* FQuat(Up, FMath::DegreesToRadians(TongueSideSwayAngle * FMath::Sin(Phase * 0.7f)));
+		const FVector Pivot = Pose[Tongue[i]].GetLocation();
+
+		for (int32 j = i; j < Tongue.Num(); ++j)
+		{
+			FTransform& Bone = Pose[Tongue[j]];
+			Bone.SetLocation(Pivot + Sway.RotateVector(Bone.GetLocation() - Pivot));
+			Bone.SetRotation(Sway * Bone.GetRotation());
+		}
+	}
 }
 
 void AMonsterBase::TickWander()

@@ -4,7 +4,36 @@
 #include "Monster/HealthComponent.h"
 #include "gogamesoCharacter.h"
 #include "GameFramework/PlayerController.h"
+#include "Animation/AnimSequence.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "UObject/ConstructorHelpers.h"
+
+ALightSeekerMonster::ALightSeekerMonster()
+{
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/LightSeeker/SK_LightSeeker.SK_LightSeeker"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnimation(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Run2.A_LightSeeker_Run2"));
+
+	if (BodyMesh.Succeeded())
+	{
+		// feet on the bottom of the capsule; the mesh faces +Y, so turn it to face forward
+		GetMesh()->SetSkeletalMeshAsset(BodyMesh.Object);
+		GetMesh()->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), FRotator(0.0f, -90.0f, 0.0f));
+	}
+
+	if (RunAnimation.Succeeded())
+	{
+		MoveAnimation = RunAnimation.Object;
+	}
+
+	BodyScale = 1.3f;
+
+	// the body came with a bone chain from the neck through the skull and down the tongue
+	HeadBone = TEXT("Bone_023");
+	TongueBones = { TEXT("Bone_021"), TEXT("Bone_020"), TEXT("Bone_019") };
+}
 
 void ALightSeekerMonster::UpdateState()
 {
