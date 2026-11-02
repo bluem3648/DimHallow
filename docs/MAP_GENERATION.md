@@ -166,19 +166,77 @@
 - 모듈 하나는 레벨 에셋 하나다. 경로는 `Content/MapGen/Modules/<모듈명>/Lv_<모듈명>_<등급><번호>` (예: `Lv_Cabin_S01`).
 - 레벨 원점(0,0,0)이 슬롯 중심이자 지면 높이다. 모듈 전체가 슬롯 크기 등급 안에 들어가야 한다.
 - 모듈 레벨에는 지면, 조명, 하늘, 안개를 넣지 않는다. 지면은 Landscape가, 조명은 메인 레벨이 담당한다.
+  - 예외: 모듈 바닥(흙길, 진흙, 자갈, 톱밥)은 바닥판을 놓지 않고 **데칼**(`MI_GroundDecal_*`, 아래 "모듈 바닥 데칼")로 넣는다. 데칼은 그 아래 Landscape에 투영되므로 지형 높이와 상관없이 바닥에 붙는다.
 - 미리보기는 `Lv_Modules`에 Level Instance로 배치해서 확인한다.
 - 모델 원본(.blend)과 FBX는 `SourceArt/MapGen/<모듈명>/`에 둔다. Blender 공용 도우미(메시 빌더, 텍스처 생성, FBX 내보내기)는 `SourceArt/MapGen/Tools/mapgen_blender.py`에 있다. Blender에서는 1 단위 = 1m이고 UE의 +Y가 Blender의 -Y가 되도록 만든다. UE 충돌은 `UCX_<메시명>_##` 박스로 넣는다.
 
 ### 바닥 머티리얼 `M_MapGen_Ground`
 - 경로: `/Game/MapGen/Materials/M_MapGen_Ground`. 숲 바닥과 들판 바닥을 한 머티리얼에서 섞는다.
-- 텍스처(2m 타일, Blender 생성, 원본 `SourceArt/MapGen/Ground/`, 스크립트 `build_ground.py`)
-  - 숲 바닥 `T_Ground_Forest_*`: 짙은 흙 위에 붉은 갈색 솔잎, 이끼 덩어리, 잔가지, 작은 돌, 젖은 얼룩
-  - 들판 바닥 `T_Ground_Field_*`: 밝고 건조한 회갈색 흙에 누운 마른 풀잎, 갈라진 틈, 자갈
+- 텍스처: 2m 타일, 2048px(약 1mm/px). 원본은 `SourceArt/MapGen/Ground/Textures/`에 있다.
+  - 숲 바닥 `T_Ground_Forest_*`: 짙은 부엽토 위에 솔잎(붉은 갈색, 회색), 작은 이끼 덩이, 잔가지, 솔방울, 작은 돌
+  - 들판 바닥 `T_Ground_Field_*`: 갈라진 마른 흙에 한 방향으로 누운 마른 풀잎, 그루터기 풀 다발, 자갈
+  - 맵 종류: `_BC`(sRGB), `_N`(DirectX 노멀), `_R`(거칠기), `_H`(높이 0..1, 데칼 경계용)
+- 생성 스크립트 `SourceArt/MapGen/Ground/build_ground.py`
+  - Blender 없이 numpy만으로 돌린다: `python build_ground.py [Forest Field ...]`
+  - 흙 바탕 위에 솔잎, 풀잎, 돌, 나무 조각을 하나씩 찍어 쌓는다. 겹침과 그림자는 높이맵에서 나온다.
+  - 텍스처 크기의 1/3보다 큰 무늬는 넣지 않고(`MIN_CYCLES`), 타일 전체 밝기를 고르게 편다(`flatten`). 타일마다 큰 얼룩이 하나씩 있으면 멀리서 격자로 보이기 때문이다. 큰 변화는 머티리얼의 `Variation*`이 맡는다.
+- UE로 다시 가져오기: 기존 텍스처를 덮어쓰는 임포트가 없으므로 다음 순서로 바꾼다.
+  1. 임시 폴더에 임포트한다.
+  2. 머티리얼과 인스턴스가 새 텍스처를 가리키게 바꾼다.
+  3. 옛 텍스처를 지우고 새 텍스처를 원래 경로로 옮긴다.
+  - 임포트 설정: `_N`은 sRGB 끄고 Normalmap, `_R`과 `_H`는 sRGB 끄고 Grayscale.
 - 월드 좌표(XY)로 텍스처를 입히므로 바닥판이 여러 개여도 이음매가 없다. Landscape를 만들어도 그대로 쓴다.
 - 박스 마스크로 박스 바깥은 들판, 안쪽은 숲 바닥이 된다(들판 달빛 마스크와 같은 원리). 경계는 노이즈로 들쭉날쭉하게 섞인다.
 - 파라미터: `TileSize`(200cm), `BoxCenter`, `BoxHalfExtent`, `Softness`(500cm), `EdgeNoise`(1500cm, 경계 흔들림), `VariationScale`·`VariationStrength`(큰 얼룩으로 반복 무늬 완화), `Tint`
 - 인스턴스: `MI_Ground_Main`(중심 0, 반 크기 460m. 들판 PCG 띠와 일치), `MI_Ground_NightPreview`(야간 미리보기 숲 구역)
 - 적용: 메인 맵 `Ground_Placeholder`, 야간 미리보기의 모든 바닥판
+
+### 모듈 바닥 데칼 `M_MapGen_GroundDecal`
+
+- 경로: `/Game/MapGen/Materials/M_MapGen_GroundDecal` (Deferred Decal, Translucent). 모듈 안의 작은 구역 바닥을 Landscape 위에 덧입힌다.
+- 텍스처는 바닥 머티리얼처럼 월드 좌표(XY)로 입힌다. 그래서 데칼을 여러 개 겹쳐도 무늬가 이어진다.
+- 경계 처리
+  - 데칼 상자를 둥근 사각형으로 채운다.
+  - 경계는 큰 노이즈(`T_MapGen_GrimeNoise`)와 텍스처 높이(`_H`)로 흐트러진다. 그래서 돌이나 나무 조각처럼 솟은 것이 흙보다 바깥까지 남는다.
+- 파라미터
+  - `BaseColor`, `Normal`, `Roughness`, `Height`, `TileSize`(200cm), `Tint`
+  - `EdgeWidth`(0.35, 반 크기 대비 경계 폭), `EdgeNoise`(0.8), `HeightContrast`(1.2), `EdgeNoiseTiling`(0.15), `Opacity`
+  - `MaxSlope`(50°): 이보다 가파른 면에서는 데칼이 사라진다. 면 방향은 화면 미분으로 구한다. 데칼 상자 안의 벽이나 소품 옆면에 무늬가 늘어져 찍히지 않게 하려는 것이다.
+- `Tint`는 숲 바닥(평균 반사율 약 0.055)에 맞춘 값이다. 흙, 자갈, 톱밥은 원래 숲 부엽토보다 2~3배 밝아서, 그대로 두면 하얗게 떠 보인다.
+
+| 인스턴스 | 바닥 | 텍스처 | 조정값 |
+|---|---|---|---|
+| `MI_GroundDecal_Dirt` | 다져진 흙길, 박힌 잔돌 | `T_Ground_Dirt_*` | `Tint` 0.6 |
+| `MI_GroundDecal_Mud` | 진흙, 발자국, 웅덩이(물 고인 곳은 거칠기 낮음) | `T_Ground_Mud_*` | `EdgeWidth` 0.45, `Tint` 0.9 |
+| `MI_GroundDecal_Gravel` | 부순 자갈, 기름 얼룩, 녹 조각 | `T_Ground_Gravel_*` | `HeightContrast` 1.6, `Tint` 0.5 |
+| `MI_GroundDecal_Sawdust` | 톱밥 더미, 나무 조각(1~5cm), 껍질 | `T_Ground_Sawdust_*` | `Tint` 0.55 |
+
+- 배치 방법
+  - 모듈 레벨에 `DecalActor`를 놓고 Pitch -90으로 아래를 향하게 한다.
+  - `DecalSize`
+    - X: 투영 깊이의 절반. 지금은 80cm이다. 너무 깊으면 낮은 소품의 윗면까지 찍힌다.
+    - Y: 월드 Y 방향 반 크기
+    - Z: 월드 X 방향 반 크기
+  - 경계가 반 크기의 35% 안쪽부터 흐려지므로, 보이길 원하는 넓이보다 조금 크게 잡는다.
+  - 겹치는 데칼은 `SortOrder`가 큰 쪽이 위에 그려진다.
+  - 각 모듈 레벨의 `Ground` 폴더에 `GroundDecal_<이름>`으로 둔다.
+- 1차 배치. 위치는 모듈 원점 기준 cm, 크기는 X×Y 반 크기다.
+
+| 모듈 | 데칼 |
+|---|---|
+| 오두막 | Yard Dirt (50,0) 560×620, 문 앞 Path Dirt (950,0) 420×200 |
+| 우물 | Mud (0,0) 380×380, 디딤돌 Path Dirt (520,0) 380×170 |
+| 발전기 | Yard Gravel (0,0) 650×620, Oil Mud (250,-150) 220×200 |
+| 탈출구 | Road Gravel (0,0) 1000×480, Booth Gravel (-250,-450) 450×500 |
+| 쓰레기장 | Yard Gravel (0,0) 1650×1650, Mud (300,-700) 350×300 |
+| 벌목장 | Clearing Dirt (100,-100) 1100×1100, Sawdust (-650,800) 750×650, Track Mud (1150,-650) 550×350 |
+| 헛간 | Front Dirt (1750,0) 650×800, 우리 Pen Mud (75,-1500) 1050×650, Side Dirt (1400,1200) 700×450 |
+| 폐교회 | 자갈길 Path Gravel (2100,0) 750×220, 계단 앞 Steps Dirt (1650,0) 300×350 |
+
+- 확인용 배치 (`Lv_Modules`)
+  - `Showcase/Ground` 폴더: 데칼 4종을 10m 크기로 늘어놓았다.
+  - `Showcase_Floor_Modules`: 모듈 미리보기 아래에 깐 숲 바닥판이다. `Floor_Ground`와 겹쳐 깜빡이지 않도록 2cm 낮게 두었다.
+  - 발전기와 탈출구 미리보기 `LI_Generator_M`(-6000,5000), `LI_Exit_L`(8000,4500)도 추가했다.
 
 ### 공용 공포 머티리얼 `M_MapGen_Horror`
 
