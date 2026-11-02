@@ -69,8 +69,9 @@ void PlayerBodyPose::ApplyArm(USkeletalMeshComponent* Mesh, const FQuat& Look, c
 	TArray<FTransform>& Pose = EditablePose(Mesh);
 	if (!Pose.IsValidIndex(Upper) || !Pose.IsValidIndex(Lower) || !Pose.IsValidIndex(Hand) || !Pose.IsValidIndex(Head)) return;
 
-	// 머리 기준으로 바라보는 방향 쪽에 손을 두고, 팔꿈치는 바깥 아래로 굽힙니다.
-	const FVector HeadLocation = Pose[Head].GetLocation();
+	// 눈(카메라) 기준으로 바라보는 방향 쪽에 손을 두고, 팔꿈치는 바깥 아래로 굽힙니다.
+	// 머리뼈는 아래를 볼 때 애니메이션에서 기울어지므로, 머리뼈 기준이면 화면 속 손이 밀려납니다.
+	const FVector HeadLocation = Pose[Head].TransformPosition(Settings.EyeOffset);
 	FTransform UpperTo = Pose[Upper], LowerTo = Pose[Lower], HandTo = Pose[Hand];
 	AnimationCore::SolveTwoBoneIK(UpperTo, LowerTo, HandTo,
 		HeadLocation + Look.RotateVector(Settings.ElbowHint), HeadLocation + Look.RotateVector(Settings.HandOffset), false, 1.0, 1.0);
@@ -90,6 +91,10 @@ void PlayerBodyPose::ApplyArm(USkeletalMeshComponent* Mesh, const FQuat& Look, c
 	const FQuat ThumbCurl(FVector::UpVector, -FMath::DegreesToRadians(Settings.ThumbCurl * Alpha));
 	for (const int32 Bone : Fingers) if (Bone != INDEX_NONE) Curls.Add(Bone, FingerCurl);
 	for (const int32 Bone : Thumbs) if (Bone != INDEX_NONE) Curls.Add(Bone, ThumbCurl);
+	// 엄지 뿌리를 돌려 긴 물건을 따라 눕지 않고 가로질러 감싸게 합니다.
+	const int32 ThumbRoot = Mesh->GetBoneIndex(FName(*FString::Printf(TEXT("thumb_01_%s"), Side)));
+	if (ThumbRoot != INDEX_NONE && !Settings.ThumbRootRotation.IsIdentity())
+		Curls.Add(ThumbRoot, FQuat::Slerp(FQuat::Identity, Settings.ThumbRootRotation, Alpha));
 	// 반쯤 들었을 때 손가락이 튀지 않도록, 들고 있는 정도가 낮으면 손가락은 애니메이션을 그대로 따릅니다.
 	Propagate(Mesh, Pose, { { Upper, Blend(Pose[Upper], UpperTo) }, { Lower, Blend(Pose[Lower], LowerTo) }, { Hand, Blend(Pose[Hand], HandTo) } },
 		Curls, Alpha >= 0.5f ? Hand : INDEX_NONE);

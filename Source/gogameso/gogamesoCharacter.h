@@ -208,13 +208,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
 	FTransform HeldItemOffset = FTransform::Identity;
 
-	/** Hand position while holding an item, from the head along the look direction: X forward, Y right, Z up */
+	/** Hand position while holding an item, from the eyes (camera) along the look direction: X forward, Y right, Z up */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (Units = "cm"))
-	FVector HeldHandOffset = FVector(50.0f, 20.0f, -14.0f);
+	FVector HeldHandOffset = FVector(44.0f, 20.0f, -11.0f);
 
-	/** Point the elbow bends toward while holding an item, from the head along the look direction */
+	/** Point the elbow bends toward while holding an item, from the eyes along the look direction */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (Units = "cm"))
-	FVector HeldElbowHint = FVector(0.0f, 45.0f, -70.0f);
+	FVector HeldElbowHint = FVector(-6.0f, 45.0f, -67.0f);
 
 	/** Hand rotation while holding an item, relative to the look direction. Zero points the hand bone's X axis where the player looks */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose")
@@ -235,17 +235,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
 	float HeldThumbCurl = 15.0f;
 
-	/** Right hand position while holding a two-handed item, from the head along the look direction. */
+	/** Right hand position while holding a two-handed item, from the eyes along the look direction. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
-	FVector TwoHandRightOffset = FVector(28.0f, 15.0f, -15.0f);
+	FVector TwoHandRightOffset = FVector(22.0f, 15.0f, -12.0f);
 
-	/** Left hand position supporting a two-handed item, from the head along the look direction. */
+	/** Left hand position supporting a two-handed item, from the eyes along the look direction. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
-	FVector TwoHandLeftOffset = FVector(52.0f, 8.0f, -17.0f);
+	FVector TwoHandLeftOffset = FVector(46.0f, 8.0f, -14.0f);
 
 	/** Point the left elbow bends toward while supporting a two-handed item. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
-	FVector TwoHandLeftElbowHint = FVector(10.0f, -40.0f, -70.0f);
+	FVector TwoHandLeftElbowHint = FVector(4.0f, -40.0f, -67.0f);
 
 	/** Left hand rotation relative to the look direction. The default holds the palm up under the item, fingers forward */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands")
@@ -257,6 +257,9 @@ protected:
 
 	/** Keeps the held item in the palm and pointing forward while the arm holds it, gripped where the item says. */
 	void UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass) const;
+
+	/** Turn of the right hand around the palm that the item asks for, faded out while holding with both hands. */
+	FQuat GetHeldHandTurn(TSubclassOf<AItemBase> ItemClass) const;
 
 	/** How fast the arm moves into the hold pose and back, in full poses per second. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0.1, Units = "x"))

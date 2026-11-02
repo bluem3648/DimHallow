@@ -56,6 +56,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -1, ClampMax = 90, Units = "deg"))
 	float HandFingerCurl = -1.0f;
 
+	/** How far the holder's thumb bends over the item. Negative keeps the holder's own setting */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float HandThumbCurl = -1.0f;
+
+	/** Turn of the thumb's root joint, so the thumb can lie across the item instead of along it */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator HandThumbRotation = FRotator::ZeroRotator;
+
+	/** Turn of the holder's whole hand around the palm, along the look direction, such as pointing the fingers up to wrap a forward-pointing flashlight */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator HandTurn = FRotator::ZeroRotator;
+
 	/** Offset from the holder's camera while carried. Lights and muzzles on the item point along its forward axis */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	FTransform HeldOffset = FTransform(FVector(30.0f, 17.5f, -5.0f));
@@ -98,6 +110,15 @@ public:
 
 	/** Returns how far the holder's fingers close around the item, or a negative value to keep the holder's own setting */
 	float GetHandFingerCurl() const { return HandFingerCurl; }
+
+	/** Returns how far the holder's thumb bends over the item, or a negative value to keep the holder's own setting */
+	float GetHandThumbCurl() const { return HandThumbCurl; }
+
+	/** Returns the turn of the thumb's root joint */
+	FRotator GetHandThumbRotation() const { return HandThumbRotation; }
+
+	/** Returns the turn of the holder's hand around the palm */
+	FRotator GetHandTurn() const { return HandTurn; }
 
 	/** Returns the pawn carrying this item, or null */
 	APawn* GetHolder() const { return Holder; }

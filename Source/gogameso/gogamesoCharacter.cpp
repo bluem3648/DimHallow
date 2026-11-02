@@ -759,18 +759,26 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	const FQuat Look = MeshToActor * FRotator(Pitch, 0.0f, 0.0f).Quaternion();
 
 	if (HoldPoseAlpha <= 0.0f) return;
+	// 카메라는 1인칭 팔의 머리뼈에 붙어 있고, 몸 메시도 같은 뼈대라 같은 눈 위치를 씁니다.
+	const FVector EyeOffset = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetRelativeLocation() : FVector::ZeroVector;
 	PlayerBodyPose::FArmSettings Right;
-	Right.HandOffset = FMath::Lerp(HeldHandOffset, TwoHandRightOffset, TwoHandAlpha);
-	Right.ElbowHint = HeldElbowHint;
-	Right.HandRotation = HeldHandRotation.Quaternion();
-	// 얇은 물건은 더 감싸 쥐고 넓은 물건은 덜 쥡니다.
+	Right.EyeOffset = EyeOffset;
+	// 손을 아이템에 맞게 돌릴 때는 손바닥 가운데를 축으로 돌려, 아이템이 화면에서 같은 자리에 있게 합니다.
 	const AItemBase* HeldDefaults = ThirdPersonDisplayedItemClass ? ThirdPersonDisplayedItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	const FQuat Turn = GetHeldHandTurn(ThirdPersonDisplayedItemClass);
+	const FVector Palm = FMath::Lerp(HeldItemGripOffset, TwoHandGripOffset, TwoHandAlpha);
+	Right.HandOffset = FMath::Lerp(HeldHandOffset, TwoHandRightOffset, TwoHandAlpha) + Palm - Turn.RotateVector(Palm);
+	Right.ElbowHint = HeldElbowHint;
+	Right.HandRotation = Turn * HeldHandRotation.Quaternion();
+	// 얇은 물건은 더 감싸 쥐고 넓은 물건은 덜 쥡니다.
 	Right.FingerCurl = HeldDefaults && HeldDefaults->GetHandFingerCurl() >= 0.0f ? HeldDefaults->GetHandFingerCurl() : HeldFingerCurl;
-	Right.ThumbCurl = HeldThumbCurl;
+	Right.ThumbCurl = HeldDefaults && HeldDefaults->GetHandThumbCurl() >= 0.0f ? HeldDefaults->GetHandThumbCurl() : HeldThumbCurl;
+	if (HeldDefaults) Right.ThumbRootRotation = HeldDefaults->GetHandThumbRotation().Quaternion();
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Right, HoldPoseAlpha);
 	if (TwoHandAlpha <= 0.0f) return;
 	PlayerBodyPose::FArmSettings Left;
 	Left.bLeft = true;
+	Left.EyeOffset = EyeOffset;
 	Left.HandOffset = TwoHandLeftOffset;
 	Left.ElbowHint = TwoHandLeftElbowHint;
 	Left.HandRotation = TwoHandLeftRotation.Quaternion();
@@ -790,7 +798,8 @@ void AgogamesoCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshCompon
 	// 손뼈에 붙은 아이템만 맞춥니다. 손 소켓이 없어 카메라에 붙은 경우는 그대로 둡니다.
 	if (!HeldMeshComponent || !HeldMeshComponent->IsVisible() || HeldMeshComponent->GetAttachSocketName().IsNone()) return;
 	// 손은 HeldHandRotation만큼 돌아가 있으므로, 그만큼 되돌려 아이템이 바라보는 방향을 향하게 합니다.
-	const FQuat HandRotation = HeldHandRotation.Quaternion();
+	const FQuat Turn = GetHeldHandTurn(ItemClass);
+	const FQuat HandRotation = Turn * HeldHandRotation.Quaternion();
 	const FQuat Grip = FQuat::Slerp(FQuat::Identity, HandRotation.Inverse(), HoldPoseAlpha);
 	const FVector GripOffset = FMath::Lerp(HeldItemGripOffset, TwoHandGripOffset, TwoHandAlpha);
 	// 아이템마다 손에 쥐는 지점과 각도가 다르므로, 그 지점이 손바닥에 오도록 아이템을 옮깁니다.
@@ -798,7 +807,15 @@ void AgogamesoCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshCompon
 	const FQuat ItemRotation = Grip * ItemOffset.GetRotation() * (Defaults ? Defaults->GetHandGripRotation().Quaternion() : FQuat::Identity);
 	const FVector GripPoint = Defaults ? ItemRotation.RotateVector(Defaults->GetHandGripPoint()) : FVector::ZeroVector;
 	HeldMeshComponent->SetRelativeLocationAndRotation(
-		Grip.RotateVector(GripOffset * HoldPoseAlpha + ItemOffset.GetLocation()) - GripPoint, ItemRotation);
+		Grip.RotateVector(Turn.RotateVector(GripOffset) * HoldPoseAlpha + ItemOffset.GetLocation()) - GripPoint, ItemRotation);
+}
+
+FQuat AgogamesoCharacter::GetHeldHandTurn(TSubclassOf<AItemBase> ItemClass) const
+{
+	// 두 손으로 드는 동안은 두 손 자세를 그대로 씁니다.
+	const AItemBase* Defaults = ItemClass ? ItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	if (!Defaults) return FQuat::Identity;
+	return FQuat::Slerp(FQuat::Identity, Defaults->GetHandTurn().Quaternion(), 1.0f - TwoHandAlpha);
 }
 
 bool AgogamesoCharacter::ShouldHoldItemForward() const

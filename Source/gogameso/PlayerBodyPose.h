@@ -10,11 +10,13 @@ class USkeletalMeshComponent;
  */
 namespace PlayerBodyPose
 {
-	/** Where one hand goes while holding an item, relative to the head along the look direction: X forward, Y right, Z up. */
+	/** Where one hand goes while holding an item, relative to the eyes along the look direction: X forward, Y right, Z up. */
 	struct FArmSettings
 	{
 		/** Left arm instead of right. */
 		bool bLeft = false;
+		/** Eye (camera) position in the head bone's space. The hand follows the eyes so it stays put on screen when the head bone tilts. */
+		FVector EyeOffset = FVector::ZeroVector;
 		/** Hand position. */
 		FVector HandOffset = FVector::ZeroVector;
 		/** Point the elbow bends toward. */
@@ -25,6 +27,8 @@ namespace PlayerBodyPose
 		float FingerCurl = 0.0f;
 		/** How far each thumb joint bends, in degrees. */
 		float ThumbCurl = 0.0f;
+		/** Turn of the thumb's root joint in its own space. */
+		FQuat ThumbRootRotation = FQuat::Identity;
 	};
 
 	/**
