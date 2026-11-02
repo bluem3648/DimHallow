@@ -190,6 +190,13 @@
 - 파라미터: `TileSize`(200cm), `BoxCenter`, `BoxHalfExtent`, `Softness`(500cm), `EdgeNoise`(1500cm, 경계 흔들림), `VariationScale`·`VariationStrength`(큰 얼룩으로 반복 무늬 완화), `Tint`
 - 인스턴스: `MI_Ground_Main`(중심 0, 반 크기 460m. 들판 PCG 띠와 일치), `MI_Ground_NightPreview`(야간 미리보기 숲 구역)
 - 적용: 메인 맵 `Ground_Placeholder`, 야간 미리보기의 모든 바닥판
+- 숲 바닥 변형 층 (`Forest Layers` 그룹). 숲 바닥 위에 세 가지 바닥을 큰 얼룩 모양으로 섞는다.
+  - `T_Ground_ForestLitter_*`: 두껍게 쌓인 솔잎, 낙엽, 나무껍질, 솔방울
+  - `T_Ground_ForestMoss_*`: 이끼 카펫
+  - `T_Ground_ForestRocky_*`: 땅에 박힌 어두운 돌, 윗면에 이끼
+  - 얼룩 모양은 `T_MapGen_GrimeNoise`를 두 배율로 읽어 만든다. 경계는 각 층의 높이맵으로 정하므로 이끼 덩이와 돌이 경계 바깥으로 삐져나온다.
+  - 파라미터: `LitterAmount`(0.35), `MossAmount`(0.3), `RockyAmount`(0.15)는 덮는 비율, `LayerScale`(0.12, 낮을수록 얼룩이 큼), `LayerContrast`(6, 경계 선명도), `LayerHeightBlend`(1.5)
+  - 텍스처 샘플러가 많아져 모든 샘플러를 `Shared: Wrap`으로 바꿨다.
 
 ### 모듈 바닥 데칼 `M_MapGen_GroundDecal`
 
@@ -237,6 +244,48 @@
   - `Showcase/Ground` 폴더: 데칼 4종을 10m 크기로 늘어놓았다.
   - `Showcase_Floor_Modules`: 모듈 미리보기 아래에 깐 숲 바닥판이다. `Floor_Ground`와 겹쳐 깜빡이지 않도록 2cm 낮게 두었다.
   - 발전기와 탈출구 미리보기 `LI_Generator_M`(-6000,5000), `LI_Exit_L`(8000,4500)도 추가했다.
+
+#### 길 데칼 (`PathMode`)
+- `M_MapGen_GroundDecal`의 정적 스위치 `PathMode`를 켜면 월드 좌표 대신 데칼 UV로 텍스처를 입힌다. 바퀴 자국처럼 방향이 있는 무늬가 길을 따라 놓인다.
+  - 길 방향은 데칼의 월드 X(`DecalSize` Z)다. 다른 방향이 필요하면 Yaw로 돌린다.
+  - 폭 방향으로만 경계가 흐려지고, 양 끝은 마지막 몇 %에서만 흐려진다.
+  - `PathRepeat`: 길 방향으로 텍스처가 반복되는 횟수. 길이 / 폭(= `DecalSize` Z / Y)에 맞추면 무늬가 늘어나지 않는다.
+
+| 인스턴스 | 바닥 | 폭 | 조정값 |
+|---|---|---|---|
+| `MI_GroundDecal_Track` | 수레·차 길. 바퀴 자국 두 줄(지그재그 홈, 웅덩이), 가운데와 가장자리에 풀 | 3m | `PathRepeat` 6, `EdgeWidth` 0.4, `EdgeNoise` 1.3, `HeightContrast` 0.8, `Tint` 0.45 |
+| `MI_GroundDecal_Trampled` | 사람이 밟아 다진 오솔길. 가운데 맨흙, 양옆 눌린 풀 | 2m | `PathRepeat` 7, `EdgeWidth` 0.55, `EdgeNoise` 1.2, `HeightContrast` 1.4, `Tint` 0.5 |
+
+- 확인용: `Lv_Modules`의 `Show_Decal_Track`(-7000,-9000) 900×150, `Show_Decal_Trampled`(-7000,-10500) 700×100
+- 정적 스위치를 쓰는 인스턴스는 셰이더를 따로 컴파일하므로, 처음 열 때 잠깐 검게 보일 수 있다.
+
+### 실내 바닥 머티리얼 `M_MapGen_Floor`
+- 경로: `/Game/MapGen/Materials/M_MapGen_Floor`. 건물 안 바닥 메시(큐브, 바닥판)에 직접 입히는 머티리얼이다.
+- 메시 UV를 쓰지 않고 월드 XY로 입힌다. 그래서 바닥판을 늘리거나 여러 개 이어도 텍스처 크기가 그대로이고 이음매가 없다.
+  - 노멀은 월드 공간으로 출력한다(`Tangent Space Normal` 끔). 위를 향한 바닥에서만 맞으므로 벽이나 경사면에는 쓰지 않는다.
+- 파라미터: `BaseColor`, `Normal`, `Roughness`, `TileSize`(200cm), `Rotation`(도. 90이면 판자가 Y 방향으로 놓인다), `Tint`, `RoughnessScale`(1보다 작으면 젖은 바닥처럼 반들거림)
+
+| 인스턴스 | 바닥 | 텍스처 | `Tint` |
+|---|---|---|---|
+| `MI_Floor_Planks` | 낡은 나무 판자. 타일당 10장, 엇갈린 이음, 틈, 못 | `T_Ground_Planks_*` | (0.55, 0.5, 0.45) |
+| `MI_Floor_Concrete` | 콘크리트. 골재, 패인 곳, 이끼 낀 균열, 기름 얼룩, 2m마다 줄눈 | `T_Ground_Concrete_*` | 0.5 |
+| `MI_Floor_Flagstone` | 판석. 엇갈린 5줄, 깨진 모서리, 흙과 이끼 낀 틈 | `T_Ground_Flagstone_*` | 0.5 |
+
+- 확인용: `Lv_Modules`의 `Show_Floor_Planks`/`Concrete`/`Flagstone`(-9000~-5000, -7000), 6×6m
+- 아직 모듈 실내에는 적용하지 않았다(오두막, 헛간, 발전기, 탈출구, 폐교회 후보).
+
+### 바닥 텍스처 목록 (`build_ground.py`)
+- `python build_ground.py <이름...>`으로 원하는 것만 다시 만든다.
+
+| 이름 | 쓰임 |
+|---|---|
+| `Forest`, `Field` | `M_MapGen_Ground` 기본 바닥 |
+| `ForestLitter`, `ForestMoss`, `ForestRocky` | `M_MapGen_Ground` 숲 변형 층 |
+| `Dirt`, `Mud`, `Gravel`, `Sawdust` | 모듈 바닥 데칼 |
+| `Track`, `Trampled` | 길 데칼(`PathMode`). 길 방향이 텍스처 U |
+| `Planks`, `Concrete`, `Flagstone` | 실내 바닥 `M_MapGen_Floor` |
+
+- 돌 모양 함수 `stone()`은 꼭짓점 수 `sides`가 1, 2이면 네모나 쐐기 모양이 생겨서 0(둥근 돌)으로 처리한다. 그래서 `Dirt`와 `Concrete`를 다시 만들었다.
 
 ### 공용 공포 머티리얼 `M_MapGen_Horror`
 
