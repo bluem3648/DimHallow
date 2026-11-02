@@ -255,8 +255,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
 	FVector TwoHandGripOffset = FVector(26.0f, -4.0f, 0.0f);
 
-	/** Keeps the held item in the palm and pointing forward while the arm holds it. */
-	void UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset) const;
+	/** Keeps the held item in the palm and pointing forward while the arm holds it, gripped where the item says. */
+	void UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass) const;
 
 	/** How fast the arm moves into the hold pose and back, in full poses per second. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0.1, Units = "x"))

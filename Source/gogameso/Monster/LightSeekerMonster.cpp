@@ -28,10 +28,27 @@ ALightSeekerMonster::ALightSeekerMonster()
 		MoveAnimation = RunAnimation.Object;
 	}
 
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Walking.A_LightSeeker_Walking"));
+
+	if (WalkAnim.Succeeded())
+	{
+		WalkAnimation = WalkAnim.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Idle.A_LightSeeker_Idle"));
+
+	if (IdleAnim.Succeeded())
+	{
+		IdleAnimation = IdleAnim.Object;
+	}
+
 	BodyScale = 1.3f;
 
 	// the body came with a bone chain from the neck through the skull and down the tongue
 	HeadBone = TEXT("Bone_023");
+
+	// the walk and the idle clench the right hand; the left already hangs open
+	WalkRelaxedHands = { TEXT("hand_r") };
 	TongueBones = { TEXT("Bone_021"), TEXT("Bone_020"), TEXT("Bone_019") };
 }
 

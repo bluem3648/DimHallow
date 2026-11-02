@@ -130,6 +130,7 @@ void AMonsterBase::BeginPlay()
 	// every machine animates the body itself, driven by the replicated movement
 	if (HasAnimatedBody())
 	{
+		PlayingAnimation = MoveAnimation;
 		GetMesh()->PlayAnimation(MoveAnimation, true);
 		GetMesh()->SetPlayRate(0.0f);
 
@@ -271,15 +272,58 @@ void AMonsterBase::UpdateMoveAnimation()
 		return;
 	}
 
-	// pause on the spot rather than running in place
+	// stand idle when stopped, walk while wandering slowly, run while chasing or moving fast
 	const float Speed = GetVelocity().Size2D();
-	GetMesh()->SetPlayRate(Speed >= MoveAnimationMinSpeed ? Speed / MoveAnimationSpeed : 0.0f);
+	const bool bCalm = State != EMonsterState::Chase;
+	const bool bIdle = IdleAnimation && bCalm && Speed < MoveAnimationMinSpeed;
+	const bool bWalk = WalkAnimation && bCalm && Speed <= WalkMaxSpeed;
+	bWalking = bIdle || bWalk;
+	bIdling = bIdle;
+	UAnimSequence* Wanted = bIdle ? IdleAnimation.Get() : bWalk ? WalkAnimation.Get() : MoveAnimation.Get();
+
+	if (PlayingAnimation != Wanted)
+	{
+		// the new animation fades in from wherever the old one left the body
+		BlendFromPose = LastAnimatedPose;
+		BlendStartTime = GetWorld()->GetTimeSeconds();
+
+		PlayingAnimation = Wanted;
+		GetMesh()->PlayAnimation(Wanted, true);
+	}
+
+	// look sharply from one spot to the next while calm, and straight ahead while chasing
+	const float LookNow = GetWorld()->GetTimeSeconds();
+
+	if (!bWalking)
+	{
+		LookAroundTarget = FVector2D::ZeroVector;
+	}
+	else if (LookNow >= NextLookAroundTime)
+	{
+		const float Scale = bIdle ? 1.0f : LookAroundWalkScale;
+		LookAroundTarget = FVector2D(FMath::FRandRange(-LookAroundAngle, LookAroundAngle), FMath::FRandRange(-LookAroundPitch, LookAroundPitch)) * Scale;
+		NextLookAroundTime = LookNow + FMath::FRandRange(LookAroundIntervalMin, LookAroundIntervalMax);
+	}
+
+	LookAround = FMath::Vector2DInterpTo(LookAround, LookAroundTarget, GetWorld()->GetDeltaSeconds(), LookAroundSpeed);
+
+	// the idle keeps its own pace; moves follow the speed and pause on the spot rather than moving in place
+	if (bIdle)
+	{
+		GetMesh()->SetPlayRate(1.0f);
+	}
+	else
+	{
+		const float AnimationSpeed = bWalk ? WalkAnimationSpeed : MoveAnimationSpeed;
+		GetMesh()->SetPlayRate(Speed >= MoveAnimationMinSpeed ? Speed / AnimationSpeed : 0.0f);
+	}
 
 	// State is replicated, so every machine opens the jaw for the attack
 	const float AttackTarget = State == EMonsterState::Attack ? 1.0f : 0.0f;
 	JawAttackAlpha = FMath::FInterpTo(JawAttackAlpha, AttackTarget, GetWorld()->GetDeltaSeconds(), JawAttackBlendSpeed);
 
-	HeadSpeedAlpha = FMath::Clamp(Speed / MoveAnimationSpeed, 0.0f, 1.0f);
+	// a walk is slow enough that the head can stay locked ahead the whole time
+	HeadSpeedAlpha = bWalking ? 1.0f : FMath::Clamp(Speed / MoveAnimationSpeed, 0.0f, 1.0f);
 
 	// attacks will bring their own arm swing, so the reach is for the chase alone
 	ArmReachAlpha = FMath::FInterpTo(ArmReachAlpha, State == EMonsterState::Chase ? 1.0f : 0.0f, GetWorld()->GetDeltaSeconds(), ArmReachBlendSpeed);
@@ -303,6 +347,23 @@ void AMonsterBase::ApplyFacePose()
 	ApplyBodyPose(Pose);
 	ApplyHeadPose(Pose);
 	ApplyMouthPose(Pose);
+
+	// ease out of the last pose before the switch into the new one, adjustments and all, so posture changes fade in too
+	const float BlendTime = GetWorld()->GetTimeSeconds() - BlendStartTime;
+
+	if (AnimationBlendTime > 0.0f && BlendTime < AnimationBlendTime && BlendFromPose.Num() == Pose.Num())
+	{
+		const float Alpha = FMath::SmoothStep(0.0f, 1.0f, BlendTime / AnimationBlendTime);
+
+		for (int32 Bone = 0; Bone < Pose.Num(); ++Bone)
+		{
+			FTransform Blended;
+			Blended.Blend(BlendFromPose[Bone], Pose[Bone], Alpha);
+			Pose[Bone] = Blended;
+		}
+	}
+
+	LastAnimatedPose = Pose;
 }
 
 void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
@@ -310,10 +371,13 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 	USkeletalMeshComponent* Body = GetMesh();
 	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
 
+	ApplyWalkPose(Pose);
+
 	// the body faces +Y with +X to its left, so bending about X tips the chest forward
 	if (SpineBones.Num() > 0)
 	{
-		const FQuat Bend(FVector::XAxisVector, -FMath::DegreesToRadians(SpineHunch / SpineBones.Num()));
+		const float Hunch = SpineHunch + (bWalking ? WalkExtraHunch : 0.0f);
+		const FQuat Bend(FVector::XAxisVector, -FMath::DegreesToRadians(Hunch / SpineBones.Num()));
 
 		for (const FName& Name : SpineBones)
 		{
@@ -328,6 +392,17 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 		}
 	}
 
+	// the chest turns a little towards where the head is looking
+	if (SpineBones.Num() > 0 && !LookAround.IsNearlyZero())
+	{
+		const int32 Chest = Body->GetBoneIndex(SpineBones.Last());
+
+		if (Pose.IsValidIndex(Chest))
+		{
+			TurnBone(Skeleton, Pose, Chest, FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(LookAround.X * LookAroundChestShare)));
+		}
+	}
+
 	ApplyLegWeight(Pose, true);
 	ApplyLegWeight(Pose, false);
 
@@ -335,6 +410,108 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 	{
 		ApplyArmReach(Pose, true);
 		ApplyArmReach(Pose, false);
+	}
+}
+
+void AMonsterBase::ApplyWalkPose(TArray<FTransform>& Pose)
+{
+	if (!bWalking)
+	{
+		// start from the walk's own pose next time
+		SteadyBones.Reset();
+		return;
+	}
+
+	USkeletalMeshComponent* Body = GetMesh();
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+
+	// the spine keeps a little of its sway, the arms almost none of their swing. Parents come before their children
+	TArray<TPair<FName, float>, TInlineAllocator<12>> Steadied;
+
+	for (const FName& Bone : SpineBones)
+	{
+		Steadied.Emplace(Bone, WalkBodySway);
+	}
+
+	for (const TCHAR* Bone : { TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r") })
+	{
+		Steadied.Emplace(Bone, WalkArmSwing);
+	}
+
+	// a zero quaternion marks a bone that has no steady pose yet
+	if (SteadyBones.Num() != Steadied.Num())
+	{
+		SteadyBones.Init(FQuat(0.0f, 0.0f, 0.0f, 0.0f), Steadied.Num());
+	}
+
+	// each bone leans towards a slowly following average of itself, which takes the swing out
+	const float Follow = 1.0f - FMath::Exp(-GetWorld()->GetDeltaSeconds() / WalkSwaySmoothing);
+
+	for (int32 i = 0; i < Steadied.Num(); ++i)
+	{
+		const int32 Bone = Body->GetBoneIndex(Steadied[i].Key);
+		const int32 Parent = Pose.IsValidIndex(Bone) ? Skeleton.GetParentIndex(Bone) : INDEX_NONE;
+
+		if (!Pose.IsValidIndex(Parent))
+		{
+			continue;
+		}
+
+		const FTransform Before = Pose[Bone];
+		FTransform Local = Before.GetRelativeTransform(Pose[Parent]);
+		const FQuat Animated = Local.GetRotation();
+
+		FQuat& Steady = SteadyBones[i];
+		Steady = Steady.SizeSquared() < 0.5f ? Animated : FQuat::Slerp(Steady, Animated, Follow);
+
+		Local.SetRotation(FQuat::Slerp(Steady, Animated, Steadied[i].Value));
+		Pose[Bone] = Local * Pose[Parent];
+		CarryChildren(Skeleton, Pose, Bone, Before);
+	}
+
+	// the body faces +Y with +X to its left: turning about X swings a hanging arm forward, turning about Y brings it in towards the side
+	for (const bool bLeft : { true, false })
+	{
+		const int32 Upper = Body->GetBoneIndex(bLeft ? TEXT("upperarm_l") : TEXT("upperarm_r"));
+
+		if (Pose.IsValidIndex(Upper))
+		{
+			const FQuat Forward(FVector::XAxisVector, FMath::DegreesToRadians(WalkArmForward));
+			const FQuat Drop(FVector::YAxisVector, FMath::DegreesToRadians(WalkElbowDrop) * (bLeft ? 1.0f : -1.0f));
+			TurnBone(Skeleton, Pose, Upper, Forward * Drop);
+		}
+	}
+
+	// open the fingers of the listed hands to their rest pose. Parents come before their children, so each finger joint builds on the one before
+	const TArray<FTransform>& RefPose = Skeleton.GetRefBonePose();
+
+	for (const FName& HandName : WalkRelaxedHands)
+	{
+		const int32 Hand = Body->GetBoneIndex(HandName);
+
+		if (!Pose.IsValidIndex(Hand))
+		{
+			continue;
+		}
+
+		for (int32 Bone = Hand + 1; Bone < Pose.Num() && Bone < Skeleton.GetNum(); ++Bone)
+		{
+			bool bOnHand = false;
+
+			for (int32 Parent = Skeleton.GetParentIndex(Bone); Parent != INDEX_NONE; Parent = Skeleton.GetParentIndex(Parent))
+			{
+				if (Parent == Hand)
+				{
+					bOnHand = true;
+					break;
+				}
+			}
+
+			if (bOnHand)
+			{
+				Pose[Bone] = RefPose[Bone] * Pose[Skeleton.GetParentIndex(Bone)];
+			}
+		}
 	}
 }
 
@@ -524,6 +701,14 @@ void AMonsterBase::ApplyHeadPose(TArray<FTransform>& Pose)
 
 	const FTransform Before = Pose[Head];
 	FQuat Rotation = FQuat::Slerp(Before.GetRotation(), Rest.GetRotation(), HeadStabilize * HeadSpeedAlpha);
+
+	// turn to wherever it is looking around: up or down about the side axis, then left or right about the up axis
+	if (!LookAround.IsNearlyZero())
+	{
+		const FQuat Yaw(FVector::ZAxisVector, FMath::DegreesToRadians(LookAround.X));
+		const FQuat Pitch(FVector::XAxisVector, FMath::DegreesToRadians(LookAround.Y));
+		Rotation = Yaw * Pitch * Rotation;
+	}
 
 	// a sharp jerk that snaps out and eases back
 	const float TwitchTime = GetWorld()->GetTimeSeconds() - HeadTwitchStartTime;

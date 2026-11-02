@@ -44,6 +44,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item")
 	bool bHeldWithBothHands = false;
 
+	/** Point on the item, from its pivot, that sits in the holder's palm. Item axes: X points away from the holder, Z up */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector HandGripPoint = FVector::ZeroVector;
+
+	/** Extra turn of the item in the holder's hand, such as tipping a coin up to face the holder */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator HandGripRotation = FRotator::ZeroRotator;
+
+	/** How far the holder's fingers close around the item. Thin items take more, wide ones less. Negative keeps the holder's own setting */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -1, ClampMax = 90, Units = "deg"))
+	float HandFingerCurl = -1.0f;
+
 	/** Offset from the holder's camera while carried. Lights and muzzles on the item point along its forward axis */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	FTransform HeldOffset = FTransform(FVector(30.0f, 17.5f, -5.0f));
@@ -77,6 +89,15 @@ public:
 	const UStaticMeshComponent* GetItemMesh() const { return ItemMesh; }
 	/** Whether the holder supports this item with the left hand too. */
 	bool IsHeldWithBothHands() const { return bHeldWithBothHands; }
+
+	/** Returns the point on the item that sits in the holder's palm */
+	FVector GetHandGripPoint() const { return HandGripPoint; }
+
+	/** Returns the extra turn of the item in the holder's hand */
+	FRotator GetHandGripRotation() const { return HandGripRotation; }
+
+	/** Returns how far the holder's fingers close around the item, or a negative value to keep the holder's own setting */
+	float GetHandFingerCurl() const { return HandFingerCurl; }
 
 	/** Returns the pawn carrying this item, or null */
 	APawn* GetHolder() const { return Holder; }

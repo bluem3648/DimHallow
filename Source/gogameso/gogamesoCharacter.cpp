@@ -236,8 +236,8 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
-	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset);
-	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset);
+	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
+	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
     if (!ARoundState::IsPlaying(GetWorld()))
     {
         GetCharacterMovement()->StopMovementImmediately();
@@ -763,7 +763,9 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	Right.HandOffset = FMath::Lerp(HeldHandOffset, TwoHandRightOffset, TwoHandAlpha);
 	Right.ElbowHint = HeldElbowHint;
 	Right.HandRotation = HeldHandRotation.Quaternion();
-	Right.FingerCurl = HeldFingerCurl;
+	// 얇은 물건은 더 감싸 쥐고 넓은 물건은 덜 쥡니다.
+	const AItemBase* HeldDefaults = ThirdPersonDisplayedItemClass ? ThirdPersonDisplayedItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	Right.FingerCurl = HeldDefaults && HeldDefaults->GetHandFingerCurl() >= 0.0f ? HeldDefaults->GetHandFingerCurl() : HeldFingerCurl;
 	Right.ThumbCurl = HeldThumbCurl;
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Right, HoldPoseAlpha);
 	if (TwoHandAlpha <= 0.0f) return;
@@ -783,7 +785,7 @@ bool AgogamesoCharacter::IsHoldingTwoHanded() const
 	return Defaults && Defaults->IsHeldWithBothHands();
 }
 
-void AgogamesoCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset) const
+void AgogamesoCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass) const
 {
 	// 손뼈에 붙은 아이템만 맞춥니다. 손 소켓이 없어 카메라에 붙은 경우는 그대로 둡니다.
 	if (!HeldMeshComponent || !HeldMeshComponent->IsVisible() || HeldMeshComponent->GetAttachSocketName().IsNone()) return;
@@ -791,8 +793,12 @@ void AgogamesoCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshCompon
 	const FQuat HandRotation = HeldHandRotation.Quaternion();
 	const FQuat Grip = FQuat::Slerp(FQuat::Identity, HandRotation.Inverse(), HoldPoseAlpha);
 	const FVector GripOffset = FMath::Lerp(HeldItemGripOffset, TwoHandGripOffset, TwoHandAlpha);
+	// 아이템마다 손에 쥐는 지점과 각도가 다르므로, 그 지점이 손바닥에 오도록 아이템을 옮깁니다.
+	const AItemBase* Defaults = ItemClass ? ItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	const FQuat ItemRotation = Grip * ItemOffset.GetRotation() * (Defaults ? Defaults->GetHandGripRotation().Quaternion() : FQuat::Identity);
+	const FVector GripPoint = Defaults ? ItemRotation.RotateVector(Defaults->GetHandGripPoint()) : FVector::ZeroVector;
 	HeldMeshComponent->SetRelativeLocationAndRotation(
-		Grip.RotateVector(GripOffset * HoldPoseAlpha + ItemOffset.GetLocation()), Grip * ItemOffset.GetRotation());
+		Grip.RotateVector(GripOffset * HoldPoseAlpha + ItemOffset.GetLocation()) - GripPoint, ItemRotation);
 }
 
 bool AgogamesoCharacter::ShouldHoldItemForward() const

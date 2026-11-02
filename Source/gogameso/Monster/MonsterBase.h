@@ -116,6 +116,54 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation", meta = (ClampMin = 0, Units = "cm/s"))
 	float MoveAnimationMinSpeed = 20.0f;
 
+	/** How long the body takes to blend from one animation into the next, such as from the walk into the idle */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation", meta = (ClampMin = 0, Units = "s"))
+	float AnimationBlendTime = 0.3f;
+
+	/** Looping walk for moving slowly while not chasing. MoveAnimation takes over when chasing or above WalkMaxSpeed. Leave empty to always use MoveAnimation */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk")
+	TObjectPtr<UAnimSequence> WalkAnimation;
+
+	/** Move speed at which the walk plays at its normal rate */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk", meta = (ClampMin = 1, Units = "cm/s"))
+	float WalkAnimationSpeed = 150.0f;
+
+	/** Looping animation for standing still while not chasing, played at its normal rate. Takes the same posture as the walk. Leave empty to pause the walk instead */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk")
+	TObjectPtr<UAnimSequence> IdleAnimation;
+
+	/** Above this speed the run is used even when not chasing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk", meta = (ClampMin = 0, Units = "cm/s"))
+	float WalkMaxSpeed = 250.0f;
+
+	/** How much further forward the spine bends while walking, on top of SpineHunch. Makes up for a walk that is more upright than the run */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float WalkExtraHunch = 24.0f;
+
+	/** How far the upper arms are lowered towards the body while walking, bringing the elbows down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float WalkElbowDrop = 0.0f;
+
+	/** How far the arms are swung forward from the shoulder while walking, so they hang in front of the hunched body */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float WalkArmForward = 30.0f;
+
+	/** How much of the walk's side to side and up and down spine sway is kept. Lower keeps the upper body steadier */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk", meta = (ClampMin = 0, ClampMax = 1))
+	float WalkBodySway = 0.4f;
+
+	/** Hand bones whose fingers are opened to their rest pose while walking or idle, for animations that clench a hand awkwardly */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk")
+	TArray<FName> WalkRelaxedHands;
+
+	/** How much of the walk's arm swing is kept. 0 leaves the arms hanging where they are on average */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk", meta = (ClampMin = 0, ClampMax = 1))
+	float WalkArmSwing = 0.1f;
+
+	/** How slowly the steady pose follows the walk. Should be longer than one step so the swing averages out */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk", meta = (ClampMin = 0.01, Units = "s"))
+	float WalkSwaySmoothing = 1.5f;
+
 	/** Spine bones from the hips up. The hunch is spread evenly over them */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Body")
 	TArray<FName> SpineBones = { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03") };
@@ -199,6 +247,34 @@ protected:
 	/** Longest time between twitches */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, Units = "s"))
 	float HeadTwitchIntervalMax = 4.0f;
+
+	/** How far the head snaps to the side when looking around while standing idle. 0 turns looking around off */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, ClampMax = 120, Units = "deg"))
+	float LookAroundAngle = 70.0f;
+
+	/** How far the head tips up or down when looking around */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
+	float LookAroundPitch = 15.0f;
+
+	/** How much of LookAroundAngle and LookAroundPitch is used while walking */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, ClampMax = 1))
+	float LookAroundWalkScale = 0.4f;
+
+	/** Shortest time the head holds a direction before snapping to the next */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0.1, Units = "s"))
+	float LookAroundIntervalMin = 0.8f;
+
+	/** Longest time the head holds a direction before snapping to the next */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0.1, Units = "s"))
+	float LookAroundIntervalMax = 2.2f;
+
+	/** How fast the head snaps to a new direction. Higher is sharper */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0))
+	float LookAroundSpeed = 12.0f;
+
+	/** How much of each look the chest turns along with the head */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, ClampMax = 1))
+	float LookAroundChestShare = 0.3f;
 
 	/** Lower jaw bone, opened and closed on top of the animation. Leave empty if the body has none */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth")
@@ -306,6 +382,40 @@ private:
 
 	/** Shortens one leg's swing and keeps its foot from kicking up behind. bLeft picks the side */
 	void ApplyLegWeight(TArray<FTransform>& Pose, bool bLeft);
+
+	/** Steadies the spine, stops the arms swinging and lowers the elbows while the walk is playing */
+	void ApplyWalkPose(TArray<FTransform>& Pose);
+
+	/** Animation currently playing on the body, either MoveAnimation or WalkAnimation */
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> PlayingAnimation;
+
+	/** If true, the walk or the idle is playing, and the body takes the walking posture */
+	bool bWalking = false;
+
+	/** If true, the idle is playing */
+	bool bIdling = false;
+
+	/** Where the head is looking around to right now, as yaw and pitch in degrees */
+	FVector2D LookAround = FVector2D::ZeroVector;
+
+	/** Where the head is snapping to, as yaw and pitch in degrees */
+	FVector2D LookAroundTarget = FVector2D::ZeroVector;
+
+	/** World time at which the head picks a new direction to look */
+	float NextLookAroundTime = 0.0f;
+
+	/** Pose the body was drawn in just before switching to another animation, which the new one blends in from */
+	TArray<FTransform> BlendFromPose;
+
+	/** Pose the body was drawn in last frame, adjustments included */
+	TArray<FTransform> LastAnimatedPose;
+
+	/** World time at which the current animation switch started */
+	float BlendStartTime = -100.0f;
+
+	/** Slowly following local rotation of each steadied spine and arm bone while walking, which the swing is pulled towards */
+	TArray<FQuat> SteadyBones;
 
 	/** Moves one arm towards its reach. bLeft picks the side */
 	void ApplyArmReach(TArray<FTransform>& Pose, bool bLeft);
