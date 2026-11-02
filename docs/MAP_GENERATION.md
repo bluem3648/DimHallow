@@ -275,6 +275,7 @@
 - `Night/Preview_Flashlight`: 바깥에서 오두막을 비추는 손전등 대용 스포트라이트
 - `Night/Preview_Flashlight_Interior`: 실내 확인용. 기본은 밝기 0이고, Intensity를 300으로 올려서 쓴다
 - `Night/Preview_Flashlight_Junkyard`, `Night/Preview_Flashlight_Edge`: 쓰레기장, 가장자리 들판 확인용
+- `Lighting/Preview_DayLight`: 모듈을 밝게 둘러보기 위한 흰색 Directional Light(25 lux, Movable, ForwardShadingPriority -1). 에디터에서는 아웃라이너 눈 아이콘으로, PIE에서는 Light 컴포넌트의 `Visible`로 켜고 끈다
 - 예전 `Preview_Moonlight`(마스크 없는 확인용 달빛)는 들판 전용 `Moonlight`로 바뀌었다. 숲을 밝게 둘러보고 싶으면 `Moonlight`의 Light Function을 잠시 비우면 된다.
 
 ---
