@@ -213,6 +213,23 @@
 - 잎(침엽)은 아직 없다. 추가할 때는 가지 끝에 카드 메시를 붙이는 방식을 검토한다.
 - 다음 단계: 이 5종으로 숲 PCG를 만들어 메인 맵에서 슬롯·들판을 피해 채운다.
 
+### 숲 바위 에셋
+- 숲에 흩뿌릴 화강암 바위 5종. Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Rocks.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
+
+| 메시 | 크기(가로×세로×높이) | 특징 |
+|---|---|---|
+| `SM_Forest_Boulder_A` | 3.4×2.9×2.5m | 둥근 큰 바위 |
+| `SM_Forest_Boulder_B` | 4.4×2.9×1.9m | 납작하고 긴 바위, 윗면이 평평함 |
+| `SM_Forest_Rock_C` | 1.5×1.25×1.15m | 중간 바위 |
+| `SM_Forest_Rock_D` | 0.6×0.5×0.45m | 작은 돌 |
+| `SM_Forest_RockPile_E` | 약 3×2.5m | 바위 5개 무더기 |
+
+- 피벗은 바닥 중앙. 메시 아래쪽 10~35cm가 피벗보다 아래로 내려가 있어서 Z=0에 놓으면 땅에 박힌 것처럼 보인다(경사지에 놓아도 틈이 덜 생긴다).
+- 충돌은 바위마다 UCX 볼록 껍질 1개, 무더기는 5개.
+- 생성 스크립트: `SourceArt/MapGen/Forest/build_rocks.py`. `ROCKS`/`PILE` 목록의 크기, 시드, 깎는 면 수(cuts)를 바꾸고 Blender에서 다시 실행하면 같은 규칙으로 다시 만들어진다. 텍스처(`T_Forest_Rock_BC/N/R`, 한 장이 2m)도 같은 스크립트로 만든다.
+- 머티리얼: `MI_Forest_Rock`(`M_MapGen_Horror` 기반). 지면 0.6m까지 때, 윗면에 이끼, 습기 0.5
+- 확인용 배치: `Lv_Modules`의 `Module_Forest/Rocks` 폴더(PlayerStart 북쪽)
+
 ---
 
 ## 6. 조명·안개·포스트 프로세스
