@@ -7,11 +7,11 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 
-void UVendingSignWidget::SetItem(const FText& InItemName, int32 InPrice)
+void UVendingSignWidget::SetLines(const FText& InTitle, const FText& InSubtitle)
 {
-	ItemName = InItemName;
-	Price = InPrice;
-	ApplyItem();
+	Title = InTitle;
+	Subtitle = InSubtitle;
+	ApplyLines();
 }
 
 TSharedRef<SWidget> UVendingSignWidget::RebuildWidget()
@@ -36,14 +36,14 @@ TSharedRef<SWidget> UVendingSignWidget::RebuildWidget()
 		Rows->AddChildToVerticalBox(Label)->SetHorizontalAlignment(HAlign_Center);
 		return Label;
 	};
-	NameLabel = AddLabel(20);
-	PriceLabel = AddLabel(17);
-	ApplyItem();
+	TitleLabel = AddLabel(20);
+	SubtitleLabel = AddLabel(17);
+	ApplyLines();
 	return Super::RebuildWidget();
 }
 
-void UVendingSignWidget::ApplyItem()
+void UVendingSignWidget::ApplyLines()
 {
-	if (NameLabel) NameLabel->SetText(ItemName);
-	if (PriceLabel) PriceLabel->SetText(FText::Format(NSLOCTEXT("Shop", "SignPrice", "${0}"), FText::AsNumber(Price)));
+	if (TitleLabel) TitleLabel->SetText(Title);
+	if (SubtitleLabel) SubtitleLabel->SetText(Subtitle);
 }

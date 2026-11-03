@@ -6,7 +6,7 @@
 
 class UTextBlock;
 
-/** Sign above a vending machine that shows the item's name and price */
+/** Sign above a shop machine: a large title line and a smaller line below it, such as an item's name and price */
 UCLASS()
 class GOGAMESO_API UVendingSignWidget : public UUserWidget
 {
@@ -14,28 +14,28 @@ class GOGAMESO_API UVendingSignWidget : public UUserWidget
 
 public:
 
-	/** Sets the item name and price shown on the sign */
-	void SetItem(const FText& InItemName, int32 InPrice);
+	/** Sets the two lines shown on the sign */
+	void SetLines(const FText& InTitle, const FText& InSubtitle);
 
 protected:
 
-	/** Builds the framed name and price */
+	/** Builds the framed title and subtitle */
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
-	/** Applies the stored name and price to the labels */
-	void ApplyItem();
+	/** Applies the stored lines to the labels */
+	void ApplyLines();
 
-	/** Item name label */
+	/** Large top line */
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> NameLabel;
+	TObjectPtr<UTextBlock> TitleLabel;
 
-	/** Price label */
+	/** Smaller line below the title */
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> PriceLabel;
+	TObjectPtr<UTextBlock> SubtitleLabel;
 
-	/** Name to show, kept until the labels are built */
-	FText ItemName;
+	/** Title to show, kept until the labels are built */
+	FText Title;
 
-	/** Price to show, kept until the labels are built */
-	int32 Price = 0;
+	/** Subtitle to show, kept until the labels are built */
+	FText Subtitle;
 };

@@ -184,7 +184,8 @@ void AVendingMachineActor::RefreshSign()
 	if (auto* Widget = Cast<UVendingSignWidget>(Sign->GetUserWidgetObject()))
 	{
 		const AItemBase* Item = GetItemDefaults();
-		Widget->SetItem(Item ? Item->GetDisplayName() : FText::GetEmpty(), Price);
+		Widget->SetLines(Item ? Item->GetDisplayName() : FText::GetEmpty(),
+			FText::Format(NSLOCTEXT("Shop", "SignPrice", "${0}"), FText::AsNumber(Price)));
 	}
 }
 
