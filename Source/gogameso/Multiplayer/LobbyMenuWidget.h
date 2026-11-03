@@ -20,7 +20,9 @@ public:
 protected:
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
-    /** Thin ivory selection marker matching the reference menu. */
+    /** Fades the hover arrows and label brightness of the menu buttons. */
+    virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+    /** Panel corner marks, the scratched title underline and caption, section rules, the warning stroke and the hover arrows. */
     virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
         FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
@@ -83,4 +85,25 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText VoiceHeading = NSLOCTEXT("LobbyUI", "VoiceHeading", "플레이어 음성");
     /** Shown in the voice panel when no one else is in the room. */
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText VoiceEmptyLabel = NSLOCTEXT("LobbyUI", "VoiceEmpty", "다른 플레이어가 없습니다.");
+    /** Heading and English caption before joining a room. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText SearchTitle = NSLOCTEXT("LobbyUI", "SearchTitle", "함께할 팀 찾기");
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText SearchCaption = NSLOCTEXT("LobbyUI", "SearchCaption", "Search party");
+    /** Heading and English caption inside a room. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText RoomTitle = NSLOCTEXT("LobbyUI", "RoomTitle", "대기실");
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText RoomCaption = NSLOCTEXT("LobbyUI", "RoomCaption", "Waiting room");
+    /** Shown in place of the room list when the search found nothing. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText EmptyRoomsLabel = NSLOCTEXT("LobbyUI", "EmptyRooms", "아직 불빛이 보이지 않습니다.\n방을 검색해 팀원을 찾아보세요.");
+    /** Speed of the hover arrow fade; higher is snappier. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Look", meta = (ClampMin = 0.1)) float HoverAnimSpeed = 14.0f;
+private:
+    /** Buttons in the lower menu list that show a hand-drawn arrow on hover, and how highlighted each is (0 to 1). */
+    UPROPERTY(Transient) TArray<TObjectPtr<UButton>> ArrowButtons;
+    TArray<float> ArrowHighlight;
+    /** Room search buttons, which only brighten on hover. */
+    UPROPERTY(Transient) TArray<TObjectPtr<UButton>> PlainButtons;
+    TArray<float> PlainHighlight;
+    /** Set while the status line reports a failure, so it is written in red ink with a stroke beside it. */
+    bool bStatusIsWarning = false;
+    /** Colour a menu button's label rests at: red ink for leaving a room, muted ivory otherwise. */
+    FLinearColor GetRestingLabelColor(const UButton* Button) const;
 };

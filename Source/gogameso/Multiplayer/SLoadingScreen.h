@@ -116,14 +116,14 @@ private:
 
 	/** Progress shown along the bottom. */
 	TSharedPtr<FLoadingProgress> Progress;
-	/** Near-black screen fill. */
-	FSlateColorBrush BackgroundBrush{FLinearColor(0.006f, 0.008f, 0.010f)};
+	/** Near-black screen fill, the same tone as the settings panel. */
+	FSlateColorBrush BackgroundBrush{FLinearColor(0.003f, 0.004f, 0.0045f)};
 	/** Faint hairline used for dividers. */
 	FSlateColorBrush LineBrush{FLinearColor(0.72f, 0.73f, 0.66f, 0.32f)};
 	/** Short ivory stroke beside the map name. */
 	FSlateColorBrush AccentBrush{FLinearColor(0.86f, 0.85f, 0.78f)};
 	/** Dark box with a hairline border around the map picture. */
-	FSlateRoundedBoxBrush FrameBrush{FLinearColor(0.018f, 0.021f, 0.024f), 0.0f, FLinearColor(0.72f, 0.73f, 0.66f, 0.32f), 1.0f};
+	FSlateRoundedBoxBrush FrameBrush{FLinearColor(0.005f, 0.006f, 0.007f), 0.0f, FLinearColor(0.72f, 0.73f, 0.66f, 0.32f), 1.0f};
 	/** Map picture, when the map has one. */
 	FSlateBrush MapBrush;
 };

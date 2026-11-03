@@ -28,8 +28,7 @@ TSharedRef<SWidget> UPlayerVoiceRowWidget::RebuildWidget()
 	VolumeSlider->SetMinValue(UPlayerOptions::MinPlayerVoiceVolume);
 	VolumeSlider->SetMaxValue(UPlayerOptions::MaxPlayerVoiceVolume);
 	VolumeSlider->SetStepSize(0.01f);
-	VolumeSlider->SetSliderBarColor(FLinearColor(0.90f, 0.88f, 0.82f, 0.35f));
-	VolumeSlider->SetSliderHandleColor(FLinearColor(0.92f, 0.92f, 0.87f));
+	SilentFog::StyleThinSlider(VolumeSlider);
 	VolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleVolumeChanged);
 	VolumeSlider->OnMouseCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
 	VolumeSlider->OnControllerCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
@@ -38,8 +37,8 @@ TSharedRef<SWidget> UPlayerVoiceRowWidget::RebuildWidget()
 	Row->AddChildToHorizontalBox(SliderSize)->SetVerticalAlignment(VAlign_Center);
 
 	ValueText = WidgetTree->ConstructWidget<UTextBlock>();
-	ValueText->SetFont(SilentFog::Font(14));
-	ValueText->SetColorAndOpacity(SilentFog::Ivory);
+	ValueText->SetFont(SilentFog::LatinFont(16));
+	ValueText->SetColorAndOpacity(SilentFog::Ember);
 	ValueText->SetJustification(ETextJustify::Right);
 	auto* ValueSize = WidgetTree->ConstructWidget<USizeBox>();
 	ValueSize->SetWidthOverride(52); ValueSize->SetContent(ValueText);

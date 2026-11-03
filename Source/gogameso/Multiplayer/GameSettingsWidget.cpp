@@ -162,6 +162,7 @@ void UGameSettingsWidget::ApplyStartupScreenSettings()
 
 TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 {
+	Steppers.Reset(); SettingRows.Reset(); SettingLabels.Reset(); RowHighlight.Reset();
 	// 화면 설정은 왼쪽, 소리·조작 설정은 오른쪽 열에 두어 작은 창에서도 한 화면에 들어오게 합니다.
 	auto* Rows = WidgetTree->ConstructWidget<UHorizontalBox>();
 	auto* ScreenColumn = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -169,51 +170,61 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	Rows->AddChildToHorizontalBox(ScreenColumn);
 	Rows->AddChildToHorizontalBox(SoundColumn)->SetPadding(FMargin(48, 0, 0, 0));
 
+	// 구역 이름은 작은 양피지색 글씨 옆으로 가는 선을 그어 나눕니다.
 	auto AddHeading = [this](UVerticalBox* Column, const FText& Name)
 	{
 		auto* Heading = WidgetTree->ConstructWidget<UTextBlock>();
 		Heading->SetText(Name);
-		Heading->SetFont(SilentFog::Font(15));
-		Heading->SetColorAndOpacity(SilentFog::Muted);
-		Column->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0, Column->GetChildrenCount() > 0 ? 14 : 0, 0, 2));
+		FSlateFontInfo HeadingFont = SilentFog::Font(14); HeadingFont.LetterSpacing = 200;
+		Heading->SetFont(HeadingFont);
+		Heading->SetColorAndOpacity(SilentFog::Ember);
+		auto* Rule = WidgetTree->ConstructWidget<UBorder>();
+		Rule->SetBrushColor(FLinearColor(SilentFog::Ember.R, SilentFog::Ember.G, SilentFog::Ember.B, 0.16f));
+		auto* RuleSize = WidgetTree->ConstructWidget<USizeBox>();
+		RuleSize->SetHeightOverride(1); RuleSize->SetContent(Rule);
+		auto* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Line->AddChildToHorizontalBox(Heading)->SetVerticalAlignment(VAlign_Center);
+		auto* RuleSlot = Line->AddChildToHorizontalBox(RuleSize);
+		RuleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		RuleSlot->SetVerticalAlignment(VAlign_Center); RuleSlot->SetPadding(FMargin(10, 0, 0, 0));
+		Column->AddChildToVerticalBox(Line)->SetPadding(FMargin(0, Column->GetChildrenCount() > 0 ? 16 : 0, 0, 4));
 	};
-	// 각 행은 왼쪽에 이름을 두고 오른쪽에 드롭다운이나 막대를 둡니다.
+	// 각 행은 왼쪽에 이름을 두고 오른쪽에 값이나 막대를 둡니다. 마우스를 올린 행은 이름이 밝아집니다.
 	auto AddRow = [this](UVerticalBox* Column, const FText& Name)
 	{
 		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Row->SetVisibility(ESlateVisibility::Visible);
 		auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
 		Label->SetText(Name);
-		Label->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 18));
-		Label->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+		Label->SetFont(SilentFog::Font(17));
+		Label->SetColorAndOpacity(FLinearColor(SilentFog::Ivory.R, SilentFog::Ivory.G, SilentFog::Ivory.B, 0.78f));
 		Label->SetShadowOffset(FVector2D(1, 1)); Label->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f));
 		auto* LabelSize = WidgetTree->ConstructWidget<USizeBox>();
 		LabelSize->SetWidthOverride(150); LabelSize->SetContent(Label);
 		Row->AddChildToHorizontalBox(LabelSize)->SetVerticalAlignment(VAlign_Center);
-		Column->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 6));
+		Column->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 4));
+		SettingRows.Add(Row); SettingLabels.Add(Label); RowHighlight.Add(0.f);
 		return Row;
 	};
-	// 설정은 모두 누르면 아래로 목록이 펼쳐지는 드롭다운입니다. 숲 배경 위에서도 읽히도록 어두운 바탕에 큰 글씨를 씁니다.
+	// 값은 테두리 없이 글씨로만 보이고, 양옆 ‹ › 를 누르면 이전·다음 값으로 넘어갑니다. 값을 누르면 전체 목록이 펼쳐집니다.
 	auto AddDropdown = [this, AddRow](UVerticalBox* Column, const FText& Name, TArrayView<const FString> Options)
 	{
 		auto* Row = AddRow(Column, Name);
 		auto* Box = WidgetTree->ConstructWidget<UComboBoxString>();
 		FComboBoxStyle Style = Box->GetWidgetStyle();
-		auto Tint = [](FSlateBrush& Brush, const FLinearColor& Color)
+		for (FSlateBrush* Brush : { &Style.ComboButtonStyle.ButtonStyle.Normal, &Style.ComboButtonStyle.ButtonStyle.Hovered,
+			&Style.ComboButtonStyle.ButtonStyle.Pressed, &Style.ComboButtonStyle.ButtonStyle.Disabled, &Style.ComboButtonStyle.DownArrowImage })
 		{
-			Brush.DrawAs = ESlateBrushDrawType::RoundedBox; Brush.TintColor = Color;
-			Brush.OutlineSettings = FSlateBrushOutlineSettings(4.f, FLinearColor(0.90f, 0.88f, 0.82f, 0.35f), 1.f);
-		};
-		Tint(Style.ComboButtonStyle.ButtonStyle.Normal, FLinearColor(0.02f, 0.03f, 0.035f, 0.92f));
-		Tint(Style.ComboButtonStyle.ButtonStyle.Hovered, FLinearColor(0.08f, 0.10f, 0.11f, 0.95f));
-		Tint(Style.ComboButtonStyle.ButtonStyle.Pressed, FLinearColor(0.12f, 0.14f, 0.15f, 0.95f));
-		Tint(Style.ComboButtonStyle.ButtonStyle.Disabled, FLinearColor(0.02f, 0.03f, 0.035f, 0.5f));
-		Tint(Style.ComboButtonStyle.MenuBorderBrush, FLinearColor(0.02f, 0.03f, 0.035f, 0.98f));
+			Brush->DrawAs = ESlateBrushDrawType::NoDrawType;
+		}
+		Style.ComboButtonStyle.MenuBorderBrush = FSlateRoundedBoxBrush(FLinearColor(0.004f, 0.005f, 0.006f, 0.98f), 0.f,
+			FLinearColor(SilentFog::Ember.R, SilentFog::Ember.G, SilentFog::Ember.B, 0.35f), 1.f);
 		Style.ComboButtonStyle.MenuBorderPadding = FMargin(4);
-		Style.ContentPadding = FMargin(12, 6);
+		Style.ContentPadding = FMargin(4, 4);
 		Style.MenuRowPadding = FMargin(12, 6);
 		Box->SetWidgetStyle(Style);
 		FTableRowStyle ItemStyle = Box->GetItemStyle();
-		const FLinearColor RowColor(0.02f, 0.03f, 0.035f, 1.f), HoverColor(0.20f, 0.24f, 0.25f, 1.f), PickedColor(0.32f, 0.36f, 0.34f, 1.f);
+		const FLinearColor RowColor(0.004f, 0.005f, 0.006f, 1.f), HoverColor(0.035f, 0.03f, 0.022f, 1.f), PickedColor(0.06f, 0.05f, 0.035f, 1.f);
 		for (FSlateBrush* Brush : { &ItemStyle.EvenRowBackgroundBrush, &ItemStyle.OddRowBackgroundBrush })
 			*Brush = FSlateColorBrush(RowColor);
 		for (FSlateBrush* Brush : { &ItemStyle.EvenRowBackgroundHoveredBrush, &ItemStyle.OddRowBackgroundHoveredBrush, &ItemStyle.InactiveHoveredBrush, &ItemStyle.ActiveHoveredBrush })
@@ -226,17 +237,46 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		Box->OnGenerateWidgetEvent.BindDynamic(this, &ThisClass::MakeDropdownItem);
 		for (const FString& Option : Options) Box->AddOption(Option);
 
+		auto MakeStepMark = [this, Box](const TCHAR* Glyph, int32 Direction)
+		{
+			auto* Mark = WidgetTree->ConstructWidget<UButton>();
+			FButtonStyle MarkStyle = Mark->GetStyle();
+			MarkStyle.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
+			MarkStyle.Hovered = MarkStyle.Pressed = MarkStyle.Disabled = MarkStyle.Normal;
+			MarkStyle.NormalPadding = MarkStyle.PressedPadding = FMargin(0);
+			Mark->SetStyle(MarkStyle);
+			auto* Text = WidgetTree->ConstructWidget<UTextBlock>();
+			Text->SetText(FText::FromString(Glyph));
+			Text->SetFont(SilentFog::LatinFont(26));
+			Text->SetColorAndOpacity(SilentFog::Ember);
+			Mark->SetContent(Text);
+			if (auto* MarkSlot = Cast<UButtonSlot>(Text->Slot))
+			{
+				MarkSlot->SetHorizontalAlignment(HAlign_Center); MarkSlot->SetVerticalAlignment(VAlign_Center); MarkSlot->SetPadding(FMargin(0, 0, 0, 4));
+			}
+			auto* Stepper = NewObject<USettingsDropdownStepper>(this);
+			Stepper->Box = Box; Stepper->Direction = Direction;
+			Mark->OnClicked.AddDynamic(Stepper, &USettingsDropdownStepper::Step);
+			Steppers.Add(Stepper);
+			auto* MarkSize = WidgetTree->ConstructWidget<USizeBox>();
+			MarkSize->SetWidthOverride(24); MarkSize->SetContent(Mark);
+			return MarkSize;
+		};
+		auto* Control = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Control->AddChildToHorizontalBox(MakeStepMark(TEXT("‹"), -1))->SetVerticalAlignment(VAlign_Center);
 		auto* BoxSize = WidgetTree->ConstructWidget<USizeBox>();
-		BoxSize->SetWidthOverride(230); BoxSize->SetContent(Box);
-		Row->AddChildToHorizontalBox(BoxSize);
+		BoxSize->SetWidthOverride(182); BoxSize->SetContent(Box);
+		Control->AddChildToHorizontalBox(BoxSize)->SetVerticalAlignment(VAlign_Center);
+		Control->AddChildToHorizontalBox(MakeStepMark(TEXT("›"), 1))->SetVerticalAlignment(VAlign_Center);
+		Row->AddChildToHorizontalBox(Control)->SetVerticalAlignment(VAlign_Center);
 		return Box;
 	};
 	// 볼륨과 감도는 좌우로 끄는 막대이고, 막대 오른쪽에 현재 값을 보여 줍니다.
 	auto MakeValueText = [this](TObjectPtr<UTextBlock>& OutValueText) -> UWidget*
 	{
 		OutValueText = WidgetTree->ConstructWidget<UTextBlock>();
-		OutValueText->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 17));
-		OutValueText->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+		OutValueText->SetFont(SilentFog::Font(16));
+		OutValueText->SetColorAndOpacity(SilentFog::Ivory);
 		OutValueText->SetJustification(ETextJustify::Right);
 		return OutValueText;
 	};
@@ -245,13 +285,14 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	{
 		OutValueInput = WidgetTree->ConstructWidget<UEditableText>();
 		FEditableTextStyle InputStyle = OutValueInput->WidgetStyle;
-		InputStyle.SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 17));
-		InputStyle.SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+		InputStyle.SetFont(SilentFog::Font(16));
+		InputStyle.SetColorAndOpacity(SilentFog::Ivory);
 		OutValueInput->SetWidgetStyle(InputStyle);
 		OutValueInput->SetJustification(ETextJustify::Right);
 		OutValueInput->SetSelectAllTextWhenFocused(true);
 		auto* Field = WidgetTree->ConstructWidget<UBorder>();
-		Field->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.03f, 0.035f, 0.92f), 4.f, FLinearColor(0.90f, 0.88f, 0.82f, 0.35f), 1.f));
+		Field->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.004f, 0.005f, 0.006f, 0.6f), 0.f,
+			FLinearColor(SilentFog::Ember.R, SilentFog::Ember.G, SilentFog::Ember.B, 0.35f), 1.f));
 		Field->SetPadding(FMargin(6, 2));
 		Field->SetContent(OutValueInput);
 		return Field;
@@ -263,8 +304,17 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		Slider->SetMinValue(Min);
 		Slider->SetMaxValue(Max);
 		Slider->SetStepSize(Step);
-		Slider->SetSliderBarColor(FLinearColor(0.90f, 0.88f, 0.82f, 0.35f));
-		Slider->SetSliderHandleColor(FLinearColor(0.92f, 0.92f, 0.87f));
+		// 머리카락처럼 가는 선 위에 세로 눈금 하나를 손잡이로 둡니다.
+		FSliderStyle SliderStyle = Slider->GetWidgetStyle();
+		const FSlateColorBrush BarBrush(FLinearColor::White);
+		SliderStyle.NormalBarImage = SliderStyle.HoveredBarImage = SliderStyle.DisabledBarImage = BarBrush;
+		SliderStyle.BarThickness = 1.f;
+		FSlateColorBrush ThumbBrush(FLinearColor::White);
+		ThumbBrush.ImageSize = FVector2D(3, 15);
+		SliderStyle.NormalThumbImage = SliderStyle.HoveredThumbImage = SliderStyle.DisabledThumbImage = ThumbBrush;
+		Slider->SetWidgetStyle(SliderStyle);
+		Slider->SetSliderBarColor(FLinearColor(SilentFog::Ivory.R, SilentFog::Ivory.G, SilentFog::Ivory.B, 0.28f));
+		Slider->SetSliderHandleColor(SilentFog::Ember);
 		Slider->OnMouseCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
 		Slider->OnControllerCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
 		auto* SliderSize = WidgetTree->ConstructWidget<USizeBox>();
@@ -286,6 +336,8 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	for (const FIntPoint& Size : Resolutions) ResolutionNames.Add(FString::Printf(TEXT("%d × %d"), Size.X, Size.Y));
 	ResolutionBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "Resolution", "해상도"), ResolutionNames);
 	ResolutionBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleResolutionSelected);
+	// 크기 상자 → ‹ 값 › 묶음
+	ResolutionControl = ResolutionBox->GetParent() ? ResolutionBox->GetParent()->GetParent() : nullptr;
 	// 모니터 주사율보다 높은 선택지는 빼고, 주사율 자체(75Hz 등 목록에 없는 값 포함)는 마지막에 둡니다.
 	const int32 MaxRefresh = GetMaxMonitorRefreshRate();
 	TArray<FString> FrameRateNames;
@@ -317,26 +369,28 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	{
 		// 말해 보면 막대가 차오릅니다. 오른쪽 버튼으로 녹음해서 다시 들어 볼 수 있습니다.
 		auto* Row = AddRow(SoundColumn, NSLOCTEXT("Title", "MicrophoneTest", "마이크 테스트"));
+		// 막대 자체는 자리만 잡고, 칸으로 나뉜 눈금은 NativePaint에서 그립니다.
 		MicrophoneTestBar = WidgetTree->ConstructWidget<UProgressBar>();
 		FProgressBarStyle BarStyle;
-		BarStyle.BackgroundImage = FSlateRoundedBoxBrush(FLinearColor(0.f, 0.f, 0.f, 0.45f), 4.f, FLinearColor(0.90f, 0.88f, 0.82f, 0.35f), 1.f);
-		BarStyle.FillImage = FSlateRoundedBoxBrush(FLinearColor::White, 4.f);
+		BarStyle.BackgroundImage.DrawAs = ESlateBrushDrawType::NoDrawType;
+		BarStyle.FillImage.DrawAs = ESlateBrushDrawType::NoDrawType;
+		BarStyle.MarqueeImage.DrawAs = ESlateBrushDrawType::NoDrawType;
 		MicrophoneTestBar->SetWidgetStyle(BarStyle);
 		MicrophoneTestBar->SetBorderPadding(FVector2D::ZeroVector);
-		MicrophoneTestBar->SetFillColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
 		MicrophoneTestBar->SetPercent(0.f);
 		auto* BarSize = WidgetTree->ConstructWidget<USizeBox>();
-		BarSize->SetWidthOverride(170); BarSize->SetHeightOverride(10); BarSize->SetContent(MicrophoneTestBar);
+		BarSize->SetWidthOverride(170); BarSize->SetHeightOverride(13); BarSize->SetContent(MicrophoneTestBar);
 		auto* BarSlot = Row->AddChildToHorizontalBox(BarSize);
 		BarSlot->SetVerticalAlignment(VAlign_Center); BarSlot->SetPadding(FMargin(10, 0, 0, 0));
 
 		// 녹음 버튼: 대기 중에는 원, 녹음 중에는 빨간 네모(녹음 종료), 다시 듣는 중에는 흰 네모(재생 중지)입니다.
 		MicrophoneTestButton = WidgetTree->ConstructWidget<UButton>();
 		FButtonStyle TestStyle = MicrophoneTestButton->GetStyle();
-		auto Fill = [](const FLinearColor& Color) { return FSlateRoundedBoxBrush(Color, 4.f, FLinearColor(0.90f, 0.88f, 0.82f, 0.35f), 1.f); };
-		TestStyle.SetNormal(Fill(FLinearColor(0.02f, 0.03f, 0.035f, 0.92f)));
-		TestStyle.SetHovered(Fill(FLinearColor(0.08f, 0.10f, 0.11f, 0.95f)));
-		TestStyle.SetPressed(Fill(FLinearColor(0.12f, 0.14f, 0.15f, 0.95f)));
+		const FLinearColor Edge(SilentFog::Ember.R, SilentFog::Ember.G, SilentFog::Ember.B, 0.35f);
+		auto Fill = [Edge](const FLinearColor& Color) { return FSlateRoundedBoxBrush(Color, 0.f, Edge, 1.f); };
+		TestStyle.SetNormal(Fill(FLinearColor(0.004f, 0.005f, 0.006f, 0.6f)));
+		TestStyle.SetHovered(Fill(FLinearColor(0.035f, 0.03f, 0.022f, 0.9f)));
+		TestStyle.SetPressed(Fill(FLinearColor(0.06f, 0.05f, 0.035f, 0.9f)));
 		// 기본 안쪽 여백이 폭 40 버튼을 깎아 아이콘이 찌그러지므로 여백을 없앱니다.
 		TestStyle.SetNormalPadding(FMargin(0)); TestStyle.SetPressedPadding(FMargin(0));
 		MicrophoneTestButton->SetStyle(TestStyle);
@@ -363,15 +417,16 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		auto* Row = AddRow(SoundColumn, NSLOCTEXT("Title", "PushToTalkKey", "말하기 키"));
 		PushToTalkKeySelector = WidgetTree->ConstructWidget<UInputKeySelector>();
 		FButtonStyle KeyStyle = PushToTalkKeySelector->GetButtonStyle();
-		auto Fill = [](const FLinearColor& Color) { return FSlateRoundedBoxBrush(Color, 4.f, FLinearColor(0.90f, 0.88f, 0.82f, 0.35f), 1.f); };
-		KeyStyle.SetNormal(Fill(FLinearColor(0.02f, 0.03f, 0.035f, 0.92f)));
-		KeyStyle.SetHovered(Fill(FLinearColor(0.08f, 0.10f, 0.11f, 0.95f)));
-		KeyStyle.SetPressed(Fill(FLinearColor(0.12f, 0.14f, 0.15f, 0.95f)));
-		KeyStyle.SetDisabled(Fill(FLinearColor(0.02f, 0.03f, 0.035f, 0.5f)));
+		const FLinearColor Edge(SilentFog::Ember.R, SilentFog::Ember.G, SilentFog::Ember.B, 0.35f);
+		auto Fill = [Edge](const FLinearColor& Color) { return FSlateRoundedBoxBrush(Color, 0.f, Edge, 1.f); };
+		KeyStyle.SetNormal(Fill(FLinearColor(0.004f, 0.005f, 0.006f, 0.6f)));
+		KeyStyle.SetHovered(Fill(FLinearColor(0.035f, 0.03f, 0.022f, 0.9f)));
+		KeyStyle.SetPressed(Fill(FLinearColor(0.06f, 0.05f, 0.035f, 0.9f)));
+		KeyStyle.SetDisabled(Fill(FLinearColor(0.004f, 0.005f, 0.006f, 0.3f)));
 		PushToTalkKeySelector->SetButtonStyle(KeyStyle);
 		FTextBlockStyle KeyText = PushToTalkKeySelector->GetTextStyle();
-		KeyText.SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 17));
-		KeyText.SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+		KeyText.SetFont(SilentFog::Font(16));
+		KeyText.SetColorAndOpacity(SilentFog::Ivory);
 		PushToTalkKeySelector->SetTextStyle(KeyText);
 		PushToTalkKeySelector->SetMargin(FMargin(12, 6));
 		PushToTalkKeySelector->SetAllowModifierKeys(false);
@@ -417,37 +472,65 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 
 	// 게임 위에 띄울 때는 화면을 어둡게 덮고 가운데에 제목·설정·닫기 버튼이 있는 판을 둡니다.
 	auto* Dim = WidgetTree->ConstructWidget<UBorder>();
-	Dim->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, 0.55f));
+	Dim->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, 0.7f));
 	Dim->SetHorizontalAlignment(HAlign_Center);
 	Dim->SetVerticalAlignment(VAlign_Center);
+	// 판은 각진 어두운 종이처럼, 옅은 테두리에 네 모서리만 양피지색 꺾쇠로 짚습니다(꺾쇠는 NativePaint에서 그림).
 	auto* Frame = WidgetTree->ConstructWidget<UBorder>();
-	Frame->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.008f, 0.012f, 0.015f, 0.94f), 2.f, FLinearColor(0.58f, 0.61f, 0.55f, 0.45f), 1.f));
-	Frame->SetPadding(FMargin(36, 28));
+	Frame->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.003f, 0.004f, 0.0045f, 0.96f), 0.f,
+		FLinearColor(SilentFog::Ember.R, SilentFog::Ember.G, SilentFog::Ember.B, 0.18f), 1.f));
+	Frame->SetPadding(FMargin(44, 30));
 	Dim->SetContent(Frame);
+	FrameWidget = Frame;
 	auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
 	Frame->SetContent(Column);
+	// 제목: 한글 "설정" 옆에 영문 이탤릭 부제, 아래에 손으로 그은 밑줄.
+	auto* HeadingRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	auto* Heading = WidgetTree->ConstructWidget<UTextBlock>();
 	Heading->SetText(NSLOCTEXT("Title", "SettingsHeading", "설정"));
-	Heading->SetFont(SilentFog::Font(24));
+	FSlateFontInfo HeadingFont = SilentFog::Font(30); HeadingFont.LetterSpacing = 120;
+	Heading->SetFont(HeadingFont);
 	Heading->SetColorAndOpacity(SilentFog::Ivory);
-	Column->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0, 0, 0, 16));
+	HeadingRow->AddChildToHorizontalBox(Heading)->SetVerticalAlignment(VAlign_Bottom);
+	auto* Caption = WidgetTree->ConstructWidget<UTextBlock>();
+	Caption->SetText(NSLOCTEXT("Title", "SettingsCaption", "Settings"));
+	FSlateFontInfo CaptionFont = SilentFog::LatinFont(19); CaptionFont.LetterSpacing = 80;
+	Caption->SetFont(CaptionFont);
+	Caption->SetColorAndOpacity(FLinearColor(SilentFog::Ember.R, SilentFog::Ember.G, SilentFog::Ember.B, 0.6f));
+	auto* CaptionSlot = HeadingRow->AddChildToHorizontalBox(Caption);
+	CaptionSlot->SetVerticalAlignment(VAlign_Bottom); CaptionSlot->SetPadding(FMargin(12, 0, 0, 3));
+	Column->AddChildToVerticalBox(HeadingRow);
+	auto* Underline = WidgetTree->ConstructWidget<USizeBox>();
+	Underline->SetWidthOverride(150); Underline->SetHeightOverride(10);
+	HeadingUnderline = Underline;
+	auto* UnderlineSlot = Column->AddChildToVerticalBox(Underline);
+	UnderlineSlot->SetHorizontalAlignment(HAlign_Left); UnderlineSlot->SetPadding(FMargin(0, 2, 0, 18));
 	Column->AddChildToVerticalBox(Rows);
+
+	// 닫기: 테두리 없이 글씨만 두고, 마우스를 올리면 타이틀 메뉴와 같은 화살표가 그려집니다.
 	auto* Close = WidgetTree->ConstructWidget<UButton>();
 	FButtonStyle CloseStyle = Close->GetStyle();
-	CloseStyle.Normal = FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f, FLinearColor(0.58f, 0.61f, 0.55f, 0.45f), 1.f);
-	CloseStyle.Hovered = FSlateRoundedBoxBrush(FLinearColor(0.86f, 0.85f, 0.78f, 0.10f), 0.f, FLinearColor(0.58f, 0.61f, 0.55f, 0.6f), 1.f);
-	CloseStyle.Pressed = FSlateRoundedBoxBrush(FLinearColor(0.86f, 0.85f, 0.78f, 0.18f), 0.f, FLinearColor(0.58f, 0.61f, 0.55f, 0.6f), 1.f);
+	CloseStyle.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
+	CloseStyle.Hovered = CloseStyle.Pressed = CloseStyle.Disabled = CloseStyle.Normal;
+	CloseStyle.NormalPadding = CloseStyle.PressedPadding = FMargin(0);
 	Close->SetStyle(CloseStyle);
+	auto* CloseContent = WidgetTree->ConstructWidget<UHorizontalBox>();
+	CloseArrowSpace = WidgetTree->ConstructWidget<USizeBox>();
+	CloseArrowSpace->SetWidthOverride(0);
+	CloseContent->AddChildToHorizontalBox(CloseArrowSpace)->SetVerticalAlignment(VAlign_Center);
 	auto* CloseLabel = WidgetTree->ConstructWidget<UTextBlock>();
 	CloseLabel->SetText(NSLOCTEXT("Title", "SettingsClose", "닫기"));
-	CloseLabel->SetFont(SilentFog::Font(17));
+	FSlateFontInfo CloseFont = SilentFog::Font(18); CloseFont.LetterSpacing = 250;
+	CloseLabel->SetFont(CloseFont);
 	CloseLabel->SetColorAndOpacity(SilentFog::Ivory);
-	Close->SetContent(CloseLabel);
-	if (auto* LabelSlot = Cast<UButtonSlot>(CloseLabel->Slot)) LabelSlot->SetPadding(FMargin(28, 8));
+	CloseContent->AddChildToHorizontalBox(CloseLabel)->SetVerticalAlignment(VAlign_Center);
+	Close->SetContent(CloseContent);
+	if (auto* ContentSlot = Cast<UButtonSlot>(CloseContent->Slot)) ContentSlot->SetPadding(FMargin(8, 6));
 	Close->OnClicked.AddDynamic(this, &ThisClass::HandleClose);
+	CloseButton = Close;
 	auto* CloseSlot = Column->AddChildToVerticalBox(Close);
 	CloseSlot->SetHorizontalAlignment(HAlign_Right);
-	CloseSlot->SetPadding(FMargin(0, 20, 0, 0));
+	CloseSlot->SetPadding(FMargin(0, 18, 0, 0));
 	WidgetTree->RootWidget = Dim;
 	return Super::RebuildWidget();
 }
@@ -477,11 +560,98 @@ void UGameSettingsWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 {
 	Super::NativeTick(Geometry, DeltaTime);
 	UpdateMicrophoneTest(DeltaTime);
+	UpdateHoverHighlights(DeltaTime);
 	if (KeyNoticeTime > 0.f)
 	{
 		KeyNoticeTime -= DeltaTime;
 		if (KeyNoticeTime <= 0.f) KeyNoticeText->SetVisibility(ESlateVisibility::Hidden);
 	}
+}
+
+void USettingsDropdownStepper::Step()
+{
+	if (!Box || !Box->GetIsEnabled()) return;
+	const int32 Count = Box->GetOptionCount();
+	if (Count <= 0) return;
+	const int32 Current = FMath::Max(Box->GetSelectedIndex(), 0);
+	Box->SetSelectedIndex((Current + Direction + Count) % Count);
+	// 코드로 고른 항목(Direct)은 설정 창이 무시하므로, 목록에서 직접 고른 것처럼 한 번 더 알립니다.
+	Box->OnSelectionChanged.Broadcast(Box->GetSelectedOption(), ESelectInfo::OnMouseClick);
+}
+
+void UGameSettingsWidget::UpdateHoverHighlights(float DeltaTime)
+{
+	auto Approach = [this, DeltaTime](float& Value, bool bOn)
+	{
+		const float Goal = bOn ? 1.f : 0.f;
+		const float Prev = Value;
+		Value = FMath::FInterpTo(Value, Goal, DeltaTime, HoverAnimSpeed);
+		if (FMath::Abs(Value - Goal) < 0.002f) Value = Goal;
+		return Value != Prev;
+	};
+	for (int32 i = 0; i < SettingRows.Num(); ++i)
+	{
+		const bool bOn = SettingRows[i] && SettingRows[i]->IsHovered() && SettingRows[i]->GetIsEnabled();
+		if (!Approach(RowHighlight[i], bOn)) continue;
+		const float A = RowHighlight[i];
+		SettingLabels[i]->SetColorAndOpacity(FMath::Lerp(
+			FLinearColor(SilentFog::Ivory.R, SilentFog::Ivory.G, SilentFog::Ivory.B, 0.78f), FLinearColor(0.97f, 0.95f, 0.88f, 1.f), A));
+	}
+	if (CloseButton && CloseArrowSpace && Approach(CloseHighlight, CloseButton->IsHovered()))
+	{
+		CloseArrowSpace->SetWidthOverride(36.f * CloseHighlight);
+	}
+}
+
+int32 UGameSettingsWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	const int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled) + 1;
+	const FLinearColor Tint = InWidgetStyle.GetColorAndOpacityTint();
+	// 자식 위치는 이 위젯이 마지막으로 배치된 기하에서 재야 합니다. 플레이어 화면에 띄운 팝업은 그리기용 기하의 절대 좌표가 달라 어긋납니다.
+	const FGeometry& Own = GetCachedGeometry();
+	auto LocalRect = [&Own](const UWidget* Widget, FVector2D& OutPos, FVector2D& OutSize)
+	{
+		if (!Widget) return false;
+		const FGeometry& G = Widget->GetCachedGeometry();
+		OutPos = Own.AbsoluteToLocal(G.GetAbsolutePosition());
+		OutSize = Own.AbsoluteToLocal(G.GetAbsolutePosition() + G.GetAbsoluteSize()) - OutPos;
+		return OutSize.X > 0.f;
+	};
+	FVector2D Pos, Size;
+
+	if (LocalRect(FrameWidget, Pos, Size))
+		SilentFog::DrawCornerMarks(OutDrawElements, Layer, AllottedGeometry, Pos - FVector2D(4, 4), Size + FVector2D(8, 8), 16.f, SilentFog::Ember * Tint);
+	if (LocalRect(HeadingUnderline, Pos, Size))
+		SilentFog::DrawScratchUnderline(OutDrawElements, Layer, AllottedGeometry, Pos, Size.X, SilentFog::Ember * Tint);
+
+	// 마이크 크기는 칸으로 나뉜 눈금으로: 차오른 칸은 양피지색, 마지막 칸은 조금 어둡게, 빈 칸은 옅게.
+	if (LocalRect(MicrophoneTestBar, Pos, Size) && MicrophoneMeterBars > 1)
+	{
+		const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
+		const float Gap = 3.f;
+		const float BarWidth = (Size.X - Gap * (MicrophoneMeterBars - 1)) / MicrophoneMeterBars;
+		const float Filled = MicrophoneTestPercent * MicrophoneMeterBars;
+		for (int32 b = 0; b < MicrophoneMeterBars; ++b)
+		{
+			const float Height = FMath::Lerp(Size.Y * 0.45f, Size.Y, float(b) / (MicrophoneMeterBars - 1));
+			const float Fill = FMath::Clamp(Filled - b, 0.f, 1.f);
+			const FLinearColor Color = Fill > 0.f
+				? FLinearColor(SilentFog::Ember.R, SilentFog::Ember.G, SilentFog::Ember.B, FMath::Lerp(0.45f, 1.f, Fill))
+				: FLinearColor(SilentFog::Ivory.R, SilentFog::Ivory.G, SilentFog::Ivory.B, 0.13f);
+			FSlateDrawElement::MakeBox(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(FVector2D(BarWidth, Height),
+				FSlateLayoutTransform(Pos + FVector2D(b * (BarWidth + Gap), Size.Y - Height))), White, ESlateDrawEffect::None, Color * Tint);
+		}
+	}
+
+	// 닫기 버튼에 마우스를 올리면 글자 앞 빈자리에 손그림 화살표를 그립니다. 글자 가운데 높이에 맞게 조금 올립니다.
+	if (CloseHighlight > 0.01f && LocalRect(CloseArrowSpace, Pos, Size))
+	{
+		FLinearColor Color = SilentFog::Ember * Tint; Color.A *= CloseHighlight;
+		const FVector2D Row = CloseArrowSpace->GetParent() ? CloseArrowSpace->GetParent()->GetCachedGeometry().GetLocalSize() : Size;
+		SilentFog::DrawScratchArrow(OutDrawElements, Layer, AllottedGeometry, Pos + FVector2D(0, (Row.Y - 14) * 0.5f - 5.f), 1.f, Color, CloseHighlight);
+	}
+	return Layer;
 }
 
 void UGameSettingsWidget::UpdateMicrophoneTest(float DeltaTime)
@@ -713,8 +883,9 @@ UWidget* UGameSettingsWidget::MakeDropdownItem(FString Item)
 {
 	auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
 	Label->SetText(FText::FromString(Item));
-	Label->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 17));
-	Label->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+	Label->SetFont(SilentFog::Font(16));
+	Label->SetColorAndOpacity(SilentFog::Ivory);
+	Label->SetJustification(ETextJustify::Center);
 	// 긴 장치 이름은 칸 밖으로 넘치지 않고 "…"로 줄입니다. 펼친 목록에서는 전체 이름이 보입니다.
 	Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
 	Label->SetClipping(EWidgetClipping::ClipToBounds);
@@ -939,6 +1110,11 @@ void UGameSettingsWidget::RefreshSettings()
 	if (SizeIndex == INDEX_NONE && ResolutionBox->FindOptionIndex(SizeText) == INDEX_NONE) ResolutionBox->AddOption(SizeText);
 	ResolutionBox->SetSelectedOption(SizeText);
 	ResolutionBox->SetIsEnabled(!bDesktopSize);
+	if (ResolutionControl)
+	{
+		ResolutionControl->SetIsEnabled(!bDesktopSize);
+		ResolutionControl->SetRenderOpacity(bDesktopSize ? 0.4f : 1.f);
+	}
 	// 목록에 없는 값(설정 파일을 직접 고친 경우 등)은 목록 맨 아래에 따로 보여 줍니다.
 	const int32 Limit = FMath::RoundToInt(Settings->GetFrameRateLimit());
 	const FString LimitText = Limit > 0 ? FString::Printf(TEXT("%d FPS"), Limit) : FString(TEXT("무제한"));
@@ -975,5 +1151,6 @@ void UGameSettingsWidget::RefreshSettings()
 	PushToTalkKeySelector->SetSelectedKey(FInputChord(Options->PushToTalkKey));
 	// 열린 마이크에서는 말하기 키를 쓰지 않으므로 고를 수 없게 둡니다.
 	PushToTalkKeySelector->SetIsEnabled(Options->bPushToTalk);
+	PushToTalkKeySelector->SetRenderOpacity(Options->bPushToTalk ? 1.f : 0.4f);
 	RefreshSliderValues();
 }

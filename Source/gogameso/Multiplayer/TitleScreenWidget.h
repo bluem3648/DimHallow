@@ -34,4 +34,25 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UGameSettingsWidget> SettingsPopup;
 	/** Primary keyboard and mouse target. */
 	UPROPERTY(Transient) TObjectPtr<class UButton> StartButton;
+	/** Slides in the hover arrow of the hovered (or keyboard-focused) menu button. */
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	/** Draws the scratchy hand-drawn arrows in front of highlighted menu buttons. */
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	/** Width of the arrow area when a menu button is highlighted. */
+	UPROPERTY(EditDefaultsOnly, Category="Title|Menu", meta = (ClampMin = 0)) float ArrowWidth = 42.0f;
+	/** Size multiplier of the hand-drawn arrow (1 = 28 x 14). */
+	UPROPERTY(EditDefaultsOnly, Category="Title|Menu", meta = (ClampMin = 0.1)) float ArrowScale = 1.15f;
+	/** Colour of the hand-drawn arrow. */
+	UPROPERTY(EditDefaultsOnly, Category="Title|Menu") FLinearColor ArrowColor = FLinearColor(0.86f, 0.74f, 0.55f);
+	/** Speed of the arrow fade and slide; higher is snappier. */
+	UPROPERTY(EditDefaultsOnly, Category="Title|Menu", meta = (ClampMin = 0.1)) float ArrowAnimSpeed = 14.0f;
+	/** Menu buttons in the order they are laid out. */
+	UPROPERTY(Transient) TArray<TObjectPtr<class UButton>> MenuButtons;
+	/** Arrow area per menu button; its width grows as the arrow appears. */
+	UPROPERTY(Transient) TArray<TObjectPtr<class USizeBox>> MenuArrows;
+	/** Label per menu button; brightens while highlighted. */
+	UPROPERTY(Transient) TArray<TObjectPtr<class UTextBlock>> MenuLabels;
+	/** Current highlight amount per menu button, from 0 (idle) to 1 (fully highlighted). */
+	TArray<float> MenuHighlight;
 };

@@ -28,9 +28,22 @@ void ULobbyMenuWidget::NativeConstruct()
 {
     Super::NativeConstruct();
 	SilentFog::ApplyTypography(WidgetTree);
-	TitleText->SetFont(SilentFog::Font(18));
-	StatusText->SetFont(SilentFog::Font(14));
-	StatusText->SetColorAndOpacity(SilentFog::Muted);
+	FSlateFontInfo TitleFont = SilentFog::Font(21); TitleFont.LetterSpacing = 60;
+	TitleText->SetFont(TitleFont);
+	TitleText->SetColorAndOpacity(FLinearColor(0.92f, 0.90f, 0.84f));
+	StatusText->SetFont(SilentFog::Font(13));
+	StatusText->SetColorAndOpacity(SilentFog::Ivory.CopyWithNewOpacity(0.55f));
+	// 구역 이름은 작은 양피지색 글씨로, 옆에 가는 선을 긋습니다(선은 NativePaint).
+	if (auto* RoomsHeading = Cast<UTextBlock>(GetWidgetFromName(TEXT("RoomsHeading"))))
+	{
+		FSlateFontInfo HeadingFont = SilentFog::Font(13); HeadingFont.LetterSpacing = 200;
+		RoomsHeading->SetFont(HeadingFont);
+		RoomsHeading->SetColorAndOpacity(SilentFog::Ember);
+	}
+	EmptyRoomsText->SetText(EmptyRoomsLabel);
+	EmptyRoomsText->SetFont(SilentFog::Font(14));
+	EmptyRoomsText->SetColorAndOpacity(SilentFog::Ivory.CopyWithNewOpacity(0.45f));
+	EmptyRoomsText->SetJustification(ETextJustify::Center);
 	if (UWidget* Hint = GetWidgetFromName(TEXT("MenuHint"))) Hint->SetVisibility(ESlateVisibility::Collapsed);
 	// 설정 버튼은 블루프린트를 고치지 않도록 코드에서 나가기 버튼 바로 위에 끼워 넣습니다.
 	if (!SettingsButton)
@@ -71,48 +84,51 @@ void ULobbyMenuWidget::NativeConstruct()
 			}
 			SettingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSettings);
 		}
+	// 버튼은 바탕 없이 글씨만 둡니다. 아래 메뉴는 마우스를 올리면 손그림 화살표가, 방 검색 버튼은 글씨만 밝아집니다.
+	ArrowButtons.Reset(); ArrowHighlight.Reset(); PlainButtons.Reset(); PlainHighlight.Reset();
 	for (auto* Button : { CreateRoomButton.Get(), FindRoomsButton.Get(), InviteFriendsButton.Get(), StartGameButton.Get(), SettingsButton.Get(), LeaveRoomButton.Get(), CloseMenuButton.Get() })
 	{
 		if (!Button) continue;
 		FButtonStyle Style = Button->GetStyle();
-		Style.Normal = FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f);
-		Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(0.86f, 0.85f, 0.78f, 0.10f), 0.f);
-		Style.Pressed = FSlateRoundedBoxBrush(FLinearColor(0.86f, 0.85f, 0.78f, 0.18f), 0.f);
+		Style.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
+		Style.Hovered = Style.Pressed = Style.Disabled = Style.Normal;
 		Button->SetStyle(Style);
 		if (auto* Label = Cast<UTextBlock>(Button->GetContent()))
 		{
-			Label->SetFont(SilentFog::Font(17));
+			Label->SetFont(SilentFog::Font(16));
 			Label->SetAutoWrapText(false);
-			if (auto* LabelSlot = Cast<UButtonSlot>(Label->Slot)) LabelSlot->SetPadding(FMargin(12, 8));
+			if (auto* LabelSlot = Cast<UButtonSlot>(Label->Slot)) LabelSlot->SetPadding(FMargin(12, 6));
 		}
-		if (auto* ActionSlot = Cast<UVerticalBoxSlot>(Button->Slot)) ActionSlot->SetPadding(FMargin(0, 0, 0, 3));
+		if (auto* ActionSlot = Cast<UVerticalBoxSlot>(Button->Slot)) ActionSlot->SetPadding(FMargin(0, 0, 0, 1));
+		const bool bSearchAction = Button == CreateRoomButton || Button == FindRoomsButton;
+		(bSearchAction ? PlainButtons : ArrowButtons).Add(Button);
+		(bSearchAction ? PlainHighlight : ArrowHighlight).Add(0.f);
 	}
 
 	if (auto* Frame = Cast<UBorder>(GetWidgetFromName(TEXT("MenuBackground"))))
 	{
-		Frame->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.008f, 0.012f, 0.015f, 0.78f), 2.f,
-			FLinearColor(0.58f, 0.61f, 0.55f, 0.45f), 1.f));
+		Frame->SetBrush(SilentFog::PanelBrush(0.94f));
 		// 플레이어 음성 판은 블루프린트를 고치지 않도록 코드에서 메뉴 판 왼쪽에 붙입니다.
 		if (!VoicePanel)
 			if (auto* Canvas = Cast<UCanvasPanel>(Frame->GetParent()))
 			{
 				VoicePanel = WidgetTree->ConstructWidget<UBorder>();
-				VoicePanel->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.008f, 0.012f, 0.015f, 0.78f), 2.f,
-					FLinearColor(0.58f, 0.61f, 0.55f, 0.45f), 1.f));
-				VoicePanel->SetPadding(FMargin(18, 14));
+				VoicePanel->SetBrush(SilentFog::PanelBrush(0.94f));
+				VoicePanel->SetPadding(FMargin(20, 16));
 				auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
 				VoicePanel->SetContent(Column);
 				auto* Heading = WidgetTree->ConstructWidget<UTextBlock>();
 				Heading->SetText(VoiceHeading);
-				Heading->SetFont(SilentFog::Font(15));
-				Heading->SetColorAndOpacity(SilentFog::Muted);
-				Column->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0, 0, 0, 6));
+				FSlateFontInfo VoiceHeadingFont = SilentFog::Font(13); VoiceHeadingFont.LetterSpacing = 200;
+				Heading->SetFont(VoiceHeadingFont);
+				Heading->SetColorAndOpacity(SilentFog::Ember);
+				Column->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0, 0, 0, 8));
 				VoiceRows = WidgetTree->ConstructWidget<UVerticalBox>();
 				Column->AddChildToVerticalBox(VoiceRows);
 				VoiceEmptyText = WidgetTree->ConstructWidget<UTextBlock>();
 				VoiceEmptyText->SetText(VoiceEmptyLabel);
 				VoiceEmptyText->SetFont(SilentFog::Font(14));
-				VoiceEmptyText->SetColorAndOpacity(SilentFog::Muted);
+				VoiceEmptyText->SetColorAndOpacity(SilentFog::Ivory.CopyWithNewOpacity(0.45f));
 				Column->AddChildToVerticalBox(VoiceEmptyText)->SetPadding(FMargin(0, 4));
 				// 방 안의 메뉴 판(폭 290)과 같은 높이에서 12만큼 띄워 왼쪽에 둡니다.
 				auto* VoiceSlot = Canvas->AddChildToCanvas(VoicePanel);
@@ -168,8 +184,14 @@ void ULobbyMenuWidget::RefreshMenu()
 	CloseMenuButton->SetVisibility(bInRoom ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	PlayerList->SetVisibility(ESlateVisibility::Collapsed);
 	PlayerCountText->SetVisibility(ESlateVisibility::Collapsed);
-    TitleText->SetText(FText::FromString(bInRoom ? TEXT("TAB · 로비 메뉴") : TEXT("함께할 팀 찾기")));
-    StatusText->SetText(FText::FromString(Sessions->GetStatus()));
+    TitleText->SetText(bInRoom ? RoomTitle : SearchTitle);
+    const FString Status = Sessions->GetStatus();
+    StatusText->SetText(FText::FromString(Status));
+    // 실패·거절 안내는 붉은 잉크로 쓰고 왼쪽에 세로 획을 긋습니다.
+    bStatusIsWarning = false;
+    for (const TCHAR* Word : { TEXT("않았"), TEXT("실패"), TEXT("못했"), TEXT("없습니다"), TEXT("아닙니다"), TEXT("가득"), TEXT("지연"), TEXT("사용할 수 없")})
+        bStatusIsWarning |= Status.Contains(Word);
+    StatusText->SetColorAndOpacity(bStatusIsWarning ? SilentFog::RedInk : SilentFog::Ivory.CopyWithNewOpacity(0.55f));
     CreateRoomButton->SetIsEnabled(bIdle && !bInRoom);
     FindRoomsButton->SetIsEnabled(bIdle && !bInRoom);
     InviteFriendsButton->SetIsEnabled(bIdle && bInRoom && Sessions->IsLobbyWorld());
@@ -295,19 +317,100 @@ FReply ULobbyMenuWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const
     return Super::NativeOnPreviewKeyDown(Geometry, Event);
 }
 
+FLinearColor ULobbyMenuWidget::GetRestingLabelColor(const UButton* Button) const
+{
+    // 방을 나가거나 끝내는 버튼은 붉은 잉크로 둡니다. 로비에서 타이틀로 가는 경우는 평범한 색입니다.
+    if (Button == LeaveRoomButton && Sessions && Sessions->IsInRoom()) return SilentFog::RedInk;
+    return SilentFog::Ivory.CopyWithNewOpacity(0.78f);
+}
+
+void ULobbyMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+    Super::NativeTick(MyGeometry, InDeltaTime);
+    auto Update = [this, InDeltaTime](UButton* Button, float& Highlight, float ArrowRoom)
+    {
+        if (!Button) return;
+        const bool bOn = Button->IsVisible() && Button->GetIsEnabled() && (Button->IsHovered() || Button->HasKeyboardFocus());
+        Highlight = FMath::FInterpTo(Highlight, bOn ? 1.f : 0.f, InDeltaTime, HoverAnimSpeed);
+        if (FMath::Abs(Highlight - (bOn ? 1.f : 0.f)) < 0.002f) Highlight = bOn ? 1.f : 0.f;
+        auto* Label = Cast<UTextBlock>(Button->GetContent());
+        if (!Label) return;
+        FLinearColor Color = FMath::Lerp(GetRestingLabelColor(Button), FLinearColor(0.97f, 0.95f, 0.88f, 1.f), Button == LeaveRoomButton && Sessions && Sessions->IsInRoom() ? Highlight * 0.4f : Highlight);
+        if (!Button->GetIsEnabled()) Color.A *= 0.4f;
+        Label->SetColorAndOpacity(Color);
+        // 화살표가 나오는 버튼은 글씨를 오른쪽으로 밀어 자리를 만듭니다.
+        if (ArrowRoom > 0.f)
+            if (auto* LabelSlot = Cast<UButtonSlot>(Label->Slot)) LabelSlot->SetPadding(FMargin(12 + ArrowRoom * Highlight, 6, 12, 6));
+    };
+    for (int32 i = 0; i < ArrowButtons.Num(); ++i) Update(ArrowButtons[i], ArrowHighlight[i], 34.f);
+    for (int32 i = 0; i < PlainButtons.Num(); ++i) Update(PlainButtons[i], PlainHighlight[i], 0.f);
+}
+
 int32 ULobbyMenuWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry,
     const FSlateRect& CullingRect, FSlateWindowElementList& Elements, int32 Layer,
     const FWidgetStyle& Style, bool bEnabled) const
 {
-    int32 Top = Super::NativePaint(Args, Geometry, CullingRect, Elements, Layer, Style, bEnabled);
-    for (const auto* Button : { CreateRoomButton.Get(), FindRoomsButton.Get(), InviteFriendsButton.Get(), StartGameButton.Get(), SettingsButton.Get(), LeaveRoomButton.Get(), CloseMenuButton.Get() })
+    const int32 Top = Super::NativePaint(Args, Geometry, CullingRect, Elements, Layer, Style, bEnabled) + 1;
+    const FLinearColor Tint = Style.GetColorAndOpacityTint();
+    // 자식 위치는 이 위젯이 마지막으로 배치된 기하에서 잽니다.
+    const FGeometry& Own = GetCachedGeometry();
+    auto LocalRect = [&Own](const UWidget* Widget, FVector2D& OutPos, FVector2D& OutSize)
     {
-        if (!Button || !Button->IsVisible() || !Button->GetIsEnabled() || !(Button->IsHovered() || Button->HasKeyboardFocus())) continue;
-        const FGeometry& ButtonGeometry = Button->GetPaintSpaceGeometry();
-        TArray<FVector2D> Points = {
-            Geometry.AbsoluteToLocal(ButtonGeometry.LocalToAbsolute(FVector2D(2, 6))),
-            Geometry.AbsoluteToLocal(ButtonGeometry.LocalToAbsolute(FVector2D(2, ButtonGeometry.GetLocalSize().Y - 6))) };
-        FSlateDrawElement::MakeLines(Elements, ++Top, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, SilentFog::Ivory, true, 2);
+        if (!Widget || !Widget->IsVisible()) return false;
+        const FGeometry& G = Widget->GetCachedGeometry();
+        OutPos = Own.AbsoluteToLocal(G.GetAbsolutePosition());
+        OutSize = Own.AbsoluteToLocal(G.GetAbsolutePosition() + G.GetAbsoluteSize()) - OutPos;
+        return OutSize.X > 0.f;
+    };
+    auto Line = [&](FVector2D From, FVector2D To, const FLinearColor& Color, float Thickness)
+    {
+        FSlateDrawElement::MakeLines(Elements, Top, Geometry.ToPaintGeometry(), TArray<FVector2D>{ From, To }, ESlateDrawEffect::None, Color * Tint, true, Thickness);
+    };
+    FVector2D Pos, Size;
+
+    // 판 네 모서리의 꺾쇠
+    FVector2D PanelPos, PanelSize;
+    const bool bPanel = LocalRect(GetWidgetFromName(TEXT("MenuBackground")), PanelPos, PanelSize);
+    if (bPanel) SilentFog::DrawCornerMarks(Elements, Top, Geometry, PanelPos - FVector2D(4, 4), PanelSize + FVector2D(8, 8), 12.f, SilentFog::Ember * Tint);
+    if (LocalRect(VoicePanel, Pos, Size)) SilentFog::DrawCornerMarks(Elements, Top, Geometry, Pos - FVector2D(4, 4), Size + FVector2D(8, 8), 12.f, SilentFog::Ember * Tint);
+
+    // 제목 아래 긁힌 밑줄과 오른쪽 영문 부제
+    if (LocalRect(TitleText, Pos, Size))
+    {
+        const float TextWidth = TitleText->GetDesiredSize().X;
+        SilentFog::DrawScratchUnderline(Elements, Top, Geometry, Pos + FVector2D(0, Size.Y + 1), 120.f, SilentFog::Ember * Tint);
+        const FSlateFontInfo CaptionFont = SilentFog::LatinFont(15);
+        FSlateDrawElement::MakeText(Elements, Top, Geometry.ToPaintGeometry(FVector2D(200, 24), FSlateLayoutTransform(Pos + FVector2D(TextWidth + 10, Size.Y * 0.5f - 7))),
+            (Sessions && Sessions->IsInRoom() ? RoomCaption : SearchCaption).ToString(), CaptionFont, ESlateDrawEffect::None, SilentFog::Ember.CopyWithNewOpacity(0.6f) * Tint);
+    }
+
+    // 실패 안내 옆의 붉은 세로 획
+    if (bStatusIsWarning && LocalRect(StatusText, Pos, Size))
+        Line(Pos + FVector2D(-8, 2), Pos + FVector2D(-8, Size.Y - 2), SilentFog::RedInk, 1.f);
+
+    // "참가 가능한 방" 옆의 가는 선
+    const UWidget* RoomsHeading = GetWidgetFromName(TEXT("RoomsHeading"));
+    if (bPanel && LocalRect(RoomsHeading, Pos, Size))
+    {
+        const float Start = Pos.X + RoomsHeading->GetDesiredSize().X + 10.f;
+        const float End = PanelPos.X + PanelSize.X - 22.f;
+        if (End > Start) Line(FVector2D(Start, Pos.Y + Size.Y * 0.5f), FVector2D(End, Pos.Y + Size.Y * 0.5f), SilentFog::Ember.CopyWithNewOpacity(0.15f), 1.f);
+    }
+
+    // 아래 메뉴 위의 구분선, 그리고 마우스를 올린 메뉴의 손그림 화살표
+    bool bDivider = false;
+    for (int32 i = 0; i < ArrowButtons.Num(); ++i)
+    {
+        if (!LocalRect(ArrowButtons[i], Pos, Size)) continue;
+        if (!bDivider)
+        {
+            Line(FVector2D(Pos.X + 4, Pos.Y - 4), FVector2D(Pos.X + Size.X - 4, Pos.Y - 4), SilentFog::Ember.CopyWithNewOpacity(0.12f), 1.f);
+            bDivider = true;
+        }
+        const float A = ArrowHighlight.IsValidIndex(i) ? ArrowHighlight[i] : 0.f;
+        if (A <= 0.01f) continue;
+        FLinearColor Color = SilentFog::Ember * Tint; Color.A *= A;
+        SilentFog::DrawScratchArrow(Elements, Top, Geometry, Pos + FVector2D(10, (Size.Y - 14 * 0.9f) * 0.5f - 2.f), 0.9f, Color, A);
     }
     return Top;
 }
