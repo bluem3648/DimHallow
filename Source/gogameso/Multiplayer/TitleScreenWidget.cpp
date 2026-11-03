@@ -83,6 +83,7 @@ TSharedRef<SWidget> UTitleScreenWidget::RebuildWidget()
 		Style.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
 		Style.Hovered = Style.Normal; Style.Pressed = Style.Normal; Style.Disabled = Style.Normal;
 		Style.NormalPadding = FMargin(0); Style.PressedPadding = FMargin(0);
+		SilentFog::ApplyButtonSounds(Style);
 		Button->SetStyle(Style);
 
 		// 화살표 자리: 너비가 0에서 늘어나며 글자를 오른쪽으로 밀어내고, 화살표 자체는 NativePaint에서 그립니다.

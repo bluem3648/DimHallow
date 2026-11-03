@@ -7,6 +7,8 @@
 #include "GameFramework/Pawn.h"
 #include "TimerManager.h"
 #include "Net/UnrealNetwork.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 #include "gogameso.h"
 
 AFlareItem::AFlareItem()
@@ -28,6 +30,9 @@ AFlareItem::AFlareItem()
 
 	InteractionText = NSLOCTEXT("Item", "PickupFlare", "조명탄 줍기");
 	DisplayName = NSLOCTEXT("Item", "Flare", "조명탄");
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultIgnite(TEXT("/Game/Audio/Items/SW_FlareIgnite.SW_FlareIgnite"));
+	if (DefaultIgnite.Succeeded()) IgniteSound = DefaultIgnite.Object;
 }
 
 void AFlareItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -66,6 +71,7 @@ void AFlareItem::StartUse()
 	SetActorRotation(Aim);
 	bLit = true;
 	ApplyLitState();
+	PlayItemSound(IgniteSound);
 
 	// 물리 몸체가 있어야 날아갑니다. 블루프린트에서 단순 충돌이 있는 메시를 지정해야 합니다.
 	if (ItemMesh->GetStaticMesh() && ItemMesh->GetBodySetup())

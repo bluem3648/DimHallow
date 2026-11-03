@@ -66,6 +66,10 @@ protected:
 
 	/** Audible shot asset, replaceable in the shotgun Blueprint. */
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class USoundBase> FireSound;
+	/** Click when the trigger is pulled with no shells loaded. */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class USoundBase> DryFireSound;
+	/** Shell going in and the pump being worked. */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class USoundBase> ReloadSound;
 	/** Radius at which players stop hearing the gun. */
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="1", Units="cm")) float FireSoundRadius = 3000.f;
 	/** Brief lifetime makes the instantaneous hitscan shot visible. */

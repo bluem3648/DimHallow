@@ -19,8 +19,12 @@ AShotgunItem::AShotgunItem()
 	InteractionText = NSLOCTEXT("Item", "PickupShotgun", "샷건 줍기");
 	DisplayName = NSLOCTEXT("Item", "Shotgun", "샷건");
 	bHeldWithBothHands = true;
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultFire(TEXT("/Game/Weapons/GrenadeLauncher/Audio/FirstPersonTemplateWeaponFire02.FirstPersonTemplateWeaponFire02"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultFire(TEXT("/Game/Audio/Items/SW_ShotgunFire.SW_ShotgunFire"));
 	if (DefaultFire.Succeeded()) FireSound = DefaultFire.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDryFire(TEXT("/Game/Audio/Items/SW_ShotgunDryFire.SW_ShotgunDryFire"));
+	if (DefaultDryFire.Succeeded()) DryFireSound = DefaultDryFire.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReload(TEXT("/Game/Audio/Items/SW_ShotgunReload.SW_ShotgunReload"));
+	if (DefaultReload.Succeeded()) ReloadSound = DefaultReload.Object;
 }
 
 void AShotgunItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -46,6 +50,7 @@ void AShotgunItem::StartUse()
 	if (LoadedShells <= 0)
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Shotgun][Server] %s empty"), *GetNameSafe(Holder));
+		PlayItemSound(DryFireSound);
 		return;
 	}
 
@@ -151,6 +156,7 @@ void AShotgunItem::Reload()
 
 	LoadedShells += Taken;
 	ForceNetUpdate();
+	PlayItemSound(ReloadSound);
 	UE_LOG(Loggogameso, Log, TEXT("[Shotgun][Server] %s reloaded %d / loaded: %d / reserve: %d"),
 		*GetNameSafe(Holder), Taken, LoadedShells, Inventory->GetReserveShells());
 }

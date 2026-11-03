@@ -76,6 +76,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	FTransform HeldOffset = FTransform(FVector(30.0f, 17.5f, -5.0f));
 
+	/** Played for everyone nearby when the item is picked up */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound")
+	TObjectPtr<class USoundBase> PickupSound;
+
+	/** How far the item's own sounds, such as switching on or reloading, carry */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float ItemSoundRadius = 1500.0f;
+
 	/** Pawn carrying this item. Null while it lies in the world */
 	UPROPERTY(ReplicatedUsing = OnRep_HeldState)
 	TObjectPtr<APawn> Holder;
@@ -167,6 +175,13 @@ protected:
 	/** Server RPC for reloading the item */
 	UFUNCTION(Server, Reliable)
 	void ServerReload();
+
+	/** Server: plays a one-shot sound for this item on every machine, at the holder's head or where the item lies */
+	void PlayItemSound(class USoundBase* Sound);
+
+	/** Plays the item sound on every machine */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayItemSound(class USoundBase* Sound);
 
 	/** Server: item specific use. Only called while equipped by a player who can act */
 	virtual void StartUse() {}

@@ -47,6 +47,10 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Lit)
 	bool bLit = false;
 
+	/** Strike and hiss played where the flare is lit and thrown */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Flare|Sound")
+	TObjectPtr<class USoundBase> IgniteSound;
+
 	/** Destroys the flare once it burns out */
 	FTimerHandle BurnOutTimer;
 

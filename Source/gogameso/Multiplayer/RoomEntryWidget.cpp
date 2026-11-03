@@ -15,6 +15,7 @@ void URoomEntryWidget::NativeConstruct()
     Style.Disabled = Style.Normal;
     Style.Hovered = FSlateColorBrush(SilentFog::Ember.CopyWithNewOpacity(0.07f));
     Style.Pressed = FSlateColorBrush(SilentFog::Ember.CopyWithNewOpacity(0.14f));
+    SilentFog::ApplyButtonSounds(Style);
     JoinButton->SetStyle(Style);
     HostNameText->SetFont(SilentFog::Font(15));
     HostNameText->SetColorAndOpacity(FLinearColor(0.90f, 0.88f, 0.82f));

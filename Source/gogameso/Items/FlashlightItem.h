@@ -31,6 +31,12 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, ReplicatedUsing = OnRep_On, Category="Flashlight")
 	bool bOn = false;
 
+	/** Switch clicks played when the flashlight is turned on and off */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Flashlight|Sound")
+	TObjectPtr<class USoundBase> SwitchOnSound;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Flashlight|Sound")
+	TObjectPtr<class USoundBase> SwitchOffSound;
+
 public:
 
 	/** Constructor */

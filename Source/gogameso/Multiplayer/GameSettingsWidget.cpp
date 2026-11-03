@@ -222,6 +222,12 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		Style.ComboButtonStyle.MenuBorderPadding = FMargin(4);
 		Style.ContentPadding = FMargin(4, 4);
 		Style.MenuRowPadding = FMargin(12, 6);
+		// 콤보 박스는 열 때 자기 소리를 따로 내므로 안쪽 버튼에는 소리를 두지 않습니다(두 번 들림).
+		// 선택 변경 소리는 코드에서 값을 바꿀 때(창을 열 때, ‹ › 를 누를 때)도 나므로 쓰지 않습니다.
+		FButtonStyle SoundOnly;
+		SilentFog::ApplyButtonSounds(SoundOnly, false);
+		Style.PressedSlateSound = SoundOnly.PressedSlateSound;
+		Style.SelectionChangeSlateSound = FSlateSound();
 		Box->SetWidgetStyle(Style);
 		FTableRowStyle ItemStyle = Box->GetItemStyle();
 		const FLinearColor RowColor(0.004f, 0.005f, 0.006f, 1.f), HoverColor(0.035f, 0.03f, 0.022f, 1.f), PickedColor(0.06f, 0.05f, 0.035f, 1.f);
@@ -244,6 +250,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 			MarkStyle.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
 			MarkStyle.Hovered = MarkStyle.Pressed = MarkStyle.Disabled = MarkStyle.Normal;
 			MarkStyle.NormalPadding = MarkStyle.PressedPadding = FMargin(0);
+			SilentFog::ApplyButtonSounds(MarkStyle, false);
 			Mark->SetStyle(MarkStyle);
 			auto* Text = WidgetTree->ConstructWidget<UTextBlock>();
 			Text->SetText(FText::FromString(Glyph));
@@ -393,6 +400,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		TestStyle.SetPressed(Fill(FLinearColor(0.06f, 0.05f, 0.035f, 0.9f)));
 		// 기본 안쪽 여백이 폭 40 버튼을 깎아 아이콘이 찌그러지므로 여백을 없앱니다.
 		TestStyle.SetNormalPadding(FMargin(0)); TestStyle.SetPressedPadding(FMargin(0));
+		SilentFog::ApplyButtonSounds(TestStyle, false);
 		MicrophoneTestButton->SetStyle(TestStyle);
 		MicrophoneTestIcon = WidgetTree->ConstructWidget<UImage>();
 		auto* IconSize = WidgetTree->ConstructWidget<USizeBox>();
@@ -423,6 +431,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		KeyStyle.SetHovered(Fill(FLinearColor(0.035f, 0.03f, 0.022f, 0.9f)));
 		KeyStyle.SetPressed(Fill(FLinearColor(0.06f, 0.05f, 0.035f, 0.9f)));
 		KeyStyle.SetDisabled(Fill(FLinearColor(0.004f, 0.005f, 0.006f, 0.3f)));
+		SilentFog::ApplyButtonSounds(KeyStyle, false);
 		PushToTalkKeySelector->SetButtonStyle(KeyStyle);
 		FTextBlockStyle KeyText = PushToTalkKeySelector->GetTextStyle();
 		KeyText.SetFont(SilentFog::Font(16));
@@ -513,6 +522,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	CloseStyle.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
 	CloseStyle.Hovered = CloseStyle.Pressed = CloseStyle.Disabled = CloseStyle.Normal;
 	CloseStyle.NormalPadding = CloseStyle.PressedPadding = FMargin(0);
+	SilentFog::ApplyButtonSounds(CloseStyle);
 	Close->SetStyle(CloseStyle);
 	auto* CloseContent = WidgetTree->ConstructWidget<UHorizontalBox>();
 	CloseArrowSpace = WidgetTree->ConstructWidget<USizeBox>();

@@ -92,6 +92,7 @@ void ULobbyMenuWidget::NativeConstruct()
 		FButtonStyle Style = Button->GetStyle();
 		Style.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
 		Style.Hovered = Style.Pressed = Style.Disabled = Style.Normal;
+		SilentFog::ApplyButtonSounds(Style);
 		Button->SetStyle(Style);
 		if (auto* Label = Cast<UTextBlock>(Button->GetContent()))
 		{

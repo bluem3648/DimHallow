@@ -3,6 +3,8 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Net/UnrealNetwork.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 AFlashlightItem::AFlashlightItem()
 {
@@ -24,6 +26,11 @@ AFlashlightItem::AFlashlightItem()
 
 	InteractionText = NSLOCTEXT("Item", "PickupFlashlight", "손전등 줍기");
 	DisplayName = NSLOCTEXT("Item", "Flashlight", "손전등");
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOn(TEXT("/Game/Audio/Items/SW_FlashlightOn.SW_FlashlightOn"));
+	if (DefaultOn.Succeeded()) SwitchOnSound = DefaultOn.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOff(TEXT("/Game/Audio/Items/SW_FlashlightOff.SW_FlashlightOff"));
+	if (DefaultOff.Succeeded()) SwitchOffSound = DefaultOff.Object;
 }
 
 void AFlashlightItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -51,6 +58,7 @@ void AFlashlightItem::StartUse()
 	bOn = !bOn;
 	UpdateBeam();
 	ForceNetUpdate();
+	PlayItemSound(bOn ? SwitchOnSound : SwitchOffSound);
 }
 
 void AFlashlightItem::ApplyHeldState()
