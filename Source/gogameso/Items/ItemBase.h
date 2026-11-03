@@ -52,13 +52,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
 	FRotator HandGripRotation = FRotator::ZeroRotator;
 
-	/** How far the holder's fingers close around the item. Thin items take more, wide ones less. Negative keeps the holder's own setting */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -1, ClampMax = 90, Units = "deg"))
-	float HandFingerCurl = -1.0f;
+	/** How far the holder's fingers close around the item. Thin items take more, wide ones less. Negative straightens them past their rest pose */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -30, ClampMax = 90, Units = "deg"))
+	float HandFingerCurl = 35.0f;
 
-	/** How far the holder's thumb bends over the item. Negative keeps the holder's own setting */
+	/** How far the holder's thumb bends over the item. Negative bends it back */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
-	float HandThumbCurl = -1.0f;
+	float HandThumbCurl = 15.0f;
 
 	/** Turn of the thumb's root joint, so the thumb can lie across the item instead of along it */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
@@ -67,6 +67,10 @@ protected:
 	/** Turn of the holder's whole hand around the palm, along the look direction, such as pointing the fingers up to wrap a forward-pointing flashlight */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
 	FRotator HandTurn = FRotator::ZeroRotator;
+
+	/** Moves the holder's hand for this item along the look direction: X forward, Y right, Z up. Used to keep the arm low when the hand turns */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector HandShift = FVector::ZeroVector;
 
 	/** Offset from the holder's camera while carried. Lights and muzzles on the item point along its forward axis */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
@@ -108,10 +112,10 @@ public:
 	/** Returns the extra turn of the item in the holder's hand */
 	FRotator GetHandGripRotation() const { return HandGripRotation; }
 
-	/** Returns how far the holder's fingers close around the item, or a negative value to keep the holder's own setting */
+	/** Returns how far the holder's fingers close around the item */
 	float GetHandFingerCurl() const { return HandFingerCurl; }
 
-	/** Returns how far the holder's thumb bends over the item, or a negative value to keep the holder's own setting */
+	/** Returns how far the holder's thumb bends over the item */
 	float GetHandThumbCurl() const { return HandThumbCurl; }
 
 	/** Returns the turn of the thumb's root joint */
@@ -119,6 +123,9 @@ public:
 
 	/** Returns the turn of the holder's hand around the palm */
 	FRotator GetHandTurn() const { return HandTurn; }
+
+	/** Returns how far the holder's hand moves for this item */
+	FVector GetHandShift() const { return HandShift; }
 
 	/** Returns the pawn carrying this item, or null */
 	APawn* GetHolder() const { return Holder; }

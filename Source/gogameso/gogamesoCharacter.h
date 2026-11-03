@@ -227,11 +227,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (Units = "cm"))
 	FVector HeldItemGripOffset = FVector(12.0f, -5.0f, 0.0f);
 
-	/** How far each finger joint bends toward the palm to close around the held item. */
+	/** How far each finger joint bends toward the palm. Used by the left hand on two-handed items; the right hand takes the item's own setting */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
 	float HeldFingerCurl = 35.0f;
 
-	/** How far each thumb joint bends over the held item. */
+	/** How far each thumb joint bends. Used by the left hand on two-handed items; the right hand takes the item's own setting */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
 	float HeldThumbCurl = 15.0f;
 

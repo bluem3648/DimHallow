@@ -768,11 +768,12 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	const FQuat Turn = GetHeldHandTurn(ThirdPersonDisplayedItemClass);
 	const FVector Palm = FMath::Lerp(HeldItemGripOffset, TwoHandGripOffset, TwoHandAlpha);
 	Right.HandOffset = FMath::Lerp(HeldHandOffset, TwoHandRightOffset, TwoHandAlpha) + Palm - Turn.RotateVector(Palm);
+	if (HeldDefaults) Right.HandOffset += HeldDefaults->GetHandShift() * (1.0f - TwoHandAlpha);
 	Right.ElbowHint = HeldElbowHint;
 	Right.HandRotation = Turn * HeldHandRotation.Quaternion();
 	// 얇은 물건은 더 감싸 쥐고 넓은 물건은 덜 쥡니다.
-	Right.FingerCurl = HeldDefaults && HeldDefaults->GetHandFingerCurl() >= 0.0f ? HeldDefaults->GetHandFingerCurl() : HeldFingerCurl;
-	Right.ThumbCurl = HeldDefaults && HeldDefaults->GetHandThumbCurl() >= 0.0f ? HeldDefaults->GetHandThumbCurl() : HeldThumbCurl;
+	Right.FingerCurl = HeldDefaults ? HeldDefaults->GetHandFingerCurl() : HeldFingerCurl;
+	Right.ThumbCurl = HeldDefaults ? HeldDefaults->GetHandThumbCurl() : HeldThumbCurl;
 	if (HeldDefaults) Right.ThumbRootRotation = HeldDefaults->GetHandThumbRotation().Quaternion();
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Right, HoldPoseAlpha);
 	if (TwoHandAlpha <= 0.0f) return;
