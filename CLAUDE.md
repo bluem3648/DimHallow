@@ -6,6 +6,8 @@
 
 - Unreal Engine 5.8 (런처 빌드), C++ 모듈 하나: `Source/gogameso`
 - 에디터가 켜져 있으면 `unreal-mcp` (`.mcp.json`, `localhost:8000`)로 에디터를 직접 조작할 수 있음. 연결이 안 되면 에디터가 꺼져 있는 것
+- 에디터 MCP 서버는 기본으로 꺼져 있음. 에디터 콘솔에서 `ModelContextProtocol.StartServer`를 실행하거나 Editor Preferences → Model Context Protocol → Auto Start Server를 켤 것
+- `meshy` MCP(3D 모델 생성)는 각자 사용자 환경 변수 `MESHY_API_KEY`에 Meshy API 키를 넣어야 동작함. 키는 커밋하지 않음
 - 셸은 PowerShell. `git`이 PATH에 없을 수 있음 (GitHub Desktop 사용)
 
 ## 빌드
