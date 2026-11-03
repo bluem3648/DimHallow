@@ -23,6 +23,7 @@ class GOGAMESO_API UInventoryComponent : public UActorComponent
 	friend class FDisconnectInventoryTest;
 	friend class FGeneratorInteractionTest;
 	friend class FItemUseTest;
+	friend class FVendingMachineTest;
 
 public:
 

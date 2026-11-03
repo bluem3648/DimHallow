@@ -35,6 +35,7 @@ class AgogamesoCharacter : public ACharacter
 	friend class FEscapeTest;
 	friend class FDownedTest;
 	friend class FPlayerLifeTest;
+	friend class FVendingMachineTest;
 	friend class AExitGateActor;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
