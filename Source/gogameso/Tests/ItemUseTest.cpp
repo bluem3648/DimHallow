@@ -10,6 +10,7 @@
 #include "Items/AmmoItem.h"
 #include "Components/PointLightComponent.h"
 #include "Monster/SoundSourceComponent.h"
+#include "Monster/LightSourceComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -126,6 +127,8 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Thrown flare leaves the inventory"), !Flare->GetHolder() && !Inventory->GetSlotItem(1) && !Inventory->GetEquippedItem());
 	TestEqual(TEXT("Thrown flare cannot be targeted for pickup"),
 		Flare->GetItemMesh()->GetCollisionResponseToChannel(ECC_Visibility), ECR_Ignore);
+	const ULightSourceComponent* FlareLight = Flare->FindComponentByClass<ULightSourceComponent>();
+	TestTrue(TEXT("Burning flare is a decoy light monsters keep attacking"), FlareLight && FlareLight->bDecoy && FlareLight->IsLightOn());
 	Inventory->ServerSelectSlot_Implementation(0);
 
 	// 상품: 클릭해도 아무 일도 없고, 버리면 그대로 바닥에 놓입니다. 이름과 가격은 블루프린트마다 다릅니다.

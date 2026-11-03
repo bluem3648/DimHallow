@@ -21,8 +21,10 @@ AFlareItem::AFlareItem()
 	PointLight->SetLightColor(FLinearColor(1.0f, 0.25f, 0.15f));
 	PointLight->SetVisibility(false);
 
-	// 기본값(bIgnoreAfterAttack = true)을 유지해서, 빛 괴물이 조명탄 위치를 한 번 공격한 뒤 다른 곳으로 가게 합니다.
+	// 미끼 빛입니다. 빛 괴물은 조명탄을 보면 다른 대상을 버리고 꺼질 때까지 조명탄만 공격하고, 조명탄 빛 속의 플레이어는 보지 못합니다.
 	LightSource = CreateDefaultSubobject<ULightSourceComponent>(TEXT("LightSource"));
+	LightSource->bDecoy = true;
+	LightSource->bIgnoreAfterAttack = false;
 
 	InteractionText = NSLOCTEXT("Item", "PickupFlare", "조명탄 줍기");
 	DisplayName = NSLOCTEXT("Item", "Flare", "조명탄");

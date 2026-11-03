@@ -75,7 +75,20 @@ void ALightSeekerMonster::UpdateState()
 		Target = nullptr;
 	}
 
-	// a lit player in sight comes before any light
+	// a decoy like a burning flare beats everything, players included. Once we're on one we stay on it until it goes out
+	const ULightSourceComponent* Decoy = Target && Target->bDecoy ? Target : FindClosestDecoy(Perceived);
+
+	if (Decoy && TickDecoy(Decoy, ShiningOnUs.Contains(Decoy)))
+	{
+		return;
+	}
+
+	if (Target && Target->bDecoy)
+	{
+		Target = nullptr;
+	}
+
+	// a lit player in sight comes before any other light
 	UpdateChaseTarget();
 
 	if (const APawn* Player = ChaseTarget.Get())
@@ -128,6 +141,12 @@ void ALightSeekerMonster::UpdateState()
 
 		for (const ULightSourceComponent* Light : Perceived)
 		{
+			// decoys are handled above. One we get here with is out of reach
+			if (Light->bDecoy)
+			{
+				continue;
+			}
+
 			const float* FirstPerceived = FirstPerceivedTimes.Find(Light);
 
 			if (FirstPerceived && *FirstPerceived < EarliestTime)
@@ -256,6 +275,65 @@ void ALightSeekerMonster::StartLinger()
 	LingerEndTime = GetWorld()->GetTimeSeconds() + LingerDuration;
 }
 
+const ULightSourceComponent* ALightSeekerMonster::FindClosestDecoy(const TArray<const ULightSourceComponent*>& Perceived) const
+{
+	const ULightSourceComponent* Closest = nullptr;
+	float ClosestDistSq = TNumericLimits<float>::Max();
+
+	for (const ULightSourceComponent* Light : Perceived)
+	{
+		const float DistSq = Light->bDecoy ? FVector::DistSquared(GetActorLocation(), Light->GetSourceLocation()) : ClosestDistSq;
+
+		if (DistSq < ClosestDistSq)
+		{
+			ClosestDistSq = DistSq;
+			Closest = Light;
+		}
+	}
+
+	return Closest;
+}
+
+bool ALightSeekerMonster::TickDecoy(const ULightSourceComponent* Decoy, bool bShiningOnUs)
+{
+	// whoever and whatever we were after, the decoy takes over
+	ChaseTarget = nullptr;
+	bSearchingPlayer = false;
+	bHasGoal = false;
+	bLingerAfterAttack = false;
+	bTargetCarried = false;
+	TargetLight = Decoy;
+
+	if (bShiningOnUs)
+	{
+		bTargetLitUs = true;
+	}
+
+	const FVector DecoyLocation = Decoy->GetSourceLocation();
+	FVector Goal = DecoyLocation;
+	ProjectToNav(Goal);
+
+	SetState(EMonsterState::Chase);
+	SetDebugTarget(Goal);
+
+	// close enough: strike at it, and again as soon as each attack ends
+	if (FVector::Dist2D(GetActorLocation(), Goal) <= LightArrivalRadius)
+	{
+		StartAttack(DecoyLocation);
+		return true;
+	}
+
+	if (MoveToward(Goal, bTargetLitUs ? LitChaseSpeed : ChaseSpeed, LightArrivalRadius * 0.5f))
+	{
+		return true;
+	}
+
+	// out of reach, like on a ledge we can't walk to. Leave it for a while instead of standing still
+	IgnoredLights.Add(Decoy, GetWorld()->GetTimeSeconds() + LightIgnoreAfterAttack);
+	DropTargetLight();
+	return false;
+}
+
 void ALightSeekerMonster::UpdateChaseTarget()
 {
 	// keep our target for as long as they stay lit and nothing blocks the view. We can't see them in the dark.
@@ -340,8 +418,8 @@ bool ALightSeekerMonster::IsPlayerLit(const APawn* Player) const
 	{
 		const ULightSourceComponent* Light = WeakSource.Get();
 
-		// a player's own flashlight lights up what's in front of them, not the player
-		if (Light && Light->GetOwner() && Light->GetOwner()->GetOwner() != Player && Light->IsActorLit(Player))
+		// a player's own flashlight lights up what's in front of them, not the player. A decoy's light hides whoever stands in it
+		if (Light && !Light->bDecoy && Light->GetOwner() && Light->GetOwner()->GetOwner() != Player && Light->IsActorLit(Player))
 		{
 			return true;
 		}
