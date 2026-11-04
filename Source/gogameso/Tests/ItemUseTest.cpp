@@ -48,6 +48,12 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();
 	TestEqual(TEXT("Fire interval blocks an instant second shot"), Shotgun->GetLoadedShells(), 1);
 	static_cast<AItemBase*>(Shotgun)->ServerReload_Implementation();
+	TestTrue(TEXT("Reload plays the break-open motion first"), Shotgun->GetLoadedShells() == 1 && Shotgun->GetReloadProgress() >= 0.0f);
+	Shotgun->LastFireTime = -1000.0;
+	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();
+	TestEqual(TEXT("The open gun can't fire"), Shotgun->GetLoadedShells(), 1);
+	TestEqual(TEXT("Reload always puts in a full set, throwing out the shell left inside"), Shotgun->GetReloadingShells() * 10 + Shotgun->GetEjectedShells(), 21);
+	Shotgun->FinishReload();
 	TestEqual(TEXT("Reload fills the gun"), Shotgun->GetLoadedShells(), 2);
 	TestEqual(TEXT("Reload takes from spare shells"), Inventory->GetReserveShells(), 9);
 	PC->SetIgnoreLookInput(true);

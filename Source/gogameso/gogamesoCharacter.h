@@ -195,6 +195,56 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
 	TObjectPtr<UStaticMeshComponent> ThirdPersonHeldMesh;
 
+	/** The held item's moving part, such as the shotgun's barrels, in the owner's view */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TObjectPtr<UStaticMeshComponent> LocalHeldPartMesh;
+
+	/** The held item's moving part as other players see it */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TObjectPtr<UStaticMeshComponent> ThirdPersonHeldPartMesh;
+
+	/** Shells carried to the chambers during a shotgun reload, in the owner's view */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TArray<TObjectPtr<UStaticMeshComponent>> LocalReloadShells;
+
+	/** Shells carried to the chambers during a shotgun reload, as other players see them */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TArray<TObjectPtr<UStaticMeshComponent>> ThirdPersonReloadShells;
+
+	/** Old shells flying out of the opened shotgun, in the owner's view */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TArray<TObjectPtr<UStaticMeshComponent>> LocalEjectShells;
+
+	/** Old shells flying out of the opened shotgun, as other players see them */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TArray<TObjectPtr<UStaticMeshComponent>> ThirdPersonEjectShells;
+
+	/** Rest placement of each held moving part, relative to its held mesh */
+	FTransform LocalHeldPartBase;
+	FTransform ThirdPersonHeldPartBase;
+
+	/** How far the equipped shotgun's reload has played, from 0 to 1, or negative while not reloading */
+	float ReloadProgress = -1.0f;
+
+	/** One hand of an item's hold animation, relative to the item's aim line starting at the right hand */
+	struct FHoldPoseHand
+	{
+		/** Hand bone placement */
+		FTransform Hand;
+		/** Elbow position */
+		FVector Elbow = FVector::ZeroVector;
+		/** Local rotation of each finger and thumb joint */
+		TMap<FName, FQuat> Fingers;
+	};
+
+	/** Hands of the held item's hold animation. Built when the held item changes */
+	FHoldPoseHand HoldPoseRight;
+	FHoldPoseHand HoldPoseLeft;
+
+	/** Item class the hold pose was built for, and whether it has one */
+	TSubclassOf<AItemBase> HoldPoseItemClass;
+	bool bHasHoldPose = false;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
 	FName ThirdPersonHeldItemSocket = TEXT("hand_r");
 
@@ -237,29 +287,112 @@ protected:
 
 	/** Right hand position while holding a two-handed item, from the eyes along the look direction. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
-	FVector TwoHandRightOffset = FVector(22.0f, 15.0f, -12.0f);
+	FVector TwoHandRightOffset = FVector(16.0f, 17.0f, -15.0f);
 
 	/** Left hand position supporting a two-handed item, from the eyes along the look direction. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
 	FVector TwoHandLeftOffset = FVector(46.0f, 8.0f, -14.0f);
 
+	/** Left hand bone placement relative to the item's support point, along the look direction. Used when the item names one */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
+	FVector TwoHandSupportOffset = FVector(-2.0f, 1.0f, -1.0f);
+
+	/** How far the left arm may stretch past its length to reach a two-handed item's support point. The upper arm is out of view in first person */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (ClampMin = 1, ClampMax = 1.5))
+	float TwoHandLeftMaxStretch = 1.2f;
+
 	/** Point the left elbow bends toward while supporting a two-handed item. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
 	FVector TwoHandLeftElbowHint = FVector(4.0f, -40.0f, -67.0f);
 
-	/** Left hand rotation relative to the look direction. The default holds the palm up under the item, fingers forward */
+	/** Left hand rotation relative to the look direction. The default cups the item from below, fingers wrapping up its left side */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands")
-	FRotator TwoHandLeftRotation = FRotator(0.0f, 20.0f, -90.0f);
+	FRotator TwoHandLeftRotation = FRotator(20.0f, 90.0f, 0.0f);
 
 	/** Where a two-handed item sits relative to the right hand, along the look direction. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
-	FVector TwoHandGripOffset = FVector(26.0f, -4.0f, 0.0f);
+	FVector TwoHandGripOffset = FVector(12.0f, -5.0f, 0.0f);
+
+	/** How far the held gun tips up when it fires */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Recoil", meta = (Units = "deg"))
+	float RecoilPitch = 9.0f;
+
+	/** How far the held gun jumps back toward the holder when it fires */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Recoil", meta = (ClampMin = 0, Units = "cm"))
+	float RecoilKickBack = 5.0f;
+
+	/** Time the recoil takes to reach its peak */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Recoil", meta = (ClampMin = 0.01, Units = "s"))
+	float RecoilRiseTime = 0.04f;
+
+	/** Time the gun takes to settle back after the peak */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Recoil", meta = (ClampMin = 0.01, Units = "s"))
+	float RecoilRecoverTime = 0.3f;
+
+	/** World time of the last recoil kick */
+	double LastRecoilTime = -1000.0;
+
+	/** How far the gun tips up at the start of a shotgun reload, before the barrels drop */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "deg"))
+	float ReloadLiftPitch = 8.0f;
+
+	/** Gun tilt while the barrels hang open, so the chambers face the eyes */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "deg"))
+	float ReloadOpenPitch = -10.0f;
+
+	/** How far the gun moves toward the middle of the view while its barrels hang open, so the left hand can reach the chambers */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "cm"))
+	FVector ReloadGunShift = FVector(8.0f, -8.0f, -6.0f);
+
+	/** Upward flick of the gun that snaps the barrels shut */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "deg"))
+	float ReloadCloseKick = 14.0f;
+
+	/** Where the left hand goes to fetch the shells, from the eyes along the look direction */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "cm"))
+	FVector ReloadPocketOffset = FVector(20.0f, -20.0f, -60.0f);
+
+	/**
+	 *  Left hand bone placement on the open barrels with the shells pushed home, in the barrel part's space.
+	 *  The hand holds both shells at the chamber spacing, so they slide straight into the bores
+	 */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload")
+	FTransform ReloadHandOnBarrels = FTransform(FRotator(30.0f, 90.0f, -90.0f), FVector(-5.5f, -7.5f, 4.4f));
+
+	/** How far behind the chambers the left hand holds the shells before pushing them in */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (ClampMin = 0, Units = "cm"))
+	float ReloadShellPull = 6.0f;
+
+	/** How far the left fingers close around the two shells */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (ClampMin = -30, ClampMax = 90, Units = "deg"))
+	float ReloadHandFingerCurl = 55.0f;
+
+	/** How far the left thumb bends over the two shells */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float ReloadHandThumbCurl = 35.0f;
+
+	/** Speed the old shells leave the chambers when the barrels drop open, from the eyes along the look direction: X forward, Y right, Z up */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "cm/s"))
+	FVector ShellEjectVelocity = FVector(-50.0f, 35.0f, 130.0f);
+
+	/** How fast the ejected shells tumble */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "deg/s"))
+	float ShellEjectSpin = 900.0f;
 
 	/** Keeps the held item in the palm and pointing forward while the arm holds it, gripped where the item says. */
 	void UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass) const;
 
 	/** Turn of the right hand around the palm that the item asks for, faded out while holding with both hands. */
 	FQuat GetHeldHandTurn(TSubclassOf<AItemBase> ItemClass) const;
+
+	/** Right hand rotation relative to the look direction while holding the item: from its hold animation, or the code pose */
+	FQuat GetHeldHandRotation(TSubclassOf<AItemBase> ItemClass) const;
+
+	/** Reads the hands of the item's hold animation relative to its aim line */
+	void BuildHoldPose(TSubclassOf<AItemBase> ItemClass);
+
+	/** Where the right hand holds the item while it has a hold pose, as the item's aim line from the eyes along the look direction */
+	FTransform GetHoldPoseAim(const AItemBase* Defaults) const;
 
 	/** How fast the arm moves into the hold pose and back, in full poses per second. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0.1, Units = "x"))
@@ -291,9 +424,20 @@ protected:
 	void SelectPreviousSlot();
 	void SelectInventorySlot(int32 SlotIndex);
 	void RefreshLocalHeldItem();
-	void RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,
-		FName Socket, const FTransform& Offset, TSubclassOf<AItemBase> ItemClass,
+	void RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, UStaticMeshComponent* PartComponent, FTransform& PartBase,
+		USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& Offset, TSubclassOf<AItemBase> ItemClass,
 		TSubclassOf<AItemBase>& CachedClass, bool bFirstPerson);
+
+	/** Returns a point of the held item, given in the space of its moving part or else the item mesh, from the eyes along the look direction */
+	bool GetHeldPointFromEyes(USkeletalMeshComponent* PoseMesh, const FQuat& Look, const FVector& EyeOffset, const FVector& Point, bool bOnPart, FVector& OutFromEyes) const;
+
+	/** Opens the held barrels and moves the carried shells for the reload in progress */
+	void UpdateReloadVisuals(UStaticMeshComponent* PartComponent, const FTransform& PartBase,
+		const TArray<TObjectPtr<UStaticMeshComponent>>& Shells, const TArray<TObjectPtr<UStaticMeshComponent>>& EjectShells,
+		USkeletalMeshComponent* ArmMesh) const;
+
+	/** Returns the held item's moving part, or else the item mesh, from the eyes along the look direction */
+	bool GetHeldPartFromEyes(USkeletalMeshComponent* PoseMesh, const FQuat& Look, const FVector& EyeOffset, FTransform& OutFromEyes) const;
 
 	// 대상을 강제로 유지하지 않는 약한 참조입니다.
 	// 대상이 파괴되면 IsValid()로 확인할 수 있습니다.
@@ -363,5 +507,8 @@ public:
 
 	/** Returns first person camera component **/
 	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
+
+	/** Kicks the held item back and up once, such as when the shotgun fires. Cosmetic, on the machine that calls it */
+	void PlayHeldRecoil();
 
 };

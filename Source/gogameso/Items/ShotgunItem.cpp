@@ -4,6 +4,9 @@
 #include "Inventory/InventoryComponent.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Engine/World.h"
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/GameStateBase.h"
+#include "TimerManager.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
@@ -18,7 +21,12 @@ AShotgunItem::AShotgunItem()
 {
 	InteractionText = NSLOCTEXT("Item", "PickupShotgun", "샷건 줍기");
 	DisplayName = NSLOCTEXT("Item", "Shotgun", "샷건");
-	bHeldWithBothHands = true;
+	// 오른손으로 나무 손잡이만 쥡니다. 왼손은 다른 아이템을 들 때처럼 둡니다.
+	bHeldWithBothHands = false;
+
+	// 총열은 경첩 핀이 피벗인 별도 메시라, 장전할 때 그 축으로 꺾입니다.
+	BarrelMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BarrelMesh"));
+	BarrelMesh->SetupAttachment(ItemMesh);
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultFire(TEXT("/Game/Audio/Items/SW_ShotgunFire.SW_ShotgunFire"));
 	if (DefaultFire.Succeeded()) FireSound = DefaultFire.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDryFire(TEXT("/Game/Audio/Items/SW_ShotgunDryFire.SW_ShotgunDryFire"));
@@ -32,6 +40,9 @@ void AShotgunItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AShotgunItem, LoadedShells);
+	DOREPLIFETIME(AShotgunItem, ReloadStartTime);
+	DOREPLIFETIME(AShotgunItem, ReloadingShells);
+	DOREPLIFETIME(AShotgunItem, EjectedShells);
 }
 
 FText AShotgunItem::GetSlotLabel() const
@@ -46,7 +57,7 @@ void AShotgunItem::StartUse()
 {
 	if (!HasAuthority() || !IsValid(Holder)) return;
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (Now - LastFireTime < FireInterval) return;
+	if (Now - LastFireTime < FireInterval || ReloadStartTime >= 0.0) return;
 	if (LoadedShells <= 0)
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Shotgun][Server] %s empty"), *GetNameSafe(Holder));
@@ -146,24 +157,68 @@ TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Star
 	return Hits;
 }
 
+float AShotgunItem::GetReloadProgress() const
+{
+	if (ReloadStartTime < 0.0) return -1.0f;
+	const AGameStateBase* State = GetWorld()->GetGameState();
+	const double Now = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	return FMath::Clamp(static_cast<float>((Now - ReloadStartTime) / ReloadDuration), 0.0f, 1.0f);
+}
+
 void AShotgunItem::Reload()
 {
-	UInventoryComponent* Inventory = Holder->FindComponentByClass<UInventoryComponent>();
-	if (!Inventory || LoadedShells >= MaxLoadedShells) return;
+	const UInventoryComponent* Inventory = Holder->FindComponentByClass<UInventoryComponent>();
+	if (!Inventory || ReloadStartTime >= 0.0 || LoadedShells >= MaxLoadedShells || Inventory->GetReserveShells() <= 0) return;
 
-	const int32 Taken = Inventory->TakeReserveShells(MaxLoadedShells - LoadedShells);
-	if (Taken <= 0) return;
+	// 꺾고 넣고 닫는 동작이 끝난 뒤에 탄이 들어갑니다. 그동안은 쏠 수 없습니다.
+	// 들어 있던 탄은 모두 튀어나오고 약실 수만큼 새로 넣습니다. 쏘지 않은 탄은 예비탄으로 돌아갑니다.
+	EjectedShells = LoadedShells;
+	ReloadingShells = FMath::Min(MaxLoadedShells, Inventory->GetReserveShells() + LoadedShells);
+	const AGameStateBase* State = GetWorld()->GetGameState();
+	ReloadStartTime = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	GetWorldTimerManager().SetTimer(ReloadTimer, this, &AShotgunItem::FinishReload, ReloadDuration, false);
+	ForceNetUpdate();
+}
 
-	LoadedShells += Taken;
+void AShotgunItem::FinishReload()
+{
+	UInventoryComponent* Inventory = Holder ? Holder->FindComponentByClass<UInventoryComponent>() : nullptr;
+	if (Inventory) Inventory->AddReserveShells(LoadedShells);
+	const int32 Taken = Inventory ? Inventory->TakeReserveShells(MaxLoadedShells) : 0;
+	LoadedShells = Taken;
+	ReloadStartTime = -1.0;
+	ReloadingShells = 0;
+	EjectedShells = 0;
 	ForceNetUpdate();
 	PlayItemSound(ReloadSound);
 	UE_LOG(Loggogameso, Log, TEXT("[Shotgun][Server] %s reloaded %d / loaded: %d / reserve: %d"),
-		*GetNameSafe(Holder), Taken, LoadedShells, Inventory->GetReserveShells());
+		*GetNameSafe(Holder), Taken, LoadedShells, Inventory ? Inventory->GetReserveShells() : 0);
+}
+
+void AShotgunItem::CancelReload()
+{
+	if (ReloadStartTime < 0.0) return;
+	GetWorldTimerManager().ClearTimer(ReloadTimer);
+	ReloadStartTime = -1.0;
+	ReloadingShells = 0;
+	EjectedShells = 0;
+	ForceNetUpdate();
+}
+
+void AShotgunItem::ApplyHeldState()
+{
+	Super::ApplyHeldState();
+
+	// 바닥 메시처럼 손에 든 동안은 캐릭터의 표시용 메시가 총열을 그립니다.
+	BarrelMesh->SetVisibility(Holder == nullptr, false);
+	if (HasAuthority() && !bEquipped) CancelReload();
 }
 
 void AShotgunItem::MulticastShotEffects_Implementation(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends)
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
+	// 쏜 사람의 손에 든 총이 모든 화면에서 반동으로 튑니다.
+	if (AgogamesoCharacter* Shooter = Cast<AgogamesoCharacter>(Holder)) Shooter->PlayHeldRecoil();
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	if (AShotgunShotEffect* Effect = GetWorld()->SpawnActor<AShotgunShotEffect>(Start, FRotator::ZeroRotator, Spawn))

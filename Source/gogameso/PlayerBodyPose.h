@@ -29,6 +29,10 @@ namespace PlayerBodyPose
 		float ThumbCurl = 0.0f;
 		/** Turn of the thumb's root joint in its own space. */
 		FQuat ThumbRootRotation = FQuat::Identity;
+		/** How far the arm may stretch past its length to reach the hand position. 1 keeps it rigid */
+		float MaxStretch = 1.0f;
+		/** Local rotation of each finger and thumb joint by bone name, such as from a hold animation. Replaces the curls when set */
+		const TMap<FName, FQuat>* FingerPose = nullptr;
 	};
 
 	/**

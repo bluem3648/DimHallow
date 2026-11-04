@@ -313,6 +313,15 @@ void AgogamesoPlayerController::ServerTestGiveItem_Implementation(const FString&
 #endif
 }
 
+void AgogamesoPlayerController::TestReload()
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
+	if (AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr) Item->RequestReload();
+#endif
+}
+
 void AgogamesoPlayerController::TestOpenSettings()
 {
 #if !UE_BUILD_SHIPPING

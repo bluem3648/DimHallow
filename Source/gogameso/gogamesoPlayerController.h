@@ -30,6 +30,8 @@ public:
 	/** Development only: puts an item, such as Shotgun for BP_Item_Shotgun, in the player's hands. */
 	UFUNCTION(Exec) void TestGiveItem(const FString& ItemName);
 	UFUNCTION(Server, Reliable) void ServerTestGiveItem(const FString& ItemName);
+	/** Development only: reloads the item in the player's hands, like pressing R. */
+	UFUNCTION(Exec) void TestReload();
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();

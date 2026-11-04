@@ -22,6 +22,9 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Items/ItemBase.h"
+#include "Items/ShotgunItem.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimTypes.h"
 #include "Interaction/GeneratorActor.h"
 #include "Inventory/InventoryComponent.h"
 #include "Multiplayer/PlayerOptions.h"
@@ -78,6 +81,30 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	ThirdPersonHeldMesh->SetVisibility(false);
 	ThirdPersonHeldMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
 
+	// 샷건 총열처럼 따로 움직이는 부품과 장전할 때 손에 드는 탄입니다. 손에 든 메시를 따라갑니다.
+	auto MakeHeldPart = [this](const TCHAR* Name, USceneComponent* Parent, bool bFirstPerson)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Part->SetupAttachment(Parent);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetGenerateOverlapEvents(false);
+		Part->SetCastShadow(false);
+		Part->SetVisibility(false);
+		if (bFirstPerson) Part->SetOnlyOwnerSee(true);
+		else Part->SetOwnerNoSee(true);
+		Part->FirstPersonPrimitiveType = bFirstPerson ? EFirstPersonPrimitiveType::FirstPerson : EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+		return Part;
+	};
+	LocalHeldPartMesh = MakeHeldPart(TEXT("LocalHeldPartMesh"), LocalHeldMesh, true);
+	ThirdPersonHeldPartMesh = MakeHeldPart(TEXT("ThirdPersonHeldPartMesh"), ThirdPersonHeldMesh, false);
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		LocalReloadShells.Add(MakeHeldPart(*FString::Printf(TEXT("LocalReloadShell%d"), Index), FirstPersonMesh, true));
+		ThirdPersonReloadShells.Add(MakeHeldPart(*FString::Printf(TEXT("ThirdPersonReloadShell%d"), Index), GetMesh(), false));
+		LocalEjectShells.Add(MakeHeldPart(*FString::Printf(TEXT("LocalEjectShell%d"), Index), FirstPersonMesh, true));
+		ThirdPersonEjectShells.Add(MakeHeldPart(*FString::Printf(TEXT("ThirdPersonEjectShell%d"), Index), GetMesh(), false));
+	}
+
 	// configure the character comps
 	GetMesh()->SetOwnerNoSee(true);
 	GetMesh()->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
@@ -87,6 +114,62 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	// Configure character movement
 	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
 	GetCharacterMovement()->AirControl = 0.5f;
+}
+
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<float> CVarShotgunReloadPreview(TEXT("gogameso.ShotgunReloadPreview"), -1.0f,
+	TEXT("Development only: holds the shotgun reload pose at this progress (0 to 1) on every character with a shotgun. Negative plays real reloads"));
+#endif
+
+namespace
+{
+	/** Eases from 0 to 1 while Progress goes from Start to End */
+	float Phase(float Progress, float Start, float End)
+	{
+		return FMath::SmoothStep(Start, End, Progress);
+	}
+
+	// 샷건 장전의 진행도(0~1)별 동작입니다. 총열이 저절로 열려 헌 탄이 튀어나오고, 왼손이 새 탄 두 발을 넣고, 오른손 반동으로 닫습니다.
+	float ReloadBarrelOpen(float Progress)
+	{
+		return Phase(Progress, 0.10f, 0.20f) * (1.0f - Phase(Progress, 0.76f, 0.84f));
+	}
+
+	float ReloadGunPitch(float Progress, float Lift, float Open, float Kick)
+	{
+		float Pitch = FMath::Lerp(0.0f, Lift, Phase(Progress, 0.0f, 0.10f));
+		Pitch = FMath::Lerp(Pitch, Open, Phase(Progress, 0.10f, 0.26f));
+		Pitch = FMath::Lerp(Pitch, Kick, Phase(Progress, 0.76f, 0.84f));
+		return FMath::Lerp(Pitch, 0.0f, Phase(Progress, 0.84f, 1.0f));
+	}
+
+	/** Progress at which the old shells pop out, and until which they fly */
+	constexpr float ReloadEjectStart = 0.20f;
+	constexpr float ReloadEjectEnd = 0.45f;
+
+	/** How far the left arm comes into the reload: up from rest, and back down after pushing the shells in */
+	float ReloadLeftHandIn(float Progress)
+	{
+		return Phase(Progress, 0.24f, 0.36f) * (1.0f - Phase(Progress, 0.68f, 0.82f));
+	}
+
+	/** How far the left hand has brought the shells from below to behind the open chambers, and back away after */
+	float ReloadApproach(float Progress)
+	{
+		return Phase(Progress, 0.30f, 0.50f) * (1.0f - Phase(Progress, 0.66f, 0.78f));
+	}
+
+	/** How far the shells have been pushed home */
+	float ReloadPush(float Progress)
+	{
+		return Phase(Progress, 0.52f, 0.64f);
+	}
+
+	/** Whether the new shells show: from when the left hand brings them up until the barrels close over them */
+	bool AreReloadShellsShown(float Progress)
+	{
+		return Progress >= 0.30f && Progress < 0.84f;
+	}
 }
 
 void AgogamesoCharacter::BeginPlay()
@@ -238,6 +321,17 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
+	// 장전 진행도는 서버 시각 기준이라 모든 컴퓨터에서 같은 동작을 그립니다.
+	const AShotgunItem* Gun = Cast<AShotgunItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
+	ReloadProgress = Gun && ShouldHoldItemForward() ? Gun->GetReloadProgress() : -1.0f;
+#if !UE_BUILD_SHIPPING
+	if (Gun && ShouldHoldItemForward() && CVarShotgunReloadPreview.GetValueOnGameThread() >= 0.0f)
+	{
+		ReloadProgress = FMath::Min(CVarShotgunReloadPreview.GetValueOnGameThread(), 1.0f);
+	}
+#endif
+	UpdateReloadVisuals(LocalHeldPartMesh, LocalHeldPartBase, LocalReloadShells, LocalEjectShells, FirstPersonMesh);
+	UpdateReloadVisuals(ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, ThirdPersonReloadShells, ThirdPersonEjectShells, GetMesh());
     if (!ARoundState::IsPlaying(GetWorld()))
     {
         GetCharacterMovement()->StopMovementImmediately();
@@ -645,11 +739,11 @@ void AgogamesoCharacter::RefreshLocalHeldItem()
 	// 인벤토리 수신 순서와 무관하게 서버가 확정한 장착 종류만 사용합니다.
 	const AItemBase* EquippedItem = Inventory->GetEquippedItem();
 	const TSubclassOf<AItemBase> EquippedItemClass = EquippedItem ? EquippedItem->GetClass() : nullptr;
-	RefreshHeldMesh(LocalHeldMesh, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
+	RefreshHeldMesh(LocalHeldMesh, LocalHeldPartMesh, LocalHeldPartBase, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
 		IsLocallyControlled() ? EquippedItemClass : nullptr, DisplayedItemClass, true);
 	// 소유자 화면에서는 OwnerNoSee로 숨기고 다른 플레이어에게는 3인칭 몸에 표시합니다.
-	RefreshHeldMesh(ThirdPersonHeldMesh, GetMesh(), ThirdPersonHeldItemSocket, ThirdPersonHeldItemOffset,
-		EquippedItemClass, ThirdPersonDisplayedItemClass, false);
+	RefreshHeldMesh(ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, GetMesh(), ThirdPersonHeldItemSocket,
+		ThirdPersonHeldItemOffset, EquippedItemClass, ThirdPersonDisplayedItemClass, false);
 }
 
 double AgogamesoCharacter::GetRepairClock() const
@@ -775,17 +869,132 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	Right.FingerCurl = HeldDefaults ? HeldDefaults->GetHandFingerCurl() : HeldFingerCurl;
 	Right.ThumbCurl = HeldDefaults ? HeldDefaults->GetHandThumbCurl() : HeldThumbCurl;
 	if (HeldDefaults) Right.ThumbRootRotation = HeldDefaults->GetHandThumbRotation().Quaternion();
+	// 장전하는 동안 총을 들어 올렸다가, 총열이 열려 있는 동안 약실이 눈을 향하게 숙이고, 튕겨 올려 닫습니다.
+	const bool bReloading = ReloadProgress >= 0.0f;
+	if (bReloading)
+	{
+		const float GunPitch = ReloadGunPitch(ReloadProgress, ReloadLiftPitch, ReloadOpenPitch, ReloadCloseKick);
+		Right.HandRotation = FRotator(GunPitch, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
+		Right.HandOffset += ReloadGunShift * ReloadBarrelOpen(ReloadProgress);
+	}
+	// 화면에 고정된 아이템은 그 자리에 두고, 손이 아이템의 손잡이를 찾아갑니다.
+	if (HeldDefaults && HeldDefaults->IsFixedInView())
+	{
+		const FTransform Hand = HeldDefaults->GetHandInItem() * HeldDefaults->GetHeldViewTransform();
+		Right.HandOffset = Hand.GetLocation();
+		Right.HandRotation = Hand.GetRotation();
+		if (bReloading)
+		{
+			const float ViewGunPitch = ReloadGunPitch(ReloadProgress, ReloadLiftPitch, ReloadOpenPitch, ReloadCloseKick);
+			Right.HandRotation = FRotator(ViewGunPitch, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
+			Right.HandOffset += ReloadGunShift * ReloadBarrelOpen(ReloadProgress);
+		}
+	}
+	// 아이템에 잡는 동작이 있으면 그 동작의 손 자리, 손목 각도, 손가락 모양을 씁니다. 팔은 어깨에 붙은 채 IK로 따라갑니다.
+	if (HoldPoseItemClass != ThirdPersonDisplayedItemClass) BuildHoldPose(ThirdPersonDisplayedItemClass);
+	const FTransform Aim = GetHoldPoseAim(HeldDefaults);
+	if (bHasHoldPose)
+	{
+		const FTransform Hand = HoldPoseRight.Hand * Aim;
+		Right.HandOffset = Hand.GetLocation();
+		Right.HandRotation = Hand.GetRotation();
+		Right.ElbowHint = Aim.TransformPosition(HoldPoseRight.Elbow);
+		Right.FingerPose = &HoldPoseRight.Fingers;
+		if (bReloading)
+		{
+			const float PoseGunPitch = ReloadGunPitch(ReloadProgress, ReloadLiftPitch, ReloadOpenPitch, ReloadCloseKick);
+			Right.HandRotation = FRotator(PoseGunPitch, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
+			Right.HandOffset += ReloadGunShift * ReloadBarrelOpen(ReloadProgress);
+		}
+	}
+	// 쏠 때 총이 손목을 축으로 위로 들리며 뒤로 밀렸다가 천천히 돌아옵니다.
+	const float SinceRecoil = static_cast<float>(GetWorld()->GetTimeSeconds() - LastRecoilTime);
+	const float Recoil = SinceRecoil < RecoilRiseTime ? FMath::Sin(SinceRecoil / RecoilRiseTime * HALF_PI)
+		: 1.0f - FMath::SmoothStep(0.0f, 1.0f, (SinceRecoil - RecoilRiseTime) / RecoilRecoverTime);
+	if (Recoil > 0.0f)
+	{
+		Right.HandRotation = FRotator(RecoilPitch * Recoil, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
+		Right.HandOffset += FVector(-RecoilKickBack, 0.0f, RecoilKickBack * 0.3f) * Recoil;
+	}
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Right, HoldPoseAlpha);
-	if (TwoHandAlpha <= 0.0f) return;
+	// 한 손으로 드는 샷건은 장전할 때만 왼손이 나와 탄을 넣고 돌아갑니다. 총열은 저절로 열리고, 오른손 반동으로 닫힙니다.
+	const float ReloadLeftAlpha = bReloading && TwoHandAlpha <= 0.0f ? ReloadLeftHandIn(ReloadProgress) : 0.0f;
+	if (TwoHandAlpha <= 0.0f && ReloadLeftAlpha <= 0.0f) return;
 	PlayerBodyPose::FArmSettings Left;
 	Left.bLeft = true;
 	Left.EyeOffset = EyeOffset;
 	Left.HandOffset = TwoHandLeftOffset;
 	Left.ElbowHint = TwoHandLeftElbowHint;
 	Left.HandRotation = TwoHandLeftRotation.Quaternion();
-	Left.FingerCurl = HeldFingerCurl;
-	Left.ThumbCurl = HeldThumbCurl;
-	PlayerBodyPose::ApplyArm(PoseMesh, Look, Left, TwoHandAlpha);
+	// 아이템이 받칠 자리를 정해 두었으면 왼손은 그 자리를 따라갑니다. 총열이 꺾여도 손이 총열에 붙어 있습니다.
+	FVector Support;
+	if (bHasHoldPose)
+	{
+		// 장전하며 오른손이 움직여도 왼손은 총을 따라가도록 오른손 기준으로 붙입니다.
+		const FTransform Hand = HoldPoseLeft.Hand * HoldPoseRight.Hand.Inverse() * FTransform(Right.HandRotation, Right.HandOffset);
+		Left.HandOffset = Hand.GetLocation();
+		Left.HandRotation = Hand.GetRotation();
+		Left.ElbowHint = Aim.TransformPosition(HoldPoseLeft.Elbow);
+		Left.FingerPose = &HoldPoseLeft.Fingers;
+	}
+	else if (HeldDefaults && !HeldDefaults->GetSupportHandPoint().IsZero()
+		&& GetHeldPointFromEyes(PoseMesh, Look, EyeOffset, HeldDefaults->GetSupportHandPoint(), true, Support))
+	{
+		Left.HandOffset = Support + TwoHandSupportOffset;
+	}
+	// 왼손은 아래에서 새 탄 두 발을 가져와 약실 바로 뒤에 맞춘 뒤 밀어 넣고 다시 내려갑니다. 손 자리는 열린 총열을 기준으로 잡습니다.
+	const AShotgunItem* Gun = Cast<AShotgunItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
+	FTransform PartFromEyes;
+	const bool bShellHand = bReloading && Gun && GetHeldPartFromEyes(PoseMesh, Look, EyeOffset, PartFromEyes);
+	if (bShellHand)
+	{
+		const float Pull = ReloadShellPull * (1.0f - ReloadPush(ReloadProgress));
+		const FTransform OnBarrels = ReloadHandOnBarrels * FTransform(FVector(-Pull, 0.0f, 0.0f)) * PartFromEyes;
+		const float Approach = ReloadApproach(ReloadProgress);
+		const FVector From = ReloadLeftAlpha > 0.0f ? ReloadPocketOffset : Left.HandOffset;
+		Left.HandOffset = FMath::Lerp(From, OnBarrels.GetLocation(), Approach);
+		Left.HandRotation = OnBarrels.GetRotation();
+		Left.FingerPose = nullptr;
+	}
+	Left.FingerCurl = bShellHand ? ReloadHandFingerCurl : HeldFingerCurl;
+	Left.ThumbCurl = bShellHand ? ReloadHandThumbCurl : HeldThumbCurl;
+	Left.MaxStretch = TwoHandLeftMaxStretch;
+	PlayerBodyPose::ApplyArm(PoseMesh, Look, Left, FMath::Max(TwoHandAlpha, ReloadLeftAlpha));
+}
+
+bool AgogamesoCharacter::GetHeldPointFromEyes(USkeletalMeshComponent* PoseMesh, const FQuat& Look, const FVector& EyeOffset,
+	const FVector& Point, bool bOnPart, FVector& OutFromEyes) const
+{
+	// 손에 든 메시의 지난 프레임 위치를 읽습니다. 한 프레임 늦어도 손은 부드럽게 따라갑니다.
+	const bool bFirstPerson = PoseMesh == FirstPersonMesh;
+	const UStaticMeshComponent* Part = bFirstPerson ? LocalHeldPartMesh : ThirdPersonHeldPartMesh;
+	const UStaticMeshComponent* Held = bFirstPerson ? LocalHeldMesh : ThirdPersonHeldMesh;
+	const UStaticMeshComponent* Source = bOnPart && Part->IsVisible() ? Part : Held;
+	const int32 Head = PoseMesh->GetBoneIndex(TEXT("head"));
+	if (!Source->IsVisible() || !PoseMesh->GetComponentSpaceTransforms().IsValidIndex(Head)) return false;
+	const FVector InMesh = PoseMesh->GetComponentTransform().InverseTransformPosition(Source->GetComponentTransform().TransformPosition(Point));
+	const FVector Eye = PoseMesh->GetComponentSpaceTransforms()[Head].TransformPosition(EyeOffset);
+	OutFromEyes = Look.UnrotateVector(InMesh - Eye);
+	return true;
+}
+
+bool AgogamesoCharacter::GetHeldPartFromEyes(USkeletalMeshComponent* PoseMesh, const FQuat& Look, const FVector& EyeOffset, FTransform& OutFromEyes) const
+{
+	const bool bFirstPerson = PoseMesh == FirstPersonMesh;
+	const UStaticMeshComponent* Part = bFirstPerson ? LocalHeldPartMesh : ThirdPersonHeldPartMesh;
+	const UStaticMeshComponent* Held = bFirstPerson ? LocalHeldMesh : ThirdPersonHeldMesh;
+	const UStaticMeshComponent* Source = Part->IsVisible() ? Part : Held;
+	const int32 Head = PoseMesh->GetBoneIndex(TEXT("head"));
+	if (!Source->IsVisible() || !PoseMesh->GetComponentSpaceTransforms().IsValidIndex(Head)) return false;
+	const FTransform Eyes(Look, PoseMesh->GetComponentSpaceTransforms()[Head].TransformPosition(EyeOffset));
+	OutFromEyes = Source->GetComponentTransform().GetRelativeTransform(PoseMesh->GetComponentTransform()).GetRelativeTransform(Eyes);
+	OutFromEyes.SetScale3D(FVector::OneVector);
+	return true;
+}
+
+void AgogamesoCharacter::PlayHeldRecoil()
+{
+	LastRecoilTime = GetWorld()->GetTimeSeconds();
 }
 
 bool AgogamesoCharacter::IsHoldingTwoHanded() const
@@ -799,16 +1008,93 @@ void AgogamesoCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshCompon
 	// 손뼈에 붙은 아이템만 맞춥니다. 손 소켓이 없어 카메라에 붙은 경우는 그대로 둡니다.
 	if (!HeldMeshComponent || !HeldMeshComponent->IsVisible() || HeldMeshComponent->GetAttachSocketName().IsNone()) return;
 	// 손은 HeldHandRotation만큼 돌아가 있으므로, 그만큼 되돌려 아이템이 바라보는 방향을 향하게 합니다.
-	const FQuat Turn = GetHeldHandTurn(ItemClass);
-	const FQuat HandRotation = Turn * HeldHandRotation.Quaternion();
+	const FQuat HandRotation = GetHeldHandRotation(ItemClass);
 	const FQuat Grip = FQuat::Slerp(FQuat::Identity, HandRotation.Inverse(), HoldPoseAlpha);
 	const FVector GripOffset = FMath::Lerp(HeldItemGripOffset, TwoHandGripOffset, TwoHandAlpha);
+	// 손바닥 가운데는 손뼈에 대해 늘 같은 자리라, 손이 어느 쪽으로 돌아가 있든 시선 방향으로 옮겨 씁니다.
+	const FQuat PalmTurn = HandRotation * HeldHandRotation.Quaternion().Inverse();
 	// 아이템마다 손에 쥐는 지점과 각도가 다르므로, 그 지점이 손바닥에 오도록 아이템을 옮깁니다.
 	const AItemBase* Defaults = ItemClass ? ItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	// 화면에 고정된 아이템은 손뼈가 아이템의 손잡이에 오도록 붙입니다. 손이 고정 자리로 가므로 아이템도 그 자리에 놓입니다.
+	if (Defaults && Defaults->IsFixedInView())
+	{
+		FTransform Placed;
+		Placed.Blend(FTransform(ItemOffset.GetRotation(), ItemOffset.GetLocation()), Defaults->GetHandInItem().Inverse(), HoldPoseAlpha);
+		HeldMeshComponent->SetRelativeTransform(Placed);
+		return;
+	}
 	const FQuat ItemRotation = Grip * ItemOffset.GetRotation() * (Defaults ? Defaults->GetHandGripRotation().Quaternion() : FQuat::Identity);
 	const FVector GripPoint = Defaults ? ItemRotation.RotateVector(Defaults->GetHandGripPoint()) : FVector::ZeroVector;
 	HeldMeshComponent->SetRelativeLocationAndRotation(
-		Grip.RotateVector(Turn.RotateVector(GripOffset) * HoldPoseAlpha + ItemOffset.GetLocation()) - GripPoint, ItemRotation);
+		Grip.RotateVector(PalmTurn.RotateVector(GripOffset) * HoldPoseAlpha + ItemOffset.GetLocation()) - GripPoint, ItemRotation);
+}
+
+FQuat AgogamesoCharacter::GetHeldHandRotation(TSubclassOf<AItemBase> ItemClass) const
+{
+	if (bHasHoldPose && HoldPoseItemClass == ItemClass)
+	{
+		// 아이템은 조준선을 따라 향하므로, 손에서 조준 방향만큼 되돌린 값을 손 회전으로 씁니다.
+		const AItemBase* Defaults = ItemClass->GetDefaultObject<AItemBase>();
+		return Defaults->GetHoldPoseTurn().Quaternion().Inverse() * (HoldPoseRight.Hand * GetHoldPoseAim(Defaults)).GetRotation();
+	}
+	return GetHeldHandTurn(ItemClass) * HeldHandRotation.Quaternion();
+}
+
+FTransform AgogamesoCharacter::GetHoldPoseAim(const AItemBase* Defaults) const
+{
+	if (!Defaults) return FTransform::Identity;
+	return FTransform(Defaults->GetHoldPoseTurn(), TwoHandRightOffset + Defaults->GetHoldPoseOffset());
+}
+
+void AgogamesoCharacter::BuildHoldPose(TSubclassOf<AItemBase> ItemClass)
+{
+	HoldPoseItemClass = ItemClass;
+	bHasHoldPose = false;
+	HoldPoseRight.Fingers.Reset();
+	HoldPoseLeft.Fingers.Reset();
+	const AItemBase* Defaults = ItemClass ? ItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	const UAnimSequence* Anim = Defaults ? Defaults->GetHoldPoseAnimation() : nullptr;
+	const USkeleton* Skeleton = Anim ? Anim->GetSkeleton() : nullptr;
+	if (!Skeleton) return;
+	const FReferenceSkeleton& Bones = Skeleton->GetReferenceSkeleton();
+	const FAnimExtractContext Context(static_cast<double>(Defaults->GetHoldPoseTime()));
+	auto Local = [&](int32 Bone)
+	{
+		FTransform Out;
+		Anim->GetBoneTransform(Out, FSkeletonPoseBoneIndex(Bone), Context, false);
+		return Out;
+	};
+	auto InMesh = [&](FName Name)
+	{
+		FTransform Out = FTransform::Identity;
+		for (int32 Bone = Bones.FindBoneIndex(Name); Bone != INDEX_NONE; Bone = Bones.GetParentIndex(Bone)) Out = Out * Local(Bone);
+		return Out;
+	};
+	const FTransform HandR = InMesh(TEXT("hand_r"));
+	const FTransform HandL = InMesh(TEXT("hand_l"));
+	if (Bones.FindBoneIndex(TEXT("hand_r")) == INDEX_NONE || Bones.FindBoneIndex(TEXT("hand_l")) == INDEX_NONE) return;
+
+	// 총은 오른손에서 왼손으로 이어지는 선을 따라 놓여 있습니다. 손은 그 조준선 기준으로 읽어서, 화면에서는 조준선을 원하는 곳에 둡니다.
+	FVector AimLine = HandL.GetLocation() - HandR.GetLocation();
+	AimLine.Z = 0.0f;
+	if (!AimLine.Normalize()) return;
+	const FTransform View(FRotationMatrix::MakeFromXZ(AimLine, FVector::UpVector).ToQuat(), HandR.GetLocation());
+	auto Read = [&](FHoldPoseHand& Out, const FTransform& Hand, const TCHAR* Side)
+	{
+		Out.Hand = Hand.GetRelativeTransform(View);
+		Out.Elbow = View.InverseTransformPosition(InMesh(FName(FString::Printf(TEXT("lowerarm_%s"), Side))).GetLocation());
+		static const TCHAR* Fingers[] = { TEXT("thumb"), TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") };
+		for (const TCHAR* Finger : Fingers)
+			for (int32 Joint = 1; Joint <= 3; ++Joint)
+			{
+				const FName Name(FString::Printf(TEXT("%s_%02d_%s"), Finger, Joint, Side));
+				const int32 Bone = Bones.FindBoneIndex(Name);
+				if (Bone != INDEX_NONE) Out.Fingers.Add(Name, Local(Bone).GetRotation());
+			}
+	};
+	Read(HoldPoseRight, HandR, TEXT("r"));
+	Read(HoldPoseLeft, HandL, TEXT("l"));
+	bHasHoldPose = true;
 }
 
 FQuat AgogamesoCharacter::GetHeldHandTurn(TSubclassOf<AItemBase> ItemClass) const
@@ -825,8 +1111,8 @@ bool AgogamesoCharacter::ShouldHoldItemForward() const
 	return ThirdPersonHeldMesh && ThirdPersonHeldMesh->IsVisible() && !IsDowned() && !HasEscaped();
 }
 
-void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,
-	FName Socket, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass,
+void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, UStaticMeshComponent* PartComponent, FTransform& PartBase,
+	USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass,
 	TSubclassOf<AItemBase>& CachedClass, bool bFirstPerson)
 {
 	if (CachedClass == ItemClass) return;
@@ -834,6 +1120,9 @@ void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent
 	HeldMeshComponent->SetVisibility(false);
 	HeldMeshComponent->SetStaticMesh(nullptr);
 	HeldMeshComponent->EmptyOverrideMaterials();
+	PartComponent->SetVisibility(false);
+	PartComponent->SetStaticMesh(nullptr);
+	PartComponent->EmptyOverrideMaterials();
 	if (!ItemClass) return;
 
 	const AItemBase* Defaults = ItemClass->GetDefaultObject<AItemBase>();
@@ -864,6 +1153,72 @@ void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent
 	Offset.SetScale3D(Offset.GetScale3D() * SourceMesh->GetRelativeScale3D());
 	HeldMeshComponent->SetRelativeTransform(Offset);
 	HeldMeshComponent->SetVisibility(true);
+
+	// 따로 움직이는 부품은 바닥 메시에 붙은 자리 그대로 손에 든 메시에 붙입니다.
+	const UStaticMeshComponent* SourcePart = Defaults->GetMovingPart();
+	if (!SourcePart || !SourcePart->GetStaticMesh()) return;
+	PartComponent->SetStaticMesh(SourcePart->GetStaticMesh());
+	for (int32 Index = 0; Index < SourcePart->GetNumMaterials(); ++Index)
+	{
+		PartComponent->SetMaterial(Index, SourcePart->GetMaterial(Index));
+	}
+	PartBase = SourcePart->GetRelativeTransform();
+	PartComponent->SetRelativeTransform(PartBase);
+	PartComponent->SetVisibility(true);
+}
+
+void AgogamesoCharacter::UpdateReloadVisuals(UStaticMeshComponent* PartComponent, const FTransform& PartBase,
+	const TArray<TObjectPtr<UStaticMeshComponent>>& Shells, const TArray<TObjectPtr<UStaticMeshComponent>>& EjectShells,
+	USkeletalMeshComponent* ArmMesh) const
+{
+	const AShotgunItem* Gun = Cast<AShotgunItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
+	const bool bPartShown = PartComponent->IsVisible();
+	// 총열은 경첩 핀이 있는 부품의 피벗을 축으로 아래로 꺾입니다.
+	if (bPartShown)
+	{
+		const float Open = Gun && ReloadProgress >= 0.0f ? ReloadBarrelOpen(ReloadProgress) * Gun->GetBreakOpenAngle() : 0.0f;
+		PartComponent->SetRelativeTransform(FTransform(FRotator(-Open, 0.0f, 0.0f)) * PartBase);
+	}
+	const bool bActive = bPartShown && Gun && Gun->GetShellMesh() && ReloadProgress >= 0.0f;
+	const TArray<FTransform> NoChambers;
+	const TArray<FTransform>& Chambers = Gun ? Gun->GetChamberShells() : NoChambers;
+
+	// 총열이 열리면 약실마다 탄피가 하나씩 뒤로 튀어나와 떨어집니다. 쏜 수와 상관없이 늘 약실 수만큼 나옵니다.
+	const int32 EjectCount = Chambers.Num();
+	const float EjectTime = bActive ? (ReloadProgress - ReloadEjectStart) * Gun->GetReloadDuration() : -1.0f;
+	const bool bEjecting = bActive && ReloadProgress >= ReloadEjectStart && ReloadProgress < ReloadEjectEnd;
+	const FQuat View = GetBaseAimRotation().Quaternion();
+	for (int32 Index = 0; Index < EjectShells.Num(); ++Index)
+	{
+		UStaticMeshComponent* Shell = EjectShells[Index];
+		const bool bShow = bEjecting && Index < EjectCount && Chambers.IsValidIndex(Index);
+		Shell->SetVisibility(bShow);
+		if (!bShow) continue;
+		if (Shell->GetStaticMesh() != Gun->GetShellMesh()) Shell->SetStaticMesh(Gun->GetShellMesh());
+		const FTransform Start = Chambers[Index] * PartComponent->GetComponentTransform();
+		// 두 탄이 조금 다르게 날아가도록 옆 속도를 나눕니다.
+		FVector Velocity = ShellEjectVelocity;
+		Velocity.Y += Index == 0 ? -15.0f : 15.0f;
+		const FVector Offset = View.RotateVector(Velocity) * EjectTime + FVector(0.0f, 0.0f, -0.5f * 980.0f * EjectTime * EjectTime);
+		const FQuat Spin(View.GetRightVector(), FMath::DegreesToRadians(ShellEjectSpin * EjectTime * (Index == 0 ? 1.0f : 1.3f)));
+		Shell->SetWorldTransform(FTransform(Spin * Start.GetRotation(), Start.GetLocation() + Offset, Start.GetScale3D()));
+	}
+
+	// 새 탄은 왼손이 약실 간격 그대로 쥐고 와서 똑바로 밀어 넣습니다. 다 들어가면 약실에 남고, 총열이 닫히면 가려집니다.
+	const bool bShowShells = bActive && AreReloadShellsShown(ReloadProgress);
+	const FTransform Hand = ArmMesh->GetSocketTransform(TEXT("hand_l"));
+	const bool bInChambers = bShowShells && ReloadPush(ReloadProgress) >= 1.0f;
+	const int32 ShellCount = Gun && Gun->GetReloadingShells() > 0 ? Gun->GetReloadingShells() : Chambers.Num();
+	for (int32 Index = 0; Index < Shells.Num(); ++Index)
+	{
+		UStaticMeshComponent* Shell = Shells[Index];
+		const bool bShow = bShowShells && Index < ShellCount && Chambers.IsValidIndex(Index);
+		Shell->SetVisibility(bShow);
+		if (!bShow) continue;
+		if (Shell->GetStaticMesh() != Gun->GetShellMesh()) Shell->SetStaticMesh(Gun->GetShellMesh());
+		const FTransform InChamber = Chambers[Index] * PartComponent->GetComponentTransform();
+		Shell->SetWorldTransform(bInChambers ? InChamber : Chambers[Index] * ReloadHandOnBarrels.Inverse() * Hand);
+	}
 }
 
 // 출구의 서버 검증을 통과했을 때만 상태를 확정합니다. 세션은 유지해 동료를 기다립니다.

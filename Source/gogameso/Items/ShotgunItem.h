@@ -4,6 +4,9 @@
 #include "Items/ItemBase.h"
 #include "ShotgunItem.generated.h"
 
+class UStaticMesh;
+class UStaticMeshComponent;
+
 /** Pellets of one shot that hit the same actor */
 struct FShotgunPelletHits
 {
@@ -16,6 +19,9 @@ struct FShotgunPelletHits
 
 /**
  *  Shotgun item. Clicking fires a cone of hitscan pellets where the holder is looking, R reloads from the holder's spare shells.
+ *  It's a break-action gun held in the right hand: reloading drops the barrels open and throws out whatever is in the chambers,
+ *  the left hand pushes in a full set of fresh shells, and a flick of the right hand snaps the barrels shut.
+ *  Unfired shells that fly out go back to the spare shells. The new shells count as loaded when the reload ends.
  *  Loaded shells stay in the gun when it's dropped. Spare shells belong to the player's inventory.
  *  Pellets that hit the same actor are merged into one point damage event with the holder's controller as instigator,
  *  so shot-fearing monsters react once per shot and flee from the shooter
@@ -27,6 +33,10 @@ class GOGAMESO_API AShotgunItem : public AItemBase
 	friend class FItemUseTest;
 
 protected:
+
+	/** Barrels, a separate part so they can drop open around the hinge pin at the part's pivot */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shotgun")
+	TObjectPtr<UStaticMeshComponent> BarrelMesh;
 
 	/** Shells the gun holds when fully loaded */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shotgun", meta = (ClampMin = 1))
@@ -80,6 +90,37 @@ protected:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastShotEffects(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends);
 
+	/** How long the break-open reload takes. The shells go in when it ends */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shotgun|Reload", meta = (ClampMin = 0.1, Units = "s"))
+	float ReloadDuration = 1.8f;
+
+	/** How far the barrels drop open while reloading */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shotgun|Reload", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float BreakOpenAngle = 50.0f;
+
+	/** Shell mesh the holder pushes into the chambers while reloading */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shotgun|Reload")
+	TObjectPtr<UStaticMesh> ShellMesh;
+
+	/** Where each loaded shell sits in its chamber, in the barrel part's space. Shell meshes stand along their Z axis */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shotgun|Reload")
+	TArray<FTransform> ChamberShells;
+
+	/** Server time the reload in progress started. Negative while not reloading. Synced so every player sees the same motion */
+	UPROPERTY(Replicated)
+	double ReloadStartTime = -1.0;
+
+	/** Shells going in with the reload in progress */
+	UPROPERTY(Replicated)
+	int32 ReloadingShells = 0;
+
+	/** Shells that were in the gun when the reload started, which fly out as the barrels open */
+	UPROPERTY(Replicated)
+	int32 EjectedShells = 0;
+
+	/** Ends the reload in progress */
+	FTimerHandle ReloadTimer;
+
 	/** Server time of the last shot */
 	double LastFireTime = -1000.0;
 
@@ -98,6 +139,30 @@ public:
 	/** Adds loaded and spare shells to the slot label */
 	virtual FText GetSlotLabel() const override;
 
+	/** Returns the barrels */
+	virtual const UStaticMeshComponent* GetMovingPart() const override { return BarrelMesh; }
+
+	/** Returns how far the reload in progress has played, from 0 to 1, or a negative value while not reloading. Works on every machine */
+	float GetReloadProgress() const;
+
+	/** Returns how many shells go in with the reload in progress */
+	int32 GetReloadingShells() const { return ReloadingShells; }
+
+	/** Returns how many old shells fly out with the reload in progress */
+	int32 GetEjectedShells() const { return EjectedShells; }
+
+	/** Returns how long the reload takes */
+	float GetReloadDuration() const { return ReloadDuration; }
+
+	/** Returns how far the barrels drop open while reloading */
+	float GetBreakOpenAngle() const { return BreakOpenAngle; }
+
+	/** Returns the shell mesh pushed into the chambers while reloading */
+	UStaticMesh* GetShellMesh() const { return ShellMesh; }
+
+	/** Returns where each loaded shell sits, in the barrel part's space */
+	const TArray<FTransform>& GetChamberShells() const { return ChamberShells; }
+
 protected:
 
 	/** Fires one shot if a shell is loaded */
@@ -109,6 +174,15 @@ protected:
 	/** Traces every pellet from Start and groups the hits by actor */
 	TMap<AActor*, FShotgunPelletHits> TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds = nullptr) const;
 
-	/** Loads shells from the holder's spare shells */
+	/** Starts the break-open reload if there's room and spare shells */
 	virtual void Reload() override;
+
+	/** Server: puts the shells in once the reload has played out */
+	void FinishReload();
+
+	/** Server: stops the reload in progress without loading anything */
+	void CancelReload();
+
+	/** Hides the barrels with the rest of the floor mesh, and stops reloading when put away */
+	virtual void ApplyHeldState() override;
 };

@@ -74,7 +74,7 @@ void PlayerBodyPose::ApplyArm(USkeletalMeshComponent* Mesh, const FQuat& Look, c
 	const FVector HeadLocation = Pose[Head].TransformPosition(Settings.EyeOffset);
 	FTransform UpperTo = Pose[Upper], LowerTo = Pose[Lower], HandTo = Pose[Hand];
 	AnimationCore::SolveTwoBoneIK(UpperTo, LowerTo, HandTo,
-		HeadLocation + Look.RotateVector(Settings.ElbowHint), HeadLocation + Look.RotateVector(Settings.HandOffset), false, 1.0, 1.0);
+		HeadLocation + Look.RotateVector(Settings.ElbowHint), HeadLocation + Look.RotateVector(Settings.HandOffset), Settings.MaxStretch > 1.0f, 1.0, Settings.MaxStretch);
 	HandTo.SetRotation(Look * Settings.HandRotation);
 
 	auto Blend = [Alpha](const FTransform& From, const FTransform& To)
@@ -95,6 +95,18 @@ void PlayerBodyPose::ApplyArm(USkeletalMeshComponent* Mesh, const FQuat& Look, c
 	const int32 ThumbRoot = Mesh->GetBoneIndex(FName(*FString::Printf(TEXT("thumb_01_%s"), Side)));
 	if (ThumbRoot != INDEX_NONE && !Settings.ThumbRootRotation.IsIdentity())
 		Curls.Add(ThumbRoot, FQuat::Slerp(FQuat::Identity, Settings.ThumbRootRotation, Alpha));
+	// 잡는 동작에서 가져온 손가락 모양이 있으면 그대로 씁니다. 기준 자세에서 그 모양까지의 회전을 각 마디에 줍니다.
+	if (Settings.FingerPose)
+	{
+		Curls.Reset();
+		const TArray<FTransform>& RefPose = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton().GetRefBonePose();
+		for (const TPair<FName, FQuat>& Joint : *Settings.FingerPose)
+		{
+			const int32 Bone = Mesh->GetBoneIndex(Joint.Key);
+			if (!RefPose.IsValidIndex(Bone)) continue;
+			Curls.Add(Bone, FQuat::Slerp(FQuat::Identity, RefPose[Bone].GetRotation().Inverse() * Joint.Value, Alpha));
+		}
+	}
 	// 반쯤 들었을 때 손가락이 튀지 않도록, 들고 있는 정도가 낮으면 손가락은 애니메이션을 그대로 따릅니다.
 	Propagate(Mesh, Pose, { { Upper, Blend(Pose[Upper], UpperTo) }, { Lower, Blend(Pose[Lower], LowerTo) }, { Hand, Blend(Pose[Hand], HandTo) } },
 		Curls, Alpha >= 0.5f ? Hand : INDEX_NONE);

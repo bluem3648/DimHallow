@@ -6,6 +6,7 @@
 #include "ItemBase.generated.h"
 
 class APawn;
+class UAnimSequence;
 class UStaticMeshComponent;
 class UTexture2D;
 
@@ -68,6 +69,37 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
 	FRotator HandTurn = FRotator::ZeroRotator;
 
+	/**
+	 *  If true, the item stays put in the holder's view at HeldViewTransform and the right hand reaches for it.
+	 *  HandGripPoint and HandGripRotation then place the hand bone on the item, in item space
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	bool bFixedInView = false;
+
+	/** Where the item sits from the holder's eyes along the look direction while bFixedInView is set: X forward, Y right, Z up */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (EditCondition = "bFixedInView"))
+	FTransform HeldViewTransform;
+
+	/** Animation whose hands hold this item, such as a gun stance. Only the hands' grip on the item is used: their angles, fingers and spacing along the line from the right hand to the left. None places the hands in code */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	TObjectPtr<UAnimSequence> HoldPoseAnimation;
+
+	/** Time in the hold animation to take the pose from */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = 0, Units = "s"))
+	float HoldPoseTime = 0.0f;
+
+	/** Aim of the item and the hands holding it, relative to the look direction. Zero points the line from the right hand to the left hand where the holder looks */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator HoldPoseTurn = FRotator::ZeroRotator;
+
+	/** Moves the right hand from the holder's two-handed hand position along the look direction: X forward, Y right, Z up. The left hand follows */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector HoldPoseOffset = FVector::ZeroVector;
+
+	/** Where the holder's other hand holds a two-handed item, such as under the shotgun's forend. On the moving part if there is one, else on the item. Zero lets the holder place the hand */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector SupportHandPoint = FVector::ZeroVector;
+
 	/** Moves the holder's hand for this item along the look direction: X forward, Y right, Z up. Used to keep the arm low when the hand turns */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
 	FVector HandShift = FVector::ZeroVector;
@@ -111,6 +143,9 @@ public:
 
 	/** Returns the floor mesh */
 	const UStaticMeshComponent* GetItemMesh() const { return ItemMesh; }
+
+	/** Returns a part that moves on its own, such as the shotgun's barrels, drawn next to the floor mesh in the holder's hands. Null if there is none */
+	virtual const UStaticMeshComponent* GetMovingPart() const { return nullptr; }
 	/** Whether the holder supports this item with the left hand too. */
 	bool IsHeldWithBothHands() const { return bHeldWithBothHands; }
 
@@ -131,6 +166,30 @@ public:
 
 	/** Returns the turn of the holder's hand around the palm */
 	FRotator GetHandTurn() const { return HandTurn; }
+
+	/** Returns true if the item stays put in the holder's view and the hand reaches for it */
+	bool IsFixedInView() const { return bFixedInView; }
+
+	/** Returns where the item sits in the holder's view while fixed there */
+	const FTransform& GetHeldViewTransform() const { return HeldViewTransform; }
+
+	/** Returns where the hand bone sits on the item while it's fixed in the holder's view, in item space */
+	FTransform GetHandInItem() const { return FTransform(HandGripRotation, HandGripPoint); }
+
+	/** Returns the animation whose arms hold this item, or null */
+	UAnimSequence* GetHoldPoseAnimation() const { return HoldPoseAnimation; }
+
+	/** Returns the time in the hold animation to take the pose from */
+	float GetHoldPoseTime() const { return HoldPoseTime; }
+
+	/** Returns the aim of the item and the hands holding it, relative to the look direction */
+	FRotator GetHoldPoseTurn() const { return HoldPoseTurn; }
+
+	/** Returns how far the right hand moves from the holder's two-handed hand position */
+	FVector GetHoldPoseOffset() const { return HoldPoseOffset; }
+
+	/** Returns where the holder's other hand holds a two-handed item, or zero to let the holder place it */
+	FVector GetSupportHandPoint() const { return SupportHandPoint; }
 
 	/** Returns how far the holder's hand moves for this item */
 	FVector GetHandShift() const { return HandShift; }
