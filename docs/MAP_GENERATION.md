@@ -197,6 +197,10 @@
   - 얼룩 모양은 `T_MapGen_GrimeNoise`를 두 배율로 읽어 만든다. 경계는 각 층의 높이맵으로 정하므로 이끼 덩이와 돌이 경계 바깥으로 삐져나온다.
   - 파라미터: `LitterAmount`(0.35), `MossAmount`(0.3), `RockyAmount`(0.15)는 덮는 비율, `LayerScale`(0.12, 낮을수록 얼룩이 큼), `LayerContrast`(6, 경계 선명도), `LayerHeightBlend`(1.5)
   - 텍스처 샘플러가 많아져 모든 샘플러를 `Shared: Wrap`으로 바꿨다.
+  - 네 번째 층 `Ground024`: 외부 스캔 텍스처 `/Game/MapGen/Source/Ground/Ground024/Ground024_2K_*`(Color, Normal, Roughness)를 쓴다. 숲 변형 층 맨 위에 덮인다.
+    - 높이맵이 없어서 색 밝기를 높이 대신 써서 경계를 정한다(밝은 흙덩이가 경계 밖으로 나옴).
+    - 얼룩은 같은 노이즈를 세 번째 위치(×0.83 + 0.71)에서 읽어서 다른 층과 겹치지 않게 했다.
+    - 파라미터: `Ground024Amount`(0.25, 덮는 비율), `Ground024Scale`(0.5, 4m마다 한 번 반복. `Lv_Modules` 가운데 `Floor_Ground024`와 비슷한 크기), `Ground024Brightness`(0.5)
 
 ### 모듈 바닥 데칼 `M_MapGen_GroundDecal`
 
@@ -227,16 +231,16 @@
   - 경계가 반 크기의 35% 안쪽부터 흐려지므로, 보이길 원하는 넓이보다 조금 크게 잡는다.
   - 겹치는 데칼은 `SortOrder`가 큰 쪽이 위에 그려진다.
   - 각 모듈 레벨의 `Ground` 폴더에 `GroundDecal_<이름>`으로 둔다.
-- 1차 배치. 위치는 모듈 원점 기준 cm, 크기는 X×Y 반 크기다.
+- 1차 배치. 위치는 모듈 원점 기준 cm, 크기는 X×Y 반 크기다. Trampled와 Track은 길 데칼(`PathMode`, 아래)이라 길이/폭이 `PathRepeat`(7, 6)에 맞게 잡았다.
 
 | 모듈 | 데칼 |
 |---|---|
-| 오두막 | Yard Dirt (50,0) 560×620, 문 앞 Path Dirt (950,0) 420×200 |
-| 우물 | Mud (0,0) 380×380, 디딤돌 Path Dirt (520,0) 380×170 |
+| 오두막 | Yard Dirt (50,0) 560×620, 문 앞 Path Trampled (1050,0) 700×100 |
+| 우물 | Mud (0,0) 380×380, 디딤돌 Path Trampled (800,0) 700×100 |
 | 발전기 | Yard Gravel (0,0) 650×620, Oil Mud (250,-150) 220×200 |
 | 탈출구 | Road Gravel (0,0) 1000×480, Booth Gravel (-250,-450) 450×500 |
 | 쓰레기장 | Yard Gravel (0,0) 1650×1650, Mud (300,-700) 350×300 |
-| 벌목장 | Clearing Dirt (100,-100) 1100×1100, Sawdust (-650,800) 750×650, Track Mud (1150,-650) 550×350 |
+| 벌목장 | Clearing Dirt (100,-100) 1100×1100, Sawdust (-650,800) 750×650, Track Track (1150,-650) 900×150 |
 | 헛간 | Front Dirt (1750,0) 650×800, 우리 Pen Mud (75,-1500) 1050×650, Side Dirt (1400,1200) 700×450 |
 | 폐교회 | 자갈길 Path Gravel (2100,0) 750×220, 계단 앞 Steps Dirt (1650,0) 300×350 |
 
@@ -244,6 +248,7 @@
   - `Showcase/Ground` 폴더: 데칼 4종을 10m 크기로 늘어놓았다.
   - `Showcase_Floor_Modules`: 모듈 미리보기 아래에 깐 숲 바닥판이다. `Floor_Ground`와 겹쳐 깜빡이지 않도록 2cm 낮게 두었다.
   - 발전기와 탈출구 미리보기 `LI_Generator_M`(-6000,5000), `LI_Exit_L`(8000,4500)도 추가했다.
+  - 슬롯 크기 표시용 `SlotPreview_*` 액터의 `Ground`(60m 판, 윗면 z=0)는 바닥판보다 2cm 위에 있다. 예전 임시 머티리얼 `MI_ForestSoilPine`이 바닥판을 덮어 일부가 칠해지지 않은 것처럼 보여서, `MI_Ground_Main`으로 바꿨다.
 
 #### 길 데칼 (`PathMode`)
 - `M_MapGen_GroundDecal`의 정적 스위치 `PathMode`를 켜면 월드 좌표 대신 데칼 UV로 텍스처를 입힌다. 바퀴 자국처럼 방향이 있는 무늬가 길을 따라 놓인다.
@@ -272,7 +277,19 @@
 | `MI_Floor_Flagstone` | 판석. 엇갈린 5줄, 깨진 모서리, 흙과 이끼 낀 틈 | `T_Ground_Flagstone_*` | 0.5 |
 
 - 확인용: `Lv_Modules`의 `Show_Floor_Planks`/`Concrete`/`Flagstone`(-9000~-5000, -7000), 6×6m
-- 아직 모듈 실내에는 적용하지 않았다(오두막, 헛간, 발전기, 탈출구, 폐교회 후보).
+- 모듈 적용
+  - 오두막: `SM_Cabin_Floor`의 0번 슬롯(`M_Wood`, 마루판)에 `MI_Floor_Planks`
+  - 헛간: `Barn_01`(`SM_Barn_Main`)의 3번 슬롯(`M_Concrete`, 바닥 상자만 씀)에 `MI_Floor_Concrete`
+  - 폐교회: 바닥 슬롯 `M_StoneDark`를 부벽도 같이 쓰므로, 바닥 위에 1cm 두께 판을 덮었다. `Ground` 폴더의 `Floor_Nave`(0,0) 2080×980, `Floor_Tower`(1350,0) 380×380, 윗면 z=11, `MI_Floor_Flagstone`. 충돌과 그림자는 껐다(밑의 원래 바닥이 충돌을 맡음).
+  - 발전기, 탈출구는 건물 바닥이 없어 적용하지 않았다.
+
+### 바닥 갤러리 (`Lv_Modules`)
+- `Showcase/FloorGallery` 폴더, X 0~5000 / Y 16000~19000. 바닥 하나당 8×8m 판, 이름표를 붙였다.
+  - 1줄(Y 16000) 숲 바닥 층: Forest, Field, ForestLitter, ForestMoss, ForestRocky, Ground024
+  - 2줄(Y 17000) 모듈 데칼: Dirt, Mud, Gravel, Sawdust
+  - 3줄(Y 18000) 길 데칼: Track, Trampled (실제 비율 그대로)
+  - 4줄(Y 19000) 실내 바닥: Planks, Concrete, Flagstone
+- 숲 바닥 층은 한 머티리얼 안에서 섞이므로, 층 하나만 보이게 한 확인용 인스턴스 `/Game/MapGen/Materials/Instances/Showcase/MI_Show_Ground_*`(부모 `MI_Ground_Main`)를 썼다. Field는 숲 상자를 1km 떨어진 곳으로 옮겨서 들판만 보이게 했다.
 
 ### 바닥 텍스처 목록 (`build_ground.py`)
 - `python build_ground.py <이름...>`으로 원하는 것만 다시 만든다.
