@@ -45,6 +45,10 @@ class AgogamesoCharacter : public ACharacter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* FirstPersonCameraComponent;
 
+	/** Development only: camera that orbits the character to look at its third person body */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UCameraComponent* DebugOrbitCamera;
+
 protected:
 
 	/** Optional item granted once by the server when this pawn begins play. */
@@ -313,6 +317,22 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
 	FVector TwoHandGripOffset = FVector(12.0f, -5.0f, 0.0f);
 
+	/** Spine bones the third person body bends at to look up and down, from the hips up */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Third Person")
+	TArray<FName> LookBendSpineBones = { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03"), TEXT("spine_04"), TEXT("spine_05") };
+
+	/** How far the third person body bends up or down to follow the view */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Third Person", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float LookBendMaxPitch = 70.0f;
+
+	/** How much closer to the body the third person hands hold an item than the first person ones, which are drawn smaller to fit the view */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Third Person", meta = (ClampMin = 0.1, ClampMax = 1.5))
+	float ThirdPersonHoldScale = 0.6f;
+
+	/** Moves the third person hands from there, from the eyes along the look direction: X forward, Y right, Z up */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Third Person", meta = (Units = "cm"))
+	FVector ThirdPersonHoldShift = FVector(4.0f, 0.0f, -22.0f);
+
 	/** How far the held gun tips up when it fires */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Recoil", meta = (Units = "deg"))
 	float RecoilPitch = 9.0f;
@@ -510,5 +530,25 @@ public:
 
 	/** Kicks the held item back and up once, such as when the shotgun fires. Cosmetic, on the machine that calls it */
 	void PlayHeldRecoil();
+
+	/** Development only: switches the owner's view to an orbit camera around the third person body, or back. Mouse look turns the orbit */
+	void ToggleDebugOrbitCamera(float Distance);
+
+protected:
+
+	/** If true, the owner looks at the third person body through the orbit camera */
+	bool bDebugOrbit = false;
+
+	/** Orbit camera direction, distance from the character and the point it circles */
+	FRotator DebugOrbitRotation = FRotator(-10.0f, 180.0f, 0.0f);
+	float DebugOrbitDistance = 220.0f;
+
+	/** Places the orbit camera and keeps the third person body visible to the owner */
+	void UpdateDebugOrbitCamera();
+
+	/** Shows the owner's third person body and hides the first person arms, or the other way round */
+	void ApplyDebugOrbitVisibility();
+
+public:
 
 };

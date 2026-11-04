@@ -27,6 +27,9 @@ AShotgunItem::AShotgunItem()
 	// 총열은 경첩 핀이 피벗인 별도 메시라, 장전할 때 그 축으로 꺾입니다.
 	BarrelMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BarrelMesh"));
 	BarrelMesh->SetupAttachment(ItemMesh);
+	// 바닥에 놓인 샷건의 충돌과 줍기 판정은 몸통이 맡습니다. 총열까지 막으면 버릴 때 발밑에서 캐릭터를 밀어 올립니다.
+	BarrelMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BarrelMesh->SetGenerateOverlapEvents(false);
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultFire(TEXT("/Game/Audio/Items/SW_ShotgunFire.SW_ShotgunFire"));
 	if (DefaultFire.Succeeded()) FireSound = DefaultFire.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDryFire(TEXT("/Game/Audio/Items/SW_ShotgunDryFire.SW_ShotgunDryFire"));

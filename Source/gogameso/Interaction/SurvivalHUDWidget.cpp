@@ -11,6 +11,9 @@
 #include "Components/TextBlock.h"
 #include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 
 TSharedRef<SWidget> USurvivalHUDWidget::RebuildWidget()
@@ -48,6 +51,16 @@ TSharedRef<SWidget> USurvivalHUDWidget::RebuildWidget()
 	StaminaGroup = Stamina.Value;
 	StaminaGroup->SetRenderOpacity(0.f);
 	BottomColumn->AddChildToVerticalBox(Stamina.Value)->SetPadding(FMargin(0, 10, 0, 0));
+
+	// 화면 정가운데에 작은 동그라미 조준점을 둡니다. 속은 비우고 테두리만 그립니다.
+	auto* Crosshair = WidgetTree->ConstructWidget<UImage>();
+	Crosshair->SetBrush(FSlateRoundedBoxBrush(FLinearColor::Transparent, CrosshairSize * 0.5f, CrosshairColor, CrosshairThickness, FVector2D(CrosshairSize)));
+	// 화면 전체를 덮는 겹침 패널의 정가운데에 두어, 해상도와 UI 배율이 달라도 시선 중심에 옵니다.
+	auto* Center = WidgetTree->ConstructWidget<UOverlay>();
+	auto* CenterSlot = Root->AddChildToCanvas(Center);
+	CenterSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f)); CenterSlot->SetOffsets(FMargin(0.f));
+	auto* CrosshairSlot = Center->AddChildToOverlay(Crosshair);
+	CrosshairSlot->SetHorizontalAlignment(HAlign_Center); CrosshairSlot->SetVerticalAlignment(VAlign_Center);
 
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 	return Super::RebuildWidget();

@@ -313,6 +313,13 @@ void AgogamesoPlayerController::ServerTestGiveItem_Implementation(const FString&
 #endif
 }
 
+void AgogamesoPlayerController::TestThirdPerson(float Distance)
+{
+#if !UE_BUILD_SHIPPING
+	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->ToggleDebugOrbitCamera(Distance);
+#endif
+}
+
 void AgogamesoPlayerController::TestReload()
 {
 #if !UE_BUILD_SHIPPING

@@ -61,6 +61,12 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	FirstPersonCameraComponent->FirstPersonFieldOfView = 70.0f;
 	FirstPersonCameraComponent->FirstPersonScale = 0.6f;
 
+	// 개발용: 3인칭 몸을 둘러보는 카메라입니다. 평소에는 꺼져 있습니다.
+	DebugOrbitCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("DebugOrbitCamera"));
+	DebugOrbitCamera->SetupAttachment(GetCapsuleComponent());
+	DebugOrbitCamera->bUsePawnControlRotation = false;
+	DebugOrbitCamera->SetAutoActivate(false);
+
 	// 표현 전용 컴포넌트입니다. 월드 아이템을 재생성하거나 네트워크에 복제하지 않습니다.
 	LocalHeldMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LocalHeldMesh"));
 	LocalHeldMesh->SetupAttachment(FirstPersonMesh);
@@ -272,6 +278,13 @@ void AgogamesoCharacter::LookInput(const FInputActionValue& Value)
 
 void AgogamesoCharacter::DoAim(float Yaw, float Pitch)
 {
+	// 둘러보는 동안에는 마우스가 캐릭터 대신 카메라를 돌립니다.
+	if (bDebugOrbit)
+	{
+		DebugOrbitRotation.Yaw += Yaw;
+		DebugOrbitRotation.Pitch = FMath::Clamp(DebugOrbitRotation.Pitch + Pitch, -80.0f, 80.0f);
+		return;
+	}
 	if (GetController())
 	{
 		// pass the rotation inputs
@@ -321,6 +334,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
+	if (bDebugOrbit) UpdateDebugOrbitCamera();
 	// 장전 진행도는 서버 시각 기준이라 모든 컴퓨터에서 같은 동작을 그립니다.
 	const AShotgunItem* Gun = Cast<AShotgunItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
 	ReloadProgress = Gun && ShouldHoldItemForward() ? Gun->GetReloadProgress() : -1.0f;
@@ -846,11 +860,25 @@ void AgogamesoCharacter::EndPlay(const EEndPlayReason::Type Reason)
 void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 {
 	// 1인칭 팔은 몸 자세를 복사해 옵니다. 내 몸까지 고치면 복사 시점에 따라 두 번 적용돼 떨리므로, 화면에 보이는 쪽만 고칩니다.
-	if ((PoseMesh == FirstPersonMesh) != IsLocallyControlled()) return;
+	// 둘러보기 카메라를 켜면 내 화면에서도 3인칭 몸 자세를 그립니다.
+	const bool bShownMesh = bDebugOrbit ? PoseMesh == GetMesh() : (PoseMesh == FirstPersonMesh) == IsLocallyControlled();
+	if (!bShownMesh) return;
 	// 메시와 액터는 같이 돌아가므로, 좌우 회전은 빼고 위아래 시선만 메시 기준으로 바꿉니다. 회전할 때 손이 늦게 따라오지 않습니다.
 	const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
-	const float Pitch = FRotator::NormalizeAxis(GetBaseAimRotation().Pitch);
+	// 둘러보기 카메라로 볼 때는 카메라가 아니라 원래 시선 방향을 씁니다.
+	const float Pitch = FRotator::NormalizeAxis(bDebugOrbit && GetController() ? GetControlRotation().Pitch : GetBaseAimRotation().Pitch);
 	const FQuat Look = MeshToActor * FRotator(Pitch, 0.0f, 0.0f).Quaternion();
+
+	// 3인칭 몸은 위아래를 볼 때 허리를 굽혀서 봅니다. 팔은 가슴을 따라가 앞을 겨눈 모양 그대로 함께 기울어집니다.
+	if (PoseMesh == GetMesh())
+	{
+		// 옆이나 뒤로 걸을 때 애니메이션이 상체까지 돌리면 팔이 몸 안쪽으로 말려 들어옵니다. 상체는 늘 정면을 보고 다리만 돌게 합니다.
+		PlayerBodyPose::KeepChestForward(PoseMesh, LookBendSpineBones.Num() > 0 ? LookBendSpineBones.Last() : NAME_None, LookBendSpineBones);
+		// 걷기 애니메이션은 몸이 돌 때 고개를 반대로 돌려 두므로, 머리도 목에서 정면으로 맞춥니다.
+		PlayerBodyPose::KeepChestForward(PoseMesh, TEXT("head"), { TEXT("neck_01"), TEXT("neck_02") });
+		const FQuat Bend = MeshToActor * FRotator(FMath::Clamp(Pitch, -LookBendMaxPitch, LookBendMaxPitch), 0.0f, 0.0f).Quaternion() * MeshToActor.Inverse();
+		PlayerBodyPose::BendSpine(PoseMesh, Bend, LookBendSpineBones);
+	}
 
 	if (HoldPoseAlpha <= 0.0f) return;
 	// 카메라는 1인칭 팔의 머리뼈에 붙어 있고, 몸 메시도 같은 뼈대라 같은 눈 위치를 씁니다.
@@ -916,6 +944,14 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		Right.HandRotation = FRotator(RecoilPitch * Recoil, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
 		Right.HandOffset += FVector(-RecoilKickBack, 0.0f, RecoilKickBack * 0.3f) * Recoil;
 	}
+	// 1인칭 팔은 화면에 맞춰 작게 그려지므로, 같은 손 자리를 3인칭 몸에 쓰면 팔이 앞으로 쭉 뻗습니다. 3인칭은 몸 가까이 낮게 둡니다.
+	const bool bThirdPerson = PoseMesh == GetMesh();
+	auto ToThirdPerson = [this](const FVector& FromEyes) { return FromEyes * ThirdPersonHoldScale + ThirdPersonHoldShift; };
+	if (bThirdPerson)
+	{
+		Right.HandOffset = ToThirdPerson(Right.HandOffset);
+		Right.ElbowHint = ToThirdPerson(Right.ElbowHint);
+	}
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Right, HoldPoseAlpha);
 	// 한 손으로 드는 샷건은 장전할 때만 왼손이 나와 탄을 넣고 돌아갑니다. 총열은 저절로 열리고, 오른손 반동으로 닫힙니다.
 	const float ReloadLeftAlpha = bReloading && TwoHandAlpha <= 0.0f ? ReloadLeftHandIn(ReloadProgress) : 0.0f;
@@ -959,6 +995,11 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	Left.FingerCurl = bShellHand ? ReloadHandFingerCurl : HeldFingerCurl;
 	Left.ThumbCurl = bShellHand ? ReloadHandThumbCurl : HeldThumbCurl;
 	Left.MaxStretch = TwoHandLeftMaxStretch;
+	if (bThirdPerson && !bShellHand)
+	{
+		Left.HandOffset = ToThirdPerson(Left.HandOffset);
+		Left.ElbowHint = ToThirdPerson(Left.ElbowHint);
+	}
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Left, FMath::Max(TwoHandAlpha, ReloadLeftAlpha));
 }
 
@@ -990,6 +1031,43 @@ bool AgogamesoCharacter::GetHeldPartFromEyes(USkeletalMeshComponent* PoseMesh, c
 	OutFromEyes = Source->GetComponentTransform().GetRelativeTransform(PoseMesh->GetComponentTransform()).GetRelativeTransform(Eyes);
 	OutFromEyes.SetScale3D(FVector::OneVector);
 	return true;
+}
+
+void AgogamesoCharacter::ToggleDebugOrbitCamera(float Distance)
+{
+	if (!IsLocallyControlled()) return;
+	bDebugOrbit = !bDebugOrbit;
+	if (Distance > 0.0f) DebugOrbitDistance = Distance;
+	// 처음에는 캐릭터 정면에서 바라봅니다.
+	if (bDebugOrbit) DebugOrbitRotation = FRotator(-10.0f, GetActorRotation().Yaw + 180.0f, 0.0f);
+	FirstPersonCameraComponent->SetActive(!bDebugOrbit);
+	DebugOrbitCamera->SetActive(bDebugOrbit);
+	ApplyDebugOrbitVisibility();
+	if (bDebugOrbit) UpdateDebugOrbitCamera();
+}
+
+void AgogamesoCharacter::UpdateDebugOrbitCamera()
+{
+	const FVector Pivot = GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
+	DebugOrbitCamera->SetWorldLocationAndRotation(Pivot - DebugOrbitRotation.Vector() * DebugOrbitDistance, DebugOrbitRotation);
+	// 아이템을 바꾸면 손에 든 메시가 새로 만들어지므로 매번 보이게 맞춥니다.
+	ApplyDebugOrbitVisibility();
+}
+
+void AgogamesoCharacter::ApplyDebugOrbitVisibility()
+{
+	// 둘러볼 때는 다른 사람이 보는 3인칭 몸과 아이템을 내 화면에도 그리고, 1인칭 팔은 숨깁니다.
+	const EFirstPersonPrimitiveType BodyType = bDebugOrbit ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh };
+	Body.Append(ThirdPersonReloadShells); Body.Append(ThirdPersonEjectShells);
+	for (UPrimitiveComponent* Part : Body)
+	{
+		Part->SetOwnerNoSee(!bDebugOrbit);
+		Part->SetFirstPersonPrimitiveType(BodyType);
+	}
+	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh };
+	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
+	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit);
 }
 
 void AgogamesoCharacter::PlayHeldRecoil()

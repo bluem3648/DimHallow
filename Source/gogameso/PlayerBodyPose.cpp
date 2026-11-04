@@ -111,3 +111,45 @@ void PlayerBodyPose::ApplyArm(USkeletalMeshComponent* Mesh, const FQuat& Look, c
 	Propagate(Mesh, Pose, { { Upper, Blend(Pose[Upper], UpperTo) }, { Lower, Blend(Pose[Lower], LowerTo) }, { Hand, Blend(Pose[Hand], HandTo) } },
 		Curls, Alpha >= 0.5f ? Hand : INDEX_NONE);
 }
+
+void PlayerBodyPose::BendSpine(USkeletalMeshComponent* Mesh, const FQuat& Turn, const TArray<FName>& SpineBones)
+{
+	if (!Mesh || !Mesh->GetSkeletalMeshAsset() || SpineBones.Num() == 0) return;
+	const FReferenceSkeleton& Skeleton = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	TArray<FTransform>& Pose = EditablePose(Mesh);
+	const FQuat Step = FQuat::Slerp(FQuat::Identity, Turn, 1.0f / SpineBones.Num());
+	// 허리뼈마다 조금씩 돌리고, 그 아래 뼈(가슴, 머리, 팔)는 같이 따라 돌립니다.
+	for (const FName& Name : SpineBones)
+	{
+		const int32 Root = Mesh->GetBoneIndex(Name);
+		if (!Pose.IsValidIndex(Root)) continue;
+		const FVector Pivot = Pose[Root].GetLocation();
+		TBitArray<> Below(false, Pose.Num());
+		Below[Root] = true;
+		for (int32 Bone = Root; Bone < Pose.Num() && Bone < Skeleton.GetNum(); ++Bone)
+		{
+			const int32 Parent = Skeleton.GetParentIndex(Bone);
+			if (Bone != Root && !(Parent != INDEX_NONE && Below[Parent])) continue;
+			Below[Bone] = true;
+			Pose[Bone].SetLocation(Pivot + Step.RotateVector(Pose[Bone].GetLocation() - Pivot));
+			Pose[Bone].SetRotation(Step * Pose[Bone].GetRotation());
+		}
+	}
+}
+
+void PlayerBodyPose::KeepChestForward(USkeletalMeshComponent* Mesh, FName ChestBone, const TArray<FName>& SpineBones)
+{
+	if (!Mesh || !Mesh->GetSkeletalMeshAsset()) return;
+	const FReferenceSkeleton& Skeleton = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const TArray<FTransform>& RefPose = Skeleton.GetRefBonePose();
+	const int32 Chest = Mesh->GetBoneIndex(ChestBone);
+	const TArray<FTransform>& Pose = Mesh->GetComponentSpaceTransforms();
+	if (!Pose.IsValidIndex(Chest)) return;
+	// 기준 자세의 가슴 방향과 지금 가슴 방향을 비교해, 위축(Z) 둘레로 돌아간 만큼만 되돌립니다.
+	FTransform RefChest = FTransform::Identity;
+	for (int32 Bone = Chest; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone)) RefChest = RefChest * RefPose[Bone];
+	const FQuat Delta = Pose[Chest].GetRotation() * RefChest.GetRotation().Inverse();
+	FQuat Swing, Twist;
+	Delta.ToSwingTwist(FVector::UpVector, Swing, Twist);
+	BendSpine(Mesh, Twist.Inverse(), SpineBones);
+}

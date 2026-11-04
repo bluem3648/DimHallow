@@ -40,4 +40,13 @@ namespace PlayerBodyPose
 	 *  The fingers start from the reference pose every frame, so the idle animation can't make them shake
 	 */
 	void ApplyArm(USkeletalMeshComponent* Mesh, const FQuat& Look, const FArmSettings& Settings, float Alpha);
+
+	/** Turns the upper body by Turn, in the mesh's space, shared evenly across the named spine bones so it bends smoothly */
+	void BendSpine(USkeletalMeshComponent* Mesh, const FQuat& Turn, const TArray<FName>& SpineBones);
+
+	/**
+	 *  Undoes the animation's turn of the chest around the mesh's up axis, so the upper body keeps facing forward
+	 *  while the legs play a sideways or backwards walk. The turn is taken back across the spine bones
+	 */
+	void KeepChestForward(USkeletalMeshComponent* Mesh, FName ChestBone, const TArray<FName>& SpineBones);
 }

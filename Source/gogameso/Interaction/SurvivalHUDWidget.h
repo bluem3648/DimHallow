@@ -17,6 +17,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 0.1))
 	float StaminaFadeSpeed = 6.0f;
 
+	/** Outer size of the ring crosshair in the middle of the screen, in screen pixels */
+	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 2))
+	float CrosshairSize = 10.0f;
+
+	/** Line width of the ring crosshair, in screen pixels */
+	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 0.5))
+	float CrosshairThickness = 1.5f;
+
+	/** Color and opacity of the ring crosshair */
+	UPROPERTY(EditDefaultsOnly, Category="HUD")
+	FLinearColor CrosshairColor = FLinearColor(0.92f, 0.92f, 0.87f, 0.8f);
+
 protected:
 	/** Creates the state line and the stamina bar with the microphone indicator. */
 	virtual TSharedRef<SWidget> RebuildWidget() override;
