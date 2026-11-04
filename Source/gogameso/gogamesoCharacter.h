@@ -365,11 +365,11 @@ protected:
 
 	/** How far the left fingers close around the two shells */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (ClampMin = -30, ClampMax = 90, Units = "deg"))
-	float ReloadHandFingerCurl = 55.0f;
+	float ReloadHandFingerCurl = 43.0f;
 
 	/** How far the left thumb bends over the two shells */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
-	float ReloadHandThumbCurl = 35.0f;
+	float ReloadHandThumbCurl = 26.0f;
 
 	/** Speed the old shells leave the chambers when the barrels drop open, from the eyes along the look direction: X forward, Y right, Z up */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "cm/s"))
