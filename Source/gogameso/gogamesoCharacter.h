@@ -17,6 +17,7 @@ class UStaticMeshComponent;
 class AGeneratorActor;
 class UInventoryComponent;
 class UTexture2D;
+class UAnimSequenceBase;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -146,6 +147,29 @@ protected:
 	/** Slow movement while awaiting revival; animation may be added independently. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Movement", meta=(ClampMin="0", Units="cm/s"))
 	float DownedMoveSpeed = 45.f;
+	/** Looping in-place crawl the body plays instead of its animation blueprint while downed. Paused while not moving */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation")
+	TObjectPtr<UAnimSequenceBase> DownedCrawlAnimation;
+	/** Ground speed at which the crawl animation plays at its normal rate; faster or slower movement scales the rate */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation", meta=(ClampMin="1", Units="cm/s"))
+	float DownedCrawlAnimationSpeed = 45.f;
+	/** Highest rate the crawl animation plays at, however fast the body moves */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation", meta=(ClampMin="0.1", Units="x"))
+	float DownedCrawlMaxPlayRate = 2.f;
+	/** How far the eyes drop while downed, so the view follows the crawling body's head toward the floor */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation", meta=(ClampMin="0", Units="cm"))
+	float DownedCameraDrop = 100.f;
+	/** Time the view takes to drop when downed, and to rise back when revived */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation", meta=(ClampMin="0", Units="s"))
+	float DownedCameraBlendTime = 0.4f;
+	/** How far the view has dropped right now, 0 (standing) to 1 (crawling) */
+	float DownedCameraAlpha = 0.f;
+	/** First person camera placement on the head bone while standing */
+	FVector CameraBaseRelativeLocation = FVector::ZeroVector;
+	/** Whether the body is currently playing the crawl instead of its animation blueprint */
+	bool bPlayingCrawl = false;
+	/** Switches the body between the crawl and its animation blueprint to match the downed state, and paces the crawl to the movement. Cosmetic, on every machine */
+	void UpdateDownedAnimation();
 	/** Initial vertical jump speed, applied to the movement component on spawn. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Movement|Jump", meta=(ClampMin="1", Units="cm/s"))
 	float JumpLaunchSpeed = 420.f;

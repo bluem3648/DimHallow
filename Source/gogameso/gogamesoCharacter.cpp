@@ -31,6 +31,7 @@
 #include "Monster/HealthComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
+#include "UObject/ConstructorHelpers.h"
 
 AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -42,6 +43,10 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
+
+	// 모든 캐릭터 블루프린트가 같은 기어가기 모션을 쓰도록 기본값을 코드에서 정합니다. 블루프린트에서 바꿀 수 있습니다.
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Crawl(TEXT("/Game/Characters/Player/Anims/A_Player_Crawl.A_Player_Crawl"));
+	DownedCrawlAnimation = Crawl.Object;
 
 	// Create the first person mesh that will be viewed only by this character's owner
 	FirstPersonMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("First Person Mesh"));
@@ -335,6 +340,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
 	if (bDebugOrbit) UpdateDebugOrbitCamera();
+	UpdateDownedAnimation();
 	// 장전 진행도는 서버 시각 기준이라 모든 컴퓨터에서 같은 동작을 그립니다.
 	const AShotgunItem* Gun = Cast<AShotgunItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
 	ReloadProgress = Gun && ShouldHoldItemForward() ? Gun->GetReloadProgress() : -1.0f;
@@ -708,6 +714,8 @@ void AgogamesoCharacter::PostInitializeComponents()
 	// 체력은 공포 캐릭터에만 있으므로 찾아서 연결합니다.
 	if (UHealthComponent* Health = FindComponentByClass<UHealthComponent>())
 		Health->OnDeath.AddDynamic(this, &AgogamesoCharacter::HandleHealthDepleted);
+	// 기절 시 카메라를 내렸다가 되돌릴 기준 위치입니다. 블루프린트에서 바꾼 값까지 반영됩니다.
+	CameraBaseRelativeLocation = FirstPersonCameraComponent->GetRelativeLocation();
 }
 
 void AgogamesoCharacter::HandleInventoryChanged()
@@ -868,6 +876,9 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	// 둘러보기 카메라로 볼 때는 카메라가 아니라 원래 시선 방향을 씁니다.
 	const float Pitch = FRotator::NormalizeAxis(bDebugOrbit && GetController() ? GetControlRotation().Pitch : GetBaseAimRotation().Pitch);
 	const FQuat Look = MeshToActor * FRotator(Pitch, 0.0f, 0.0f).Quaternion();
+
+	// 기어가는 동안에는 모션 자세를 그대로 둡니다. 허리 굽히기나 가슴 정면 맞추기가 엎드린 자세를 비틀기 때문입니다.
+	if (bPlayingCrawl) return;
 
 	// 3인칭 몸은 위아래를 볼 때 허리를 굽혀서 봅니다. 팔은 가슴을 따라가 앞을 겨눈 모양 그대로 함께 기울어집니다.
 	if (PoseMesh == GetMesh())
@@ -1374,7 +1385,39 @@ void AgogamesoCharacter::OnRep_Downed()
 		SpectateTarget.Reset();
 		RefreshSpectateView();
 	}
+	UpdateDownedAnimation();
 	OnDownedChanged(bDowned);
+}
+
+void AgogamesoCharacter::UpdateDownedAnimation()
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Body) return;
+	const bool bWantCrawl = bDowned && !bEscaped && DownedCrawlAnimation;
+	if (bWantCrawl != bPlayingCrawl)
+	{
+		bPlayingCrawl = bWantCrawl;
+		// 기절 중에는 몸의 애니메이션 블루프린트 대신 모션 하나만 반복 재생합니다. 일어나면 원래 블루프린트로 돌아갑니다.
+		// 1인칭 팔(ABP_FP_Copy)은 머리를 복사하지 않으므로, 내 시점 카메라는 아래에서 따로 내립니다.
+		if (bPlayingCrawl) Body->PlayAnimation(DownedCrawlAnimation, true);
+		else Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	}
+	// 기어가는 몸의 머리 높이에 맞춰 카메라를 부드럽게 내립니다. 관전하는 동료도 이 카메라로 보므로 모든 컴퓨터에서 계산합니다.
+	const float DeltaSeconds = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.f;
+	DownedCameraAlpha = DownedCameraBlendTime > 0.f
+		? FMath::FInterpConstantTo(DownedCameraAlpha, bPlayingCrawl ? 1.f : 0.f, DeltaSeconds, 1.f / DownedCameraBlendTime)
+		: (bPlayingCrawl ? 1.f : 0.f);
+	if (FirstPersonCameraComponent && FirstPersonCameraComponent->GetAttachParent())
+	{
+		// 카메라는 머리뼈에 붙어 있어 상대 좌표축이 머리 방향을 따릅니다. 월드 아래쪽을 머리 기준으로 바꿔 더합니다.
+		const FTransform Socket = FirstPersonCameraComponent->GetAttachParent()->GetSocketTransform(FirstPersonCameraComponent->GetAttachSocketName());
+		const FVector Drop = Socket.InverseTransformVectorNoScale(FVector(0.f, 0.f, -DownedCameraDrop * FMath::SmoothStep(0.f, 1.f, DownedCameraAlpha)));
+		FirstPersonCameraComponent->SetRelativeLocation(CameraBaseRelativeLocation + Drop);
+	}
+	if (!bPlayingCrawl) return;
+	// 제자리 모션이라 실제 이동 속도에 맞춰 재생 속도를 바꿉니다. 멈추면 모션도 멈춥니다.
+	const float Speed = GetVelocity().Size2D();
+	Body->SetPlayRate(FMath::Clamp(Speed / DownedCrawlAnimationSpeed, 0.f, DownedCrawlMaxPlayRate));
 }
 
 bool AgogamesoCharacter::CanBeSpectated() const
