@@ -47,6 +47,26 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Lit)
 	bool bLit = false;
 
+	/** How much a thrown flare bounces off the ground. 0 stops dead, 1 bounces back as fast as it hit */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Flare", meta = (ClampMin = 0, ClampMax = 1))
+	float BounceRestitution = 0.1f;
+
+	/** How much a thrown flare grips the ground instead of sliding along it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Flare", meta = (ClampMin = 0))
+	float GroundFriction = 1.2f;
+
+	/** How fast a thrown flare stops rolling once on the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Flare", meta = (ClampMin = 0))
+	float RollDamping = 2.0f;
+
+	/** Smoke rising from a burning flare. Seen on every machine; monsters don't perceive it */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<class UNiagaraComponent> Smoke;
+
+	/** Sparks spitting from a burning flare */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<class UNiagaraComponent> Sparks;
+
 	/** Strike and hiss played where the flare is lit and thrown */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Flare|Sound")
 	TObjectPtr<class USoundBase> IgniteSound;

@@ -96,6 +96,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0")) int32 TracerCount = 4;
 	/** Dust and chips where a pellet hits a surface */
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class UNiagaraSystem> ImpactEffect;
+	/** Burst where a pellet hits a monster that gunshots hurt, like the one that runs from them */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class UNiagaraSystem> MonsterHitEffect;
+	/** Colour given to the monster hit burst */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") FLinearColor MonsterHitColor = FLinearColor(0.45f, 0.02f, 0.02f);
+	/** Size of the burst where a pellet hits a monster */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0.01")) float MonsterHitScale = 1.2f;
+	/** Sparks where a pellet glances off a monster that gunshots do nothing to, so players can tell it's no use */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class UNiagaraSystem> ImmuneHitEffect;
 	/** Size of each pellet's impact */
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0.01")) float ImpactScale = 0.5f;
 	/** Colour of the short flash of light the shot throws around */
@@ -108,7 +116,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0.01", Units="s")) float MuzzleLightDuration = 0.06f;
 	/** Plays cosmetic effects using the server's actual trace endpoints, without retracing or damage. A zero normal means the pellet hit nothing */
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastShotEffects(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends, const TArray<FVector_NetQuantizeNormal>& Normals);
+	void MulticastShotEffects(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends, const TArray<FVector_NetQuantizeNormal>& Normals, const TArray<uint8>& HitKinds);
+
+	/** What a pellet hit, sent with the shot effects */
+	enum class EPelletHit : uint8 { Nothing, Surface, HurtMonster, ImmuneMonster };
 
 	/** How long the break-open reload takes. The shells go in when it ends */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shotgun|Reload", meta = (ClampMin = 0.1, Units = "s"))
@@ -192,7 +203,7 @@ protected:
 	TArray<FVector> MakePelletDirections(const FVector& Direction) const;
 
 	/** Traces every pellet from Start and groups the hits by actor */
-	TMap<AActor*, FShotgunPelletHits> TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds = nullptr, TArray<FVector_NetQuantizeNormal>* OutNormals = nullptr) const;
+	TMap<AActor*, FShotgunPelletHits> TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds = nullptr, TArray<FVector_NetQuantizeNormal>* OutNormals = nullptr, TArray<uint8>* OutHitKinds = nullptr) const;
 
 	/** Lights the surroundings for a moment at the muzzle */
 	void FlashMuzzleLight(const FVector& Location);

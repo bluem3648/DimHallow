@@ -35,6 +35,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "cm"))
 	float LightArrivalRadius = 120.0f;
 
+	/** How far away it notices a light's origin in its view. Lights stand out in the dark, so this is further than it sees players */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "cm"))
+	float LightSightRange = 4000.0f;
+
 	/** How long to hang around after attacking at a light we've lost interest in */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
 	float LingerDuration = 3.0f;

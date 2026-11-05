@@ -899,13 +899,13 @@ bool AMonsterBase::ProjectToNav(FVector& InOutPoint, const FVector& Extent) cons
 	return false;
 }
 
-bool AMonsterBase::CanSeePoint(const FVector& Point, const AActor* IgnoreActor, bool bIgnoreCone) const
+bool AMonsterBase::CanSeePoint(const FVector& Point, const AActor* IgnoreActor, bool bIgnoreCone, float Range) const
 {
 	const FVector Eyes = GetPawnViewLocation();
 	const FVector ToPoint = Point - Eyes;
 
 	// in range?
-	if (ToPoint.SizeSquared() > FMath::Square(SightRange))
+	if (ToPoint.SizeSquared() > FMath::Square(Range > 0.0f ? Range : SightRange))
 	{
 		return false;
 	}

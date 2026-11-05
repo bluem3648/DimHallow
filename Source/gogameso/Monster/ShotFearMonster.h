@@ -61,6 +61,13 @@ protected:
 	//~Begin AMonsterBase interface
 	virtual void UpdateState() override;
 	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) override;
+
+public:
+
+	/** Gunshots send this monster fleeing */
+	virtual bool ReactsToShots() const override { return true; }
+
+protected:
 	//~End AMonsterBase interface
 
 	/** Updates the record of which players are in sight and since when */

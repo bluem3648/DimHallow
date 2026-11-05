@@ -42,7 +42,7 @@ ALightSeekerMonster::ALightSeekerMonster()
 		IdleAnimation = IdleAnim.Object;
 	}
 
-	BodyScale = 1.3f;
+	BodyScale = 1.37f;
 
 	// the body came with a bone chain from the neck through the skull and down the tongue
 	HeadBone = TEXT("Bone_023");
@@ -470,7 +470,7 @@ void ALightSeekerMonster::UpdatePerceivedLights(TArray<const ULightSourceCompone
 		// a light is perceived when it shines on our body or when we can see its origin
 		const bool bShiningOnUs = Light->IsActorLit(this);
 
-		if (!bShiningOnUs && !CanSeePoint(Light->GetSourceLocation(), Light->GetOwner()))
+		if (!bShiningOnUs && !CanSeePoint(Light->GetSourceLocation(), Light->GetOwner(), false, LightSightRange))
 		{
 			continue;
 		}

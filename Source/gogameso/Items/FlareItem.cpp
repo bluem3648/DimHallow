@@ -8,6 +8,9 @@
 #include "TimerManager.h"
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundBase.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "UObject/ConstructorHelpers.h"
 #include "gogameso.h"
 
@@ -18,8 +21,8 @@ AFlareItem::AFlareItem()
 
 	// 붉은 불꽃 색입니다. 괴물이 인식하는 범위는 감쇠 반경을 그대로 씁니다.
 	PointLight->SetIntensityUnits(ELightUnits::Candelas);
-	PointLight->Intensity = 800.0f;
-	PointLight->AttenuationRadius = 1500.0f;
+	PointLight->Intensity = 2500.0f;
+	PointLight->AttenuationRadius = 2500.0f;
 	PointLight->SetLightColor(FLinearColor(1.0f, 0.25f, 0.15f));
 	PointLight->SetVisibility(false);
 
@@ -27,6 +30,23 @@ AFlareItem::AFlareItem()
 	LightSource = CreateDefaultSubobject<ULightSourceComponent>(TEXT("LightSource"));
 	LightSource->bDecoy = true;
 	LightSource->bIgnoreAfterAttack = false;
+
+	// 타는 동안 피어오르는 연기입니다. 불을 붙이기 전에는 꺼져 있습니다.
+	Smoke = CreateDefaultSubobject<UNiagaraComponent>(TEXT("Smoke"));
+	Smoke->SetupAttachment(ItemMesh);
+	Smoke->SetAutoActivate(false);
+	// 조명탄이 굴러도 연기는 위로 피어오르게 회전은 따라가지 않습니다.
+	Smoke->SetUsingAbsoluteRotation(true);
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultSmoke(TEXT("/Game/NiagaraExamples/FX_Smoke/NS_Chimney_Smoke.NS_Chimney_Smoke"));
+	if (DefaultSmoke.Succeeded()) Smoke->SetAsset(DefaultSmoke.Object);
+
+	// 타는 조명탄에서 튀는 불티입니다.
+	Sparks = CreateDefaultSubobject<UNiagaraComponent>(TEXT("Sparks"));
+	Sparks->SetupAttachment(ItemMesh);
+	Sparks->SetAutoActivate(false);
+	Sparks->SetUsingAbsoluteRotation(true);
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultSparks(TEXT("/Game/NiagaraExamples/FX_Sparks/NS_Spark_Continuous.NS_Spark_Continuous"));
+	if (DefaultSparks.Succeeded()) Sparks->SetAsset(DefaultSparks.Object);
 
 	InteractionText = NSLOCTEXT("Item", "PickupFlare", "조명탄 줍기");
 	DisplayName = NSLOCTEXT("Item", "Flare", "조명탄");
@@ -76,6 +96,14 @@ void AFlareItem::StartUse()
 	// 물리 몸체가 있어야 날아갑니다. 블루프린트에서 단순 충돌이 있는 메시를 지정해야 합니다.
 	if (ItemMesh->GetStaticMesh() && ItemMesh->GetBodySetup())
 	{
+		// 탱탱볼처럼 튀지 않게, 바닥에 닿으면 거의 튀지 않고 금방 멈추게 합니다.
+		UPhysicalMaterial* Surface = NewObject<UPhysicalMaterial>(this);
+		Surface->Restitution = BounceRestitution;
+		Surface->Friction = GroundFriction;
+		Surface->bOverrideRestitutionCombineMode = true;
+		Surface->RestitutionCombineMode = EFrictionCombineMode::Min;
+		ItemMesh->SetPhysMaterialOverride(Surface);
+		ItemMesh->SetAngularDamping(RollDamping);
 		ItemMesh->SetSimulatePhysics(true);
 		ItemMesh->SetPhysicsLinearVelocity(Direction * ThrowSpeed + Thrower->GetVelocity());
 	}
@@ -100,6 +128,8 @@ void AFlareItem::ApplyLitState()
 {
 	// 괴물은 라이트가 보일 때만 인식하므로 가시성만 바꾸면 됩니다.
 	PointLight->SetVisibility(bLit);
+	if (bLit && Smoke->GetAsset() && !Smoke->IsActive()) Smoke->Activate(true);
+	if (bLit && Sparks->GetAsset() && !Sparks->IsActive()) Sparks->Activate(true);
 	if (!bLit) return;
 
 	// 던진 조명탄은 바닥과 벽에만 부딪힙니다. Visibility를 무시해서 줍기 대상에서 빠지고 빛도 가리지 않습니다.

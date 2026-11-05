@@ -26,6 +26,8 @@
 | --- | --- | --- |
 | 배회 / 추격 속도 | 150 / 400 cm/s | `MonsterBase` |
 | 시야 거리 / 반각 | 2000 cm / 60° | `MonsterBase` |
+| 빛 괴물이 빛의 원점을 알아보는 거리 | 4000 cm (시야 반각은 같음) | `LightSeekerMonster` |
+| 빛 괴물 몸 크기 | 1.37배 | `LightSeekerMonster` |
 | 공격 피해 / 범위 / 반각 | 25 / 250 cm / 60° | `MonsterBase` |
 | 공격 선딜 / 쿨다운 | 0.4 s / 1.5 s | `MonsterBase` |
 | 총 피격 시 도주 거리 | 6000 cm (테스트 레벨 개체만 2000) | `ShotFearMonster` |

@@ -13,8 +13,8 @@ AFlashlightItem::AFlashlightItem()
 
 	// 기존 캐릭터 손전등과 같은 값입니다. 보이는 빛과 괴물이 인식하는 원뿔이 일치하도록 경계를 좁게 둡니다.
 	SpotLight->SetIntensityUnits(ELightUnits::Candelas);
-	SpotLight->Intensity = 2000.0f;
-	SpotLight->AttenuationRadius = 1050.0f;
+	SpotLight->Intensity = 4000.0f;
+	SpotLight->AttenuationRadius = 1800.0f;
 	SpotLight->InnerConeAngle = 27.0f;
 	SpotLight->OuterConeAngle = 30.0f;
 	SpotLight->SetVisibility(false);

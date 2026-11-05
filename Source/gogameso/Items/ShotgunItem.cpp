@@ -12,6 +12,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "Items/ShotgunTracer.h"
+#include "Monster/MonsterBase.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
@@ -46,6 +47,10 @@ AShotgunItem::AShotgunItem()
 	if (DefaultTracer.Succeeded()) TracerEffect = DefaultTracer.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultImpact(TEXT("/Game/NiagaraExamples/FX_Weapons/Impacts/NS_Impact_Concrete.NS_Impact_Concrete"));
 	if (DefaultImpact.Succeeded()) ImpactEffect = DefaultImpact.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultMonsterHit(TEXT("/Game/NiagaraExamples/FX_Weapons/Impacts/NS_Impact_Wood.NS_Impact_Wood"));
+	if (DefaultMonsterHit.Succeeded()) MonsterHitEffect = DefaultMonsterHit.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultImmuneHit(TEXT("/Game/NiagaraExamples/FX_Sparks/NS_Spark_Burst.NS_Spark_Burst"));
+	if (DefaultImmuneHit.Succeeded()) ImmuneHitEffect = DefaultImmuneHit.Object;
 }
 
 void AShotgunItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -87,8 +92,9 @@ void AShotgunItem::StartUse()
 	const FVector Direction = Holder->GetBaseAimRotation().Vector();
 	TArray<FVector_NetQuantize> Ends;
 	TArray<FVector_NetQuantizeNormal> Normals;
-	const TMap<AActor*, FShotgunPelletHits> Hits = TracePellets(Start, Direction, &Ends, &Normals);
-	MulticastShotEffects(Start, Ends, Normals);
+	TArray<uint8> HitKinds;
+	const TMap<AActor*, FShotgunPelletHits> Hits = TracePellets(Start, Direction, &Ends, &Normals, &HitKinds);
+	MulticastShotEffects(Start, Ends, Normals, HitKinds);
 
 	// 산탄마다 데미지를 주면 OnHit가 여러 번 불리므로, 맞은 액터마다 맞은 산탄 수만큼 합쳐 한 번만 줍니다.
 	// 쏜 플레이어의 컨트롤러를 넘겨야 총 피격 괴물이 그 반대쪽으로 도망갑니다.
@@ -135,7 +141,7 @@ TArray<FVector> AShotgunItem::MakePelletDirections(const FVector& Direction) con
 	return Directions;
 }
 
-TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds, TArray<FVector_NetQuantizeNormal>* OutNormals) const
+TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds, TArray<FVector_NetQuantizeNormal>* OutNormals, TArray<uint8>* OutHitKinds) const
 {
 	// 괴물 캡슐은 Visibility 채널에 맞지 않으므로 오브젝트 타입으로 검사합니다.
 	FCollisionObjectQueryParams ObjectParams;
@@ -150,6 +156,7 @@ TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Star
 
 	if (OutEnds) OutEnds->Reset();
 	if (OutNormals) OutNormals->Reset();
+	if (OutHitKinds) OutHitKinds->Reset();
 	TMap<AActor*, FShotgunPelletHits> Hits;
 	for (const FVector& PelletDirection : MakePelletDirections(Direction))
 	{
@@ -159,6 +166,13 @@ TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Star
 
 		if (OutEnds) OutEnds->Add(bHit ? Hit.ImpactPoint : End);
 		if (OutNormals) OutNormals->Add(bHit ? Hit.ImpactNormal : FVector::ZeroVector);
+		if (OutHitKinds)
+		{
+			EPelletHit Kind = bHit ? EPelletHit::Surface : EPelletHit::Nothing;
+			if (const AMonsterBase* Monster = Cast<AMonsterBase>(Hit.GetActor()))
+				Kind = Monster->ReactsToShots() ? EPelletHit::HurtMonster : EPelletHit::ImmuneMonster;
+			OutHitKinds->Add(static_cast<uint8>(Kind));
+		}
 
 		if (bHit && Hit.GetActor())
 		{
@@ -230,7 +244,7 @@ void AShotgunItem::ApplyHeldState()
 	if (HasAuthority() && !bEquipped) CancelReload();
 }
 
-void AShotgunItem::MulticastShotEffects_Implementation(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends, const TArray<FVector_NetQuantizeNormal>& Normals)
+void AShotgunItem::MulticastShotEffects_Implementation(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends, const TArray<FVector_NetQuantizeNormal>& Normals, const TArray<uint8>& HitKinds)
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 	// 쏜 사람의 손에 든 총이 모든 화면에서 반동으로 튑니다.
@@ -276,12 +290,19 @@ void AShotgunItem::MulticastShotEffects_Implementation(FVector_NetQuantize Start
 				Tracer->Launch(TracerEffect, Muzzle, Ends[Index], TracerSpeed);
 		}
 		const FVector Normal = Normals.IsValidIndex(Index) ? FVector(Normals[Index]) : FVector::ZeroVector;
-		if (ImpactEffect && !Normal.IsNearlyZero())
+		const EPelletHit Kind = HitKinds.IsValidIndex(Index) ? static_cast<EPelletHit>(HitKinds[Index]) : EPelletHit::Nothing;
+		// 총이 통하는 괴물은 피가 튀고, 면역인 괴물은 불꽃만 튀어서 소용없다는 걸 알 수 있습니다.
+		UNiagaraSystem* Effect = Kind == EPelletHit::Surface ? ImpactEffect.Get()
+			: Kind == EPelletHit::HurtMonster ? MonsterHitEffect.Get()
+			: Kind == EPelletHit::ImmuneMonster ? ImmuneHitEffect.Get() : nullptr;
+		if (Effect)
 		{
-			if (UNiagaraComponent* Impact = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactEffect, Ends[Index], Normal.Rotation(), FVector(ImpactScale)))
+			if (UNiagaraComponent* Impact = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Effect, Ends[Index], Normal.Rotation(),
+				FVector(Kind == EPelletHit::Surface ? ImpactScale : MonsterHitScale)))
 			{
 				Impact->SetVariableVec3(TEXT("User.Hit Normal"), Normal);
 				Impact->SetVariableVec3(TEXT("User.Hit Direction"), (Ends[Index] - Start).GetSafeNormal());
+				if (Kind == EPelletHit::HurtMonster) Impact->SetVariableLinearColor(TEXT("User.Base Color"), MonsterHitColor);
 			}
 		}
 	}

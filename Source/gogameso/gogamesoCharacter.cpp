@@ -20,6 +20,7 @@
 #include "Interaction/Interactable.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "InputCoreTypes.h"
 #include "Items/ItemBase.h"
 #include "Items/ShotgunItem.h"
@@ -1108,7 +1109,10 @@ FTransform AgogamesoCharacter::GetHeldPartViewTransform(const FTransform& PartOf
 
 	// 1인칭 메시는 카메라 쪽으로 줄이고 다른 시야각으로 그립니다. 화면에서 같은 자리에 보이는 월드 위치로 옮깁니다.
 	const UCameraComponent* Camera = FirstPersonCameraComponent;
-	const FTransform View = Camera->GetComponentTransform();
+	FTransform View = Camera->GetComponentTransform();
+	// 걸을 때 흔들리는 실제 화면 시점을 기준으로 합니다.
+	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+		if (PC->PlayerCameraManager) View = FTransform(PC->PlayerCameraManager->GetCameraRotation(), PC->PlayerCameraManager->GetCameraLocation());
 	const float Scale = Camera->bEnableFirstPersonScale ? Camera->FirstPersonScale : 1.0f;
 	const float Spread = Camera->bEnableFirstPersonFieldOfView
 		? FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(Camera->FirstPersonFieldOfView * 0.5f)) : 1.0f;

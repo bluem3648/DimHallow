@@ -484,6 +484,13 @@ protected:
 	/** Called on the server when anything other than a monster damages us, such as a gunshot. Subclasses react here */
 	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) {}
 
+public:
+
+	/** Returns true if gunshots do something to this monster. Most monsters shrug them off */
+	virtual bool ReactsToShots() const { return false; }
+
+protected:
+
 	/** Returns false to reject a candidate wander point */
 	virtual bool IsWanderPointAllowed(const FVector& Point) const { return true; }
 
@@ -516,8 +523,8 @@ protected:
 	/** Moves the point onto the closest NavMesh location. Returns false if there is none nearby */
 	bool ProjectToNav(FVector& InOutPoint, const FVector& Extent = FVector(300.0f, 300.0f, 1000.0f)) const;
 
-	/** Returns true if the point is inside the sight cone with no obstacle in the way. With bIgnoreCone, only range and obstacles count */
-	bool CanSeePoint(const FVector& Point, const AActor* IgnoreActor = nullptr, bool bIgnoreCone = false) const;
+	/** Returns true if the point is inside the sight cone with no obstacle in the way. With bIgnoreCone, only range and obstacles count. A positive Range replaces SightRange */
+	bool CanSeePoint(const FVector& Point, const AActor* IgnoreActor = nullptr, bool bIgnoreCone = false, float Range = -1.0f) const;
 
 	/** Returns every living player in sight */
 	void GetVisiblePlayers(TArray<APawn*>& OutPlayers) const;
