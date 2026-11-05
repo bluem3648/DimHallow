@@ -23,6 +23,7 @@ void AShotgunTracer::Launch(UNiagaraSystem* Trail, const FVector& Start, const F
 	if (!TrailComponent) { Destroy(); return; }
 	// 이펙트가 스스로 날아가지 않게 하고, 이 액터가 옮기는 만큼만 그리게 합니다.
 	TrailComponent->SetVariableFloat(TEXT("User.InitialSpeed"), 0.0f);
+	TrailComponent->SetVariablePosition(TEXT("User.SpawnPosition"), Start);
 	TrailComponent->Activate(true);
 }
 
@@ -30,6 +31,12 @@ void AShotgunTracer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (bArrived) return;
+	// 첫 프레임은 총구에 둡니다. 이펙트가 총구 위치를 한 번 기록해야 궤적이 총구에서부터 이어집니다.
+	if (!bStarted)
+	{
+		bStarted = true;
+		return;
+	}
 
 	const float Length = FVector::Distance(StartLocation, EndLocation);
 	Travelled = FMath::Min(Travelled + FlySpeed * DeltaSeconds, Length);

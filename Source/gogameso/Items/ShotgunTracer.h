@@ -42,6 +42,9 @@ protected:
 	/** Distance flown so far */
 	float Travelled = 0.0f;
 
+	/** True once the trail has spent a frame at the muzzle and started flying */
+	bool bStarted = false;
+
 	/** True once the trail has reached the end and is fading */
 	bool bArrived = false;
 };
