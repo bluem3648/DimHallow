@@ -36,6 +36,9 @@ protected:
 	/** Shows the volume as a percentage */
 	void RefreshValue();
 
+	/** Fills in the player's name and the volume picked for them */
+	void ApplyPlayer();
+
 	/** Player whose voice this row adjusts */
 	TWeakObjectPtr<APlayerState> Player;
 

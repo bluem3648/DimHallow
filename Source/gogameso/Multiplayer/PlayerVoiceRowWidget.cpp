@@ -44,6 +44,8 @@ TSharedRef<SWidget> UPlayerVoiceRowWidget::RebuildWidget()
 	ValueSize->SetWidthOverride(52); ValueSize->SetContent(ValueText);
 	Row->AddChildToHorizontalBox(ValueSize)->SetVerticalAlignment(VAlign_Center);
 
+	// 메뉴를 다시 열면 행이 새로 만들어지므로, 만들 때마다 이름과 볼륨을 다시 채웁니다.
+	ApplyPlayer();
 	return Super::RebuildWidget();
 }
 
@@ -51,8 +53,15 @@ void UPlayerVoiceRowWidget::Setup(APlayerState* InPlayer)
 {
 	Player = InPlayer;
 	TakeWidget();
-	NameText->SetText(FText::FromString(InPlayer ? InPlayer->GetPlayerName() : FString()));
-	VolumeSlider->SetValue(UPlayerOptions::GetPlayerVoiceVolume(InPlayer));
+	ApplyPlayer();
+}
+
+void UPlayerVoiceRowWidget::ApplyPlayer()
+{
+	if (!NameText || !VolumeSlider) return;
+	const APlayerState* State = Player.Get();
+	NameText->SetText(FText::FromString(State ? State->GetPlayerName() : FString()));
+	VolumeSlider->SetValue(UPlayerOptions::GetPlayerVoiceVolume(State));
 	RefreshValue();
 }
 

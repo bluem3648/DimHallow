@@ -23,6 +23,7 @@
 #include "InputCoreTypes.h"
 #include "Items/ItemBase.h"
 #include "Items/ShotgunItem.h"
+#include "Items/FlashlightItem.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimTypes.h"
 #include "Interaction/GeneratorActor.h"
@@ -335,6 +336,12 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
 	if (bDebugOrbit) UpdateDebugOrbitCamera();
+	// 다른 사람이 든 손전등은 얼굴이 아니라 손에 든 손전등의 렌즈에서 빛이 나가게 합니다.
+	if (AFlashlightItem* Flashlight = Cast<AFlashlightItem>(Inventory ? Inventory->GetEquippedItem() : nullptr))
+	{
+		if ((!IsLocallyControlled() || bDebugOrbit) && ThirdPersonHeldMesh->IsVisible()) Flashlight->PlaceBeamAt(ThirdPersonHeldMesh->GetComponentTransform());
+		else Flashlight->RestoreBeam();
+	}
 	// 장전 진행도는 서버 시각 기준이라 모든 컴퓨터에서 같은 동작을 그립니다.
 	const AShotgunItem* Gun = Cast<AShotgunItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
 	ReloadProgress = Gun && ShouldHoldItemForward() ? Gun->GetReloadProgress() : -1.0f;
