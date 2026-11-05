@@ -8,6 +8,18 @@
 #include "Containers/Ticker.h"
 #include "MultiplayerSessionSubsystem.generated.h"
 
+/** Who can find a room in the room search. Invites work for every setting. */
+UENUM()
+enum class ERoomVisibility : uint8
+{
+    /** Anyone can find the room. */
+    Public,
+    /** Only the host's Steam friends can find the room. */
+    FriendsOnly,
+    /** The room never shows up in the search; players join by invite. */
+    Private,
+};
+
 // UI에는 Steam 검색 객체 대신 표시할 정보만 전달합니다.
 struct FMultiplayerRoomInfo
 {
@@ -50,10 +62,18 @@ public:
     const TArray<FMultiplayerRoomInfo>& GetRooms() const { return Rooms; }
     int32 GetSearchRevision() const { return SearchRevision; }
     void NotifyWorldReady(UWorld* World);
+    /** True once after the player was sent back to the title (left a room, or a join or connection failed), so the title can show the reason. */
+    bool ConsumeReturnNotice() { const bool bNotice = bReturnNotice; bReturnNotice = false; return bNotice; }
+    /** Capacity of the current room (read from the session the player is in), or the capacity picked for the next room. */
+    int32 GetRoomCapacity() const;
+    /** Capacity the next room is made with, kept within MinRoomPlayers..MaxRoomPlayers. */
+    int32 GetNewRoomCapacity() const { return NewRoomCapacity; }
+    void SetNewRoomCapacity(int32 Capacity) { NewRoomCapacity = FMath::Clamp(Capacity, MinRoomPlayers, MaxRoomPlayers); }
+    /** Who can find the next room in the search. */
+    ERoomVisibility GetNewRoomVisibility() const { return NewRoomVisibility; }
+    void SetNewRoomVisibility(ERoomVisibility Visibility) { NewRoomVisibility = Visibility; }
+    static constexpr int32 MinRoomPlayers = 2;
     static constexpr int32 MaxRoomPlayers = 4;
-    // Steam은 정원이 찬 로비를 검색에서 숨깁니다. 꽉 찬 방도 검색되도록 Steam 로비에는 한 자리를 더 열고,
-    // 실제 정원은 서버 GameSession(MaxRoomPlayers)과 참가 버튼에서 제한합니다.
-    static constexpr int32 SteamLobbySlots = MaxRoomPlayers + 1;
     static const TCHAR* LobbyMap;
     static const TCHAR* GameMap;
     static const TCHAR* TitleMap;
@@ -65,6 +85,13 @@ private:
     double OperationDeadline = 0;
     bool bGameStarted = false;
     bool bReturnToMenu = false;
+    /** Set when cleanup sends the player back to the title; read once by the title screen. */
+    bool bReturnNotice = false;
+    /** Room settings picked in the title's join popup, kept for the session of the game. */
+    int32 NewRoomCapacity = MaxRoomPlayers;
+    ERoomVisibility NewRoomVisibility = ERoomVisibility::Public;
+    /** Capacity a room advertises, or MaxRoomPlayers for rooms from builds that did not advertise it. */
+    static int32 GetAdvertisedCapacity(const FOnlineSessionSettings& Settings);
     bool bShuttingDown = false;
     bool bOperationTimedOut = false;
     FString Status = TEXT("방을 만들거나 검색해 주세요.");

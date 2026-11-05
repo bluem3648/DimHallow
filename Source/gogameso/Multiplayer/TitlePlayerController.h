@@ -11,12 +11,10 @@ class GOGAMESO_API ATitlePlayerController : public APlayerController
 public:
 	/** Uses a placed camera rather than automatically following a pawn. */
 	ATitlePlayerController();
-	/** Opens the lobby map once, preserving the game instance and online subsystem. */
-	void OpenLobby();
 	/** Development only: opens the settings popup, for checking the layout. */
 	UFUNCTION(Exec) void TestOpenSettings();
 protected:
-	/** Selects the title camera and creates the menu. */
+	/** Selects the title camera, creates the menu and tells the session subsystem the title has loaded. */
 	virtual void BeginPlay() override;
 	/** Removes the menu before map travel. */
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -26,6 +24,4 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Title") TSubclassOf<class UTitleScreenWidget> TitleWidgetClass;
 	/** Active local menu. */
 	UPROPERTY(Transient) TObjectPtr<class UTitleScreenWidget> TitleWidget;
-	/** Guards repeated start clicks during travel. */
-	bool bOpeningLobby = false;
 };

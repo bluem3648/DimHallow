@@ -82,11 +82,13 @@ void ULobbyHUDWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	if (const auto* State = GetWorld()->GetGameState())
 		for (const APlayerState* Player : State->PlayerArray)
 			if (Player && !Player->IsOnlyASpectator()) Names.Add(Player->GetPlayerName().Left(24));
-	FString Text = FString::Printf(TEXT("팀원  %d / %d\n"), Names.Num(), UMultiplayerSessionSubsystem::MaxRoomPlayers);
+	const auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
+	const int32 Capacity = Sessions ? Sessions->GetRoomCapacity() : UMultiplayerSessionSubsystem::MaxRoomPlayers;
+	FString Text = FString::Printf(TEXT("팀원  %d / %d\n"), Names.Num(), Capacity);
 	for (const FString& Name : Names) Text += TEXT("\n•  ") + Name;
 	if (Text == LastRoster) return;
 	LastRoster = Text;
-	Roster->SetText(FText::FromString(FString::Printf(TEXT("팀원 %d/%d"), Names.Num(), UMultiplayerSessionSubsystem::MaxRoomPlayers)));
+	Roster->SetText(FText::FromString(FString::Printf(TEXT("팀원 %d/%d"), Names.Num(), Capacity)));
 	NamesColumn->ClearChildren();
 	for (const FString& Name : Names)
 	{

@@ -1,6 +1,8 @@
 #include "Multiplayer/TitleScreenWidget.h"
 #include "Multiplayer/TitlePlayerController.h"
 #include "Multiplayer/GameSettingsWidget.h"
+#include "Multiplayer/JoinGameWidget.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "SilentFogStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
@@ -111,7 +113,7 @@ TSharedRef<SWidget> UTitleScreenWidget::RebuildWidget()
 		Slot->SetHorizontalAlignment(HAlign_Left); Slot->SetPadding(FMargin(0, 0, 0, 12));
 		return Button;
 	};
-	StartButton = AddButton(NSLOCTEXT("Title", "Start", "시작하기"));
+	StartButton = AddButton(NSLOCTEXT("Title", "Start", "게임 참가하기"));
 	StartButton->OnClicked.AddDynamic(this, &ThisClass::HandleStart);
 	AddButton(NSLOCTEXT("Title", "Settings", "설정"))->OnClicked.AddDynamic(this, &ThisClass::HandleSettings);
 	UButton* Quit = AddButton(NSLOCTEXT("Title", "Quit", "종료"));
@@ -123,6 +125,9 @@ void UTitleScreenWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	if (StartButton) StartButton->SetKeyboardFocus();
+	// 방을 나왔거나 접속에 실패해 타이틀로 돌아왔으면 이유가 보이도록 참가 창을 바로 엽니다.
+	if (UMultiplayerSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>())
+		if (Sessions->ConsumeReturnNotice()) HandleStart();
 }
 
 void UTitleScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -166,7 +171,33 @@ int32 UTitleScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 
 void UTitleScreenWidget::HandleStart()
 {
-	if (auto* PC = Cast<ATitlePlayerController>(GetOwningPlayer())) PC->OpenLobby();
+	if (!JoinPopup)
+	{
+		JoinPopup = CreateWidget<UJoinGameWidget>(GetOwningPlayer(), UJoinGameWidget::StaticClass());
+		if (!JoinPopup) return;
+		JoinPopup->OnCloseRequested.AddUObject(this, &ThisClass::CloseJoinGame);
+	}
+	if (!JoinPopup->IsInViewport()) JoinPopup->AddToPlayerScreen(200);
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		FInputModeUIOnly Mode;
+		Mode.SetWidgetToFocus(JoinPopup->TakeWidget());
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PC->SetInputMode(Mode);
+	}
+}
+
+void UTitleScreenWidget::CloseJoinGame()
+{
+	if (!JoinPopup || !JoinPopup->IsInViewport()) return;
+	JoinPopup->RemoveFromParent();
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		FInputModeUIOnly Mode;
+		if (StartButton) Mode.SetWidgetToFocus(StartButton->TakeWidget());
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PC->SetInputMode(Mode);
+	}
 }
 
 void UTitleScreenWidget::HandleQuit()
@@ -211,5 +242,6 @@ void UTitleScreenWidget::NativeDestruct()
 {
 	// 맵을 떠날 때 설정 창이 남지 않게 합니다.
 	if (SettingsPopup) SettingsPopup->RemoveFromParent();
+	if (JoinPopup) JoinPopup->RemoveFromParent();
 	Super::NativeDestruct();
 }

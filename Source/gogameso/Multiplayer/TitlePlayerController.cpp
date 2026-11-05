@@ -18,6 +18,8 @@ void ATitlePlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	if (!IsLocalController()) return;
+	// 방을 나오거나 접속에 실패하면 타이틀로 돌아오므로, 도착했음을 알려 이동 작업을 끝냅니다.
+	GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>()->NotifyWorldReady(GetWorld());
 	ACameraActor* Camera = nullptr;
 	for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
 	{
@@ -32,15 +34,6 @@ void ATitlePlayerController::BeginPlay()
 	FInputModeUIOnly Mode;
 	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 	SetInputMode(Mode);
-}
-
-void ATitlePlayerController::OpenLobby()
-{
-	if (!IsLocalController() || bOpeningLobby || !FPackageName::DoesPackageExist(UMultiplayerSessionSubsystem::LobbyMap)) return;
-	bOpeningLobby = true;
-	if (ULoadingScreenSubsystem* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>())
-		Loading->ShowMessage(FText::FromString(TEXT("로비로 이동하는 중")));
-	UGameplayStatics::OpenLevel(this, FName(UMultiplayerSessionSubsystem::LobbyMap));
 }
 
 void ATitlePlayerController::TestOpenSettings()

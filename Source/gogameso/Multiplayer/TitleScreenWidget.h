@@ -3,7 +3,7 @@
 #include "Blueprint/UserWidget.h"
 #include "TitleScreenWidget.generated.h"
 
-/** Temporary title screen; does not create or join a network session. */
+/** Title screen. Its join button opens a popup for making or joining a room. */
 UCLASS()
 class GOGAMESO_API UTitleScreenWidget : public UUserWidget
 {
@@ -16,10 +16,14 @@ protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	/** Places keyboard focus on the primary action. */
 	virtual void NativeConstruct() override;
-	/** Removes the settings popup together with the title. */
+	/** Removes the settings and join popups together with the title. */
 	virtual void NativeDestruct() override;
-	/** Opens the existing multiplayer lobby menu. */
+	/** Opens the popup for making or joining a room. */
 	UFUNCTION() void HandleStart();
+	/** Closes the join popup and gives focus back to the title menu. */
+	void CloseJoinGame();
+	/** Join popup, created the first time the join button is pressed. */
+	UPROPERTY(Transient) TObjectPtr<class UJoinGameWidget> JoinPopup;
 	/** Exits the game through Unreal's standard quit handling. */
 	UFUNCTION() void HandleQuit();
 	/** Title shown as text when the logo image is missing. */

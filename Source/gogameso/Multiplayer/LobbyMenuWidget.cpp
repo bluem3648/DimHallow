@@ -172,16 +172,15 @@ void ULobbyMenuWidget::RefreshMenu()
 			PanelSlot->SetAnchors(FAnchors(1.f, 0.f));
 			PanelSlot->SetAlignment(FVector2D(1.f, 0.f));
 			PanelSlot->SetPosition(FVector2D(-32.f, 120.f));
-			// 설정 버튼 한 줄(45)만큼 높습니다.
-			PanelSlot->SetSize(FVector2D(bInRoom ? 290.f : 390.f, bInRoom ? 305.f : (Sessions->GetRooms().IsEmpty() ? 485.f : 615.f)));
+			// 방 안에서는 초대·시작·설정·나가기 네 줄, 방 밖(로비 맵을 바로 연 경우)에서는 설정·타이틀·닫기 세 줄입니다.
+			PanelSlot->SetSize(FVector2D(290.f, bInRoom ? 305.f : 260.f));
 		}
 	InviteFriendsButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	StartGameButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	LeaveRoomButton->SetVisibility(ESlateVisibility::Visible);
-	// Once joined, keep only room actions in the compact panel.
+	// 방 만들기·검색은 타이틀의 참가 창으로 옮겼으므로 이 메뉴에서는 늘 숨깁니다.
 	for (const FName Name : { FName(TEXT("BrowseButtons")), FName(TEXT("RoomsHeading")), FName(TEXT("RoomsSize")) })
-		if (UWidget* Widget = GetWidgetFromName(Name)) Widget->SetVisibility(bInRoom ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-	if (UWidget* Results = GetWidgetFromName(TEXT("RoomsSize"))) Results->SetVisibility(!bInRoom && !Sessions->GetRooms().IsEmpty() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		if (UWidget* Widget = GetWidgetFromName(Name)) Widget->SetVisibility(ESlateVisibility::Collapsed);
 	CloseMenuButton->SetVisibility(bInRoom ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	PlayerList->SetVisibility(ESlateVisibility::Collapsed);
 	PlayerCountText->SetVisibility(ESlateVisibility::Collapsed);
@@ -193,8 +192,8 @@ void ULobbyMenuWidget::RefreshMenu()
     for (const TCHAR* Word : { TEXT("않았"), TEXT("실패"), TEXT("못했"), TEXT("없습니다"), TEXT("아닙니다"), TEXT("가득"), TEXT("지연"), TEXT("사용할 수 없")})
         bStatusIsWarning |= Status.Contains(Word);
     StatusText->SetColorAndOpacity(bStatusIsWarning ? SilentFog::RedInk : SilentFog::Ivory.CopyWithNewOpacity(0.55f));
-    CreateRoomButton->SetIsEnabled(bIdle && !bInRoom);
-    FindRoomsButton->SetIsEnabled(bIdle && !bInRoom);
+    CreateRoomButton->SetIsEnabled(false);
+    FindRoomsButton->SetIsEnabled(false);
     InviteFriendsButton->SetIsEnabled(bIdle && bInRoom && Sessions->IsLobbyWorld());
     StartGameButton->SetIsEnabled(Sessions->CanStartGame());
     // 방에 들어가기 전 로비에서는 같은 버튼으로 타이틀 화면에 돌아갑니다.
@@ -203,7 +202,7 @@ void ULobbyMenuWidget::RefreshMenu()
     const bool bReturnToRoom = bInRoom && Sessions->IsHost() && !Sessions->IsLobbyWorld();
     LeaveRoomButton->SetIsEnabled(bIdle);
     LeaveRoomText->SetText(bReturnToTitle ? ReturnToTitleLabel : bReturnToRoom ? ReturnToRoomLabel : (Sessions->IsHost() ? HostLeaveLabel : GuestLeaveLabel));
-    EmptyRoomsText->SetVisibility(!bInRoom && Sessions->GetRooms().IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    EmptyRoomsText->SetVisibility(ESlateVisibility::Collapsed);
 
     if (LastSearchRevision != Sessions->GetSearchRevision())
     {
@@ -236,7 +235,7 @@ void ULobbyMenuWidget::RefreshMenu()
     Signature += HostId;
     FFormatNamedArguments Args;
     Args.Add(TEXT("Count"), Players.Num());
-    Args.Add(TEXT("Capacity"), UMultiplayerSessionSubsystem::MaxRoomPlayers);
+    Args.Add(TEXT("Capacity"), Sessions->GetRoomCapacity());
     PlayerCountText->SetText(FText::Format(PlayerCountFormat, Args));
     if (Signature != LastPlayersSignature)
     {

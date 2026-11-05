@@ -85,9 +85,9 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText VoiceHeading = NSLOCTEXT("LobbyUI", "VoiceHeading", "플레이어 음성");
     /** Shown in the voice panel when no one else is in the room. */
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText VoiceEmptyLabel = NSLOCTEXT("LobbyUI", "VoiceEmpty", "다른 플레이어가 없습니다.");
-    /** Heading and English caption before joining a room. */
-    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText SearchTitle = NSLOCTEXT("LobbyUI", "SearchTitle", "함께할 팀 찾기");
-    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText SearchCaption = NSLOCTEXT("LobbyUI", "SearchCaption", "Search party");
+    /** Heading and English caption in the lobby map outside a room (only when the map is opened directly; rooms are made from the title). */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText SearchTitle = NSLOCTEXT("LobbyUI", "SearchTitle", "로비");
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText SearchCaption = NSLOCTEXT("LobbyUI", "SearchCaption", "Lobby");
     /** Heading and English caption inside a room. */
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText RoomTitle = NSLOCTEXT("LobbyUI", "RoomTitle", "대기실");
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText RoomCaption = NSLOCTEXT("LobbyUI", "RoomCaption", "Waiting room");

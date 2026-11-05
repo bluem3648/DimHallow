@@ -21,9 +21,11 @@ void AgogamesoGameMode::InitGame(const FString& MapName, const FString& Options,
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	// Steam 검색 메타데이터뿐 아니라 서버의 실제 로그인 정원도 제한합니다.
+	// 정원은 방장이 타이틀의 참가 창에서 고른 값입니다.
 	if (GameSession)
 	{
-		GameSession->MaxPlayers = UMultiplayerSessionSubsystem::MaxRoomPlayers;
+		const auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
+		GameSession->MaxPlayers = Sessions ? Sessions->GetRoomCapacity() : UMultiplayerSessionSubsystem::MaxRoomPlayers;
 		GameSession->MaxSpectators = 0;
 		GameSession->MaxSplitscreensPerConnection = 1;
 	}
