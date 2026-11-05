@@ -60,6 +60,10 @@ public:
 	/** Broadcast when the popup's close button, Esc or Tab is pressed. */
 	FSimpleMulticastDelegate OnCloseRequested;
 
+	/** Width of every value box between its ‹ › marks, just wide enough for the system default device's name. Sliders and the key box match it */
+	UPROPERTY(EditDefaultsOnly, Category="Settings", meta = (ClampMin = 100))
+	float DropdownWidth = 200.f;
+
 protected:
 	/** Builds the dropdown rows, and the popup frame when bPopup is set. */
 	virtual TSharedRef<SWidget> RebuildWidget() override;

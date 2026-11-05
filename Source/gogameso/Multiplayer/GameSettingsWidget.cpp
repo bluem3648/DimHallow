@@ -5,6 +5,8 @@
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
 #include "Components/ComboBoxString.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
@@ -272,7 +274,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		auto* Control = WidgetTree->ConstructWidget<UHorizontalBox>();
 		Control->AddChildToHorizontalBox(MakeStepMark(TEXT("‹"), -1))->SetVerticalAlignment(VAlign_Center);
 		auto* BoxSize = WidgetTree->ConstructWidget<USizeBox>();
-		BoxSize->SetWidthOverride(182); BoxSize->SetContent(Box);
+		BoxSize->SetWidthOverride(DropdownWidth); BoxSize->SetContent(Box);
 		Control->AddChildToHorizontalBox(BoxSize)->SetVerticalAlignment(VAlign_Center);
 		Control->AddChildToHorizontalBox(MakeStepMark(TEXT("›"), 1))->SetVerticalAlignment(VAlign_Center);
 		Row->AddChildToHorizontalBox(Control)->SetVerticalAlignment(VAlign_Center);
@@ -325,7 +327,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		Slider->OnMouseCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
 		Slider->OnControllerCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
 		auto* SliderSize = WidgetTree->ConstructWidget<USizeBox>();
-		SliderSize->SetWidthOverride(170); SliderSize->SetContent(Slider);
+		SliderSize->SetWidthOverride(DropdownWidth + 48.f - 60.f); SliderSize->SetContent(Slider);
 		Row->AddChildToHorizontalBox(SliderSize)->SetVerticalAlignment(VAlign_Center);
 
 		auto* ValueSize = WidgetTree->ConstructWidget<USizeBox>();
@@ -386,7 +388,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		MicrophoneTestBar->SetBorderPadding(FVector2D::ZeroVector);
 		MicrophoneTestBar->SetPercent(0.f);
 		auto* BarSize = WidgetTree->ConstructWidget<USizeBox>();
-		BarSize->SetWidthOverride(170); BarSize->SetHeightOverride(13); BarSize->SetContent(MicrophoneTestBar);
+		BarSize->SetWidthOverride(DropdownWidth + 48.f - 60.f); BarSize->SetHeightOverride(13); BarSize->SetContent(MicrophoneTestBar);
 		auto* BarSlot = Row->AddChildToHorizontalBox(BarSize);
 		BarSlot->SetVerticalAlignment(VAlign_Center); BarSlot->SetPadding(FMargin(10, 0, 0, 0));
 
@@ -445,7 +447,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		PushToTalkKeySelector->SetEscapeKeys({ EKeys::Escape });
 		PushToTalkKeySelector->OnKeySelected.AddDynamic(this, &ThisClass::HandlePushToTalkKeySelected);
 		auto* KeySize = WidgetTree->ConstructWidget<USizeBox>();
-		KeySize->SetWidthOverride(230); KeySize->SetContent(PushToTalkKeySelector);
+		KeySize->SetWidthOverride(DropdownWidth + 48.f); KeySize->SetContent(PushToTalkKeySelector);
 		Row->AddChildToHorizontalBox(KeySize);
 
 		// 이미 쓰는 키를 고르면 키 칸 아래에 잠시 알려 줍니다. 자리는 미리 잡아 두어 줄이 밀리지 않게 합니다.
@@ -895,8 +897,11 @@ UWidget* UGameSettingsWidget::MakeDropdownItem(FString Item)
 	Label->SetText(FText::FromString(Item));
 	Label->SetFont(SilentFog::Font(16));
 	Label->SetColorAndOpacity(SilentFog::Ivory);
-	Label->SetJustification(ETextJustify::Center);
-	// 긴 장치 이름은 칸 밖으로 넘치지 않고 "…"로 줄입니다. 펼친 목록에서는 전체 이름이 보입니다.
+	// 칸에 다 들어가는 값은 가운데에 두고, 긴 장치 이름은 앞부분이 보이도록 왼쪽에 맞춰 오른쪽 끝만 "…"로 줄입니다.
+	const float Room = DropdownWidth - 44.f;
+	const FSlateFontInfo LabelFont = SilentFog::Font(16);
+	const bool bFits = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Item, LabelFont).X <= Room;
+	Label->SetJustification(bFits ? ETextJustify::Center : ETextJustify::Left);
 	Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
 	Label->SetClipping(EWidgetClipping::ClipToBounds);
 	return Label;

@@ -52,6 +52,15 @@ public:
 	/** Adds the on/off state to the slot label */
 	virtual FText GetSlotLabel() const override;
 
+	/**
+	 *  Moves the beam's origin to the lens of the flashlight another player sees in the holder's hand.
+	 *  The beam keeps pointing where the holder looks. The holder's own view keeps the beam at the first person lens
+	 */
+	void PlaceBeamAt(const FTransform& HeldMeshTransform);
+
+	/** Puts the beam back where the Blueprint has it, for the holder's own first person view */
+	void RestoreBeam();
+
 protected:
 
 	/** Matches the beam to the initial state */
@@ -69,4 +78,8 @@ protected:
 
 	/** Shows the beam only while switched on and not stowed in another slot */
 	void UpdateBeam();
+
+	/** Beam position relative to the item mesh as set in the Blueprint, restored when the beam is not placed in a hand */
+	FVector BeamRestLocation = FVector::ZeroVector;
+	bool bHasBeamRest = false;
 };

@@ -61,9 +61,23 @@ void AFlashlightItem::StartUse()
 	PlayItemSound(bOn ? SwitchOnSound : SwitchOffSound);
 }
 
+void AFlashlightItem::PlaceBeamAt(const FTransform& HeldMeshTransform)
+{
+	if (!bHasBeamRest) { BeamRestLocation = SpotLight->GetRelativeLocation(); bHasBeamRest = true; }
+	SpotLight->SetWorldLocation(HeldMeshTransform.TransformPosition(BeamRestLocation));
+}
+
+void AFlashlightItem::RestoreBeam()
+{
+	if (bHasBeamRest) SpotLight->SetRelativeLocation(BeamRestLocation);
+}
+
 void AFlashlightItem::ApplyHeldState()
 {
 	Super::ApplyHeldState();
+
+	// 다른 사람 손에 맞춰 옮겨 둔 빛 위치를 원래대로 돌립니다.
+	RestoreBeam();
 
 	UpdateBeam();
 }
