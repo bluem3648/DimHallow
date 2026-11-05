@@ -19,7 +19,8 @@ enum class EMonsterState : uint8
 	Attack,
 	Flee,
 	Linger,
-	Calm
+	Calm,
+	Alert
 };
 
 /**
@@ -37,6 +38,10 @@ class GOGAMESO_API AMonsterBase : public ACharacter
 	/** Temporary body shape until a real mesh is available */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UStaticMeshComponent* PlaceholderMesh;
+
+	/** Hidden copy of the body that plays the attack swing, so the upper body can swing while the legs keep walking or running */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	USkeletalMeshComponent* SwingPoseMesh;
 
 protected:
 
@@ -132,7 +137,83 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk")
 	TObjectPtr<UAnimSequence> IdleAnimation;
 
-	/** Swing played once per attack. Leave empty to attack without an animation */
+	/** Time after an attack starts when the monster takes in what's around it again and can change course, while the swing plays out on the upper body */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0, Units = "s"))
+	float AttackResumeDelay = 0.75f;
+
+	/** How far ahead, at least, a monster keeps going while it swings */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0, Units = "cm"))
+	float AttackCarryDistance = 200.0f;
+
+	/** How long the monster stands still, snapping its head round and roaring, when it first notices something to hunt */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0, Units = "s"))
+	float AlertDuration = 1.3f;
+
+	/** How long the head takes to snap round to what it noticed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0.01, Units = "s"))
+	float AlertHeadTurnTime = 0.12f;
+
+	/** Furthest the head turns left or right towards what it noticed; the body stays facing the way it was */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0, ClampMax = 120, Units = "deg"))
+	float AlertMaxHeadYaw = 90.0f;
+
+	/** Time into the alert when the roar starts and the eyes light up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0, Units = "s"))
+	float AlertRoarDelay = 0.25f;
+
+	/** How far the jaw opens while roaring */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float AlertJawOpen = 18.0f;
+
+	/** Played where the monster stands when it starts the hunt */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert")
+	TObjectPtr<class USoundBase> AlertSound;
+
+	/** Radius at which players stop hearing the roar */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 1, Units = "cm"))
+	float AlertSoundRadius = 3500.0f;
+
+	/** If true, the body's material has an EyeGlow parameter that lights the eyes up while hunting */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert")
+	bool bGlowingEyes = false;
+
+	/** How bright the eyes glow while hunting */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0))
+	float EyeGlowIntensity = 40.0f;
+
+	/** Colour the eye glows while hunting, set on the material's EyeGlowColor and EyeBulbColor */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert")
+	FLinearColor EyeGlowColor = FLinearColor(1.0f, 0.0f, 0.0f);
+
+	/** Where the glowing eye is, in the body's rest pose. A faint red light sits just in front of it, like a bulb behind glass */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert")
+	FVector EyeLocation = FVector::ZeroVector;
+
+	/** Brightness of a red light the eye throws on the face and nearby. 0 keeps the glow on the eye alone. Not a light monsters notice */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0, Units = "Candela"))
+	float EyeLightIntensity = 2.0f;
+
+	/** Reach of that light */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 1, Units = "cm"))
+	float EyeLightRadius = 250.0f;
+
+	/** How fast the eyes light up and go out */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0.1))
+	float EyeFadeSpeed = 6.0f;
+
+	/** A player this close to the body, on top of the two capsules touching, is attacked at once. A monster with an execution grabs them straight away */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0, Units = "cm"))
+	float TouchAttackMargin = 12.0f;
+
+	/** Bone the attack swing takes over from, with everything above it. The legs below keep walking or running */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack")
+	FName AttackUpperBodyBone = TEXT("spine_01");
+
+	/** How long the upper body takes to blend into and out of the swing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = 0.01, Units = "s"))
+	float AttackSwingBlendTime = 0.15f;
+
+	/** Swing played once per attack on the upper body. Leave empty to attack without an animation */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack")
 	TObjectPtr<UAnimSequence> AttackAnimation;
 
@@ -155,6 +236,107 @@ protected:
 	/** How much of a foot's lift off the ground is taken away during the attack. 1 keeps both feet planted, standing on the toes like the rest pose, while the upper body swings */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = 0, ClampMax = 1))
 	float AttackFootPlant = 1.0f;
+
+	/** Played instead of the rest of the swing when the attack catches a player: grabs the shoulders and bites the head. The player is downed at the end. Leave empty to damage on hit instead */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
+	TObjectPtr<UAnimSequence> ExecuteAnimation;
+
+	/** How fast ExecuteAnimation plays */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.1))
+	float ExecuteAnimationRate = 0.55f;
+
+	/** How long the jaw stays shut on the player's head before the monster lets go and the player is downed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "s"))
+	float ExecuteBiteHold = 0.2f;
+
+	/** How far in front the grabbed player is held, between the two actors' centres */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float ExecuteHoldDistance = 125.0f;
+
+	/** How close the grabbed player is pulled in to the body while the head rears up and comes down, so the neck doesn't have to stretch */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float ExecutePullDistance = 62.0f;
+
+	/** Furthest the head may be moved off the neck to reach the player's head. Pulling the player in does the rest */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float ExecuteMaxHeadReach = 16.0f;
+
+	/** How far the chest bends down towards the player while the mouth comes down over their head, so the reach comes from the body rather than the neck */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float ExecuteEngulfBend = 12.0f;
+
+	/** How far above the middle of the player's head the bite closes, so the mouth takes the head rather than the chest */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (Units = "cm"))
+	float ExecuteBiteHeight = 12.0f;
+
+	/** Time into the execution when the head starts rearing up for the bite, once the hands have a hold of the shoulders */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "s"))
+	float ExecuteBiteStart = 0.9f;
+
+	/** How fast the jaw snaps shut in the single bite once the mouth is over the player's head */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.01, Units = "s"))
+	float ExecuteBiteCloseTime = 0.15f;
+
+	/** Where each elbow points while the hands hold the player's shoulders, from its shoulder. X points away from the body, Y forward, Z up. Down, as if pulling the player in */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
+	FVector ExecuteElbowHint = FVector(35.0f, 10.0f, -60.0f);
+
+	/** How wide the jaw gapes before the bite */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float ExecuteJawOpen = 45.0f;
+
+	/** How far the head presses down as the jaw snaps shut, so the bite reads as clamping down rather than the head lifting */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float ExecuteBiteLunge = 10.0f;
+
+	/** Bone in the middle of the open mouth. The head moves so this closes over the player's head */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
+	FName ExecuteMouthBone = TEXT("Bone_022");
+
+	/** How much of the way the mouth closes over the player's head. 1 puts the player's head right in the middle of the mouth */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 1.5))
+	float ExecuteMouthReach = 1.0f;
+
+	/** How long the head rears up with the jaw gaping before coming down over the player's head */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.01, Units = "s"))
+	float ExecuteRearTime = 0.9f;
+
+	/** How far the head tips up while rearing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float ExecuteRearAngle = 40.0f;
+
+	/** How high above the player's head the mouth is held while rearing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float ExecuteRearHeight = 25.0f;
+
+	/** How far back from the player's face the mouth is held while rearing, so the grabbed player can look up into it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float ExecuteRearStandOff = 20.0f;
+
+	/** How long the mouth takes to come down over the player's head after rearing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.01, Units = "s"))
+	float ExecuteEngulfTime = 0.65f;
+
+	/** Brightness of the light on the face that only the grabbed player sees, so the mouth shows even in the dark */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "Candela"))
+	float ExecuteFaceLightIntensity = 25.0f;
+
+	/** Reach of that face light */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 1, Units = "cm"))
+	float ExecuteFaceLightRadius = 220.0f;
+
+	/** Colour of that face light */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
+	FLinearColor ExecuteFaceLightColor = FLinearColor(1.0f, 0.85f, 0.75f);
+
+
+	/** Bone on the player the left hand grabs. The monster faces the player, so this is the player's right shoulder */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
+	FName ExecuteGrabBoneLeft = TEXT("upperarm_r");
+
+	/** Bone on the player the right hand grabs */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
+	FName ExecuteGrabBoneRight = TEXT("upperarm_l");
 
 	/** How much the head holds its rest orientation during the attack. 1 keeps it staring straight ahead while the body winds up and swings */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = 0, ClampMax = 1))
@@ -421,8 +603,64 @@ private:
 	/** If true, the walk or the idle is playing, and the body takes the walking posture */
 	bool bWalking = false;
 
-	/** If true, the attack swing is playing */
+	/** If true, the execution is playing on the whole body */
 	bool bPlayingAttack = false;
+
+protected:
+
+	/** Where the monster noticed something, which the head snaps round to during the alert. Replicated with the state */
+	UPROPERTY(Replicated)
+	FVector_NetQuantize AlertLocation;
+
+	/** Server: world time at which the alert ends */
+	float AlertEndTime = 0.0f;
+
+	/** World time at which the alert started on this machine */
+	float AlertStartTime = -100.0f;
+
+	/** State seen last frame on this machine, to start the roar when the alert begins */
+	EMonsterState SeenState = EMonsterState::Wander;
+
+	/** How lit the eyes are right now */
+	float EyeAlpha = 0.0f;
+
+	/** Body material the eye glow is set on, made in BeginPlay for a monster with bGlowingEyes */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> EyeMaterial;
+
+	/** Light in front of the glowing eye */
+	UPROPERTY(Transient)
+	TObjectPtr<class UPointLightComponent> EyeLight;
+
+	/** Server: stops in place, snaps the head round to Location and roars, before the hunt goes on */
+	void StartAlert(const FVector& Location);
+
+	/** Returns true while the alert plays out */
+	bool IsAlerting() const { return State == EMonsterState::Alert; }
+
+	/** Returns true while hunting: alerted, chasing, attacking or executing. The eyes glow red the whole time */
+	bool IsHunting() const;
+
+	/** Lights the eyes up or puts them out */
+	void UpdateEyes(float DeltaSeconds);
+
+	/** Turns the head round to the alert location */
+	void ApplyAlertHead(TArray<FTransform>& Pose);
+
+private:
+
+	/** World time at which the last attack started, for the cooldown between attacks */
+	float LastAttackStartTime = -100.0f;
+
+	/** If true, the swing is playing on the upper body; how much of it shows, blended in and out */
+	bool bSwinging = false;
+	float SwingAlpha = 0.0f;
+
+	/** Puts the swing from SwingPoseMesh on the upper body */
+	void ApplyUpperBodySwing(TArray<FTransform>& Pose);
+
+	/** Server: attacks a player touching the body, in any state */
+	void CheckTouchAttack();
 
 	/** Counts attacks. Replicated so every machine plays the swing from the start for each one, even back to back */
 	UPROPERTY(ReplicatedUsing = OnRep_AttackCount)
@@ -430,6 +668,65 @@ private:
 
 	/** World time at which the current swing started */
 	float AttackAnimationStartTime = -100.0f;
+
+	/** Player being executed. Replicated so every machine plays the grab and the bite on the right player */
+	UPROPERTY(ReplicatedUsing = OnRep_ExecuteVictim)
+	TObjectPtr<APawn> ExecuteVictim;
+
+	/** Starts the grab on clients */
+	UFUNCTION()
+	void OnRep_ExecuteVictim();
+
+	/** Plays the grab and the bite */
+	void PlayExecuteAnimation();
+
+	/** World time at which the current execution started on this machine */
+	float ExecuteStartTime = -100.0f;
+
+	/** Server: grabs the player, pulls them in front and plays the execution */
+	void StartExecution(APawn* Victim);
+
+	/** Server: lets go and downs the player */
+	void FinishExecution();
+
+	/** Server: drags the grabbed player in towards the body as the head comes down */
+	void UpdateExecutionHold();
+
+	/** Server: lets go without hurting, such as when the round ends mid-execution */
+	void ReleaseExecution();
+
+	/** Where each hand grabs the player this frame, in the body's component space. Valid while bGrabbing */
+	FVector GrabTargets[2];
+	bool bGrabbing = false;
+
+	/** Rears the head up and brings the mouth down over the player's head in one bite */
+	void ApplyChewPose(TArray<FTransform>& Pose);
+
+public:
+
+	/** World location of the middle of the mouth */
+	FVector GetMouthLocation() const;
+
+	/** Seconds since the current execution started on this machine, or a negative number when there is none */
+	float GetExecuteTime() const { return ExecuteVictim ? GetWorld()->GetTimeSeconds() - ExecuteStartTime : -1.0f; }
+
+	/** Time into the execution when the mouth starts coming down over the player's head */
+	float GetExecuteDescendTime() const { return ExecuteBiteStart + ExecuteRearTime; }
+
+	/** Whole length of the execution: grab, rear up, come down over the head, one bite, then let go */
+	float GetExecuteDuration() const { return GetExecuteEngulfedTime() + ExecuteBiteCloseTime + ExecuteBiteHold; }
+
+	/** Time into the execution when the mouth has finished coming down over the player's head */
+	float GetExecuteEngulfedTime() const { return ExecuteBiteStart + ExecuteRearTime + ExecuteEngulfTime; }
+
+	/** Turns on the face light on the grabbed player's own machine, or off */
+	void SetExecuteFaceLight(bool bOn);
+
+protected:
+
+	/** Light on the face seen only by the grabbed player. Made on their machine alone */
+	UPROPERTY(Transient)
+	TObjectPtr<class UPointLightComponent> ExecuteFaceLight;
 
 	/** Starts the swing on clients */
 	UFUNCTION()

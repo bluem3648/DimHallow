@@ -1,4 +1,5 @@
 #include "Monster/MonsterBase.h"
+#include "Components/PointLightComponent.h"
 #include "gogamesoCharacter.h"
 #include "Match/RoundState.h"
 #include "Monster/HealthComponent.h"
@@ -24,6 +25,11 @@
 #include "UObject/ConstructorHelpers.h"
 #include "DrawDebugHelpers.h"
 #include "TimerManager.h"
+#include "Monster/SoundSourceSubsystem.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "EngineUtils.h"
 
 namespace
 {
@@ -84,6 +90,14 @@ AMonsterBase::AMonsterBase()
 	BaseCapsuleRadius = GetCapsuleComponent()->GetUnscaledCapsuleRadius();
 	BaseCapsuleHalfHeight = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
 
+	// a hidden copy of the body plays the swing; its upper body is laid onto the real one
+	SwingPoseMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SwingPoseMesh"));
+	SwingPoseMesh->SetupAttachment(GetMesh());
+	SwingPoseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SwingPoseMesh->SetHiddenInGame(true);
+	SwingPoseMesh->SetCastShadow(false);
+	SwingPoseMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
 	// create the placeholder body, sized to fill the capsule
 	PlaceholderMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderMesh"));
 	PlaceholderMesh->SetupAttachment(GetCapsuleComponent());
@@ -106,6 +120,8 @@ void AMonsterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 
 	DOREPLIFETIME(AMonsterBase, State);
 	DOREPLIFETIME(AMonsterBase, AttackCount);
+	DOREPLIFETIME(AMonsterBase, ExecuteVictim);
+	DOREPLIFETIME(AMonsterBase, AlertLocation);
 	DOREPLIFETIME(AMonsterBase, bHasDebugTarget);
 	DOREPLIFETIME(AMonsterBase, DebugTargetLocation);
 }
@@ -135,6 +151,36 @@ void AMonsterBase::BeginPlay()
 		GetMesh()->PlayAnimation(MoveAnimation, true);
 		GetMesh()->SetPlayRate(0.0f);
 
+		// the swing copy must be posed before the body reads it
+		SwingPoseMesh->SetSkeletalMeshAsset(GetMesh()->GetSkeletalMeshAsset());
+		GetMesh()->AddTickPrerequisiteComponent(SwingPoseMesh);
+
+		// the eyes on the body's own texture glow while hunting, through the material
+		if (bGlowingEyes && GetNetMode() != NM_DedicatedServer)
+		{
+			EyeMaterial = GetMesh()->CreateDynamicMaterialInstance(0);
+			EyeMaterial->SetVectorParameterValue(TEXT("EyeGlowColor"), EyeGlowColor);
+			EyeMaterial->SetVectorParameterValue(TEXT("EyeBulbColor"), EyeGlowColor);
+			const int32 HeadIndex = GetMesh()->GetBoneIndex(HeadBone);
+
+			if (HeadIndex != INDEX_NONE && EyeLightIntensity > 0.0f)
+			{
+				const FTransform HeadRest = RefComponentTransform(GetMesh()->GetSkeletalMeshAsset()->GetRefSkeleton(), HeadIndex);
+				EyeLight = NewObject<UPointLightComponent>(this);
+				EyeLight->SetMobility(EComponentMobility::Movable);
+				EyeLight->SetIntensityUnits(ELightUnits::Candelas);
+				EyeLight->SetIntensity(0.0f);
+				EyeLight->SetAttenuationRadius(EyeLightRadius);
+				EyeLight->SetLightColor(EyeGlowColor);
+				EyeLight->SetCastShadows(false);
+				EyeLight->SetupAttachment(GetMesh(), HeadBone);
+				// in front of the eye and a little above it, so it lights what the eye looks at rather than the mouth below
+				EyeLight->SetRelativeLocation(HeadRest.InverseTransformPosition(EyeLocation + FVector(0.0f, 14.0f, 6.0f)));
+				EyeLight->SetVisibility(false);
+				EyeLight->RegisterComponent();
+			}
+		}
+
 		MouthPoseHandle = GetMesh()->RegisterOnBoneTransformsFinalizedDelegate(
 			FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &AMonsterBase::ApplyFacePose));
 	}
@@ -163,6 +209,9 @@ void AMonsterBase::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	UpdateMoveAnimation();
+	UpdateEyes(DeltaTime);
+	UpdateExecutionHold();
+	CheckTouchAttack();
 
 #if ENABLE_DRAW_DEBUG
 	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
@@ -211,6 +260,10 @@ void AMonsterBase::Tick(float DeltaTime)
 		Label = TEXT("Calm");
 		Color = FColor::Blue;
 		break;
+	case EMonsterState::Alert:
+		Label = TEXT("Alert");
+		Color = FColor::Magenta;
+		break;
 	}
 
 	const float Radius = GetCapsuleComponent()->GetScaledCapsuleRadius();
@@ -254,8 +307,10 @@ void AMonsterBase::SetState(EMonsterState NewState)
 
 	State = NewState;
 
-	// each state requests its own moves
+	// each state requests its own moves. Keep the momentum, so a change of mind doesn't stop us dead in the middle of a run
+	const FVector Momentum = GetCharacterMovement()->Velocity;
 	StopMove();
+	GetCharacterMovement()->Velocity = Momentum;
 
 	bWanderMoving = false;
 	NextWanderTime = 0.0f;
@@ -284,8 +339,22 @@ void AMonsterBase::UpdateMoveAnimation()
 
 	// the swing plays out on its own while attacking; walking and running take over again once the attack is done
 	// the attack count can arrive a moment before the state does, so a freshly started swing counts even before the state catches up
-	bPlayingAttack = AttackAnimation && PlayingAnimation == AttackAnimation
-		&& (State == EMonsterState::Attack || GetWorld()->GetTimeSeconds() - AttackAnimationStartTime < 0.5f);
+	bPlayingAttack = ExecuteAnimation && PlayingAnimation == ExecuteAnimation && ExecuteVictim;
+
+	// the swing fades in on the upper body and out again before the clip ends
+	if (bSwinging && AttackAnimation)
+	{
+		const float Start = FMath::Max(AttackAnimationHitTime - AttackWindup * AttackAnimationRate, 0.0f);
+		const float Length = (AttackAnimation->GetPlayLength() - Start) / FMath::Max(AttackAnimationRate, KINDA_SMALL_NUMBER);
+		const float Since = GetWorld()->GetTimeSeconds() - AttackAnimationStartTime;
+		SwingAlpha = FMath::SmoothStep(0.0f, AttackSwingBlendTime, Since) * (1.0f - FMath::SmoothStep(Length - AttackSwingBlendTime * 2.0f, Length, Since));
+		bSwinging = Since < Length && !bPlayingAttack;
+	}
+
+	if (!bSwinging)
+	{
+		SwingAlpha = 0.0f;
+	}
 
 	if (bPlayingAttack)
 	{
@@ -302,10 +371,29 @@ void AMonsterBase::UpdateMoveAnimation()
 		GetMesh()->PlayAnimation(Wanted, true);
 	}
 
+	// the alert starts here on every machine: the roar is heard where the monster stands
+	if (State != SeenState)
+	{
+		if (State == EMonsterState::Alert)
+		{
+			AlertStartTime = GetWorld()->GetTimeSeconds();
+
+			if (AlertSound && GetNetMode() != NM_DedicatedServer)
+			{
+				USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+				Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(AlertSoundRadius);
+				UGameplayStatics::SpawnSoundAttached(AlertSound, GetMesh(), HeadBone, FVector::ZeroVector, EAttachLocation::SnapToTarget, true,
+					1.0f, 1.0f, AlertRoarDelay, Attenuation);
+			}
+		}
+
+		SeenState = State;
+	}
+
 	// look sharply from one spot to the next while calm, and straight ahead while chasing
 	const float LookNow = GetWorld()->GetTimeSeconds();
 
-	if (!bWalking)
+	if (!bWalking || State == EMonsterState::Alert)
 	{
 		LookAroundTarget = FVector2D::ZeroVector;
 	}
@@ -321,7 +409,12 @@ void AMonsterBase::UpdateMoveAnimation()
 	// the idle keeps its own pace; moves follow the speed and pause on the spot rather than moving in place
 	if (bPlayingAttack)
 	{
-		// PlayAttackAnimation set the rate
+		// PlayAttackAnimation set the rate. In an execution the body holds still from the bite on, rather than straightening back up as the clip does
+		if (ExecuteVictim && PlayingAnimation == ExecuteAnimation)
+		{
+			const float Since = GetWorld()->GetTimeSeconds() - ExecuteStartTime;
+			GetMesh()->SetPlayRate(Since >= GetExecuteEngulfedTime() ? 0.0f : ExecuteAnimationRate);
+		}
 	}
 	else if (bIdle)
 	{
@@ -333,16 +426,36 @@ void AMonsterBase::UpdateMoveAnimation()
 		GetMesh()->SetPlayRate(Speed >= MoveAnimationMinSpeed ? Speed / AnimationSpeed : 0.0f);
 	}
 
-	// State is replicated, so every machine opens the jaw for the attack
-	const float AttackTarget = State == EMonsterState::Attack ? 1.0f : 0.0f;
+	// State is replicated, so every machine opens the jaw for the attack, and a little for the roar
+	const bool bRoaring = State == EMonsterState::Alert && GetWorld()->GetTimeSeconds() - AlertStartTime >= AlertRoarDelay;
+	const float AttackTarget = State == EMonsterState::Attack ? 1.0f : bRoaring ? AlertJawOpen / FMath::Max(JawAttackOpen, 1.0f) : 0.0f;
 	JawAttackAlpha = FMath::FInterpTo(JawAttackAlpha, AttackTarget, GetWorld()->GetDeltaSeconds(), JawAttackBlendSpeed);
 
 	// a walk is slow enough that the head can stay locked ahead the whole time; in an attack it stares at the target
-	HeadSpeedAlpha = bPlayingAttack ? AttackHeadStabilize / FMath::Max(HeadStabilize, KINDA_SMALL_NUMBER)
-		: bWalking ? 1.0f : FMath::Clamp(Speed / MoveAnimationSpeed, 0.0f, 1.0f);
+	const float MoveHeadAlpha = bWalking ? 1.0f : FMath::Clamp(Speed / MoveAnimationSpeed, 0.0f, 1.0f);
+	const float AttackHeadAlpha = AttackHeadStabilize / FMath::Max(HeadStabilize, KINDA_SMALL_NUMBER);
+	HeadSpeedAlpha = bPlayingAttack ? AttackHeadAlpha : FMath::Lerp(MoveHeadAlpha, AttackHeadAlpha, SwingAlpha);
 
 	// attacks will bring their own arm swing, so the reach is for the chase alone
-	ArmReachAlpha = FMath::FInterpTo(ArmReachAlpha, State == EMonsterState::Chase ? 1.0f : 0.0f, GetWorld()->GetDeltaSeconds(), ArmReachBlendSpeed);
+	ArmReachAlpha = FMath::FInterpTo(ArmReachAlpha, State == EMonsterState::Chase || ExecuteVictim ? 1.0f : 0.0f, GetWorld()->GetDeltaSeconds(), ArmReachBlendSpeed);
+
+	// the hands hold on to the grabbed player's shoulders wherever they are
+	bGrabbing = false;
+
+	if (ExecuteVictim)
+	{
+		if (const ACharacter* Victim = Cast<ACharacter>(ExecuteVictim); Victim && Victim->GetMesh())
+		{
+			const FTransform Component = GetMesh()->GetComponentTransform();
+
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				GrabTargets[Side] = Component.InverseTransformPosition(Victim->GetMesh()->GetSocketLocation(Side == 0 ? ExecuteGrabBoneLeft : ExecuteGrabBoneRight));
+			}
+
+			bGrabbing = true;
+		}
+	}
 
 	// every machine picks its own twitches; they are only for show
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -362,7 +475,9 @@ void AMonsterBase::ApplyFacePose()
 
 	ApplyBodyPose(Pose);
 	ApplyHeadPose(Pose);
+	ApplyAlertHead(Pose);
 	ApplyMouthPose(Pose);
+	ApplyChewPose(Pose);
 
 	// ease out of the last pose before the switch into the new one, adjustments and all, so posture changes fade in too
 	const float BlendTime = GetWorld()->GetTimeSeconds() - BlendStartTime;
@@ -382,6 +497,56 @@ void AMonsterBase::ApplyFacePose()
 	LastAnimatedPose = Pose;
 }
 
+void AMonsterBase::ApplyUpperBodySwing(TArray<FTransform>& Pose)
+{
+	if (SwingAlpha <= 0.0f || !SwingPoseMesh)
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* Body = GetMesh();
+	const TArray<FTransform>& Swing = SwingPoseMesh->GetComponentSpaceTransforms();
+	const int32 Upper = Body->GetBoneIndex(AttackUpperBodyBone);
+
+	if (Swing.Num() != Pose.Num() || !Pose.IsValidIndex(Upper))
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const TArray<FTransform> Before = Pose;
+
+	// bones are listed parents first, so each one is placed on its already placed parent
+	for (int32 Bone = Upper; Bone < Pose.Num(); ++Bone)
+	{
+		if (Bone != Upper && !Skeleton.BoneIsChildOf(Bone, Upper))
+		{
+			continue;
+		}
+
+		const int32 Parent = Skeleton.GetParentIndex(Bone);
+
+		if (!Pose.IsValidIndex(Parent))
+		{
+			continue;
+		}
+
+		// the swing's own local turn for this bone, blended with the walk's, on top of where the parent now is
+		// the first bone keeps where the walk put it but takes the swing's own angle, so a forward-leaning run doesn't tip the swing down
+		if (Bone == Upper)
+		{
+			Pose[Bone].SetRotation(FQuat::Slerp(Before[Bone].GetRotation(), Swing[Bone].GetRotation(), SwingAlpha).GetNormalized());
+			continue;
+		}
+
+		const FTransform WalkLocal = Before[Bone].GetRelativeTransform(Before[Parent]);
+		const FTransform SwingLocal = Swing[Bone].GetRelativeTransform(Swing[Parent]);
+		FTransform Local;
+		Local.Blend(WalkLocal, SwingLocal, SwingAlpha);
+		Pose[Bone] = Local * Pose[Parent];
+	}
+}
+
 void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 {
 	USkeletalMeshComponent* Body = GetMesh();
@@ -389,7 +554,10 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 
 	ApplyWalkPose(Pose);
 
-	// in the attack the whole body tips forward from the hips; the legs are put back on the ground below
+	// the swing goes on after the walk has steadied the arms, or the steadying would hold them still
+	ApplyUpperBodySwing(Pose);
+
+	// in the execution the whole body tips forward from the hips; the legs are put back on the ground below
 	if (bPlayingAttack && !FMath::IsNearlyZero(AttackBodyLean))
 	{
 		const int32 Hips = Body->GetBoneIndex(TEXT("pelvis"));
@@ -399,6 +567,7 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 			TurnBone(Skeleton, Pose, Hips, FQuat(FVector::XAxisVector, -FMath::DegreesToRadians(AttackBodyLean)));
 		}
 	}
+
 
 	// the body faces +Y with +X to its left, so bending about X tips the chest forward
 	if (SpineBones.Num() > 0)
@@ -437,6 +606,19 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 
 	ApplyLegWeight(Pose, true);
 	ApplyLegWeight(Pose, false);
+
+	// in an execution the chest bends down over the player as the mouth comes down, before the hands are put back on the shoulders
+	if (ExecuteVictim && SpineBones.Num() > 0)
+	{
+		const float Since = GetWorld()->GetTimeSeconds() - ExecuteStartTime - ExecuteBiteStart;
+		const float Engulf = FMath::SmoothStep(ExecuteRearTime, ExecuteRearTime + ExecuteEngulfTime, Since);
+		const int32 Chest = Body->GetBoneIndex(SpineBones.Last());
+
+		if (Pose.IsValidIndex(Chest) && Engulf > 0.0f)
+		{
+			TurnBone(Skeleton, Pose, Chest, FQuat(FVector::XAxisVector, -FMath::DegreesToRadians(ExecuteEngulfBend * Engulf)));
+		}
+	}
 
 	if (ArmReachAlpha > KINDA_SMALL_NUMBER)
 	{
@@ -658,8 +840,10 @@ void AMonsterBase::ApplyArmReach(TArray<FTransform>& Pose, bool bLeft)
 	const float Phase = GetWorld()->GetTimeSeconds() * ArmGrabRate * UE_TWO_PI + (bLeft ? 0.0f : UE_PI);
 	const FVector Shoulder = Pose[Upper].GetLocation();
 	const FVector Reach = ArmReachOffset + FVector(0.0f, ArmGrabDistance * FMath::Sin(Phase), 0.0f);
-	const FVector Effector = Shoulder + FVector(Reach.X * Outward, Reach.Y, Reach.Z);
-	const FVector ElbowTarget = Shoulder + FVector(ArmReachElbowHint.X * Outward, ArmReachElbowHint.Y, ArmReachElbowHint.Z);
+	const FVector Effector = bGrabbing ? GrabTargets[bLeft ? 0 : 1] : Shoulder + FVector(Reach.X * Outward, Reach.Y, Reach.Z);
+	// holding the player, the elbows point down as if pulling them in
+	const FVector Hint = bGrabbing ? ExecuteElbowHint : ArmReachElbowHint;
+	const FVector ElbowTarget = Shoulder + FVector(Hint.X * Outward, Hint.Y, Hint.Z);
 
 	FTransform UpperTo = Pose[Upper], LowerTo = Pose[Lower], HandTo = Pose[Hand];
 	AnimationCore::SolveTwoBoneIK(UpperTo, LowerTo, HandTo, ElbowTarget, Effector, false, 1.0, 1.0);
@@ -801,7 +985,7 @@ void AMonsterBase::ApplyHeadPose(TArray<FTransform>& Pose)
 	// a sharp jerk that snaps out and eases back. The head stays locked on during an attack
 	const float TwitchTime = GetWorld()->GetTimeSeconds() - HeadTwitchStartTime;
 
-	if (TwitchTime < HeadTwitchDuration && !bPlayingAttack)
+	if (TwitchTime < HeadTwitchDuration && !bPlayingAttack && SwingAlpha <= 0.0f && State != EMonsterState::Alert)
 	{
 		const float Twitch = FMath::Sin(UE_PI * FMath::Pow(TwitchTime / HeadTwitchDuration, 0.4f));
 		Rotation = FQuat(HeadTwitchAxis, FMath::DegreesToRadians(HeadTwitchAngle * Twitch)) * Rotation;
@@ -1089,8 +1273,64 @@ void AMonsterBase::StartAttack(const FVector& AimLocation)
 		return;
 	}
 
+	// too soon after the last swing: keep closing in instead of standing there
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	if (Now < LastAttackStartTime + AttackCooldown)
+	{
+		// run on through and past it rather than pulling up on top of it
+		FVector Through = (AimLocation - GetActorLocation()).GetSafeNormal2D();
+
+		if (Through.IsNearlyZero())
+		{
+			Through = GetActorForwardVector().GetSafeNormal2D();
+		}
+
+		FVector Past = AimLocation + Through * AttackCarryDistance;
+
+		if (!ProjectToNav(Past))
+		{
+			Past = AimLocation;
+		}
+
+		MoveToward(Past, FMath::Max(GetVelocity().Size2D(), ChaseSpeed), 10.0f);
+		return;
+	}
+
+	LastAttackStartTime = Now;
+
+	// remember how we were moving before the state change stops us, then carry on the same way at the same pace
+	const FVector Velocity = GetVelocity();
+	// standing still, like on arriving at a flare, it lunges on at the chase pace and swings on the way past
+	const float Pace = FMath::Max(Velocity.Size2D(), ChaseSpeed);
+	FVector Heading = Velocity.GetSafeNormal2D();
+
+	if (Heading.IsNearlyZero())
+	{
+		Heading = (AimLocation - GetActorLocation()).GetSafeNormal2D();
+	}
+
+	// standing right on what we strike at, like a flare under our feet: lunge on the way we face
+	if (Heading.IsNearlyZero())
+	{
+		Heading = GetActorForwardVector().GetSafeNormal2D();
+	}
+
 	SetState(EMonsterState::Attack);
-	StopMove();
+
+	const float SwingTime = AttackResumeDelay + 0.3f;
+	const FVector Ahead = GetActorLocation() + Heading * FMath::Max(AttackCarryDistance, Pace * SwingTime);
+	FVector Goal = Ahead;
+
+	if (!ProjectToNav(Goal))
+	{
+		Goal = AimLocation;
+	}
+
+	MoveToward(Goal, Pace, 10.0f);
+
+	// the state change stopped us for a moment; carry the speed we had straight on
+	GetCharacterMovement()->Velocity = Heading * Velocity.Size2D() + FVector(0.0f, 0.0f, Velocity.Z);
 
 	// face the aim location, turning left and right only. If we're standing right on it, keep facing the way we came
 	AttackDirection = (AimLocation - GetActorLocation()).GetSafeNormal2D();
@@ -1111,6 +1351,358 @@ void AMonsterBase::StartAttack(const FVector& AimLocation)
 	GetWorld()->GetTimerManager().SetTimer(AttackTimer, this, &AMonsterBase::DealAttackDamage, FMath::Max(AttackWindup, KINDA_SMALL_NUMBER), false);
 }
 
+void AMonsterBase::StartExecution(APawn* Victim)
+{
+	AgogamesoCharacter* Player = Cast<AgogamesoCharacter>(Victim);
+
+	if (!HasAuthority() || !Player || Player->IsBeingExecuted())
+	{
+		GetWorld()->GetTimerManager().SetTimer(AttackTimer, this, &AMonsterBase::FinishAttack, FMath::Max(AttackCooldown, KINDA_SMALL_NUMBER), false);
+		return;
+	}
+
+	// face the player and pull them in front, facing back
+	const FVector Facing = AttackDirection.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : AttackDirection;
+	const FVector Hold = GetActorLocation() + Facing * ExecuteHoldDistance;
+	Player->SetActorLocationAndRotation(FVector(Hold.X, Hold.Y, Player->GetActorLocation().Z), (-Facing).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	if (AController* PlayerController = Player->GetController()) PlayerController->SetControlRotation((-Facing).Rotation());
+	Player->BeginExecutionOnServer(this);
+
+	StopMove();
+	ExecuteVictim = Player;
+	PlayExecuteAnimation();
+	ForceNetUpdate();
+
+	GetWorld()->GetTimerManager().SetTimer(AttackTimer, this, &AMonsterBase::FinishExecution, FMath::Max(GetExecuteDuration(), KINDA_SMALL_NUMBER), false);
+}
+
+void AMonsterBase::StartAlert(const FVector& Location)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	// the body stays exactly where it is, facing the same way; only the head turns
+	SetState(EMonsterState::Alert);
+	StopMove();
+	GetCharacterMovement()->StopMovementImmediately();
+	AlertLocation = Location;
+	AlertEndTime = GetWorld()->GetTimeSeconds() + AlertDuration;
+	ForceNetUpdate();
+}
+
+bool AMonsterBase::IsHunting() const
+{
+	return State == EMonsterState::Chase || State == EMonsterState::Attack || ExecuteVictim
+		|| (State == EMonsterState::Alert && GetWorld()->GetTimeSeconds() - AlertStartTime >= AlertRoarDelay);
+}
+
+void AMonsterBase::UpdateEyes(float DeltaSeconds)
+{
+	if (!EyeMaterial)
+	{
+		return;
+	}
+
+	// they light up with the roar and go out once the hunt is over
+	const float Target = IsHunting() ? 1.0f : 0.0f;
+	EyeAlpha = FMath::FInterpConstantTo(EyeAlpha, Target, DeltaSeconds, EyeFadeSpeed * (Target > EyeAlpha ? 2.0f : 1.0f));
+	EyeMaterial->SetScalarParameterValue(TEXT("EyeGlow"), EyeGlowIntensity * EyeAlpha);
+
+	if (EyeLight)
+	{
+		EyeLight->SetVisibility(EyeAlpha > KINDA_SMALL_NUMBER);
+		EyeLight->SetIntensity(EyeLightIntensity * EyeAlpha);
+	}
+}
+
+void AMonsterBase::ApplyAlertHead(TArray<FTransform>& Pose)
+{
+	if (State != EMonsterState::Alert)
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* Body = GetMesh();
+	const int32 Head = Body->GetBoneIndex(HeadBone);
+
+	if (!Pose.IsValidIndex(Head))
+	{
+		return;
+	}
+
+	// snap round fast, left or right and up or down, towards what we noticed. The body faces +Y with +X to its left
+	const float Turn = FMath::SmoothStep(0.0f, AlertHeadTurnTime, static_cast<float>(GetWorld()->GetTimeSeconds() - AlertStartTime));
+	const FVector Target = Body->GetComponentTransform().InverseTransformPosition(AlertLocation);
+	const FVector ToTarget = Target - Pose[Head].GetLocation();
+	const float Yaw = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(-ToTarget.X, ToTarget.Y)), -AlertMaxHeadYaw, AlertMaxHeadYaw);
+	const float Pitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(ToTarget.Z, FVector2D(ToTarget.X, ToTarget.Y).Size())), -40.0f, 40.0f);
+	const FQuat Look = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Yaw * Turn)) * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(Pitch * Turn));
+
+	const FTransform Before = Pose[Head];
+	Pose[Head].SetRotation((Look * Before.GetRotation()).GetNormalized());
+	CarryChildren(Body->GetSkeletalMeshAsset()->GetRefSkeleton(), Pose, Head, Before);
+}
+
+void AMonsterBase::CheckTouchAttack()
+{
+	// a monster mid-execution is busy; one without an execution waits for its attack to finish
+	if (!HasAuthority() || ExecuteVictim || !ARoundState::IsPlaying(GetWorld()) || (bAttacking && !ExecuteAnimation))
+	{
+		return;
+	}
+
+	const UCapsuleComponent* Body = GetCapsuleComponent();
+
+	for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+	{
+		AgogamesoCharacter* Player = *It;
+
+		if (!Player->CanPlay() || Player->IsBeingExecuted())
+		{
+			continue;
+		}
+
+		const UCapsuleComponent* Other = Player->GetCapsuleComponent();
+		const FVector Offset = Player->GetActorLocation() - GetActorLocation();
+		const float Reach = Body->GetScaledCapsuleRadius() + Other->GetScaledCapsuleRadius() + TouchAttackMargin;
+		const float Height = Body->GetScaledCapsuleHalfHeight() + Other->GetScaledCapsuleHalfHeight();
+
+		if (Offset.SizeSquared2D() > FMath::Square(Reach) || FMath::Abs(Offset.Z) > Height)
+		{
+			continue;
+		}
+
+		// touched: turn to them and attack at once, whatever we were doing. With an execution, grab them straight away
+		AttackDirection = Offset.GetSafeNormal2D();
+		SetActorRotation(FRotator(0.0f, AttackDirection.Rotation().Yaw, 0.0f));
+
+		if (ExecuteAnimation)
+		{
+			GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
+			SetState(EMonsterState::Attack);
+			bAttacking = true;
+			StartExecution(Player);
+		}
+		else
+		{
+			StartAttack(Player->GetActorLocation());
+		}
+
+		return;
+	}
+}
+
+void AMonsterBase::UpdateExecutionHold()
+{
+	APawn* Victim = ExecuteVictim;
+
+	if (!HasAuthority() || !Victim)
+	{
+		return;
+	}
+
+	// pulled in from where the grab caught them, until the mouth has come down over their head
+	const float Time = GetWorld()->GetTimeSeconds() - ExecuteStartTime;
+	const float Pull = FMath::SmoothStep(ExecuteBiteStart, ExecuteBiteStart + ExecuteRearTime + ExecuteEngulfTime, Time);
+	const float Distance = FMath::Lerp(ExecuteHoldDistance, ExecutePullDistance, Pull);
+	const FVector Facing = AttackDirection.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : AttackDirection;
+	const FVector Hold = GetActorLocation() + Facing * Distance;
+	Victim->SetActorLocation(FVector(Hold.X, Hold.Y, Victim->GetActorLocation().Z), false, nullptr, ETeleportType::None);
+}
+
+void AMonsterBase::FinishExecution()
+{
+	AgogamesoCharacter* Player = Cast<AgogamesoCharacter>(ExecuteVictim);
+	ExecuteVictim = nullptr;
+	OnRep_ExecuteVictim();
+	ForceNetUpdate();
+
+	// let go, then down the player. The execution always downs, whatever their health
+	if (IsValid(Player))
+	{
+		Player->EndExecutionOnServer();
+
+		if (ARoundState::IsPlaying(GetWorld()))
+		{
+			if (const UHealthComponent* Health = Player->FindComponentByClass<UHealthComponent>())
+			{
+				UGameplayStatics::ApplyDamage(Player, FMath::Max(Health->GetCurrentHealth(), 1.0f), GetController(), this, UDamageType::StaticClass());
+			}
+		}
+	}
+
+	GetWorld()->GetTimerManager().SetTimer(AttackTimer, this, &AMonsterBase::FinishAttack, FMath::Max(AttackCooldown * 0.5f, KINDA_SMALL_NUMBER), false);
+}
+
+void AMonsterBase::ReleaseExecution()
+{
+	if (AgogamesoCharacter* Player = Cast<AgogamesoCharacter>(ExecuteVictim))
+	{
+		Player->EndExecutionOnServer();
+	}
+
+	ExecuteVictim = nullptr;
+	OnRep_ExecuteVictim();
+}
+
+void AMonsterBase::OnRep_ExecuteVictim()
+{
+	if (ExecuteVictim)
+	{
+		PlayExecuteAnimation();
+	}
+	else
+	{
+		SetExecuteFaceLight(false);
+	}
+}
+
+void AMonsterBase::PlayExecuteAnimation()
+{
+	ExecuteStartTime = GetWorld()->GetTimeSeconds();
+
+	if (!ExecuteAnimation || !GetMesh()->GetSkeletalMeshAsset() || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	BlendFromPose = LastAnimatedPose;
+	BlendStartTime = GetWorld()->GetTimeSeconds();
+	PlayingAnimation = ExecuteAnimation;
+	bPlayingAttack = true;
+	bSwinging = false;
+	SwingAlpha = 0.0f;
+	GetMesh()->PlayAnimation(ExecuteAnimation, false);
+	GetMesh()->SetPlayRate(ExecuteAnimationRate);
+}
+
+FVector AMonsterBase::GetMouthLocation() const
+{
+	const USkeletalMeshComponent* Body = GetMesh();
+	return Body && Body->DoesSocketExist(ExecuteMouthBone) ? Body->GetSocketLocation(ExecuteMouthBone)
+		: Body ? Body->GetSocketLocation(HeadBone) : GetActorLocation();
+}
+
+void AMonsterBase::SetExecuteFaceLight(bool bOn)
+{
+	if (!bOn)
+	{
+		if (ExecuteFaceLight) ExecuteFaceLight->DestroyComponent();
+		ExecuteFaceLight = nullptr;
+		return;
+	}
+
+	if (ExecuteFaceLight || ExecuteFaceLightIntensity <= 0.0f || !GetMesh()) return;
+
+	// a plain light, not a light source: monsters don't see it, and it only exists on the grabbed player's machine
+	ExecuteFaceLight = NewObject<UPointLightComponent>(this);
+	ExecuteFaceLight->SetMobility(EComponentMobility::Movable);
+	ExecuteFaceLight->SetIntensityUnits(ELightUnits::Candelas);
+	ExecuteFaceLight->SetIntensity(ExecuteFaceLightIntensity);
+	ExecuteFaceLight->SetAttenuationRadius(ExecuteFaceLightRadius);
+	ExecuteFaceLight->SetLightColor(ExecuteFaceLightColor);
+	ExecuteFaceLight->SetCastShadows(false);
+	ExecuteFaceLight->SetupAttachment(GetMesh(), HeadBone);
+	// in front of the face, a little below, so it lights the mouth and teeth
+	ExecuteFaceLight->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));
+	ExecuteFaceLight->RegisterComponent();
+	ExecuteFaceLight->SetWorldLocation(GetMouthLocation() + GetActorForwardVector() * 35.0f - FVector(0.0f, 0.0f, 10.0f));
+}
+
+void AMonsterBase::ApplyChewPose(TArray<FTransform>& Pose)
+{
+	const ACharacter* Victim = Cast<ACharacter>(ExecuteVictim);
+	USkeletalMeshComponent* Body = GetMesh();
+	const int32 Head = Body->GetBoneIndex(HeadBone);
+	const int32 Jaw = Body->GetBoneIndex(JawBone);
+	const int32 Mouth = Body->GetBoneIndex(ExecuteMouthBone);
+
+	if (!Victim || !Victim->GetMesh() || !Pose.IsValidIndex(Head))
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const float Time = GetWorld()->GetTimeSeconds() - ExecuteStartTime - ExecuteBiteStart;
+
+	// rear up with the jaw gaping, come down over the player's head, then bite once
+	const float Rise = FMath::SmoothStep(-0.2f, ExecuteRearTime, Time);
+	const float Engulf = FMath::SmoothStep(ExecuteRearTime, ExecuteRearTime + ExecuteEngulfTime, Time);
+
+	if (Rise <= 0.0f)
+	{
+		return;
+	}
+
+	// one clean bite: the jaw snaps shut once the mouth is over the player's head, and stays shut
+	const float BiteTime = FMath::Max(0.0f, Time - ExecuteRearTime - ExecuteEngulfTime);
+	const float Snap = FMath::SmoothStep(0.0f, ExecuteBiteCloseTime, BiteTime);
+	const float Open = 1.0f - Snap;
+
+	// face the player's head, tipped up while rearing; the body faces +Y with +X to its left
+	const FVector VictimHead = Body->GetComponentTransform().InverseTransformPosition(Victim->GetMesh()->GetSocketLocation(TEXT("head")));
+	const FVector ToVictim = (VictimHead - Pose[Head].GetLocation()).GetSafeNormal();
+	const FQuat Aim = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(FVector::YAxisVector, ToVictim), Rise);
+	const FQuat Rear(FVector::XAxisVector, FMath::DegreesToRadians(ExecuteRearAngle * Rise * (1.0f - Engulf)));
+
+	FTransform Before = Pose[Head];
+	Pose[Head].SetRotation((Aim * Rear * Before.GetRotation()).GetNormalized());
+	CarryChildren(Skeleton, Pose, Head, Before);
+
+	// the mouth hangs above and in front of the player's face while rearing, then comes down until their head is inside it
+	const FVector Above = VictimHead - ToVictim * ExecuteRearStandOff + FVector(0.0f, 0.0f, ExecuteRearHeight);
+	const FVector BiteAt = VictimHead + FVector(0.0f, 0.0f, ExecuteBiteHeight);
+	const FVector Target = FMath::Lerp(Above, BiteAt, Engulf * ExecuteMouthReach) - FVector(0.0f, 0.0f, ExecuteBiteLunge * Snap);
+	const FVector MouthNow = Pose.IsValidIndex(Mouth) ? Pose[Mouth].GetLocation() : Pose[Head].GetLocation();
+	// the head only leans in so far; the player being pulled in to the body closes the rest of the gap
+	const FVector Reach = (Target - MouthNow).GetClampedToMaxSize(ExecuteMaxHeadReach) * Rise;
+
+	// the neck takes half of the stretch so the head doesn't come away from it
+	const int32 Neck = Skeleton.GetParentIndex(Head);
+
+	if (Pose.IsValidIndex(Neck))
+	{
+		Before = Pose[Neck];
+		Pose[Neck].AddToTranslation(Reach * 0.5f);
+		CarryChildren(Skeleton, Pose, Neck, Before);
+		Before = Pose[Head];
+		Pose[Head].AddToTranslation(Reach * 0.5f);
+		CarryChildren(Skeleton, Pose, Head, Before);
+	}
+	else
+	{
+		Before = Pose[Head];
+		Pose[Head].AddToTranslation(Reach);
+		CarryChildren(Skeleton, Pose, Head, Before);
+	}
+
+	// gape wide while rearing and closing over, then bite down once
+	if (Pose.IsValidIndex(Jaw))
+	{
+		const float Gape = Open * Rise;
+		const FTransform JawBefore = Pose[Jaw];
+		Pose[Jaw] = FTransform(FQuat(FVector::XAxisVector, -FMath::DegreesToRadians(ExecuteJawOpen * Gape))) * JawBefore;
+		const FTransform JawMove = JawBefore.Inverse() * Pose[Jaw];
+
+		for (const FName& Bone : TongueBones)
+		{
+			const int32 Index = Body->GetBoneIndex(Bone);
+
+			if (Pose.IsValidIndex(Index))
+			{
+				Pose[Index] = Pose[Index] * JawMove;
+			}
+		}
+	}
+
+	if (ExecuteFaceLight)
+	{
+		ExecuteFaceLight->SetWorldLocation(GetMouthLocation() + GetActorForwardVector() * 35.0f - FVector(0.0f, 0.0f, 10.0f));
+	}
+}
+
 void AMonsterBase::OnRep_AttackCount()
 {
 	PlayAttackAnimation();
@@ -1123,23 +1715,20 @@ void AMonsterBase::PlayAttackAnimation()
 		return;
 	}
 
-	// blend in from whatever the body was doing
-	BlendFromPose = LastAnimatedPose;
-	BlendStartTime = GetWorld()->GetTimeSeconds();
-
-	// start early enough that the swing reaches the front just as the windup ends and the damage lands
+	// start early enough that the swing reaches the front just as the windup ends and the damage lands.
+	// It plays on the hidden copy; the legs of the real body keep whatever they were doing
 	const float Start = FMath::Max(AttackAnimationHitTime - AttackWindup * AttackAnimationRate, 0.0f);
-	PlayingAnimation = AttackAnimation;
-	bPlayingAttack = true;
+	bSwinging = true;
 	AttackAnimationStartTime = GetWorld()->GetTimeSeconds();
-	GetMesh()->PlayAnimation(AttackAnimation, false);
-	GetMesh()->SetPosition(Start, false);
-	GetMesh()->SetPlayRate(AttackAnimationRate);
+	SwingPoseMesh->PlayAnimation(AttackAnimation, false);
+	SwingPoseMesh->SetPosition(Start, false);
+	SwingPoseMesh->SetPlayRate(AttackAnimationRate);
 }
 
 void AMonsterBase::CancelAttack()
 {
 	bAttacking = false;
+	if (HasAuthority() && ExecuteVictim) ReleaseExecution();
 
 	GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
 }
@@ -1159,6 +1748,8 @@ void AMonsterBase::DealAttackDamage()
 	const float MinDot = FMath::Cos(FMath::DegreesToRadians(AttackHitHalfAngle));
 
 	TSet<AActor*> DamagedActors;
+	APawn* ClosestVictim = nullptr;
+	float ClosestDistance = TNumericLimits<float>::Max();
 
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
@@ -1192,10 +1783,26 @@ void AMonsterBase::DealAttackDamage()
         if (GetWorld()->LineTraceSingleByChannel(Obstruction, GetPawnViewLocation(), HitActor->GetActorLocation(), ECC_Visibility, VisibilityParams)) continue;
 		DamagedActors.Add(HitActor);
 
+		// with an execution, the closest player caught is grabbed and nobody else is hurt
+		if (ExecuteAnimation && Player)
+		{
+			if (Player->IsBeingExecuted()) continue;
+			const float Distance = FVector::DistSquared(Player->GetActorLocation(), GetActorLocation());
+			if (Distance < ClosestDistance) { ClosestDistance = Distance; ClosestVictim = const_cast<AgogamesoCharacter*>(Player); }
+			continue;
+		}
+
 		UGameplayStatics::ApplyDamage(HitActor, AttackDamage, GetController(), this, UDamageType::StaticClass());
 	}
 
-	GetWorld()->GetTimerManager().SetTimer(AttackTimer, this, &AMonsterBase::FinishAttack, FMath::Max(AttackCooldown, KINDA_SMALL_NUMBER), false);
+	if (ClosestVictim)
+	{
+		StartExecution(ClosestVictim);
+		return;
+	}
+
+	// take in the surroundings again half way through the swing; the cooldown alone keeps the next swing back
+	GetWorld()->GetTimerManager().SetTimer(AttackTimer, this, &AMonsterBase::FinishAttack, FMath::Max(AttackResumeDelay - AttackWindup, KINDA_SMALL_NUMBER), false);
 }
 
 void AMonsterBase::MulticastAttackLanded_Implementation(FVector_NetQuantizeNormal Direction)

@@ -103,6 +103,37 @@ public:
 	void BeginRepairOnServer(AGeneratorActor* Generator);
 	void ClearRepairOnServer();
 	void StopRepairOnServer();
+
+	/** Server: a monster grabs this player. Input is locked and the view turns to the monster's head until EndExecutionOnServer */
+	void BeginExecutionOnServer(AActor* Monster);
+
+	/** Server: the monster lets go. The caller then downs the player */
+	void EndExecutionOnServer();
+
+	/** Returns true while a monster is executing this player */
+	bool IsBeingExecuted() const { return Executor != nullptr; }
+
+	/** The grabbed player's screen goes black once the monster's mouth is this close to their eyes, just before it closes over them */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float ExecutionBlackoutDistance = 28.0f;
+
+	/** How fast the screen goes black */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "s"))
+	float ExecutionBlackoutFadeTime = 0.08f;
+
+	/** How long the screen takes to come back once the player is let go and downed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "s"))
+	float ExecutionRecoverFadeTime = 0.8f;
+
+	/** If true, this player's screen is blacked out by an execution */
+	bool bExecutionBlackout = false;
+
+	/** If true, the grabbed player's view has already snapped to the monster */
+	bool bExecutionLookSnapped = false;
+
+	/** How fast the victim's view turns to the monster's head during an execution */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0))
+	float ExecutionLookSpeed = 14.0f;
 	void TickRepairOnServer();
 	void CancelRepair();
 
@@ -174,6 +205,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Movement|Jump", meta=(ClampMin="1", Units="cm/s"))
 	float JumpLaunchSpeed = 420.f;
 	UFUNCTION() void OnRep_Downed();
+
+	/** Monster holding this player in an execution. Replicated so the victim's own machine can lock its view on the monster */
+	UPROPERTY(ReplicatedUsing=OnRep_Executor) TObjectPtr<AActor> Executor;
+
+	/** Locks or unlocks input on the victim's own machine */
+	UFUNCTION() void OnRep_Executor();
+
+	/** Monster that last held this player, so its face light can be turned off once it lets go */
+	TWeakObjectPtr<AActor> LastExecutor;
 	// 체력 컴포넌트의 OnDeath에 연결합니다. 서버에서만 상태를 바꿉니다.
 	UFUNCTION() void HandleHealthDepleted();
 	void DownOnServer();

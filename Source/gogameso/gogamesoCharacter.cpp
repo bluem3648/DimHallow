@@ -31,6 +31,7 @@
 #include "Inventory/InventoryComponent.h"
 #include "Multiplayer/PlayerOptions.h"
 #include "Monster/HealthComponent.h"
+#include "Monster/MonsterBase.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "UObject/ConstructorHelpers.h"
@@ -188,6 +189,8 @@ namespace
 void AgogamesoCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	// 내 화면의 1인칭 몸은 머리를 숨깁니다. 카메라가 머리 안에 있어 위를 보면 모자 챙이 보였습니다.
+	if (FirstPersonMesh && FirstPersonMesh->GetBoneIndex(TEXT("head")) != INDEX_NONE) FirstPersonMesh->HideBoneByName(TEXT("head"), PBO_None);
 	GetCharacterMovement()->JumpZVelocity = JumpLaunchSpeed;
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanJump = true;
 	// 캐릭터 블루프린트에 모서리 걸어 내려가기가 꺼져 있어, 올라간 물체에서 점프해야만 내려올 수 있었습니다.
@@ -343,6 +346,34 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
 	if (bDebugOrbit) UpdateDebugOrbitCamera();
 	UpdateDownedAnimation();
+	// 처형당하는 동안 내 시선은 괴물 머리를 향합니다.
+	if (Executor && IsLocallyControlled())
+	{
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			// 처음에는 괴물 눈을, 고개를 들며 입을 벌리면 그 입을 올려다봅니다.
+			const AMonsterBase* Monster = Cast<AMonsterBase>(Executor);
+			const FVector Eyes = FirstPersonCameraComponent->GetComponentLocation();
+			const FVector Target = Monster ? Monster->GetMouthLocation() : Executor->GetActorLocation();
+			if (!bExecutionBlackout)
+			{
+				// 잡히는 순간 바로 괴물 쪽을 봅니다. 그 뒤에는 입을 따라 부드럽게 움직입니다.
+				const FRotator Wanted = (Target - Eyes).Rotation();
+				PC->SetControlRotation(bExecutionLookSnapped ? FMath::RInterpTo(PC->GetControlRotation(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted);
+				bExecutionLookSnapped = true;
+			}
+			// 입이 눈앞까지 내려와 머리를 덮기 직전에 화면을 까맣게 바꿉니다. 그 안쪽은 보이지 않습니다.
+			// 고개를 들었다가 내려오기 시작한 뒤에만 봅니다. 잡자마자는 얼굴이 가까워도 화면을 가리지 않습니다.
+			const bool bDescending = Monster && Monster->GetExecuteTime() >= Monster->GetExecuteDescendTime();
+			const bool bClose = bDescending && (FVector::Dist(Target, Eyes) <= ExecutionBlackoutDistance
+				|| Monster->GetExecuteTime() >= Monster->GetExecuteEngulfedTime());
+			if (bClose && !bExecutionBlackout && PC->PlayerCameraManager)
+			{
+				bExecutionBlackout = true;
+				PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, ExecutionBlackoutFadeTime, FLinearColor::Black, false, true);
+			}
+		}
+	}
 	// 다른 사람이 든 손전등은 얼굴이 아니라 손에 든 손전등의 렌즈에서 빛이 나가게 합니다.
 	if (AFlashlightItem* Flashlight = Cast<AFlashlightItem>(Inventory ? Inventory->GetEquippedItem() : nullptr))
 	{
@@ -711,6 +742,7 @@ void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AgogamesoCharacter, bEscaped);
 	DOREPLIFETIME(AgogamesoCharacter, bDowned);
+	DOREPLIFETIME(AgogamesoCharacter, Executor);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, RepairGenerator, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, SkillCheck, COND_OwnerOnly);
 }
@@ -768,7 +800,8 @@ void AgogamesoCharacter::RefreshLocalHeldItem()
 	if (GetNetMode() == NM_DedicatedServer) return;
 	// 인벤토리 수신 순서와 무관하게 서버가 확정한 장착 종류만 사용합니다.
 	const AItemBase* EquippedItem = Inventory->GetEquippedItem();
-	const TSubclassOf<AItemBase> EquippedItemClass = EquippedItem ? EquippedItem->GetClass() : nullptr;
+	// 괴물에게 잡혀 있는 동안은 손에 아무것도 들지 않은 것으로 보입니다.
+	const TSubclassOf<AItemBase> EquippedItemClass = EquippedItem && !Executor ? EquippedItem->GetClass() : nullptr;
 	RefreshHeldMesh(LocalHeldMesh, LocalHeldPartMesh, LocalHeldPartBase, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
 		IsLocallyControlled() ? EquippedItemClass : nullptr, DisplayedItemClass, true);
 	// 소유자 화면에서는 OwnerNoSee로 숨기고 다른 플레이어에게는 3인칭 몸에 표시합니다.
@@ -882,7 +915,8 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	// 메시와 액터는 같이 돌아가므로, 좌우 회전은 빼고 위아래 시선만 메시 기준으로 바꿉니다. 회전할 때 손이 늦게 따라오지 않습니다.
 	const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
 	// 둘러보기 카메라로 볼 때는 카메라가 아니라 원래 시선 방향을 씁니다.
-	const float Pitch = FRotator::NormalizeAxis(bDebugOrbit && GetController() ? GetControlRotation().Pitch : GetBaseAimRotation().Pitch);
+	// 괴물에게 잡혀 있는 동안은 시선만 괴물을 따라가고 몸은 허리를 젖히지 않습니다. 젖히면 머리가 뒤로 빠져 괴물 목이 늘어납니다.
+	const float Pitch = Executor ? 0.0f : FRotator::NormalizeAxis(bDebugOrbit && GetController() ? GetControlRotation().Pitch : GetBaseAimRotation().Pitch);
 	const FQuat Look = MeshToActor * FRotator(Pitch, 0.0f, 0.0f).Quaternion();
 
 	// 기어가는 동안에는 모션 자세를 그대로 둡니다. 허리 굽히기나 가슴 정면 맞추기가 엎드린 자세를 비틀기 때문입니다.
@@ -1382,6 +1416,64 @@ void AgogamesoCharacter::HandleHealthDepleted()
 }
 
 // 몸은 쓰러진 자리에 남겨 동료가 구급상자로 살릴 수 있게 합니다. 인벤토리는 그대로 보관합니다.
+void AgogamesoCharacter::BeginExecutionOnServer(AActor* Monster)
+{
+	if (!HasAuthority() || !Monster || IsOutOfPlay() || Executor) return;
+	StopRepairOnServer();
+	if (AItemBase* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+	Inventory->SetLocked(true);
+	// 손에 든 것은 놓은 것처럼 보이므로 손전등도 끕니다.
+	for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
+	{
+		if (AFlashlightItem* Flashlight = Cast<AFlashlightItem>(Inventory->GetSlotItem(Slot))) Flashlight->SwitchOffOnServer();
+	}
+	// 잡혀 있는 동안은 움직이지 못합니다. 괴물이 자기 앞으로 끌어다 둡니다.
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	Executor = Monster;
+	OnRep_Executor();
+	ForceNetUpdate();
+	UE_LOG(Loggogameso, Log, TEXT("[Execution][Server] %s grabbed by %s"), *GetName(), *GetNameSafe(Monster));
+}
+
+void AgogamesoCharacter::EndExecutionOnServer()
+{
+	if (!HasAuthority() || !Executor) return;
+	Executor = nullptr;
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Inventory->SetLocked(false);
+	OnRep_Executor();
+	ForceNetUpdate();
+}
+
+void AgogamesoCharacter::OnRep_Executor()
+{
+	RefreshLocalHeldItem();
+	bExecutionLookSnapped = false;
+	// 놓여나면 까만 화면이 걷히면서 기절한 시점으로 돌아옵니다.
+	if (!Executor && bExecutionBlackout)
+	{
+		bExecutionBlackout = false;
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+			if (PC->IsLocalController() && PC->PlayerCameraManager) PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, ExecutionRecoverFadeTime, FLinearColor::Black, false, false);
+	}
+	// 잡힌 사람 화면에서만 괴물 얼굴을 비춥니다. 다른 플레이어 화면에는 이 빛이 없습니다.
+	if (IsLocallyControlled())
+	{
+		if (AMonsterBase* Monster = Cast<AMonsterBase>(Executor)) { Monster->SetExecuteFaceLight(true); LastExecutor = Monster; }
+		else if (AMonsterBase* Previous = Cast<AMonsterBase>(LastExecutor.Get())) { Previous->SetExecuteFaceLight(false); LastExecutor = nullptr; }
+	}
+	// 잡힌 플레이어 자신의 화면에서만 조작을 막습니다. 시선은 Tick에서 괴물 머리로 돌립니다.
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (PC->IsLocalController())
+		{
+			PC->SetIgnoreMoveInput(Executor != nullptr);
+			PC->SetIgnoreLookInput(Executor != nullptr);
+		}
+	}
+}
+
 void AgogamesoCharacter::DownOnServer()
 {
 	if (!HasAuthority() || IsOutOfPlay() || bDisconnectDropPending) return;

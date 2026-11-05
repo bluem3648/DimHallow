@@ -6,6 +6,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
+#include "Sound/SoundBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -42,12 +43,31 @@ ALightSeekerMonster::ALightSeekerMonster()
 		IdleAnimation = IdleAnim.Object;
 	}
 
+	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/SW_LightSeekerRoar.SW_LightSeekerRoar"));
+
+	if (Roar.Succeeded())
+	{
+		AlertSound = Roar.Object;
+	}
+
+	// M_LightSeeker lights up the red eye on its texture through EyeGlow
+	bGlowingEyes = true;
+	EyeLocation = FVector(0.0f, 38.0f, 157.0f);
+
 	// claws swiped across in front, from the Mixamo zombie swipe retargeted onto this body
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Attack.A_LightSeeker_Attack"));
 
 	if (AttackAnim.Succeeded())
 	{
 		AttackAnimation = AttackAnim.Object;
+	}
+
+	// grabs the caught player by the shoulders and bites the head, from the Mixamo zombie headbutt with the head held still
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> ExecuteAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Execute.A_LightSeeker_Execute"));
+
+	if (ExecuteAnim.Succeeded())
+	{
+		ExecuteAnimation = ExecuteAnim.Object;
 	}
 
 	BodyScale = 1.37f;
@@ -70,9 +90,41 @@ void ALightSeekerMonster::UpdateState()
 
 	const float Now = GetWorld()->GetTimeSeconds();
 
+	// the alert plays out in full before the hunt goes on
+	if (IsAlerting())
+	{
+		if (Now < AlertEndTime)
+		{
+			return;
+		}
+
+		// the hunt is on even if the light went out while roaring: head for where it was
+		SetState(EMonsterState::Chase);
+		bHasGoal = true;
+		GoalLocation = AlertLocation;
+		ProjectToNav(GoalLocation);
+	}
+
 	TArray<const ULightSourceComponent*> Perceived;
 	TSet<const ULightSourceComponent*> ShiningOnUs;
 	UpdatePerceivedLights(Perceived, ShiningOnUs);
+
+	// calm and noticing a light for the first time: stop, snap the head round to it and roar before setting off
+	if ((GetState() == EMonsterState::Wander || GetState() == EMonsterState::Linger) && Perceived.Num() > 0)
+	{
+		const ULightSourceComponent* Closest = Perceived[0];
+
+		for (const ULightSourceComponent* Light : Perceived)
+		{
+			if (FVector::DistSquared(Light->GetSourceLocation(), GetActorLocation()) < FVector::DistSquared(Closest->GetSourceLocation(), GetActorLocation()))
+			{
+				Closest = Light;
+			}
+		}
+
+		StartAlert(Closest->GetSourceLocation());
+		return;
+	}
 
 	// has our light gone out or been destroyed? we still head for where it was, unless another light takes over below
 	const ULightSourceComponent* Target = TargetLight.Get();
@@ -324,8 +376,8 @@ bool ALightSeekerMonster::TickDecoy(const ULightSourceComponent* Decoy, bool bSh
 	SetState(EMonsterState::Chase);
 	SetDebugTarget(Goal);
 
-	// close enough: strike at it, and again as soon as each attack ends
-	if (FVector::Dist2D(GetActorLocation(), Goal) <= LightArrivalRadius)
+	// close enough: strike at it on the run, swinging through and coming back round for the next swing
+	if (FVector::Dist2D(GetActorLocation(), Goal) <= FMath::Max(LightArrivalRadius, AttackStartRange))
 	{
 		StartAttack(DecoyLocation);
 		return true;
