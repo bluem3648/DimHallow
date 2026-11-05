@@ -555,6 +555,15 @@ public:
 	/** Kicks the held item back and up once, such as when the shotgun fires. Cosmetic, on the machine that calls it */
 	void PlayHeldRecoil();
 
+	/**
+	 *  World transform of a point on the held item's moving part, as this machine draws it: the owner's first person gun or the third person gun others see.
+	 *  The first person gun is drawn with its own field of view and scale, so its point is moved to where it appears on screen
+	 */
+	FTransform GetHeldPartViewTransform(const FTransform& PartOffset) const;
+
+	/** The held item's moving part this machine draws: the owner's first person part (bOutFirstPerson true) or the third person part others see */
+	UStaticMeshComponent* GetViewedHeldPart(bool& bOutFirstPerson) const;
+
 	/** Development only: switches the owner's view to an orbit camera around the third person body, or back. Mouse look turns the orbit */
 	void ToggleDebugOrbitCamera(float Distance);
 

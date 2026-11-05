@@ -1093,6 +1093,37 @@ void AgogamesoCharacter::PlayHeldRecoil()
 	LastRecoilTime = GetWorld()->GetTimeSeconds();
 }
 
+UStaticMeshComponent* AgogamesoCharacter::GetViewedHeldPart(bool& bOutFirstPerson) const
+{
+	bOutFirstPerson = IsLocallyControlled() && !bDebugOrbit;
+	return bOutFirstPerson ? LocalHeldPartMesh : ThirdPersonHeldPartMesh;
+}
+
+FTransform AgogamesoCharacter::GetHeldPartViewTransform(const FTransform& PartOffset) const
+{
+	bool bOwnerView = false;
+	const UStaticMeshComponent* Part = GetViewedHeldPart(bOwnerView);
+	const FTransform Point = PartOffset * Part->GetComponentTransform();
+	if (!bOwnerView) return Point;
+
+	// 1인칭 메시는 카메라 쪽으로 줄이고 다른 시야각으로 그립니다. 화면에서 같은 자리에 보이는 월드 위치로 옮깁니다.
+	const UCameraComponent* Camera = FirstPersonCameraComponent;
+	const FTransform View = Camera->GetComponentTransform();
+	const float Scale = Camera->bEnableFirstPersonScale ? Camera->FirstPersonScale : 1.0f;
+	const float Spread = Camera->bEnableFirstPersonFieldOfView
+		? FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(Camera->FirstPersonFieldOfView * 0.5f)) : 1.0f;
+	auto ToScreenWorld = [&](const FVector& Location)
+	{
+		FVector Local = View.InverseTransformPositionNoScale(Location) * Scale;
+		Local.Y *= Spread;
+		Local.Z *= Spread;
+		return View.TransformPositionNoScale(Local);
+	};
+	const FVector Location = ToScreenWorld(Point.GetLocation());
+	const FVector Ahead = ToScreenWorld(Point.GetLocation() + Point.GetUnitAxis(EAxis::X) * 10.0f);
+	return FTransform((Ahead - Location).Rotation(), Location);
+}
+
 bool AgogamesoCharacter::IsHoldingTwoHanded() const
 {
 	const AItemBase* Defaults = ThirdPersonDisplayedItemClass ? ThirdPersonDisplayedItemClass->GetDefaultObject<AItemBase>() : nullptr;

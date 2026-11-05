@@ -11,7 +11,11 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
-#include "Items/ShotgunShotEffect.h"
+#include "Items/ShotgunTracer.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "Components/PointLightComponent.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundAttenuation.h"
 #include "UObject/ConstructorHelpers.h"
@@ -36,6 +40,12 @@ AShotgunItem::AShotgunItem()
 	if (DefaultDryFire.Succeeded()) DryFireSound = DefaultDryFire.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReload(TEXT("/Game/Audio/Items/SW_ShotgunReload.SW_ShotgunReload"));
 	if (DefaultReload.Succeeded()) ReloadSound = DefaultReload.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultFlash(TEXT("/Game/NiagaraExamples/FX_Weapons/MuzzleFlashes/NS_MuzzleFlash.NS_MuzzleFlash"));
+	if (DefaultFlash.Succeeded()) MuzzleFlashEffect = DefaultFlash.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultTracer(TEXT("/Game/NiagaraExamples/FX_Weapons/Trails/NS_BulletTracer.NS_BulletTracer"));
+	if (DefaultTracer.Succeeded()) TracerEffect = DefaultTracer.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultImpact(TEXT("/Game/NiagaraExamples/FX_Weapons/Impacts/NS_Impact_Concrete.NS_Impact_Concrete"));
+	if (DefaultImpact.Succeeded()) ImpactEffect = DefaultImpact.Object;
 }
 
 void AShotgunItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -76,8 +86,9 @@ void AShotgunItem::StartUse()
 	const FVector Start = Holder->GetPawnViewLocation();
 	const FVector Direction = Holder->GetBaseAimRotation().Vector();
 	TArray<FVector_NetQuantize> Ends;
-	const TMap<AActor*, FShotgunPelletHits> Hits = TracePellets(Start, Direction, &Ends);
-	MulticastShotEffects(Start, Ends);
+	TArray<FVector_NetQuantizeNormal> Normals;
+	const TMap<AActor*, FShotgunPelletHits> Hits = TracePellets(Start, Direction, &Ends, &Normals);
+	MulticastShotEffects(Start, Ends, Normals);
 
 	// 산탄마다 데미지를 주면 OnHit가 여러 번 불리므로, 맞은 액터마다 맞은 산탄 수만큼 합쳐 한 번만 줍니다.
 	// 쏜 플레이어의 컨트롤러를 넘겨야 총 피격 괴물이 그 반대쪽으로 도망갑니다.
@@ -124,7 +135,7 @@ TArray<FVector> AShotgunItem::MakePelletDirections(const FVector& Direction) con
 	return Directions;
 }
 
-TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds) const
+TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds, TArray<FVector_NetQuantizeNormal>* OutNormals) const
 {
 	// 괴물 캡슐은 Visibility 채널에 맞지 않으므로 오브젝트 타입으로 검사합니다.
 	FCollisionObjectQueryParams ObjectParams;
@@ -138,6 +149,7 @@ TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Star
 	for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It) QueryParams.AddIgnoredActor(*It);
 
 	if (OutEnds) OutEnds->Reset();
+	if (OutNormals) OutNormals->Reset();
 	TMap<AActor*, FShotgunPelletHits> Hits;
 	for (const FVector& PelletDirection : MakePelletDirections(Direction))
 	{
@@ -146,6 +158,7 @@ TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Star
 		const bool bHit = GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, ObjectParams, QueryParams);
 
 		if (OutEnds) OutEnds->Add(bHit ? Hit.ImpactPoint : End);
+		if (OutNormals) OutNormals->Add(bHit ? Hit.ImpactNormal : FVector::ZeroVector);
 
 		if (bHit && Hit.GetActor())
 		{
@@ -217,15 +230,62 @@ void AShotgunItem::ApplyHeldState()
 	if (HasAuthority() && !bEquipped) CancelReload();
 }
 
-void AShotgunItem::MulticastShotEffects_Implementation(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends)
+void AShotgunItem::MulticastShotEffects_Implementation(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends, const TArray<FVector_NetQuantizeNormal>& Normals)
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 	// 쏜 사람의 손에 든 총이 모든 화면에서 반동으로 튑니다.
-	if (AgogamesoCharacter* Shooter = Cast<AgogamesoCharacter>(Holder)) Shooter->PlayHeldRecoil();
-	FActorSpawnParameters Spawn;
-	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (AShotgunShotEffect* Effect = GetWorld()->SpawnActor<AShotgunShotEffect>(Start, FRotator::ZeroRotator, Spawn))
-		Effect->Initialize(Start, Ends, TrailWidth, TrailLifetime);
+	AgogamesoCharacter* Shooter = Cast<AgogamesoCharacter>(Holder);
+	if (Shooter) Shooter->PlayHeldRecoil();
+
+	// 판정은 눈에서 했지만 보이는 불꽃과 궤적은 이 화면에 그려진 총의 총구에서 나갑니다.
+	FVector Muzzle = Start;
+	FRotator MuzzleRotation = Ends.Num() > 0 ? (Ends[0] - Start).Rotation() : GetActorRotation();
+	if (Shooter)
+	{
+		const FTransform MuzzleTransform = Shooter->GetHeldPartViewTransform(FTransform(MuzzleOffset));
+		Muzzle = MuzzleTransform.GetLocation();
+		MuzzleRotation = MuzzleTransform.Rotator();
+	}
+	if (MuzzleFlashEffect)
+	{
+		// 불꽃은 이 화면에 그려진 총열에 붙여서 총과 함께 그립니다. 쏜 사람 화면에서는 1인칭 총처럼 1인칭으로 그립니다.
+		bool bFirstPerson = false;
+		USceneComponent* Part = Shooter ? Shooter->GetViewedHeldPart(bFirstPerson) : nullptr;
+		UNiagaraComponent* Flash = Part
+			? UNiagaraFunctionLibrary::SpawnSystemAttached(MuzzleFlashEffect, Part, NAME_None, MuzzleOffset, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true, false)
+			: UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, MuzzleFlashEffect, Muzzle, MuzzleRotation, FVector::OneVector, true, false);
+		if (Flash)
+		{
+			if (bFirstPerson) Flash->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+			Flash->SetVariableFloat(TEXT("User.Global Scale"), MuzzleFlashScale);
+			// 빈 탄피는 장전할 때 직접 튀어나오므로 이펙트의 탄피는 끕니다.
+			Flash->SetVariableBool(TEXT("User.Use Bullet Shell"), false);
+			Flash->Activate(true);
+		}
+	}
+	FlashMuzzleLight(Muzzle);
+
+	for (int32 Index = 0; Index < Ends.Num(); ++Index)
+	{
+		// 산탄 몇 개만 궤적을 그립니다. 방향이 고르게 섞여 있어서 앞에서부터 골라도 원뿔 전체에 퍼집니다.
+		if (TracerEffect && Index < TracerCount)
+		{
+			FActorSpawnParameters Spawn;
+			Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AShotgunTracer* Tracer = GetWorld()->SpawnActor<AShotgunTracer>(Muzzle, FRotator::ZeroRotator, Spawn))
+				Tracer->Launch(TracerEffect, Muzzle, Ends[Index], TracerSpeed);
+		}
+		const FVector Normal = Normals.IsValidIndex(Index) ? FVector(Normals[Index]) : FVector::ZeroVector;
+		if (ImpactEffect && !Normal.IsNearlyZero())
+		{
+			if (UNiagaraComponent* Impact = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactEffect, Ends[Index], Normal.Rotation(), FVector(ImpactScale)))
+			{
+				Impact->SetVariableVec3(TEXT("User.Hit Normal"), Normal);
+				Impact->SetVariableVec3(TEXT("User.Hit Direction"), (Ends[Index] - Start).GetSafeNormal());
+			}
+		}
+	}
+
 	if (FireSound)
 	{
 		// The sound stays at the firing position even if the shooter moves or drops the gun.
@@ -233,4 +293,21 @@ void AShotgunItem::MulticastShotEffects_Implementation(FVector_NetQuantize Start
 		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(FireSoundRadius);
 		UGameplayStatics::SpawnSoundAtLocation(this, FireSound, Start, FRotator::ZeroRotator, 1.f, 1.f, 0.f, Attenuation);
 	}
+}
+
+void AShotgunItem::FlashMuzzleLight(const FVector& Location)
+{
+	if (MuzzleLightIntensity <= 0.0f) return;
+	// 화면에만 보이는 빛입니다. 괴물이 감지하는 광원(LightSourceComponent)이 아닙니다.
+	UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
+	Light->SetMobility(EComponentMobility::Movable);
+	Light->SetIntensityUnits(ELightUnits::Candelas);
+	Light->SetIntensity(MuzzleLightIntensity);
+	Light->SetLightColor(MuzzleLightColor);
+	Light->SetAttenuationRadius(MuzzleLightRadius);
+	Light->SetCastShadows(false);
+	Light->RegisterComponent();
+	Light->SetWorldLocation(Location);
+	FTimerHandle Timer;
+	GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(Light, [Light]() { Light->DestroyComponent(); }), MuzzleLightDuration, false);
 }

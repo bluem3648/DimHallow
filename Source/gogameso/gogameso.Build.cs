@@ -30,6 +30,7 @@ public class gogameso : ModuleRules
 			"OnlineSubsystem", //세션 생성, 검색, 참가에 사용할 인터페이스
 			"OnlineSubsystemUtils", //현재 게임 월드에 맞는 온라인 기능을 가져오는 보조 도구
 			"Synthesis", // 무전기 음성의 필터·비트크러셔 이펙트
+			"Niagara", // 샷건 총구 불꽃·궤적·피격 이펙트
 			"AudioMixer", // 맵 이동 전에 엔진의 음성 재생 컴포넌트 정리, 설정의 스피커 장치 전환
 			"Voice", // 설정의 마이크 장치 전환
 			"MoviePlayer", // 맵을 불러오는 동안 로딩 화면 표시

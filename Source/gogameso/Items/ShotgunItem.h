@@ -82,13 +82,33 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class USoundBase> ReloadSound;
 	/** Radius at which players stop hearing the gun. */
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="1", Units="cm")) float FireSoundRadius = 3000.f;
-	/** Brief lifetime makes the instantaneous hitscan shot visible. */
-	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0.01", Units="s")) float TrailLifetime = 0.15f;
-	/** Visible pellet trail width. */
-	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0.1", Units="cm")) float TrailWidth = 1.5f;
-	/** Plays cosmetic effects using the server's actual trace endpoints, without retracing or damage. */
+	/** Tip of the barrels, between the two bores, in the barrel part's space. Flash and tracers start here; hits are still traced from the eyes */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(Units="cm")) FVector MuzzleOffset = FVector(23.3f, 0.0f, 4.35f);
+	/** Fire and smoke burst at the muzzle */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class UNiagaraSystem> MuzzleFlashEffect;
+	/** Size of the muzzle burst, passed to the effect as its global scale */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0.01")) float MuzzleFlashScale = 0.3f;
+	/** How fast a tracer streak flies to where its pellet stopped */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="100", Units="CentimetersPerSecond")) float TracerSpeed = 15000.0f;
+	/** Streak flying from the muzzle to where each pellet stopped */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class UNiagaraSystem> TracerEffect;
+	/** Only this many pellets of a shot draw a tracer, so the cone doesn't look like a fan of lasers */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0")) int32 TracerCount = 4;
+	/** Dust and chips where a pellet hits a surface */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class UNiagaraSystem> ImpactEffect;
+	/** Size of each pellet's impact */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0.01")) float ImpactScale = 0.5f;
+	/** Colour of the short flash of light the shot throws around */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") FLinearColor MuzzleLightColor = FLinearColor(1.0f, 0.62f, 0.3f);
+	/** Brightness of that flash */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0", Units="Candela")) float MuzzleLightIntensity = 60.0f;
+	/** How far that flash lights the surroundings */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="1", Units="cm")) float MuzzleLightRadius = 700.0f;
+	/** How long that flash lasts */
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="0.01", Units="s")) float MuzzleLightDuration = 0.06f;
+	/** Plays cosmetic effects using the server's actual trace endpoints, without retracing or damage. A zero normal means the pellet hit nothing */
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastShotEffects(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends);
+	void MulticastShotEffects(FVector_NetQuantize Start, const TArray<FVector_NetQuantize>& Ends, const TArray<FVector_NetQuantizeNormal>& Normals);
 
 	/** How long the break-open reload takes. The shells go in when it ends */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shotgun|Reload", meta = (ClampMin = 0.1, Units = "s"))
@@ -172,7 +192,10 @@ protected:
 	TArray<FVector> MakePelletDirections(const FVector& Direction) const;
 
 	/** Traces every pellet from Start and groups the hits by actor */
-	TMap<AActor*, FShotgunPelletHits> TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds = nullptr) const;
+	TMap<AActor*, FShotgunPelletHits> TracePellets(const FVector& Start, const FVector& Direction, TArray<FVector_NetQuantize>* OutEnds = nullptr, TArray<FVector_NetQuantizeNormal>* OutNormals = nullptr) const;
+
+	/** Lights the surroundings for a moment at the muzzle */
+	void FlashMuzzleLight(const FVector& Location);
 
 	/** Starts the break-open reload if there's room and spare shells */
 	virtual void Reload() override;
