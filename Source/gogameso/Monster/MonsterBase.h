@@ -132,6 +132,34 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk")
 	TObjectPtr<UAnimSequence> IdleAnimation;
 
+	/** Swing played once per attack. Leave empty to attack without an animation */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack")
+	TObjectPtr<UAnimSequence> AttackAnimation;
+
+	/** Time in AttackAnimation, at its normal rate, when the swing passes in front and the damage should land */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = 0, Units = "s"))
+	float AttackAnimationHitTime = 1.15f;
+
+	/** How fast AttackAnimation plays. The clip starts early enough that the hit time lines up with the end of AttackWindup */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = 0.1))
+	float AttackAnimationRate = 1.3f;
+
+	/** How much further forward the spine bends during the attack, on top of SpineHunch, so the swing keeps the stooped posture */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float AttackExtraHunch = 4.0f;
+
+	/** How far the whole body tips forward from the hips during the attack, keeping the back straighter than a hunch would. The feet stay planted */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = -60, ClampMax = 60, Units = "deg"))
+	float AttackBodyLean = 18.0f;
+
+	/** How much of a foot's lift off the ground is taken away during the attack. 1 keeps both feet planted, standing on the toes like the rest pose, while the upper body swings */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = 0, ClampMax = 1))
+	float AttackFootPlant = 1.0f;
+
+	/** How much the head holds its rest orientation during the attack. 1 keeps it staring straight ahead while the body winds up and swings */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = 0, ClampMax = 1))
+	float AttackHeadStabilize = 1.0f;
+
 	/** Above this speed the run is used even when not chasing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk", meta = (ClampMin = 0, Units = "cm/s"))
 	float WalkMaxSpeed = 250.0f;
@@ -392,6 +420,26 @@ private:
 
 	/** If true, the walk or the idle is playing, and the body takes the walking posture */
 	bool bWalking = false;
+
+	/** If true, the attack swing is playing */
+	bool bPlayingAttack = false;
+
+	/** Counts attacks. Replicated so every machine plays the swing from the start for each one, even back to back */
+	UPROPERTY(ReplicatedUsing = OnRep_AttackCount)
+	uint8 AttackCount = 0;
+
+	/** World time at which the current swing started */
+	float AttackAnimationStartTime = -100.0f;
+
+	/** Starts the swing on clients */
+	UFUNCTION()
+	void OnRep_AttackCount();
+
+	/** Lowers the hips during the attack when a leg can't reach the ground from where the swing put them */
+	void LowerHipsToGround(TArray<FTransform>& Pose);
+
+	/** Plays the attack swing from just before its hit, so the hit lines up with the end of the windup */
+	void PlayAttackAnimation();
 
 	/** If true, the idle is playing */
 	bool bIdling = false;

@@ -61,6 +61,15 @@ void AFlashlightItem::StartUse()
 	PlayItemSound(bOn ? SwitchOnSound : SwitchOffSound);
 }
 
+void AFlashlightItem::SwitchOffOnServer()
+{
+	if (!HasAuthority() || !bOn) return;
+	bOn = false;
+	UpdateBeam();
+	ForceNetUpdate();
+	PlayItemSound(SwitchOffSound);
+}
+
 void AFlashlightItem::PlaceBeamAt(const FTransform& HeldMeshTransform)
 {
 	if (!bHasBeamRest) { BeamRestLocation = SpotLight->GetRelativeLocation(); bHasBeamRest = true; }

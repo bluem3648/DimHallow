@@ -42,6 +42,14 @@ ALightSeekerMonster::ALightSeekerMonster()
 		IdleAnimation = IdleAnim.Object;
 	}
 
+	// claws swiped across in front, from the Mixamo zombie swipe retargeted onto this body
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Attack.A_LightSeeker_Attack"));
+
+	if (AttackAnim.Succeeded())
+	{
+		AttackAnimation = AttackAnim.Object;
+	}
+
 	BodyScale = 1.37f;
 
 	// the body came with a bone chain from the neck through the skull and down the tongue

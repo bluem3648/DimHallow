@@ -105,6 +105,7 @@ void AMonsterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AMonsterBase, State);
+	DOREPLIFETIME(AMonsterBase, AttackCount);
 	DOREPLIFETIME(AMonsterBase, bHasDebugTarget);
 	DOREPLIFETIME(AMonsterBase, DebugTargetLocation);
 }
@@ -281,7 +282,17 @@ void AMonsterBase::UpdateMoveAnimation()
 	bIdling = bIdle;
 	UAnimSequence* Wanted = bIdle ? IdleAnimation.Get() : bWalk ? WalkAnimation.Get() : MoveAnimation.Get();
 
-	if (PlayingAnimation != Wanted)
+	// the swing plays out on its own while attacking; walking and running take over again once the attack is done
+	// the attack count can arrive a moment before the state does, so a freshly started swing counts even before the state catches up
+	bPlayingAttack = AttackAnimation && PlayingAnimation == AttackAnimation
+		&& (State == EMonsterState::Attack || GetWorld()->GetTimeSeconds() - AttackAnimationStartTime < 0.5f);
+
+	if (bPlayingAttack)
+	{
+		bWalking = false;
+		bIdling = false;
+	}
+	else if (PlayingAnimation != Wanted)
 	{
 		// the new animation fades in from wherever the old one left the body
 		BlendFromPose = LastAnimatedPose;
@@ -308,7 +319,11 @@ void AMonsterBase::UpdateMoveAnimation()
 	LookAround = FMath::Vector2DInterpTo(LookAround, LookAroundTarget, GetWorld()->GetDeltaSeconds(), LookAroundSpeed);
 
 	// the idle keeps its own pace; moves follow the speed and pause on the spot rather than moving in place
-	if (bIdle)
+	if (bPlayingAttack)
+	{
+		// PlayAttackAnimation set the rate
+	}
+	else if (bIdle)
 	{
 		GetMesh()->SetPlayRate(1.0f);
 	}
@@ -322,8 +337,9 @@ void AMonsterBase::UpdateMoveAnimation()
 	const float AttackTarget = State == EMonsterState::Attack ? 1.0f : 0.0f;
 	JawAttackAlpha = FMath::FInterpTo(JawAttackAlpha, AttackTarget, GetWorld()->GetDeltaSeconds(), JawAttackBlendSpeed);
 
-	// a walk is slow enough that the head can stay locked ahead the whole time
-	HeadSpeedAlpha = bWalking ? 1.0f : FMath::Clamp(Speed / MoveAnimationSpeed, 0.0f, 1.0f);
+	// a walk is slow enough that the head can stay locked ahead the whole time; in an attack it stares at the target
+	HeadSpeedAlpha = bPlayingAttack ? AttackHeadStabilize / FMath::Max(HeadStabilize, KINDA_SMALL_NUMBER)
+		: bWalking ? 1.0f : FMath::Clamp(Speed / MoveAnimationSpeed, 0.0f, 1.0f);
 
 	// attacks will bring their own arm swing, so the reach is for the chase alone
 	ArmReachAlpha = FMath::FInterpTo(ArmReachAlpha, State == EMonsterState::Chase ? 1.0f : 0.0f, GetWorld()->GetDeltaSeconds(), ArmReachBlendSpeed);
@@ -373,10 +389,21 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 
 	ApplyWalkPose(Pose);
 
+	// in the attack the whole body tips forward from the hips; the legs are put back on the ground below
+	if (bPlayingAttack && !FMath::IsNearlyZero(AttackBodyLean))
+	{
+		const int32 Hips = Body->GetBoneIndex(TEXT("pelvis"));
+
+		if (Pose.IsValidIndex(Hips))
+		{
+			TurnBone(Skeleton, Pose, Hips, FQuat(FVector::XAxisVector, -FMath::DegreesToRadians(AttackBodyLean)));
+		}
+	}
+
 	// the body faces +Y with +X to its left, so bending about X tips the chest forward
 	if (SpineBones.Num() > 0)
 	{
-		const float Hunch = SpineHunch + (bWalking ? WalkExtraHunch : 0.0f);
+		const float Hunch = SpineHunch + (bWalking ? WalkExtraHunch : 0.0f) + (bPlayingAttack ? AttackExtraHunch : 0.0f);
 		const FQuat Bend(FVector::XAxisVector, -FMath::DegreesToRadians(Hunch / SpineBones.Num()));
 
 		for (const FName& Name : SpineBones)
@@ -401,6 +428,11 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 		{
 			TurnBone(Skeleton, Pose, Chest, FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(LookAround.X * LookAroundChestShare)));
 		}
+	}
+
+	if (bPlayingAttack && AttackFootPlant > 0.0f)
+	{
+		LowerHipsToGround(Pose);
 	}
 
 	ApplyLegWeight(Pose, true);
@@ -541,14 +573,70 @@ void AMonsterBase::ApplyLegWeight(TArray<FTransform>& Pose, bool bLeft)
 	const float Behind = FMath::Clamp((Pose[Thigh].GetLocation().Y - Pose[Foot].GetLocation().Y) / BackKickBlendDistance, 0.0f, 1.0f);
 	const float Ground = RefComponentTransform(Skeleton, Foot).GetLocation().Z;
 	FVector Target = Pose[Foot].GetLocation();
-	Target.Z = Ground + FMath::Max(0.0f, Target.Z - Ground) * FMath::Lerp(1.0f, BackKickScale, Behind);
+	const float Lift = bPlayingAttack ? 1.0f - AttackFootPlant : FMath::Lerp(1.0f, BackKickScale, Behind);
+	Target.Z = Ground + FMath::Max(0.0f, Target.Z - Ground) * Lift;
 
 	// the knee bends in the same plane the animation had it in, and the foot keeps its angle
 	const FTransform FootBefore = Pose[Foot];
 	const FVector Knee = Pose[Calf].GetLocation();
 	AnimationCore::SolveTwoBoneIK(Pose[Thigh], Pose[Calf], Pose[Foot], Knee, Target, false, 1.0, 1.0);
-	Pose[Foot].SetRotation(FootBefore.GetRotation());
+	// planted for the attack, the foot stands on its toes the way the rest pose has it; otherwise it keeps the animation's angle
+	const FQuat FootRest = RefComponentTransform(Skeleton, Foot).GetRotation();
+	Pose[Foot].SetRotation(bPlayingAttack ? FQuat::Slerp(FootBefore.GetRotation(), FootRest, AttackFootPlant) : FootBefore.GetRotation());
 	CarryChildren(Skeleton, Pose, Foot, FootBefore);
+
+	// the toes bend back to the rest pose too, so the foot stands on them instead of lying flat
+	if (bPlayingAttack && AttackFootPlant > 0.0f)
+	{
+		const int32 Ball = Body->GetBoneIndex(bLeft ? TEXT("ball_l") : TEXT("ball_r"));
+
+		if (Pose.IsValidIndex(Ball) && Skeleton.GetParentIndex(Ball) == Foot)
+		{
+			const FTransform BallBefore = Pose[Ball];
+			FTransform Planted = Skeleton.GetRefBonePose()[Ball] * Pose[Foot];
+			Planted.SetRotation(FQuat::Slerp(BallBefore.GetRotation(), Planted.GetRotation(), AttackFootPlant));
+			Pose[Ball] = Planted;
+			CarryChildren(Skeleton, Pose, Ball, BallBefore);
+		}
+	}
+}
+
+void AMonsterBase::LowerHipsToGround(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+
+	// how far short of the ground the longer-stretched leg falls, with the foot pulled straight down
+	float Drop = 0.0f;
+	int32 Pelvis = INDEX_NONE;
+
+	for (const bool bLeft : { true, false })
+	{
+		const int32 Thigh = Body->GetBoneIndex(bLeft ? TEXT("thigh_l") : TEXT("thigh_r"));
+		const int32 Calf = Body->GetBoneIndex(bLeft ? TEXT("calf_l") : TEXT("calf_r"));
+		const int32 Foot = Body->GetBoneIndex(bLeft ? TEXT("foot_l") : TEXT("foot_r"));
+
+		if (!Pose.IsValidIndex(Thigh) || !Pose.IsValidIndex(Calf) || !Pose.IsValidIndex(Foot))
+		{
+			return;
+		}
+
+		Pelvis = Skeleton.GetParentIndex(Thigh);
+		const float Length = FVector::Dist(Pose[Thigh].GetLocation(), Pose[Calf].GetLocation()) + FVector::Dist(Pose[Calf].GetLocation(), Pose[Foot].GetLocation());
+		FVector Target = Pose[Foot].GetLocation();
+		Target.Z = RefComponentTransform(Skeleton, Foot).GetLocation().Z;
+		// keep a little bend in the knee
+		Drop = FMath::Max(Drop, FVector::Dist(Pose[Thigh].GetLocation(), Target) - Length * 0.97f);
+	}
+
+	if (Drop <= 0.0f || !Pose.IsValidIndex(Pelvis))
+	{
+		return;
+	}
+
+	const FTransform Before = Pose[Pelvis];
+	Pose[Pelvis].AddToTranslation(FVector(0.0f, 0.0f, -Drop * AttackFootPlant));
+	CarryChildren(Skeleton, Pose, Pelvis, Before);
 }
 
 void AMonsterBase::ApplyArmReach(TArray<FTransform>& Pose, bool bLeft)
@@ -700,7 +788,7 @@ void AMonsterBase::ApplyHeadPose(TArray<FTransform>& Pose)
 	}
 
 	const FTransform Before = Pose[Head];
-	FQuat Rotation = FQuat::Slerp(Before.GetRotation(), Rest.GetRotation(), HeadStabilize * HeadSpeedAlpha);
+	FQuat Rotation = FQuat::Slerp(Before.GetRotation(), Rest.GetRotation(), FMath::Clamp(HeadStabilize * HeadSpeedAlpha, 0.0f, 1.0f));
 
 	// turn to wherever it is looking around: up or down about the side axis, then left or right about the up axis
 	if (!LookAround.IsNearlyZero())
@@ -710,10 +798,10 @@ void AMonsterBase::ApplyHeadPose(TArray<FTransform>& Pose)
 		Rotation = Yaw * Pitch * Rotation;
 	}
 
-	// a sharp jerk that snaps out and eases back
+	// a sharp jerk that snaps out and eases back. The head stays locked on during an attack
 	const float TwitchTime = GetWorld()->GetTimeSeconds() - HeadTwitchStartTime;
 
-	if (TwitchTime < HeadTwitchDuration)
+	if (TwitchTime < HeadTwitchDuration && !bPlayingAttack)
 	{
 		const float Twitch = FMath::Sin(UE_PI * FMath::Pow(TwitchTime / HeadTwitchDuration, 0.4f));
 		Rotation = FQuat(HeadTwitchAxis, FMath::DegreesToRadians(HeadTwitchAngle * Twitch)) * Rotation;
@@ -1016,7 +1104,37 @@ void AMonsterBase::StartAttack(const FVector& AimLocation)
 
 	bAttacking = true;
 
+	// every machine plays the swing; clients start it when the count arrives
+	++AttackCount;
+	PlayAttackAnimation();
+
 	GetWorld()->GetTimerManager().SetTimer(AttackTimer, this, &AMonsterBase::DealAttackDamage, FMath::Max(AttackWindup, KINDA_SMALL_NUMBER), false);
+}
+
+void AMonsterBase::OnRep_AttackCount()
+{
+	PlayAttackAnimation();
+}
+
+void AMonsterBase::PlayAttackAnimation()
+{
+	if (!AttackAnimation || !GetMesh()->GetSkeletalMeshAsset() || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// blend in from whatever the body was doing
+	BlendFromPose = LastAnimatedPose;
+	BlendStartTime = GetWorld()->GetTimeSeconds();
+
+	// start early enough that the swing reaches the front just as the windup ends and the damage lands
+	const float Start = FMath::Max(AttackAnimationHitTime - AttackWindup * AttackAnimationRate, 0.0f);
+	PlayingAnimation = AttackAnimation;
+	bPlayingAttack = true;
+	AttackAnimationStartTime = GetWorld()->GetTimeSeconds();
+	GetMesh()->PlayAnimation(AttackAnimation, false);
+	GetMesh()->SetPosition(Start, false);
+	GetMesh()->SetPlayRate(AttackAnimationRate);
 }
 
 void AMonsterBase::CancelAttack()

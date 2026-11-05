@@ -49,6 +49,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Flashlight")
 	bool IsOn() const { return bOn; }
 
+	/** Server: switches the flashlight off, such as when its holder goes down. Does nothing if it's already off */
+	void SwitchOffOnServer();
+
 	/** Adds the on/off state to the slot label */
 	virtual FText GetSlotLabel() const override;
 

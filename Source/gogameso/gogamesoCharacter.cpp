@@ -1086,7 +1086,8 @@ void AgogamesoCharacter::ApplyDebugOrbitVisibility()
 	}
 	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh };
 	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
-	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit);
+	// 기어가는 동안에는 1인칭 몸의 상체가 낮아진 카메라 앞을 가리므로 숨깁니다.
+	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit || bPlayingCrawl);
 }
 
 void AgogamesoCharacter::PlayHeldRecoil()
@@ -1387,6 +1388,11 @@ void AgogamesoCharacter::DownOnServer()
 	StopRepairOnServer();
 	// 오르골·무전기처럼 누르고 있던 사용을 끝냅니다. 장착 상태는 유지합니다.
 	if (AItemBase* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+	// 쓰러지면 가진 손전등을 모두 끕니다. 기어가는 동안에는 손에 든 것이 보이지 않고, 인벤토리도 잠겨 다시 켤 수 없습니다.
+	for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
+	{
+		if (AFlashlightItem* Flashlight = Cast<AFlashlightItem>(Inventory->GetSlotItem(Slot))) Flashlight->SwitchOffOnServer();
+	}
 	Inventory->SetLocked(true);
 	bDowned = true;
 	OnRep_Downed();
@@ -1443,6 +1449,7 @@ void AgogamesoCharacter::UpdateDownedAnimation()
 		// 1인칭 팔(ABP_FP_Copy)은 머리를 복사하지 않으므로, 내 시점 카메라는 아래에서 따로 내립니다.
 		if (bPlayingCrawl) Body->PlayAnimation(DownedCrawlAnimation, true);
 		else Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		ApplyDebugOrbitVisibility();
 	}
 	// 기어가는 몸의 머리 높이에 맞춰 카메라를 부드럽게 내립니다. 관전하는 동료도 이 카메라로 보므로 모든 컴퓨터에서 계산합니다.
 	const float DeltaSeconds = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.f;
