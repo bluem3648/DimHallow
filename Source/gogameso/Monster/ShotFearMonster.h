@@ -76,6 +76,76 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<class UMaterialInstanceDynamic> AuraMaterial;
 
+	/** Material of the green smoke puffs rising from the eyes and the mouth while hunting. It needs Fade, Frame (cell of an 8x8 smoke flipbook) and Rotation scalars */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura")
+	TObjectPtr<class UMaterialInterface> WispMaterial;
+
+	/** Where the smoke comes from, on the body in its rest pose (+Y ahead, feet at 0). They move with the head */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura")
+	TArray<FVector> WispSources;
+
+	/** Puffs per second at the height of the hunt, from all the sources together */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0, Units = "Hz"))
+	float WispRate = 30.0f;
+
+	/** How long each puff lasts */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0.1, Units = "s"))
+	float WispLifetime = 1.3f;
+
+	/** Size of a puff when it leaves the face, and when it fades out */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0, Units = "cm"))
+	float WispStartSize = 5.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0, Units = "cm"))
+	float WispEndSize = 18.0f;
+
+	/** How fast puffs rise, and how fast they drift off to the side at random */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0, Units = "cm/s"))
+	float WispRiseSpeed = 22.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0, Units = "cm/s"))
+	float WispDriftSpeed = 12.0f;
+
+	/** How much the puffs move along with the head. 1 keeps them on the face, 0 leaves them behind in the air as the deer runs on */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0, ClampMax = 1))
+	float WispFollow = 0.8f;
+
+	/** Where the head was last frame, to carry the puffs along with it */
+	FVector LastWispHeadLocation = FVector::ZeroVector;
+	bool bHasWispHeadLocation = false;
+
+	/** Flipbook cells per second each puff's smoke plays at */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0, Units = "Hz"))
+	float WispFrameRate = 24.0f;
+
+	/** Most puffs alive at once */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 1, ClampMax = 128))
+	int32 WispMaxCount = 64;
+
+	/** One smoke puff: a camera facing sprite left behind in the world, rising and fading */
+	struct FWisp
+	{
+		TObjectPtr<class UMaterialBillboardComponent> Sprite;
+		TObjectPtr<UMaterialInstanceDynamic> Material;
+		FVector Velocity = FVector::ZeroVector;
+		float Age = 0.0f;
+		float StartFrame = 0.0f;
+		bool bAlive = false;
+	};
+
+	/** Pool of puffs, made in BeginPlay on machines that draw */
+	TArray<FWisp> Wisps;
+
+	/** Keeps the pooled sprites and materials from being collected */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> WispObjects;
+
+	/** Puffs owed by the spawn rate, carried from frame to frame */
+	float WispSpawnDebt = 0.0f;
+
+	/** Spawns, moves, grows and fades the puffs */
+	void UpdateWisps(float DeltaTime);
+
 protected:
 
 	//~Begin AActor interface

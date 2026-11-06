@@ -12,6 +12,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Components/MaterialBillboardComponent.h"
 
 AShotFearMonster::AShotFearMonster()
 {
@@ -54,6 +55,20 @@ AShotFearMonster::AShotFearMonster()
 		AuraMesh->SetMaterial(0, Aura.Object);
 	}
 
+	// green smoke from the six eyes and the mouth while hunting
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Wisp(TEXT("/Game/Monster/ShotFear/M_ShotFearWisp.M_ShotFearWisp"));
+
+	if (Wisp.Succeeded())
+	{
+		WispMaterial = Wisp.Object;
+	}
+
+	WispSources = {
+		FVector(9.6f, 55.7f, 194.5f), FVector(-9.6f, 55.7f, 194.5f),
+		FVector(7.9f, 62.6f, 193.5f), FVector(-7.9f, 62.6f, 193.5f),
+		FVector(6.2f, 71.0f, 189.3f), FVector(-6.2f, 71.0f, 189.3f),
+		FVector(0.0f, 82.0f, 178.0f), FVector(4.0f, 76.0f, 179.0f), FVector(-4.0f, 76.0f, 179.0f) };
+
 	// the animal pack's stag moves, baked to this body's proportions
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnim(TEXT("/Game/Monster/ShotFear/Anim/A_ShotFear_Run.A_ShotFear_Run"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkAnim(TEXT("/Game/Monster/ShotFear/Anim/A_ShotFear_Walk.A_ShotFear_Walk"));
@@ -88,6 +103,10 @@ AShotFearMonster::AShotFearMonster()
 	SpineBones.Reset();
 	HeadStabilize = 0.3f;
 
+	// lowers the head a little to charge while hunting
+	HuntHeadDip = 18.0f;
+	HuntNeckBones = { TEXT("STAG_-Neck"), TEXT("STAG_-Neck1"), TEXT("STAG_-Neck2") };
+
 	// the stag's run and walk cover this much ground per second at a play rate of 1
 	MoveAnimationSpeed = 650.0f;
 	WalkAnimationSpeed = 170.0f;
@@ -110,7 +129,31 @@ void AShotFearMonster::BeginPlay()
 		AuraMaterial->SetScalarParameterValue(TEXT("AuraIntensity"), 0.0f);
 		AuraMesh->SetVisibility(false);
 	}
-	else if (AuraMesh)
+
+	// a pool of smoke puffs, left in the world so they trail behind as the deer runs
+	if (WispMaterial && GetNetMode() != NM_DedicatedServer)
+	{
+		Wisps.SetNum(WispMaxCount);
+
+		for (FWisp& Puff : Wisps)
+		{
+			Puff.Material = UMaterialInstanceDynamic::Create(WispMaterial, this);
+			Puff.Sprite = NewObject<UMaterialBillboardComponent>(this);
+			Puff.Sprite->SetUsingAbsoluteLocation(true);
+			Puff.Sprite->SetUsingAbsoluteRotation(true);
+			Puff.Sprite->SetUsingAbsoluteScale(true);
+			Puff.Sprite->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Puff.Sprite->CastShadow = false;
+			Puff.Sprite->SetupAttachment(GetRootComponent());
+			Puff.Sprite->AddElement(Puff.Material, nullptr, false, WispStartSize, WispStartSize, nullptr);
+			Puff.Sprite->SetVisibility(false);
+			Puff.Sprite->RegisterComponent();
+			WispObjects.Add(Puff.Sprite);
+			WispObjects.Add(Puff.Material);
+		}
+	}
+
+	if (AuraMesh && GetNetMode() == NM_DedicatedServer)
 	{
 		AuraMesh->SetVisibility(false);
 	}
@@ -129,6 +172,107 @@ void AShotFearMonster::Tick(float DeltaTime)
 		if (bShow)
 		{
 			AuraMaterial->SetScalarParameterValue(TEXT("AuraIntensity"), EyeAlpha);
+		}
+	}
+
+	UpdateWisps(DeltaTime);
+}
+
+void AShotFearMonster::UpdateWisps(float DeltaTime)
+{
+	if (Wisps.Num() == 0 || WispSources.Num() == 0)
+	{
+		return;
+	}
+
+	// the sources ride on the head: from the rest pose into the head's space, then out to where the head is now
+	const USkeletalMeshComponent* Body = GetMesh();
+	const int32 Head = Body->GetBoneIndex(HeadBone);
+
+	if (Head == INDEX_NONE)
+	{
+		return;
+	}
+
+	FTransform HeadRest = FTransform::Identity;
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+
+	for (int32 Bone = Head; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone))
+	{
+		HeadRest = HeadRest * Skeleton.GetRefBonePose()[Bone];
+	}
+
+	const FTransform HeadNow = Body->GetSocketTransform(HeadBone);
+
+	// the puffs are carried most of the way with the head, so they linger round the eyes and the mouth and only trail a little
+	const FVector HeadMove = bHasWispHeadLocation ? (HeadNow.GetLocation() - LastWispHeadLocation) * WispFollow : FVector::ZeroVector;
+	LastWispHeadLocation = HeadNow.GetLocation();
+	bHasWispHeadLocation = true;
+
+	// new puffs, as many as the hunt asks for this frame
+	WispSpawnDebt += WispRate * EyeAlpha * DeltaTime;
+
+	for (FWisp& Puff : Wisps)
+	{
+		if (WispSpawnDebt < 1.0f)
+		{
+			break;
+		}
+
+		if (Puff.bAlive)
+		{
+			continue;
+		}
+
+		const FVector& Source = WispSources[FMath::RandRange(0, WispSources.Num() - 1)];
+		const FVector Start = HeadNow.TransformPosition(HeadRest.InverseTransformPosition(Source));
+		const FVector2D Drift = FVector2D(FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(-1.0f, 1.0f)) * WispDriftSpeed;
+
+		Puff.bAlive = true;
+		Puff.Age = 0.0f;
+		Puff.StartFrame = FMath::FRandRange(0.0f, 64.0f);
+		Puff.Material->SetScalarParameterValue(TEXT("Rotation"), FMath::FRandRange(0.0f, UE_TWO_PI));
+		Puff.Velocity = FVector(Drift.X, Drift.Y, WispRiseSpeed * FMath::FRandRange(0.7f, 1.3f));
+		Puff.Sprite->SetWorldLocation(Start);
+		Puff.Sprite->SetVisibility(true);
+		WispSpawnDebt -= 1.0f;
+	}
+
+	// no free puff left: drop what's owed rather than bursting later
+	WispSpawnDebt = FMath::Min(WispSpawnDebt, 1.0f);
+
+	// rise, slow down, swell and fade
+	for (FWisp& Puff : Wisps)
+	{
+		if (!Puff.bAlive)
+		{
+			continue;
+		}
+
+		Puff.Age += DeltaTime;
+		const float Life = Puff.Age / WispLifetime;
+
+		if (Life >= 1.0f)
+		{
+			Puff.bAlive = false;
+			Puff.Sprite->SetVisibility(false);
+			continue;
+		}
+
+		Puff.Sprite->SetWorldLocation(Puff.Sprite->GetComponentLocation() + Puff.Velocity * DeltaTime + HeadMove);
+		Puff.Velocity *= FMath::Exp(-0.8f * DeltaTime);
+
+		const float Fade = FMath::SmoothStep(0.0f, 0.15f, Life) * (1.0f - FMath::SmoothStep(0.4f, 1.0f, Life));
+		Puff.Material->SetScalarParameterValue(TEXT("Fade"), Fade);
+		Puff.Material->SetScalarParameterValue(TEXT("Frame"), FMath::Fmod(Puff.StartFrame + Puff.Age * WispFrameRate, 64.0f));
+
+		const float Size = FMath::Lerp(WispStartSize, WispEndSize, FMath::Sqrt(Life));
+
+		if (Puff.Sprite->Elements.Num() > 0)
+		{
+			Puff.Sprite->Elements[0].BaseSizeX = Size;
+			Puff.Sprite->Elements[0].BaseSizeY = Size;
+			Puff.Sprite->MarkRenderStateDirty();
 		}
 	}
 }

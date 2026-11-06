@@ -446,6 +446,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head")
 	FName HeadBone = TEXT("head");
 
+	/** How far the head dips while hunting, as if lowering it to charge. Half bends the HuntNeckBones, half tips the head itself */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float HuntHeadDip = 0.0f;
+
+	/** Neck bones that share the hunting dip */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head")
+	TArray<FName> HuntNeckBones;
+
+	/** How fast the head dips when the hunt starts and comes back up after. Higher is snappier */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0))
+	float HuntHeadDipSpeed = 4.0f;
+
 	/** How much the head holds its rest orientation while moving at MoveAnimationSpeed, like a predator locked on. 0 lets it bob with the body */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Head", meta = (ClampMin = 0, ClampMax = 1))
 	float HeadStabilize = 0.7f;
@@ -818,6 +830,9 @@ protected:
 
 	/** How far into the chasing reach the arms are, from 0 to 1 */
 	float ArmReachAlpha = 0.0f;
+
+	/** How far into the hunting head dip the body is, blended in and out */
+	float HuntDipAlpha = 0.0f;
 
 	/** Steadies the head while moving and adds the odd twitch */
 	void ApplyHeadPose(TArray<FTransform>& Pose);

@@ -454,6 +454,9 @@ void AMonsterBase::UpdateMoveAnimation()
 	// attacks will bring their own arm swing, so the reach is for the chase alone
 	ArmReachAlpha = FMath::FInterpTo(ArmReachAlpha, State == EMonsterState::Chase || ExecuteVictim ? 1.0f : 0.0f, GetWorld()->GetDeltaSeconds(), ArmReachBlendSpeed);
 
+	// the head lowers for the hunt; State is replicated, so every machine sees it
+	HuntDipAlpha = FMath::FInterpTo(HuntDipAlpha, HuntHeadDip > 0.0f && IsHunting() ? 1.0f : 0.0f, GetWorld()->GetDeltaSeconds(), HuntHeadDipSpeed);
+
 	// the hands hold on to the grabbed player's shoulders wherever they are
 	bGrabbing = false;
 
@@ -639,6 +642,22 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 	{
 		ApplyArmReach(Pose, true);
 		ApplyArmReach(Pose, false);
+	}
+
+	// half the hunting dip bends the neck down, shared out along it. The body faces +Y with +X to its left, so turning about -X lowers the front
+	if (HuntDipAlpha > KINDA_SMALL_NUMBER && HuntNeckBones.Num() > 0)
+	{
+		const FQuat Bend(FVector::XAxisVector, -FMath::DegreesToRadians(HuntHeadDip * 0.5f * HuntDipAlpha / HuntNeckBones.Num()));
+
+		for (const FName& Name : HuntNeckBones)
+		{
+			const int32 Bone = Body->GetBoneIndex(Name);
+
+			if (Pose.IsValidIndex(Bone))
+			{
+				TurnBone(Skeleton, Pose, Bone, Bend);
+			}
+		}
 	}
 }
 
@@ -988,6 +1007,13 @@ void AMonsterBase::ApplyHeadPose(TArray<FTransform>& Pose)
 
 	const FTransform Before = Pose[Head];
 	FQuat Rotation = FQuat::Slerp(Before.GetRotation(), Rest.GetRotation(), FMath::Clamp(HeadStabilize * HeadSpeedAlpha, 0.0f, 1.0f));
+
+	// the other half of the hunting dip tips the head itself, after the steadying so it isn't undone
+	if (HuntDipAlpha > KINDA_SMALL_NUMBER)
+	{
+		const float HeadShare = HuntNeckBones.Num() > 0 ? 0.5f : 1.0f;
+		Rotation = FQuat(FVector::XAxisVector, -FMath::DegreesToRadians(HuntHeadDip * HeadShare * HuntDipAlpha)) * Rotation;
+	}
 
 	// turn to wherever it is looking around: up or down about the side axis, then left or right about the up axis
 	if (!LookAround.IsNearlyZero())
