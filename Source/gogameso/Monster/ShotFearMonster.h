@@ -15,6 +15,11 @@ class GOGAMESO_API AShotFearMonster : public AMonsterBase
 {
 	GENERATED_BODY()
 
+public:
+
+	/** The deer body with its walk, run, idle and antler attack. It flinches when hit before running off */
+	AShotFearMonster();
+
 protected:
 
 	/** Run speed while fleeing after being hit */
@@ -56,7 +61,27 @@ protected:
 	/** World time at which we started fleeing */
 	float FleeStartTime = 0.0f;
 
+	/** Runs the first leg of the flight once the flinch is over */
+	FTimerHandle FleeStartTimer;
+
+	/** Thin glowing shell over the body: green haze rising off it while hunting, brightest around the eyes. Follows the body's pose */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Monster|Aura")
+	TObjectPtr<USkeletalMeshComponent> AuraMesh;
+
+	/** Glow around the eyes while hunting, on the aura material's HaloIntensity */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0))
+	float AuraHalo = 6.0f;
+
+	/** Aura material made in BeginPlay. It fades in with the eyes when the hunt starts and out when it ends */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> AuraMaterial;
+
 protected:
+
+	//~Begin AActor interface
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+	//~End AActor interface
 
 	//~Begin AMonsterBase interface
 	virtual void UpdateState() override;

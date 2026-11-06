@@ -4,6 +4,134 @@
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
+#include "Animation/AnimSequence.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+
+AShotFearMonster::AShotFearMonster()
+{
+	// a long, four legged body, but the capsule stays as narrow as the nav mesh expects, or paths hug walls it can't fit past.
+	// The touch margin below reaches out to the head and the rump instead
+	SetBaseCapsuleSize(35.0f, 100.0f);
+
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/ShotFear/SK_ShotFear.SK_ShotFear"));
+
+	if (BodyMesh.Succeeded())
+	{
+		// feet on the bottom of the capsule; the mesh faces +Y, so turn it to face forward
+		GetMesh()->SetSkeletalMeshAsset(BodyMesh.Object);
+		GetMesh()->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), FRotator(0.0f, -90.0f, 0.0f));
+	}
+
+	// the skin with the eye mask; set here, since the mesh keeps its imported material
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Skin(TEXT("/Game/Monster/ShotFear/M_ShotFear.M_ShotFear"));
+
+	if (Skin.Succeeded())
+	{
+		GetMesh()->SetMaterial(0, Skin.Object);
+	}
+
+	// a copy of the body a hair larger, drawn as faint green haze. It takes the body's pose every frame
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Aura(TEXT("/Game/Monster/ShotFear/M_ShotFearAura.M_ShotFearAura"));
+	AuraMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("AuraMesh"));
+	AuraMesh->SetupAttachment(GetMesh());
+	AuraMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	AuraMesh->SetCastShadow(false);
+	AuraMesh->SetGenerateOverlapEvents(false);
+
+	if (BodyMesh.Succeeded())
+	{
+		AuraMesh->SetSkeletalMeshAsset(BodyMesh.Object);
+	}
+
+	if (Aura.Succeeded())
+	{
+		AuraMesh->SetMaterial(0, Aura.Object);
+	}
+
+	// the animal pack's stag moves, baked to this body's proportions
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnim(TEXT("/Game/Monster/ShotFear/Anim/A_ShotFear_Run.A_ShotFear_Run"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkAnim(TEXT("/Game/Monster/ShotFear/Anim/A_ShotFear_Walk.A_ShotFear_Walk"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Monster/ShotFear/Anim/A_ShotFear_IdleLookAround.A_ShotFear_IdleLookAround"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnim(TEXT("/Game/Monster/ShotFear/Anim/A_ShotFear_AntlersAttack.A_ShotFear_AntlersAttack"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitAnim(TEXT("/Game/Monster/ShotFear/Anim/A_ShotFear_GetHit.A_ShotFear_GetHit"));
+
+	if (RunAnim.Succeeded()) MoveAnimation = RunAnim.Object;
+	if (WalkAnim.Succeeded()) WalkAnimation = WalkAnim.Object;
+	if (IdleAnim.Succeeded()) IdleAnimation = IdleAnim.Object;
+	if (AttackAnim.Succeeded()) AttackAnimation = AttackAnim.Object;
+	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
+
+	// the antlers come down lowest a third of a second in; the front half swings them while the hind legs keep running
+	AttackAnimationHitTime = 0.33f;
+	AttackAnimationRate = 1.0f;
+	AttackUpperBodyBone = TEXT("STAG_-Spine1");
+	TouchAttackMargin = 60.0f;
+
+	// the six black eyes on its texture glow red while hunting, through M_ShotFear
+	bGlowingEyes = true;
+	EyeLocation = FVector(0.0f, 62.0f, 192.0f);
+	EyeGlowColor = FLinearColor(0.1f, 1.0f, 0.25f);
+
+	// out in front of the muzzle, so it lights what the deer faces rather than the top of its own head
+	EyeLightOffset = FVector(0.0f, 40.0f, -8.0f);
+
+	// none of the person's spine, arms or legs: only the head and the jaw get worked on
+	HeadBone = TEXT("STAG_-Head");
+	JawBone = TEXT("STAG_-Jaw");
+	JawHingeAxis = FVector::ZAxisVector;
+	SpineBones.Reset();
+	HeadStabilize = 0.3f;
+
+	// the stag's run and walk cover this much ground per second at a play rate of 1
+	MoveAnimationSpeed = 650.0f;
+	WalkAnimationSpeed = 170.0f;
+
+	HitReactDuration = 0.5f;
+
+	// the gallop leaves the ground; paused, it would hang in mid air
+	bIdleWhenStoppedHunting = true;
+}
+
+void AShotFearMonster::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (AuraMesh && GetNetMode() != NM_DedicatedServer)
+	{
+		AuraMesh->SetLeaderPoseComponent(GetMesh());
+		AuraMaterial = AuraMesh->CreateDynamicMaterialInstance(0);
+		AuraMaterial->SetScalarParameterValue(TEXT("HaloIntensity"), AuraHalo);
+		AuraMaterial->SetScalarParameterValue(TEXT("AuraIntensity"), 0.0f);
+		AuraMesh->SetVisibility(false);
+	}
+	else if (AuraMesh)
+	{
+		AuraMesh->SetVisibility(false);
+	}
+}
+
+void AShotFearMonster::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	// the haze shows only while hunting, fading in and out with the eyes. Hidden the rest of the time so it costs nothing
+	if (AuraMaterial)
+	{
+		const bool bShow = EyeAlpha > KINDA_SMALL_NUMBER;
+		AuraMesh->SetVisibility(bShow);
+
+		if (bShow)
+		{
+			AuraMaterial->SetScalarParameterValue(TEXT("AuraIntensity"), EyeAlpha);
+		}
+	}
+}
 
 void AShotFearMonster::UpdateState()
 {
@@ -12,6 +140,12 @@ void AShotFearMonster::UpdateState()
 	// keep running until we're far enough from where we were hit, or have run for long enough
 	if (GetState() == EMonsterState::Flee)
 	{
+		// stand still through the flinch; the timer starts the run
+		if (GetWorld()->GetTimerManager().IsTimerActive(FleeStartTimer))
+		{
+			return;
+		}
+
 		const bool bFarEnough = FVector::Dist2D(GetActorLocation(), FleeOrigin) >= FleeDistance;
 		const bool bTimedOut = Now - FleeStartTime >= FleeMaxDuration;
 
@@ -109,7 +243,17 @@ void AShotFearMonster::OnHit(float Damage, AController* EventInstigator, AActor*
 	SetState(EMonsterState::Flee);
 	StopMove();
 
-	FleeStep();
+	// flinch first, then run
+	StartHitReact();
+
+	if (HitReactAnimation && HitReactDuration > 0.0f)
+	{
+		GetWorld()->GetTimerManager().SetTimer(FleeStartTimer, this, &AShotFearMonster::FleeStep, HitReactDuration, false);
+	}
+	else
+	{
+		FleeStep();
+	}
 }
 
 void AShotFearMonster::UpdateSeenPlayers()
@@ -149,6 +293,12 @@ void AShotFearMonster::UpdateSeenPlayers()
 
 void AShotFearMonster::FleeStep()
 {
+	// a flinch timer can outlast the flight, such as when the round ends
+	if (GetState() != EMonsterState::Flee)
+	{
+		return;
+	}
+
 	FVector AwayDirection = (GetActorLocation() - FleeOrigin).GetSafeNormal2D();
 
 	if (AwayDirection.IsNearlyZero())

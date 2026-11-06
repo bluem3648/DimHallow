@@ -121,6 +121,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation", meta = (ClampMin = 0, Units = "cm/s"))
 	float MoveAnimationMinSpeed = 20.0f;
 
+	/** If true, standing still while chasing or attacking plays the idle instead of pausing the run. For runs that leave the ground, like a gallop, which would otherwise freeze in mid air */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation")
+	bool bIdleWhenStoppedHunting = false;
+
 	/** How long the body takes to blend from one animation into the next, such as from the walk into the idle */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation", meta = (ClampMin = 0, Units = "s"))
 	float AnimationBlendTime = 0.3f;
@@ -196,6 +200,10 @@ protected:
 	/** Reach of that light */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 1, Units = "cm"))
 	float EyeLightRadius = 250.0f;
+
+	/** Where that light sits from EyeLocation, in the body's rest pose (+Y ahead, +Z up). Keep it off the head so it lights what the eyes look at */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (Units = "cm"))
+	FVector EyeLightOffset = FVector(0.0f, 14.0f, 6.0f);
 
 	/** How fast the eyes light up and go out */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0.1))
@@ -490,6 +498,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth")
 	FName JawBone = TEXT("jaw");
 
+	/** Axis of the jaw bone's own space that the jaw hinges about. Turning about it the negative way opens the mouth */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth")
+	FVector JawHingeAxis = FVector::XAxisVector;
+
 	/** Tongue bones from root to tip. They follow the jaw and sway on top of the animation */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Mouth")
 	TArray<FName> TongueBones;
@@ -661,6 +673,45 @@ private:
 
 	/** Server: attacks a player touching the body, in any state */
 	void CheckTouchAttack();
+
+protected:
+
+	/** Resizes the capsule at a BodyScale of 1, for bodies shaped unlike a person. Call from the constructor */
+	void SetBaseCapsuleSize(float Radius, float HalfHeight);
+
+	/** Played on the whole body for HitReactDuration when hit. Leave empty for no flinch */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit")
+	TObjectPtr<UAnimSequence> HitReactAnimation;
+
+	/** How long the flinch shows before the body goes back to moving */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "s"))
+	float HitReactDuration = 0.5f;
+
+	/** Play rate of the flinch */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0.1))
+	float HitReactRate = 1.0f;
+
+	/** Counts flinches. Replicated so every machine plays each one from the start */
+	UPROPERTY(ReplicatedUsing = OnRep_HitReactCount)
+	uint8 HitReactCount = 0;
+
+	/** World time at which the current flinch started on this machine */
+	float HitReactStartTime = -100.0f;
+
+	/** If true, the flinch has to start again from its first frame */
+	bool bRestartHitReact = false;
+
+	/** Starts the flinch on clients */
+	UFUNCTION()
+	void OnRep_HitReactCount();
+
+	/** Server: plays the flinch on every machine */
+	void StartHitReact();
+
+	/** Returns true while the flinch is showing */
+	bool IsHitReacting() const { return HitReactAnimation && GetWorld()->GetTimeSeconds() - HitReactStartTime < HitReactDuration; }
+
+private:
 
 	/** Counts attacks. Replicated so every machine plays the swing from the start for each one, even back to back */
 	UPROPERTY(ReplicatedUsing = OnRep_AttackCount)

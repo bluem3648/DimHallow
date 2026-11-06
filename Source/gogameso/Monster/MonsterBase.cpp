@@ -87,6 +87,10 @@ AMonsterBase::AMonsterBase()
 	GetCharacterMovement()->bOrientRotationToMovement = true;
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
 
+	// steer round other monsters rather than pushing into them and stopping dead
+	GetCharacterMovement()->bUseRVOAvoidance = true;
+	GetCharacterMovement()->AvoidanceConsiderationRadius = 300.0f;
+
 	BaseCapsuleRadius = GetCapsuleComponent()->GetUnscaledCapsuleRadius();
 	BaseCapsuleHalfHeight = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
 
@@ -121,6 +125,7 @@ void AMonsterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 
 	DOREPLIFETIME(AMonsterBase, State);
 	DOREPLIFETIME(AMonsterBase, AttackCount);
+	DOREPLIFETIME(AMonsterBase, HitReactCount);
 	DOREPLIFETIME(AMonsterBase, ExecuteVictim);
 	DOREPLIFETIME(AMonsterBase, AlertLocation);
 	DOREPLIFETIME(AMonsterBase, bHasDebugTarget);
@@ -175,7 +180,7 @@ void AMonsterBase::BeginPlay()
 				EyeLight->SetCastShadows(false);
 				EyeLight->SetupAttachment(GetMesh(), HeadBone);
 				// in front of the eye and a little above it, so it lights what the eye looks at rather than the mouth below
-				EyeLight->SetRelativeLocation(HeadRest.InverseTransformPosition(EyeLocation + FVector(0.0f, 14.0f, 6.0f)));
+				EyeLight->SetRelativeLocation(HeadRest.InverseTransformPosition(EyeLocation + EyeLightOffset));
 				EyeLight->SetVisibility(false);
 				EyeLight->RegisterComponent();
 			}
@@ -331,11 +336,15 @@ void AMonsterBase::UpdateMoveAnimation()
 	// stand idle when stopped, walk while wandering slowly, run while chasing or moving fast
 	const float Speed = GetVelocity().Size2D();
 	const bool bCalm = State != EMonsterState::Chase;
-	const bool bIdle = IdleAnimation && bCalm && Speed < MoveAnimationMinSpeed;
+	// a body that idles when it stops mid-hunt keeps idling until it is properly moving again, so a stutter doesn't flick between the two
+	const bool bHuntIdle = bIdleWhenStoppedHunting && Speed < (bIdling ? MoveAnimationMinSpeed * 3.0f : MoveAnimationMinSpeed);
+	const bool bIdle = IdleAnimation && ((bCalm && Speed < MoveAnimationMinSpeed) || bHuntIdle);
 	const bool bWalk = WalkAnimation && bCalm && Speed <= WalkMaxSpeed;
-	bWalking = bIdle || bWalk;
-	bIdling = bIdle;
-	UAnimSequence* Wanted = bIdle ? IdleAnimation.Get() : bWalk ? WalkAnimation.Get() : MoveAnimation.Get();
+	// a flinch takes over the whole body for a moment
+	const bool bHitReact = IsHitReacting();
+	bWalking = (bIdle || bWalk) && !bHitReact;
+	bIdling = bIdle && !bHitReact;
+	UAnimSequence* Wanted = bHitReact ? HitReactAnimation.Get() : bIdle ? IdleAnimation.Get() : bWalk ? WalkAnimation.Get() : MoveAnimation.Get();
 
 	// the swing plays out on its own while attacking; walking and running take over again once the attack is done
 	// the attack count can arrive a moment before the state does, so a freshly started swing counts even before the state catches up
@@ -361,8 +370,10 @@ void AMonsterBase::UpdateMoveAnimation()
 		bWalking = false;
 		bIdling = false;
 	}
-	else if (PlayingAnimation != Wanted)
+	else if (PlayingAnimation != Wanted || (bHitReact && bRestartHitReact))
 	{
+		bRestartHitReact = false;
+
 		// the new animation fades in from wherever the old one left the body
 		BlendFromPose = LastAnimatedPose;
 		BlendStartTime = GetWorld()->GetTimeSeconds();
@@ -415,6 +426,10 @@ void AMonsterBase::UpdateMoveAnimation()
 			const float Since = GetWorld()->GetTimeSeconds() - ExecuteStartTime;
 			GetMesh()->SetPlayRate(Since >= GetExecuteEngulfedTime() ? 0.0f : ExecuteAnimationRate);
 		}
+	}
+	else if (bHitReact)
+	{
+		GetMesh()->SetPlayRate(HitReactRate);
 	}
 	else if (bIdle)
 	{
@@ -1015,7 +1030,7 @@ void AMonsterBase::ApplyMouthPose(TArray<FTransform>& Pose)
 	const FTransform JawBefore = Pose[Jaw];
 	const FVector Side = JawBefore.GetUnitAxis(EAxis::X);
 	const FVector Up = JawBefore.GetUnitAxis(EAxis::Z);
-	Pose[Jaw] = FTransform(FQuat(FVector::XAxisVector, -FMath::DegreesToRadians(Open))) * JawBefore;
+	Pose[Jaw] = FTransform(FQuat(JawHingeAxis.GetSafeNormal(), -FMath::DegreesToRadians(Open))) * JawBefore;
 
 	// the tongue rests on the jaw, so it swings down with it before swaying on its own
 	const FTransform JawMove = JawBefore.Inverse() * Pose[Jaw];
@@ -1701,6 +1716,30 @@ void AMonsterBase::ApplyChewPose(TArray<FTransform>& Pose)
 	{
 		ExecuteFaceLight->SetWorldLocation(GetMouthLocation() + GetActorForwardVector() * 35.0f - FVector(0.0f, 0.0f, 10.0f));
 	}
+}
+
+void AMonsterBase::SetBaseCapsuleSize(float Radius, float HalfHeight)
+{
+	BaseCapsuleRadius = Radius;
+	BaseCapsuleHalfHeight = HalfHeight;
+	GetCapsuleComponent()->InitCapsuleSize(Radius, HalfHeight);
+}
+
+void AMonsterBase::StartHitReact()
+{
+	if (!HasAuthority() || !HitReactAnimation)
+	{
+		return;
+	}
+
+	++HitReactCount;
+	OnRep_HitReactCount();
+}
+
+void AMonsterBase::OnRep_HitReactCount()
+{
+	HitReactStartTime = GetWorld()->GetTimeSeconds();
+	bRestartHitReact = true;
 }
 
 void AMonsterBase::OnRep_AttackCount()
