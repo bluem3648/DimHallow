@@ -895,6 +895,9 @@ protected:
 	/** Returns true while an attack is winding up or cooling down */
 	bool IsAttacking() const { return bAttacking; }
 
+	/** Returns true while a player is held in an execution */
+	bool IsExecuting() const { return ExecuteVictim != nullptr; }
+
 	/** Returns the AI controller driving this monster */
 	AAIController* GetAIController() const;
 

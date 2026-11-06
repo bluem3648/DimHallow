@@ -14,6 +14,11 @@ class GOGAMESO_API ALightFearMonster : public AMonsterBase
 {
 	GENERATED_BODY()
 
+public:
+
+	/** Same body, moves and execution as the light seeker, painted black with MI_LightFear */
+	ALightFearMonster();
+
 protected:
 
 	/** Run speed while fleeing from light */

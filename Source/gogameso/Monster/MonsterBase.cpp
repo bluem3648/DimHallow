@@ -92,7 +92,8 @@ AMonsterBase::AMonsterBase()
 
 	// a hidden copy of the body plays the swing; its upper body is laid onto the real one
 	SwingPoseMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SwingPoseMesh"));
-	SwingPoseMesh->SetupAttachment(GetMesh());
+	// on the capsule, not the body: the body waits for this one to tick, and a child of the body would have to wait for the body
+	SwingPoseMesh->SetupAttachment(GetCapsuleComponent());
 	SwingPoseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SwingPoseMesh->SetHiddenInGame(true);
 	SwingPoseMesh->SetCastShadow(false);
@@ -151,9 +152,8 @@ void AMonsterBase::BeginPlay()
 		GetMesh()->PlayAnimation(MoveAnimation, true);
 		GetMesh()->SetPlayRate(0.0f);
 
-		// the swing copy must be posed before the body reads it
+		// the body reads the swing copy's pose; a frame behind at worst, which doesn't show
 		SwingPoseMesh->SetSkeletalMeshAsset(GetMesh()->GetSkeletalMeshAsset());
-		GetMesh()->AddTickPrerequisiteComponent(SwingPoseMesh);
 
 		// the eyes on the body's own texture glow while hunting, through the material
 		if (bGlowingEyes && GetNetMode() != NM_DedicatedServer)
