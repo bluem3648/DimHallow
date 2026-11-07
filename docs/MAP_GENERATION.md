@@ -174,7 +174,7 @@
 | 모듈 | 영역 | 위치 |
 |---|---|---|
 | `Lv_Cabin_S01` | 50%, 30% | 실내 책상 위, 마당 |
-| `Lv_Well_S01` | 50%, 40% | 우물 양옆 |
+| `Lv_Well_S01` | 50%, 40% | 우물 양옆 상자 위 |
 | `Lv_Junkyard_M01` | 50%, 40%, 40% | 쌓은 상자 위(남쪽), 컨테이너 옆 상자 위, 고물 더미 사이 빈 곳 |
 | `Lv_Logging_M01` | 40% ×3 | 작업장, 트레일러 옆, 그루터기 사이 |
 | `Lv_Generator_M01` | 35% | 창고 뒤 |
@@ -425,7 +425,7 @@
 - 머티리얼: `MI_Prop_DeskWood`, `MI_Prop_DeskWoodInner`(서랍 안쪽, 조금 어둡게), `MI_Prop_Brass`. 모두 `M_MapGen_Horror` 기반이라 금속도가 없어 황동이 칠처럼 보인다.
 - 생성 스크립트: `SourceArt/MapGen/Props/build_desk.py` (`build_desk_textures()`, `build_desk()`). 나무 텍스처는 한 장이 1m.
 - 상자: 생성 스크립트 `SourceArt/MapGen/Props/build_crate.py` (`build_crate_textures()`, `build_crate(name, W, D, H, seed, broken)`). 텍스처는 거칠게 켠 바랜 소나무(`T_Prop_CratePine_*`, 한 장이 1m). 머티리얼 `MI_Prop_CratePine`, `MI_Prop_CratePineInner`, 못은 `MI_Junk_Rust`. 충돌은 상자 전체를 덮는 UCX 박스 1개
-- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개
+- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개, `Lv_Well_S01`에 3개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개
 
 ### 숲 PCG `PCG_Forest`
 - 그래프 `/Game/MapGen/PCG/PCG_Forest`, `Lv_MapGen_Main`의 `Forest/PCG_Forest` 볼륨(중심 (0,0,8m), 스케일 (455,455,20) → ±455m. 들판 띠 안쪽)에 붙였다.
