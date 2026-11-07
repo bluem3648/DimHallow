@@ -365,13 +365,13 @@ void AMapGenDirector::SpawnItems()
 	for (AMapGenItemArea* Area : Areas)
 	{
 		const FRandomStream Rng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(Area->GetSeedKey())));
-		if (Rng.FRand() >= Area->SpawnChance)
+		float Roll = Rng.FRand() * (TotalWeight + FMath::Max(EmptyWeight, 0.0f));
+		if (Roll >= TotalWeight)
 		{
 			continue;
 		}
 
 		TSubclassOf<AItemBase> ItemClass;
-		float Roll = Rng.FRand() * TotalWeight;
 		for (const FMapGenItemEntry& Entry : ItemTable)
 		{
 			if (!Entry.ItemClass)

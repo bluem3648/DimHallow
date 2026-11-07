@@ -46,7 +46,7 @@ void AMapGenItemArea::OnConstruction(const FTransform& Transform)
 	Super::OnConstruction(Transform);
 
 	Label->SetRelativeLocation(FVector(0.0f, 0.0f, Area->GetUnscaledBoxExtent().Z + 30.0f));
-	Label->SetText(FText::FromString(FString::Printf(TEXT("Item %d%%"), FMath::RoundToInt(SpawnChance * 100.0f))));
+	Label->SetText(FText::FromString(TEXT("Item")));
 }
 
 bool AMapGenItemArea::PlaceItem(AItemBase* Item, const FRandomStream& Rng) const

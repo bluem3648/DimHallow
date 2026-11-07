@@ -13,7 +13,7 @@ class UTextRenderComponent;
 
 /**
  *  Box inside a module level where an item may be left lying around. When the map is ready, the server rolls
- *  SpawnChance for every area of the placed modules and puts one item from the director's item table on a floor
+ *  the director's item table (which includes a weight for nothing) for every area of the placed modules and puts the item on a floor
  *  inside the box. The box is drawn in the editor only.
  */
 UCLASS()
@@ -25,7 +25,7 @@ class GOGAMESO_API AMapGenItemArea : public AActor
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UBoxComponent* Area;
 
-	/** Editor-only label showing the spawn chance */
+	/** Editor-only label marking the area */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UTextRenderComponent* Label;
 
@@ -36,10 +36,6 @@ class GOGAMESO_API AMapGenItemArea : public AActor
 #endif
 
 public:
-
-	/** Chance that an item appears in this area in one game */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area", meta = (ClampMin = 0, ClampMax = 1))
-	float SpawnChance = 0.5f;
 
 	/** If true the item faces a random direction, otherwise it keeps the area's yaw */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area")
@@ -63,6 +59,6 @@ public:
 
 protected:
 
-	/** Keeps the label in sync with the properties */
+	/** Keeps the label above the box */
 	virtual void OnConstruction(const FTransform& Transform) override;
 };

@@ -91,9 +91,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
 	bool bGenerateOnBeginPlay = true;
 
-	/** Items left in the AMapGenItemArea boxes of the placed modules. Every area that passes its roll draws one from here */
+	/** Items left in the AMapGenItemArea boxes of the placed modules. Every area draws one entry from here (or nothing, see EmptyWeight) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
 	TArray<FMapGenItemEntry> ItemTable;
+
+	/** Weight of drawing nothing, compared against the ItemTable weights. Higher leaves more areas empty */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items", meta = (ClampMin = 0))
+	float EmptyWeight = 140.0f;
 
 protected:
 
@@ -189,6 +193,6 @@ protected:
 	/** Fires OnMapReady once the layout is ready */
 	void CheckReady();
 
-	/** Server: rolls every item area of the placed modules and leaves an item from ItemTable in the ones that pass */
+	/** Server: draws from ItemTable (with EmptyWeight for nothing) for every item area of the placed modules */
 	void SpawnItems();
 };
