@@ -175,11 +175,11 @@
 |---|---|---|
 | `Lv_Cabin_S01` | 50%, 30% | 실내 책상 위, 마당 |
 | `Lv_Well_S01` | 50%, 40% | 우물 양옆 |
-| `Lv_Junkyard_M01` | 50%, 40%, 40% | 고물 더미 사이 빈 곳 |
+| `Lv_Junkyard_M01` | 50%, 40%, 40% | 쌓은 상자 위(남쪽), 컨테이너 옆 상자 위, 고물 더미 사이 빈 곳 |
 | `Lv_Logging_M01` | 40% ×3 | 작업장, 트레일러 옆, 그루터기 사이 |
 | `Lv_Generator_M01` | 35% | 창고 뒤 |
 | `Lv_Exit_L01` | 35% | 방호벽 안쪽, 해치 북서쪽 |
-| `Lv_Barn_L01` | 50%, 40%, 30%, 30% | 헛간 안 2, 울타리 우리, 트랙터 옆 |
+| `Lv_Barn_L01` | 50%, 40%, 30%, 30% | 헛간 안 칸막이 속 상자 위 2, 울타리 우리, 트랙터 옆 쌓은 상자 위 |
 | `Lv_Church_L01` | 50%, 35%, 35% | 예배당 안, 묘지 2 |
 
 - 배치 스크립트로 다시 만들 때는 각 모듈의 `ItemArea_*`를 지우고 새로 놓는다.
@@ -418,11 +418,14 @@
 | 메시 | 크기(가로×세로×높이) | 특징 |
 |---|---|---|
 | `SM_Prop_Desk` | 140×70×76cm | 오래된 원목 책상. 앞면(서랍 쪽)이 −Y. 왼쪽 서랍장 3칸(가운데 칸은 13cm 열림), 가운데 넓은 서랍, 오른쪽은 가늘어지는 사각 다리. 판자 4장 상판, 황동 손잡이와 열쇠구멍. 상판 윗면은 높이 76cm에서 평평해서 아이템 영역을 올릴 수 있다 |
+| `SM_Prop_Crate_A` | 80×60×62cm | 틀을 짠 나무 운송 상자. 틈이 있는 가로 판자, 바깥쪽 테두리 각재와 면마다 대각선 보강재, 못 머리, 바닥에 받침목 2개. 뚜껑 판자가 평평해서(62cm) 아이템을 올리거나 다른 상자를 쌓을 수 있다 |
+| `SM_Prop_Crate_B` | 60×45×46cm | 작은 상자. 앞면(−Y) 판자 하나가 부서져 안이 보인다 |
 
 - 피벗은 바닥 중앙. 모서리는 모두 0.35cm 베벨. 충돌은 UCX 박스 4개(상판, 서랍장, 다리 2).
 - 머티리얼: `MI_Prop_DeskWood`, `MI_Prop_DeskWoodInner`(서랍 안쪽, 조금 어둡게), `MI_Prop_Brass`. 모두 `M_MapGen_Horror` 기반이라 금속도가 없어 황동이 칠처럼 보인다.
 - 생성 스크립트: `SourceArt/MapGen/Props/build_desk.py` (`build_desk_textures()`, `build_desk()`). 나무 텍스처는 한 장이 1m.
-- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄), 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)
+- 상자: 생성 스크립트 `SourceArt/MapGen/Props/build_crate.py` (`build_crate_textures()`, `build_crate(name, W, D, H, seed, broken)`). 텍스처는 거칠게 켠 바랜 소나무(`T_Prop_CratePine_*`, 한 장이 1m). 머티리얼 `MI_Prop_CratePine`, `MI_Prop_CratePineInner`, 못은 `MI_Junk_Rust`. 충돌은 상자 전체를 덮는 UCX 박스 1개
+- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개
 
 ### 숲 PCG `PCG_Forest`
 - 그래프 `/Game/MapGen/PCG/PCG_Forest`, `Lv_MapGen_Main`의 `Forest/PCG_Forest` 볼륨(중심 (0,0,8m), 스케일 (455,455,20) → ±455m. 들판 띠 안쪽)에 붙였다.
