@@ -66,7 +66,7 @@
 |---|---|---|---|---|
 | Cabin | S | Normal | 3 | `Modules/Cabin/Lv_Cabin_S01` |
 | Junkyard | M | Normal | 2 | `Modules/Junkyard/Lv_Junkyard_M01` |
-| Exit | L | Exit | - | `Modules/Exit/Lv_Exit_L01` (임시 그레이박스: 대문, 울타리, 초소) |
+| Exit | L | Exit | - | `Modules/Exit/Lv_Exit_L01` (바닥 해치형 리프트, 아래 "출구 모듈" 참고) |
 | Generator | M | Generator | - | `Modules/Generator/Lv_Generator_M01` (임시 그레이박스: 발전기, 헛간, 드럼통) |
 | Barn | L | Normal | 1 | `Modules/Barn/Lv_Barn_L01` |
 | Well | S | Normal | 2 | `Modules/Well/Lv_Well_S01` |
@@ -178,12 +178,32 @@
 | `Lv_Junkyard_M01` | 50%, 40%, 40% | 고물 더미 사이 빈 곳 |
 | `Lv_Logging_M01` | 40% ×3 | 작업장, 트레일러 옆, 그루터기 사이 |
 | `Lv_Generator_M01` | 35% | 창고 뒤 |
-| `Lv_Exit_L01` | 35% | 경비 초소 옆 |
+| `Lv_Exit_L01` | 35% | 방호벽 안쪽, 해치 북서쪽 |
 | `Lv_Barn_L01` | 50%, 40%, 30%, 30% | 헛간 안 2, 울타리 우리, 트랙터 옆 |
 | `Lv_Church_L01` | 50%, 35%, 35% | 예배당 안, 묘지 2 |
 
 - 배치 스크립트로 다시 만들 때는 각 모듈의 `ItemArea_*`를 지우고 새로 놓는다.
 - `ItemTable`은 아직 비어 있다(아이템 종류·비율 미정). 비어 있으면 경고 로그만 남기고 아무것도 놓지 않는다.
+
+### 출구 모듈 `Lv_Exit_L01` (바닥 해치형 리프트) [확정]
+
+- 숲 한가운데 콘크리트 기단(9×9m)에 묻힌 리프트. 평소에는 철제 해치 두 짝이 4.2×4.2m 구멍을 덮고 있고, 조건을 만족하면 해치가 열리고 바닥에서 리프트가 올라오는 방식으로 쓸 예정이다.
+- 지금은 **맵 제작 단계라 겉모습만** 만들었다. 해치는 닫힌 상태로 놓여 있고, 리프트 플랫폼은 구멍 아래(-243cm)에 숨겨 두었다. 여는 동작과 규칙은 아래 미결정 항목.
+- 원본: `SourceArt/MapGen/Exit/build_exit.py` → `Exit_L01.blend`, FBX 6개. 메시는 `/Game/MapGen/Modules/Exit/Meshes`
+
+| 메시 | 내용 |
+|---|---|
+| `SM_Exit_Pad` | 기단, 깊이 9m 수직 갱도(위 1.5m 콘크리트, 그 아래 검정), 해치 받침 철틀, 닳은 노랑·검정 경고 띠, 모서리 볼라드 4개, 제어함으로 가는 케이블. 충돌은 기단과 갱도 벽 |
+| `SM_Exit_HatchDoor` | 해치 한 짝. 원점이 경첩 선(로컬 Y축)이고 문짝은 -X 쪽으로 뻗는다. 두 짝 중 하나는 yaw 180. 열 때는 경첩을 축으로 pitch를 돌리면 된다 |
+| `SM_Exit_LiftPlatform` | 난간 3면 + 체인 1면 리프트 플랫폼과 유압 실린더. 원점 = 바닥판 윗면 |
+| `SM_Exit_ControlBox` | 기둥 위 제어함. 앞면(+X)에 표시등 3개(발전기 수)와 레버. 지금은 모두 꺼진 색(`MI_Exit_LampOff`) |
+| `SM_Exit_BeaconPole` | 경광등 기둥(꺼짐) |
+| `SM_Exit_Barrier` | 2m 콘크리트 방호벽. 반지름 약 9m에 12개를 끊어진 고리로 둘렀고 하나는 넘어져 있다 |
+
+- 새 머티리얼: `MI_Exit_PaintYellow`, `MI_Exit_LampOff`, `MI_Exit_Concrete`(방호벽, UV 기반). 기단 윗면은 `MI_Floor_Concrete`
+- 바닥 데칼: 기단 둘레 자갈 `GroundDecal_Apron`, +X 쪽에서 들어오는 진흙 길 `GroundDecal_Track`, 제어함 앞 `GroundDecal_Box`. 출구 메시들은 `bReceivesDecals = false`로 데칼이 묻지 않게 했다.
+- 고물상 소품 재사용: 드럼통 2, 팔레트 1, 타이어 1
+- 주의: Landscape가 z=0에서 갱도를 가로막고 있다. 해치가 열리는 동작을 넣을 때는 출구 슬롯 자리에 Landscape 구멍(Visibility 마스크)을 뚫거나 갱도 안에서 Landscape를 가리는 처리가 필요하다.
 
 ### 모듈 제작 규칙
 
@@ -508,6 +528,7 @@
 - [ ] 모듈의 출입구 방향 정보, 괴물 스폰 슬롯, 조건 슬롯
 - [x] 모듈별 아이템 스폰 장소의 구체적인 구조 → 박스 영역 `AMapGenItemArea`, 영역마다 확률, 아이템은 공용 확률표에서 뽑아 바로 놓음
 - [ ] `ItemTable`에 넣을 아이템 종류와 비율
+- [ ] 출구 리프트 동작: 리프트가 올라오는 방식과 타이밍, 탈출 판정(들어가면 개인 탈출 / 레버로 출발), 출발 후 다시 올라오는지, 작동 소리로 괴물을 부를지
 - [x] 맵 크기와 앵커 슬롯 개수, 크기 등급 구성 → 1km, S/M/L 20/40/60m, 12개 내외
 - [x] 지형 기복의 정도 → 완만한 언덕
 - [x] 모듈 제작 단위 → Level Instance
