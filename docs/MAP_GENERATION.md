@@ -173,7 +173,7 @@
 
 | 모듈 | 영역 | 위치 |
 |---|---|---|
-| `Lv_Cabin_S01` | 50%, 30% | 실내 탁자 옆, 마당 |
+| `Lv_Cabin_S01` | 50%, 30% | 실내 책상 위, 마당 |
 | `Lv_Well_S01` | 50%, 40% | 우물 양옆 |
 | `Lv_Junkyard_M01` | 50%, 40%, 40% | 고물 더미 사이 빈 곳 |
 | `Lv_Logging_M01` | 40% ×3 | 작업장, 트레일러 옆, 그루터기 사이 |
@@ -361,7 +361,7 @@
 
 | 모듈 | 등급 | 경로 | 상태 | 비고 |
 |---|---|---|---|---|
-| 오두막 | S | `/Game/MapGen/Modules/Cabin/Lv_Cabin_S01` | 1차 모델 | 통나무 오두막(본체 6×8m, 30° 박공지붕, 용마루 약 4.1m). 문은 +X 방향이고 따로 분리된 메시(`SM_Cabin_Door`, 경첩이 원점)라 열린 상태로 배치. 메시는 `Modules/Cabin/Meshes`에 있고 UCX 충돌 포함. 머티리얼은 `M_MapGen_Horror` 기반(아래 참고). 실내 가구와 외부 소품은 아직 그레이박스 |
+| 오두막 | S | `/Game/MapGen/Modules/Cabin/Lv_Cabin_S01` | 1차 모델 | 통나무 오두막(본체 6×8m, 30° 박공지붕, 용마루 약 4.1m). 문은 +X 방향이고 따로 분리된 메시(`SM_Cabin_Door`, 경첩이 원점)라 열린 상태로 배치. 메시는 `Modules/Cabin/Meshes`에 있고 UCX 충돌 포함. 머티리얼은 `M_MapGen_Horror` 기반(아래 참고). 서쪽 창 아래 책상은 `SM_Prop_Desk`(아래 공용 소품 참고), 나머지 실내 가구와 외부 소품은 아직 그레이박스 |
 | 쓰레기장 | M | `/Game/MapGen/Modules/Junkyard/Lv_Junkyard_M01` | 1차 모델 | 둘레 ±17m에 함석·판자 울타리를 두르고 각 면에 틈 2~3곳(쓰러진 패널 포함). 안쪽: 컨테이너(문 열림, 내부 진입 가능), 폐차 5대(1대는 겹쳐 쌓임, 1대는 옆으로 누움), 고철 더미 3, 드럼통 10, 타이어 11, 냉장고 2, 팔레트 6. 소품 메시 10종은 `Modules/Junkyard/Meshes`에 있고 다른 모듈에서도 재사용 가능. 칠한 금속은 `MI_Junk_Paint*` 색상 인스턴스로 액터별로 바꿈 |
 | 헛간 | L | `/Game/MapGen/Modules/Barn/Lv_Barn_L01` | 1차 모델 | 꺾인 박공지붕(갬브럴) 헛간, 20×12m, 용마루 9.6m, 1층. 정면(+X) 큰 미닫이문 개구부(한 짝은 열림, 한 짝은 떨어져 누움)와 건초 반입구, 뒤쪽 쪽문. 바랜 붉은 판자벽에 빠진 판자, 녹슨 함석지붕에 빠진 함석. 안쪽은 통로 양옆 가축 칸막이와 사각 건초 더미. 바깥: 사일로(14m), 울타리 우리(문 하나 쓰러짐)와 물통, 원형 건초, 트랙터, 건초 수레, 쓰레기장 소품 재사용. 메시 9종은 `Modules/Barn/Meshes`, 생성 스크립트 `SourceArt/MapGen/Barn/build_barn.py` |
 | 우물 | S | `/Game/MapGen/Modules/Well/Lv_Well_S01` | 1차 모델 | 돌을 쌓은 우물(지름 약 1.8m, 높이 0.9m). 안쪽은 새까만 구멍, 깨진 판자 뚜껑, 두 기둥 위 박공지붕(판자 한 장 빠짐)과 손잡이 달린 도르래 축, 우물 속으로 늘어진 밧줄. 주변: 넘어진 두레박, 반지름 5.2m 말뚝 울타리(+X 입구와 무너진 틈 2곳, 기운 칸과 쓰러진 칸), 디딤돌 길, 쓰러진 통나무, 그루터기, 드럼통, 바위. 메시 5종은 `Modules/Well/Meshes`, 생성 스크립트 `SourceArt/MapGen/Well/build_well.py` |
@@ -411,6 +411,18 @@
 - 생성 스크립트: `SourceArt/MapGen/Forest/build_rocks.py`. `ROCKS`/`PILE` 목록의 크기, 시드, 깎는 면 수(cuts)를 바꾸고 Blender에서 다시 실행하면 같은 규칙으로 다시 만들어진다. 텍스처(`T_Forest_Rock_BC/N/R`, 한 장이 2m)도 같은 스크립트로 만든다.
 - 머티리얼: `MI_Forest_Rock`(`M_MapGen_Horror` 기반). 지면 0.6m까지 때, 윗면에 이끼, 습기 0.5
 - 확인용 배치: `Lv_Modules`의 `Module_Forest/Rocks` 폴더(PlayerStart 북쪽)
+
+### 공용 소품
+- 여러 모듈에서 함께 쓰는 실내 소품. 원본은 `SourceArt/MapGen/Props`, 메시는 `/Game/MapGen/Props/Meshes`, 텍스처는 `/Game/MapGen/Props/Textures`.
+
+| 메시 | 크기(가로×세로×높이) | 특징 |
+|---|---|---|
+| `SM_Prop_Desk` | 140×70×76cm | 오래된 원목 책상. 앞면(서랍 쪽)이 −Y. 왼쪽 서랍장 3칸(가운데 칸은 13cm 열림), 가운데 넓은 서랍, 오른쪽은 가늘어지는 사각 다리. 판자 4장 상판, 황동 손잡이와 열쇠구멍. 상판 윗면은 높이 76cm에서 평평해서 아이템 영역을 올릴 수 있다 |
+
+- 피벗은 바닥 중앙. 모서리는 모두 0.35cm 베벨. 충돌은 UCX 박스 4개(상판, 서랍장, 다리 2).
+- 머티리얼: `MI_Prop_DeskWood`, `MI_Prop_DeskWoodInner`(서랍 안쪽, 조금 어둡게), `MI_Prop_Brass`. 모두 `M_MapGen_Horror` 기반이라 금속도가 없어 황동이 칠처럼 보인다.
+- 생성 스크립트: `SourceArt/MapGen/Props/build_desk.py` (`build_desk_textures()`, `build_desk()`). 나무 텍스처는 한 장이 1m.
+- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄), 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)
 
 ### 숲 PCG `PCG_Forest`
 - 그래프 `/Game/MapGen/PCG/PCG_Forest`, `Lv_MapGen_Main`의 `Forest/PCG_Forest` 볼륨(중심 (0,0,8m), 스케일 (455,455,20) → ±455m. 들판 띠 안쪽)에 붙였다.
