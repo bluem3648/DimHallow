@@ -121,6 +121,15 @@ void AShotFearMonster::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// the mesh's lower LODs are laid out differently on the texture, so the eye mask lands on the legs and the antlers
+	// and the face doesn't sit where the smoke expects it. A smaller view (PIE, a far deer) picks them, so always draw the full one
+	GetMesh()->SetForcedLOD(1);
+
+	if (AuraMesh)
+	{
+		AuraMesh->SetForcedLOD(1);
+	}
+
 	if (AuraMesh && GetNetMode() != NM_DedicatedServer)
 	{
 		AuraMesh->SetLeaderPoseComponent(GetMesh());
@@ -202,7 +211,12 @@ void AShotFearMonster::UpdateWisps(float DeltaTime)
 		HeadRest = HeadRest * Skeleton.GetRefBonePose()[Bone];
 	}
 
-	const FTransform HeadNow = Body->GetSocketTransform(HeadBone);
+	// the head as drawn, after the hunting dip and the other adjustments made once the animation is done.
+	// Reading the bone off the mesh can give the pose from before them, depending on when the animation finishes,
+	// which put the smoke above the lowered face
+	const FTransform HeadNow = LastAnimatedPose.IsValidIndex(Head)
+		? LastAnimatedPose[Head] * Body->GetComponentTransform()
+		: Body->GetSocketTransform(HeadBone);
 
 	// the puffs are carried with the head, turning with it as well as moving, so they stay round the eyes and the mouth.
 	// Only following its movement left them behind whenever the head nodded or turned while running, and they showed up over the crown
