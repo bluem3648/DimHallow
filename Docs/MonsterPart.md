@@ -71,7 +71,7 @@
 - **피격:** 총에 맞으면 제자리에서 피격 모션(`HitReactAnimation`, `HitReactDuration` 0.5초)을 한 뒤 도주를 시작합니다. 움찔은 `HitReactCount`로 모든 컴퓨터에서 재생됩니다.
 - **눈 빛남:** 사냥 중에는 양쪽 검은 눈 6개가 초록색으로 빛납니다(`M_ShotFear`, 마스크 `T_ShotFear_EyeMask`). 라이트 시커와 같은 방식이고, 눈 조명은 주둥이 앞(`EyeLightOffset`)에 둡니다. 재질은 메시가 아니라 생성자에서 지정합니다.
 - **아지랑이:** 사냥 중에만 얼굴과 등에서(재질의 기본 자세 위치 마스크) 몸을 살짝 부풀린 복제 메시(`AuraMesh`, `M_ShotFearAura`)가 눈과 함께 서서히 켜지고, 사냥이 끝나면 꺼집니다. 몸 포즈를 그대로 따라가며 윤곽을 따라 초록 아지랑이가 위로 흘러 올라가고, 눈 주변은 `T_ShotFear_EyeHalo`로 더 밝습니다(`AuraHalo` 6). 평소에는 보이지 않습니다. 밝기·색은 재질의 `AuraColor`, `BodyIntensity`, `AuraThickness`.
-- **눈·입 연기:** 사냥 중에는 눈 6개와 입(`WispSources`)에서 초록 연기 조각(`M_ShotFearWisp`, 카메라를 향하는 스프라이트)이 피어올라 커지면서 흩어집니다. 머리 움직임을 `WispFollow`(0.8)만큼 따라가서 눈·입 주변에 머물고 뒤로는 조금만 끌립니다. 연기 모양은 `T_SmokePuffLight_EOO_Loop` 플립북입니다. 수치는 `Monster|Aura`의 `WispRate`(초당 30), `WispLifetime`(1.3초), `WispStartSize`/`WispEndSize`(5→18 cm), `WispRiseSpeed`, `WispDriftSpeed`, `WispMaxCount`(64). 그리는 컴퓨터에서만 만들고 서버에는 없습니다.
+- **눈·입 연기:** 사냥 중에는 눈 6개와 입(`WispSources`)에서 초록 연기 조각(`M_ShotFearWisp`, 카메라를 향하는 스프라이트)이 피어올라 커지면서 흩어집니다. 머리의 이동과 회전을 `WispFollow`(0.95)만큼 그대로 따라가서 눈·입 주변에 머물고, 생기자마자 보인 뒤 천천히(`WispRiseSpeed` 10 cm/s) 올라갑니다. 연기 모양은 `T_SmokePuffLight_EOO_Loop` 플립북입니다. 수치는 `Monster|Aura`의 `WispRate`(초당 30), `WispLifetime`(1.3초), `WispStartSize`/`WispEndSize`(5→18 cm), `WispRiseSpeed`, `WispDriftSpeed`, `WispMaxCount`(64). 그리는 컴퓨터에서만 만들고 서버에는 없습니다.
 - **사냥 자세:** 사냥 중에는 고개를 `HuntHeadDip`(18°)만큼 숙입니다. 절반은 목뼈(`HuntNeckBones`)가, 절반은 머리가 숙입니다.
 - 턱은 `JawHingeAxis`(이 몸은 뼈의 Z축)를 중심으로 열립니다.
 

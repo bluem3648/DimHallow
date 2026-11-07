@@ -101,17 +101,17 @@ protected:
 
 	/** How fast puffs rise, and how fast they drift off to the side at random */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0, Units = "cm/s"))
-	float WispRiseSpeed = 22.0f;
+	float WispRiseSpeed = 10.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0, Units = "cm/s"))
 	float WispDriftSpeed = 12.0f;
 
 	/** How much the puffs move along with the head. 1 keeps them on the face, 0 leaves them behind in the air as the deer runs on */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Aura", meta = (ClampMin = 0, ClampMax = 1))
-	float WispFollow = 0.8f;
+	float WispFollow = 0.95f;
 
-	/** Where the head was last frame, to carry the puffs along with it */
-	FVector LastWispHeadLocation = FVector::ZeroVector;
+	/** Where the head was last frame and how it was turned, to carry the puffs along with it */
+	FTransform LastWispHead = FTransform::Identity;
 	bool bHasWispHeadLocation = false;
 
 	/** Flipbook cells per second each puff's smoke plays at */

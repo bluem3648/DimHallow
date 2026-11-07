@@ -204,9 +204,10 @@ void AShotFearMonster::UpdateWisps(float DeltaTime)
 
 	const FTransform HeadNow = Body->GetSocketTransform(HeadBone);
 
-	// the puffs are carried most of the way with the head, so they linger round the eyes and the mouth and only trail a little
-	const FVector HeadMove = bHasWispHeadLocation ? (HeadNow.GetLocation() - LastWispHeadLocation) * WispFollow : FVector::ZeroVector;
-	LastWispHeadLocation = HeadNow.GetLocation();
+	// the puffs are carried with the head, turning with it as well as moving, so they stay round the eyes and the mouth.
+	// Only following its movement left them behind whenever the head nodded or turned while running, and they showed up over the crown
+	const FTransform HeadLast = bHasWispHeadLocation ? LastWispHead : HeadNow;
+	LastWispHead = HeadNow;
 	bHasWispHeadLocation = true;
 
 	// new puffs, as many as the hunt asks for this frame
@@ -259,10 +260,13 @@ void AShotFearMonster::UpdateWisps(float DeltaTime)
 			continue;
 		}
 
-		Puff.Sprite->SetWorldLocation(Puff.Sprite->GetComponentLocation() + Puff.Velocity * DeltaTime + HeadMove);
+		const FVector Position = Puff.Sprite->GetComponentLocation();
+		const FVector Carried = HeadNow.TransformPosition(HeadLast.InverseTransformPosition(Position));
+		Puff.Sprite->SetWorldLocation(FMath::Lerp(Position, Carried, WispFollow) + Puff.Velocity * DeltaTime);
 		Puff.Velocity *= FMath::Exp(-0.8f * DeltaTime);
 
-		const float Fade = FMath::SmoothStep(0.0f, 0.15f, Life) * (1.0f - FMath::SmoothStep(0.4f, 1.0f, Life));
+		// visible almost at once, so the smoke is seen leaving the eyes and the mouth rather than only once it has risen
+		const float Fade = FMath::SmoothStep(0.0f, 0.05f, Life) * (1.0f - FMath::SmoothStep(0.4f, 1.0f, Life));
 		Puff.Material->SetScalarParameterValue(TEXT("Fade"), Fade);
 		Puff.Material->SetScalarParameterValue(TEXT("Frame"), FMath::Fmod(Puff.StartFrame + Puff.Age * WispFrameRate, 64.0f));
 
