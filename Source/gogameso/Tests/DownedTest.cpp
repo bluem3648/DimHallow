@@ -65,10 +65,8 @@ bool FDownedTest::RunTest(const FString& Parameters)
     Hit(Health, std::numeric_limits<float>::infinity());
     TestEqual(TEXT("Infinite damage rejected"), Health->GetCurrentHealth(), Health->MaxHealth);
     TestFalse(TEXT("Alive player cannot be revived"), Character->ReviveOnServer());
-    Hit(Health, Health->MaxHealth * 0.5f);
-    TestFalse(TEXT("Partial damage does not down"), Character->IsDowned());
-    Hit(Health, Health->MaxHealth);
-    TestTrue(TEXT("Depleted health downs the player"), Character->IsDowned());
+    Hit(Health, 1.0f);
+    TestTrue(TEXT("Any hit downs the player at once"), Character->IsDowned());
     TestTrue(TEXT("Downed player is out of play"), Character->IsOutOfPlay());
     TestTrue(TEXT("Downed player can move"), Character->CanMoveInCurrentState());
     TestEqual(TEXT("Downed movement uses slow cap"), Character->GetCharacterMovement()->GetMaxSpeed(), Character->GetDownedMoveSpeed());

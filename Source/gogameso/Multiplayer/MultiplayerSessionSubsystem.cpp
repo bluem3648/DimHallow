@@ -25,6 +25,10 @@ FString UMultiplayerSessionSubsystem::GetGameMapPath()
     return Configured.IsEmpty() ? FString(GameMap) : Configured;
 }
 
+// Steam 로비 데이터의 빈자리 수는 생성·갱신 시점 값이라 인원 변화를 따라가지 않습니다.
+// 방장이 실제 접속 인원을 별도 키로 게시하고, 검색 쪽은 이 값을 읽습니다.
+static const FName RoomPlayerCountKey(TEXT("PLAYER_COUNT"));
+
 void UMultiplayerSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
@@ -158,15 +162,20 @@ void UMultiplayerSessionSubsystem::CreateRoom()
     ResetSearch();
     FOnlineSessionSettings Settings;
     Settings.bIsLANMatch = false;
-    Settings.NumPublicConnections = MaxRoomPlayers;
+    Settings.NumPublicConnections = SteamLobbySlots;
     Settings.bShouldAdvertise = true;
     Settings.bAllowInvites = true;
     Settings.bUsesPresence = true;
     Settings.bAllowJoinViaPresence = true;
     Settings.bUseLobbiesIfAvailable = true;
-    Settings.bAllowJoinInProgress = false;
+    // Steam OSS는 인원이 바뀔 때마다 로비 참가 가능 여부를 bAllowJoinInProgress로 다시 정합니다.
+    // false면 첫 참가자 이후 방이 검색·친구 참가에서 영구히 사라지므로 로비에서는 true로 둡니다.
+    // 게임 중 참가는 게임 시작 시 false로 바꾸고 PreLogin에서도 거부합니다.
+    Settings.bAllowJoinInProgress = true;
     Settings.Set(FName(TEXT("PROJECT_ID")), FString(TEXT("gogameso")), EOnlineDataAdvertisementType::ViaOnlineService);
     Settings.Set(SETTING_MAPNAME, FString(LobbyMap), EOnlineDataAdvertisementType::ViaOnlineService);
+    Settings.Set(RoomPlayerCountKey, 1, EOnlineDataAdvertisementType::ViaOnlineService);
+    PublishedPlayerCount = 1;
     BeginOperation(EOperation::Create);
     SetStatus(TEXT("방을 만드는 중입니다…"));
     if (ULoadingScreenSubsystem* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>()) Loading->ShowMessage(FText::FromString(TEXT("방을 만드는 중")));
@@ -228,8 +237,8 @@ void UMultiplayerSessionSubsystem::OnFindSessionsComplete(bool bSuccess)
     {
         FMultiplayerRoomInfo Info;
         Info.Host = Result.Session.OwningUserName;
-        Info.Capacity = Result.Session.SessionSettings.NumPublicConnections;
-        Info.Players = FMath::Clamp(Info.Capacity - Result.Session.NumOpenPublicConnections, 0, Info.Capacity);
+        Info.Capacity = MaxRoomPlayers;
+        Info.Players = GetRoomPlayerCount(Result);
         Info.Ping = Result.PingInMs;
         Rooms.Add(Info);
     }
@@ -250,7 +259,7 @@ void UMultiplayerSessionSubsystem::JoinResult(const FOnlineSessionSearchResult& 
     FString Project;
     if (!Result.IsValid() || !Result.Session.SessionSettings.Get(FName(TEXT("PROJECT_ID")), Project) || Project != TEXT("gogameso"))
     { SetStatus(TEXT("유효한 gogameso 방이 아닙니다.")); return; }
-    if (Result.Session.NumOpenPublicConnections <= 0) { SetStatus(TEXT("방이 가득 찼습니다.")); return; }
+    if (GetRoomPlayerCount(Result) >= MaxRoomPlayers) { SetStatus(TEXT("방의 인원이 가득 찼습니다.")); return; }
     if (!Result.Session.SessionSettings.bAllowJoinViaPresence) { SetStatus(TEXT("이미 게임이 시작된 방입니다.")); return; }
     BeginOperation(EOperation::Join);
     SetStatus(TEXT("방에 참가하는 중입니다…"));
@@ -266,7 +275,7 @@ void UMultiplayerSessionSubsystem::OnJoinSessionComplete(FName Name, EOnJoinSess
     ClearOperationDelegates();
     if (Result != EOnJoinSessionCompleteResult::Success)
     {
-        const FString Message = Result == EOnJoinSessionCompleteResult::SessionIsFull ? TEXT("방이 가득 찼습니다.") :
+        const FString Message = Result == EOnJoinSessionCompleteResult::SessionIsFull ? TEXT("방의 인원이 가득 찼습니다.") :
             Result == EOnJoinSessionCompleteResult::SessionDoesNotExist ? TEXT("방이 종료되었습니다. 다시 검색해 주세요.") :
             FString::Printf(TEXT("참가 실패 (%s). 다시 검색해 주세요."), LexToString(Result));
         BeginCleanup(Message);
@@ -281,6 +290,29 @@ void UMultiplayerSessionSubsystem::OnJoinSessionComplete(FName Name, EOnJoinSess
     SetStatus(TEXT("방장 서버에 연결하는 중입니다…"));
     ExpectedNetMode = NM_Client;
     PC->ClientTravel(Address, TRAVEL_Absolute);
+}
+int32 UMultiplayerSessionSubsystem::GetRoomPlayerCount(const FOnlineSessionSearchResult& Result)
+{
+    int32 Players = 0;
+    if (!Result.Session.SessionSettings.Get(RoomPlayerCountKey, Players))
+    {
+        // 인원 키를 게시하지 않는 이전 빌드의 방은 Steam 빈자리 수로 추정합니다.
+        const int32 Slots = Result.Session.SessionSettings.NumPublicConnections;
+        Players = Slots - Result.Session.NumOpenPublicConnections;
+    }
+    return FMath::Clamp(Players, 0, MaxRoomPlayers);
+}
+void UMultiplayerSessionSubsystem::PublishPlayerCount()
+{
+    const AGameStateBase* State = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+    FOnlineSessionSettings* Settings = SessionInterface.IsValid() ? SessionInterface->GetSessionSettings(NAME_GameSession) : nullptr;
+    if (!State || !Settings) return;
+    const int32 Players = State->PlayerArray.Num();
+    if (Players == PublishedPlayerCount) return;
+    PublishedPlayerCount = Players;
+    Settings->Set(RoomPlayerCountKey, Players, EOnlineDataAdvertisementType::ViaOnlineService);
+    // 갱신하면서 Steam OSS가 로비 참가 가능 여부도 현재 인원 기준으로 다시 계산합니다.
+    SessionInterface->UpdateSession(NAME_GameSession, *Settings, true);
 }
 
 void UMultiplayerSessionSubsystem::LeaveRoom()
@@ -395,6 +427,7 @@ void UMultiplayerSessionSubsystem::OnStartSessionComplete(FName Name, bool bSucc
         Settings->bShouldAdvertise = false;
         Settings->bAllowInvites = false;
         Settings->bAllowJoinViaPresence = false;
+        Settings->bAllowJoinInProgress = false; // 게임 중에는 Steam 로비 참가를 막습니다.
         Settings->Set(SETTING_MAPNAME, GetGameMapPath(), EOnlineDataAdvertisementType::ViaOnlineService);
         SessionInterface->UpdateSession(Name, *Settings, true);
     }
@@ -460,6 +493,8 @@ bool UMultiplayerSessionSubsystem::Tick(float DeltaTime)
         PendingInvite.Reset();
         JoinResult(Invite);
     }
+    // 로비의 방장은 참가·퇴장으로 바뀐 인원을 검색 결과에 반영합니다.
+    if (!IsBusy() && !bGameStarted && IsHost() && IsLobbyWorld()) PublishPlayerCount();
     return true;
 }
 void UMultiplayerSessionSubsystem::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Error)
@@ -478,12 +513,20 @@ void UMultiplayerSessionSubsystem::OnNetworkFailure(UWorld* World, UNetDriver* D
     // 방장의 한 클라이언트 장애 때문에 방 전체를 종료하지 않습니다.
     if (World->GetNetMode() == NM_ListenServer && Type != ENetworkFailure::NetDriverListenFailure && Type != ENetworkFailure::NetDriverCreateFailure) return;
     if (Operation == EOperation::Destroy || (Operation == EOperation::Travel && !IsInRoom())) return;
+    if (IsServerFullError(Error)) { BeginCleanup(TEXT("방의 인원이 가득 찼습니다.")); return; }
     BeginCleanup(FString::Printf(TEXT("방장 연결이 종료되었거나 접속에 실패했습니다. 메뉴로 돌아갑니다. (%s)"), *Error));
 }
 void UMultiplayerSessionSubsystem::OnTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Error)
 {
     if (!World || World->GetGameInstance() != GetGameInstance() || bShuttingDown) return;
+    if (IsServerFullError(Error)) { BeginCleanup(TEXT("방의 인원이 가득 찼습니다.")); return; }
     BeginCleanup(FString::Printf(TEXT("맵 이동에 실패했습니다. (%s)"), *Error));
+}
+bool UMultiplayerSessionSubsystem::IsServerFullError(const FString& Error)
+{
+    // Steam 로비는 꽉 찬 방도 검색되도록 한 자리를 더 열어 두므로, 정원 초과는 방장 서버의
+    // GameSession이 접속을 거부하며 보내는 엔진 문구로 전달됩니다.
+    return Error.Contains(TEXT("Server full"));
 }
 
 bool UMultiplayerSessionSubsystem::ReturnPartyToLobby()
@@ -512,9 +555,12 @@ void UMultiplayerSessionSubsystem::OnEndSessionComplete(FName Name, bool bSucces
             Settings->bShouldAdvertise = true;
             Settings->bAllowInvites = true;
             Settings->bAllowJoinViaPresence = true;
+            Settings->bAllowJoinInProgress = true;
             Settings->Set(SETTING_MAPNAME, FString(LobbyMap), EOnlineDataAdvertisementType::ViaOnlineService);
             SessionInterface->UpdateSession(Name, *Settings, true);
         }
+    // 게임 중 나간 인원이 있을 수 있으므로 로비에 도착하면 인원을 다시 게시합니다.
+    PublishedPlayerCount = -1;
     BeginOperation(EOperation::Travel, 60);
     ExpectedMap = TEXT("L_Lobby");
     ExpectedNetMode = GetWorld()->GetNetMode();

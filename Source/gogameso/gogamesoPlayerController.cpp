@@ -5,6 +5,8 @@
 #include "gogamesoCharacter.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
+#include "Items/RadioItem.h"
+#include "Multiplayer/PlayerOptions.h"
 #include "EngineUtils.h"
 #include "Match/RoundState.h"
 #include "Interaction/GeneratorRepairWidget.h"
@@ -18,6 +20,8 @@
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Multiplayer/LobbyMenuWidget.h"
 #include "Multiplayer/LobbyHUDWidget.h"
+#include "Interaction/SurvivalHUDWidget.h"
+#include "Voice/MicrophoneIndicatorWidget.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Multiplayer/GameSettingsWidget.h"
 #include "Engine/GameInstance.h"
@@ -30,6 +34,30 @@ AgogamesoPlayerController::AgogamesoPlayerController()
 	// set the player camera manager class
 	PlayerCameraManagerClass = AgogamesoCameraManager::StaticClass();
 	MultiplayerMenuClass = TSoftClassPtr<ULobbyMenuWidget>(FSoftObjectPath(TEXT("/Game/UI/Multiplayer/WBP_LobbyMenu.WBP_LobbyMenu_C")));
+}
+
+void AgogamesoPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	if (IsLocalController()) UpdateVoiceSending(false);
+}
+
+void AgogamesoPlayerController::ClientEnableNetworkVoice_Implementation(bool bEnable)
+{
+	// 서버는 접속·맵 이동 때마다 열린 마이크 기준으로 음성을 켭니다. 설정의 말하기 방식을 다시 적용합니다.
+	UpdateVoiceSending(true);
+}
+
+void AgogamesoPlayerController::UpdateVoiceSending(bool bForce)
+{
+	const UPlayerOptions* Options = UPlayerOptions::Get();
+	const bool bKeyHeld = Options->bPushToTalk && Options->PushToTalkKey.IsValid() && IsInputKeyDown(Options->PushToTalkKey);
+	// 무전기로 송신 중이면 말하기 방식과 관계없이 음성을 보냅니다.
+	const bool bRadio = ARadioItem::IsPawnTransmitting(GetPawn());
+	const bool bSend = !Options->bPushToTalk || bKeyHeld || bRadio;
+	if (!bForce && bSend == bSendingVoice) return;
+	bSendingVoice = bSend;
+	ToggleSpeaking(bSend);
 }
 
 void AgogamesoPlayerController::BeginPlay()
@@ -46,6 +74,23 @@ void AgogamesoPlayerController::BeginPlay()
 		{
 			LobbyHUD = CreateWidget<ULobbyHUDWidget>(this, ULobbyHUDWidget::StaticClass());
 			if (LobbyHUD) LobbyHUD->AddToPlayerScreen(10);
+			// 게임 맵과 같은 자리(화면 가운데 아래)에 마이크 표시를 둡니다. 방에 들어가 있을 때만 보입니다.
+			LobbyMicrophone = CreateWidget<UMicrophoneIndicatorWidget>(this, UMicrophoneIndicatorWidget::StaticClass());
+			if (LobbyMicrophone)
+			{
+				LobbyMicrophone->bOnlyInRoom = true;
+				LobbyMicrophone->AddToPlayerScreen(10);
+				LobbyMicrophone->SetAnchorsInViewport(FAnchors(0.5f, 1.f));
+				LobbyMicrophone->SetAlignmentInViewport(FVector2D(0.5f, 1.f));
+				LobbyMicrophone->SetPositionInViewport(FVector2D(0, -196), false);
+				LobbyMicrophone->SetDesiredSizeInViewport(LobbyMicrophone->IconSize);
+			}
+		}
+		else
+		{
+			// 체력·지구력과 마이크 표시는 게임 맵에서만 보입니다.
+			SurvivalHUD = CreateWidget<USurvivalHUDWidget>(this, USurvivalHUDWidget::StaticClass());
+			if (SurvivalHUD) SurvivalHUD->AddToPlayerScreen(10);
 		}
 		if (UClass* MenuClass = MultiplayerMenuClass.LoadSynchronous())
 		{
@@ -203,6 +248,10 @@ void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 	if (GeneratorRepairUI) GeneratorRepairUI->RemoveFromParent();
 	if (LobbyHUD) LobbyHUD->RemoveFromParent();
 	LobbyHUD = nullptr;
+	if (LobbyMicrophone) LobbyMicrophone->RemoveFromParent();
+	LobbyMicrophone = nullptr;
+	if (SurvivalHUD) SurvivalHUD->RemoveFromParent();
+	SurvivalHUD = nullptr;
 	GeneratorRepairUI = nullptr;
 	MultiplayerMenu = nullptr;
 	Super::EndPlay(EndPlayReason);
@@ -230,6 +279,40 @@ void AgogamesoPlayerController::TestDown()
     ServerTestDown();
 #endif
 }
+void AgogamesoPlayerController::TestGiveItem(const FString& ItemName)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestGiveItem(ItemName);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestGiveItem_Implementation(const FString& ItemName)
+{
+#if !UE_BUILD_SHIPPING
+	auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
+	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
+	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path);
+	if (!Inventory || !ItemClass)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestGiveItem: %s not found"), *Path);
+		return;
+	}
+	// 빈 칸에 넣고 그 칸을 골라 손에 듭니다.
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AItemBase* Item = GetWorld()->SpawnActor<AItemBase>(ItemClass, PlayerPawn->GetActorTransform(), Spawn);
+	const int32 SlotIndex = Inventory->TryAddItem(Item);
+	if (SlotIndex == INDEX_NONE)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestGiveItem: inventory is full"));
+		Item->Destroy();
+		return;
+	}
+	Inventory->RequestSelectSlot(SlotIndex);
+#endif
+}
+
 void AgogamesoPlayerController::TestOpenSettings()
 {
 #if !UE_BUILD_SHIPPING

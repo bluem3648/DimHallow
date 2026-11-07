@@ -6,6 +6,8 @@
 #include "Components/ButtonSlot.h"
 #include "RoomEntryWidget.h"
 #include "PlayerEntryWidget.h"
+#include "PlayerVoiceRowWidget.h"
+#include "Components/CanvasPanel.h"
 #include "MultiplayerSessionSubsystem.h"
 #include "LoadingScreenSubsystem.h"
 #include "gogamesoPlayerController.h"
@@ -87,8 +89,40 @@ void ULobbyMenuWidget::NativeConstruct()
 	}
 
 	if (auto* Frame = Cast<UBorder>(GetWidgetFromName(TEXT("MenuBackground"))))
+	{
 		Frame->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.008f, 0.012f, 0.015f, 0.78f), 2.f,
 			FLinearColor(0.58f, 0.61f, 0.55f, 0.45f), 1.f));
+		// 플레이어 음성 판은 블루프린트를 고치지 않도록 코드에서 메뉴 판 왼쪽에 붙입니다.
+		if (!VoicePanel)
+			if (auto* Canvas = Cast<UCanvasPanel>(Frame->GetParent()))
+			{
+				VoicePanel = WidgetTree->ConstructWidget<UBorder>();
+				VoicePanel->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.008f, 0.012f, 0.015f, 0.78f), 2.f,
+					FLinearColor(0.58f, 0.61f, 0.55f, 0.45f), 1.f));
+				VoicePanel->SetPadding(FMargin(18, 14));
+				auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
+				VoicePanel->SetContent(Column);
+				auto* Heading = WidgetTree->ConstructWidget<UTextBlock>();
+				Heading->SetText(VoiceHeading);
+				Heading->SetFont(SilentFog::Font(15));
+				Heading->SetColorAndOpacity(SilentFog::Muted);
+				Column->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0, 0, 0, 6));
+				VoiceRows = WidgetTree->ConstructWidget<UVerticalBox>();
+				Column->AddChildToVerticalBox(VoiceRows);
+				VoiceEmptyText = WidgetTree->ConstructWidget<UTextBlock>();
+				VoiceEmptyText->SetText(VoiceEmptyLabel);
+				VoiceEmptyText->SetFont(SilentFog::Font(14));
+				VoiceEmptyText->SetColorAndOpacity(SilentFog::Muted);
+				Column->AddChildToVerticalBox(VoiceEmptyText)->SetPadding(FMargin(0, 4));
+				// 방 안의 메뉴 판(폭 290)과 같은 높이에서 12만큼 띄워 왼쪽에 둡니다.
+				auto* VoiceSlot = Canvas->AddChildToCanvas(VoicePanel);
+				VoiceSlot->SetAnchors(FAnchors(1.f, 0.f));
+				VoiceSlot->SetAlignment(FVector2D(1.f, 0.f));
+				VoiceSlot->SetPosition(FVector2D(-32.f - 290.f - 12.f, 120.f));
+				VoiceSlot->SetAutoSize(true);
+				VoicePanel->SetVisibility(ESlateVisibility::Collapsed);
+			}
+	}
     SetIsFocusable(true);
     Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
     CreateRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleCreate);
@@ -107,6 +141,7 @@ void ULobbyMenuWidget::NativeDestruct()
     RoomEntries.Reset();
     LastSearchRevision = INDEX_NONE;
     LastPlayersSignature.Empty();
+    LastVoiceSignature.Empty();
     Super::NativeDestruct();
 }
 void ULobbyMenuWidget::RefreshMenu()
@@ -193,6 +228,33 @@ void ULobbyMenuWidget::RefreshMenu()
                 Row->Setup(Player->GetPlayerName(), Player->GetUniqueId().IsValid() && Player->GetUniqueId().ToString() == HostId,
                     GetOwningPlayer() && Player == GetOwningPlayer()->PlayerState);
             }
+    }
+
+    // 방에 있는 다른 플레이어마다 음성 볼륨 막대를 둡니다. 방장과 참가자 모두 자기 화면에서만 적용됩니다.
+    if (VoicePanel)
+    {
+        VoicePanel->SetVisibility(bInRoom ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+        TArray<APlayerState*> Others;
+        FString VoiceSignature;
+        for (APlayerState* Player : Players)
+        {
+            if (GetOwningPlayer() && Player == GetOwningPlayer()->PlayerState) continue;
+            Others.Add(Player);
+            VoiceSignature += Player->GetPathName() + TEXT(";");
+        }
+        if (VoiceSignature != LastVoiceSignature)
+        {
+            LastVoiceSignature = VoiceSignature;
+            VoiceRows->ClearChildren();
+            for (APlayerState* Player : Others)
+            {
+                auto* Row = CreateWidget<UPlayerVoiceRowWidget>(GetOwningPlayer(), UPlayerVoiceRowWidget::StaticClass());
+                if (!Row) continue;
+                Row->Setup(Player);
+                VoiceRows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 4));
+            }
+        }
+        VoiceEmptyText->SetVisibility(Others.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     }
 }
 void ULobbyMenuWidget::HandleCreate() { if (Sessions) Sessions->CreateRoom(); RefreshMenu(); }

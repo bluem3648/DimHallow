@@ -9,7 +9,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FHealthDepletedDelegate);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FHealthRestoredDelegate);
 
 /**
- *  Simple health pool. Listens to damage applied to its owner
+ *  Whether the owner is still standing. Listens to damage applied to its owner.
+ *  Players have no health to wear down: any hit empties it at once (downed), as designed
  */
 UCLASS(ClassGroup=(Monster), meta=(BlueprintSpawnableComponent))
 class GOGAMESO_API UHealthComponent : public UActorComponent
@@ -23,6 +24,10 @@ public:
 	/** Health the owner starts with */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Health", meta = (ClampMin = 0))
 	float MaxHealth = 100.0f;
+
+	/** Any hit, however small, empties health at once. Turn off to wear health down by the damage amount instead */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Health")
+	bool bAnyHitIsFatal = true;
 
 protected:
 

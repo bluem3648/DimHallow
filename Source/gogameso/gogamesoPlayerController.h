@@ -27,6 +27,9 @@ public:
     UFUNCTION(Server, Reliable) void ServerTestDown();
 	/** Development only: opens the Tab menu and the settings popup, for checking the layout. */
 	UFUNCTION(Exec) void TestOpenSettings();
+	/** Development only: puts an item, such as Shotgun for BP_Item_Shotgun, in the player's hands. */
+	UFUNCTION(Exec) void TestGiveItem(const FString& ItemName);
+	UFUNCTION(Server, Reliable) void ServerTestGiveItem(const FString& ItemName);
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();
@@ -76,6 +79,10 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UGeneratorRepairWidget> GeneratorRepairUI;
 	/** Local lobby roster, separate from the interactive Tab menu. */
 	UPROPERTY(Transient) TObjectPtr<class ULobbyHUDWidget> LobbyHUD;
+	/** Microphone indicator in the lobby, shown while the player is in a room. */
+	UPROPERTY(Transient) TObjectPtr<class UMicrophoneIndicatorWidget> LobbyMicrophone;
+	/** Local health, stamina and microphone presentation in gameplay maps. */
+	UPROPERTY(Transient) TObjectPtr<class USurvivalHUDWidget> SurvivalHUD;
 	bool bMultiplayerMenuOpen = false;
 	/** Settings popup opened from the Tab menu. */
 	UPROPERTY(Transient) TObjectPtr<class UGameSettingsWidget> SettingsPopup;
@@ -86,6 +93,21 @@ protected:
 
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;
+
+	/** Keeps the player's voice sending in step with the talk mode, the push-to-talk key and the radio. */
+	virtual void PlayerTick(float DeltaTime) override;
+
+	/** The server turns voice on for every arriving player. The talk mode in the settings decides instead. */
+	virtual void ClientEnableNetworkVoice_Implementation(bool bEnable) override;
+
+	/**
+	 *  Sends the player's voice with an open microphone, while the push-to-talk key is held, or while the player
+	 *  transmits on a radio. Changes the engine's voice state only when the decision changes, unless forced
+	 */
+	void UpdateVoiceSending(bool bForce);
+
+	/** Whether the player's voice was last set to be sent. */
+	bool bSendingVoice = false;
 
 	/** Drops every key, mouse and menu input while the loading screen is up. */
 	virtual void ProcessPlayerInput(const float DeltaTime, const bool bGamePaused) override;

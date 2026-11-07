@@ -40,7 +40,8 @@ void UHealthComponent::OnOwnerTakeAnyDamage(AActor* DamagedActor, float Damage, 
 
 	const auto* Player = Cast<AgogamesoCharacter>(GetOwner());
 	if (Player && !Player->CanPlay()) return;
-	CurrentHealth = FMath::Max(CurrentHealth - Damage, 0.0f);
+	// 기획: 체력 없이 한 번 맞으면 바로 기절합니다.
+	CurrentHealth = bAnyHitIsFatal ? 0.0f : FMath::Max(CurrentHealth - Damage, 0.0f);
 
 	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
 

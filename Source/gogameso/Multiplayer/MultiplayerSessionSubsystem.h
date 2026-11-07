@@ -51,6 +51,9 @@ public:
     int32 GetSearchRevision() const { return SearchRevision; }
     void NotifyWorldReady(UWorld* World);
     static constexpr int32 MaxRoomPlayers = 4;
+    // Steam은 정원이 찬 로비를 검색에서 숨깁니다. 꽉 찬 방도 검색되도록 Steam 로비에는 한 자리를 더 열고,
+    // 실제 정원은 서버 GameSession(MaxRoomPlayers)과 참가 버튼에서 제한합니다.
+    static constexpr int32 SteamLobbySlots = MaxRoomPlayers + 1;
     static const TCHAR* LobbyMap;
     static const TCHAR* GameMap;
     static const TCHAR* TitleMap;
@@ -75,6 +78,8 @@ private:
     TOptional<FOnlineSessionSearchResult> PendingInvite;
     TArray<FMultiplayerRoomInfo> Rooms;
     int32 SearchRevision = 0;
+    // 방장이 Steam 로비 데이터에 마지막으로 게시한 인원 수 (-1은 다시 게시 필요)
+    int32 PublishedPlayerCount = -1;
     FDelegateHandle CreateHandle, FindHandle, JoinHandle, DestroyHandle, StartHandle, EndHandle, InviteHandle;
     FDelegateHandle NetworkFailureHandle, TravelFailureHandle;
     FTSTicker::FDelegateHandle TickHandle;
@@ -85,6 +90,9 @@ private:
     void ClearOperationDelegates();
     void ResetSearch();
     void JoinResult(const FOnlineSessionSearchResult& Result);
+    void PublishPlayerCount();
+    static int32 GetRoomPlayerCount(const FOnlineSessionSearchResult& Result);
+    static bool IsServerFullError(const FString& Error);
     void BeginCleanup(const FString& Message, bool bKeepInvite = false);
     void FinishCleanup(bool bSuccess);
     bool Tick(float DeltaTime);
