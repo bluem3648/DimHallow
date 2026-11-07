@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "gogamesoGameMode.h"
+#include "gogamesoPlayerState.h"
 #include "Match/RoundState.h"
 #include "Kismet/GameplayStatics.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
@@ -15,6 +16,8 @@ AgogamesoGameMode::AgogamesoGameMode()
 	// SteamSockets는 이전 리슨 소켓을 다음 틱에 닫습니다. 비 seamless 이동은 같은 포트를
 	// 곧바로 다시 열다 실패하므로, 넷 드라이버를 유지하는 seamless 이동을 사용합니다.
 	bUseSeamlessTravel = true;
+	// 플레이어마다 개인 돈을 보관합니다.
+	PlayerStateClass = AgogamesoPlayerState::StaticClass();
 }
 
 void AgogamesoGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)

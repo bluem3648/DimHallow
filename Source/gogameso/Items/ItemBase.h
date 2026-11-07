@@ -138,6 +138,9 @@ public:
 	/** Returns the label shown in the inventory slot, such as the name and ammo count */
 	virtual FText GetSlotLabel() const;
 
+	/** Returns the item's name, such as on a shop sign */
+	FText GetDisplayName() const { return DisplayName; }
+
 	/** Returns the picture shown in the inventory slot, or null */
 	UTexture2D* GetIcon() const { return Icon; }
 

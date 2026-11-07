@@ -5,6 +5,8 @@
 #include "Match/RoundState.h"
 #include "Engine/DamageEvents.h"
 #include "Interaction/ExitGateActor.h"
+#include "Interaction/VendingMachineActor.h"
+#include "Interaction/SellMachineActor.h"
 #include "Net/UnrealNetwork.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
@@ -609,7 +611,9 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 
 	AGeneratorActor* Generator = Cast<AGeneratorActor>(Target);
 	AExitGateActor* Exit = Cast<AExitGateActor>(Target);
-	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit))
+	AVendingMachineActor* Shop = Cast<AVendingMachineActor>(Target);
+	ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target);
+	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop))
 	{
 		UE_LOG(Loggogameso, Warning,
 			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
@@ -661,6 +665,8 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	// 발전기는 인벤토리에 넣지 않습니다. 같은 검사 뒤 서버 발전기 처리로 분기합니다.
 	if (Generator) return Generator->HandleInteractionRequest(this);
 	if (Exit) return Exit->TryEscape(this);
+	if (Shop) return Shop->TryPurchase(this);
+	if (SellShop) return SellShop->TrySell(this);
 
 	// 아이템 액터는 제거하지 않고 숨긴 채 인벤토리에 보관합니다.
 	const int32 Slot = Inventory->TryAddItem(Item);
