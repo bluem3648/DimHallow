@@ -7,6 +7,7 @@
 #include "MapGenModuleSet.h"
 #include "MapGenDirector.generated.h"
 
+class AItemBase;
 class ULevelStreamingDynamic;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMapGenReady, int32, Seed);
@@ -34,6 +35,21 @@ struct FMapGenSlotAssignment
 
 	/** Index into the module set, used to spawn the level */
 	int32 ModuleIndex = INDEX_NONE;
+};
+
+/** One row of the item table used by AMapGenItemArea */
+USTRUCT(BlueprintType)
+struct FMapGenItemEntry
+{
+	GENERATED_BODY()
+
+	/** Item to leave in the area */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
+	TSubclassOf<AItemBase> ItemClass;
+
+	/** Relative chance against the other rows */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen", meta = (ClampMin = 0))
+	float Weight = 1.0f;
 };
 
 /**
@@ -75,6 +91,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
 	bool bGenerateOnBeginPlay = true;
 
+	/** Items left in the AMapGenItemArea boxes of the placed modules. Every area that passes its roll draws one from here */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
+	TArray<FMapGenItemEntry> ItemTable;
+
 protected:
 
 	/** Seed of the current layout. Replicated so clients build the same map */
@@ -88,6 +108,10 @@ protected:
 	/** Streamed module levels spawned in game */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULevelStreamingDynamic>> SpawnedLevels;
+
+	/** Items spawned by the server for the current layout */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> SpawnedItems;
 
 	/** Transient Level Instance actors spawned for the editor preview */
 	UPROPERTY(Transient)
@@ -164,4 +188,7 @@ protected:
 
 	/** Fires OnMapReady once the layout is ready */
 	void CheckReady();
+
+	/** Server: rolls every item area of the placed modules and leaves an item from ItemTable in the ones that pass */
+	void SpawnItems();
 };

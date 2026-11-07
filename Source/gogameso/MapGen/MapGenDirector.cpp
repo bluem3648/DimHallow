@@ -3,6 +3,8 @@
 
 #include "MapGen/MapGenDirector.h"
 #include "MapGen/MapGenAnchorSlot.h"
+#include "MapGen/MapGenItemArea.h"
+#include "Items/ItemBase.h"
 #include "Engine/World.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "EngineUtils.h"
@@ -239,6 +241,11 @@ void AMapGenDirector::CheckReady()
 	bReadyBroadcast = true;
 	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: seed %d ready, %d modules (%s)"), ActiveSeed, Assignments.Num(),
 		HasAuthority() ? TEXT("server") : TEXT("client"));
+
+	if (HasAuthority() && GetWorld()->IsGameWorld())
+	{
+		SpawnItems();
+	}
 	OnMapReady.Broadcast(ActiveSeed);
 }
 
@@ -261,6 +268,17 @@ void AMapGenDirector::Clear()
 		}
 	}
 	PreviewActors.Reset();
+
+	// items still lying where they were left are removed; picked up ones belong to their holder now
+	for (AActor* Item : SpawnedItems)
+	{
+		const AItemBase* AsItem = Cast<AItemBase>(Item);
+		if (IsValid(Item) && AsItem && !AsItem->GetHolder())
+		{
+			Item->Destroy();
+		}
+	}
+	SpawnedItems.Reset();
 
 	Assignments.Reset();
 	bReadyBroadcast = false;
@@ -311,6 +329,81 @@ void AMapGenDirector::SpawnAssignments()
 			}
 		}
 	}
+}
+
+void AMapGenDirector::SpawnItems()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	TArray<AMapGenItemArea*> Areas;
+	for (TActorIterator<AMapGenItemArea> It(World); It; ++It)
+	{
+		Areas.Add(*It);
+	}
+
+	float TotalWeight = 0.0f;
+	for (const FMapGenItemEntry& Entry : ItemTable)
+	{
+		TotalWeight += Entry.ItemClass ? FMath::Max(Entry.Weight, 0.0f) : 0.0f;
+	}
+	if (Areas.Num() == 0)
+	{
+		return;
+	}
+	if (TotalWeight <= 0.0f)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: %d item areas but ItemTable is empty"), Areas.Num());
+		return;
+	}
+
+	// each area rolls on its own stream, so adding an area to one module does not change the others
+	int32 Spawned = 0;
+	for (AMapGenItemArea* Area : Areas)
+	{
+		const FRandomStream Rng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(Area->GetSeedKey())));
+		if (Rng.FRand() >= Area->SpawnChance)
+		{
+			continue;
+		}
+
+		TSubclassOf<AItemBase> ItemClass;
+		float Roll = Rng.FRand() * TotalWeight;
+		for (const FMapGenItemEntry& Entry : ItemTable)
+		{
+			if (!Entry.ItemClass)
+			{
+				continue;
+			}
+			ItemClass = Entry.ItemClass;
+			Roll -= FMath::Max(Entry.Weight, 0.0f);
+			if (Roll < 0.0f)
+			{
+				break;
+			}
+		}
+
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AItemBase* Item = World->SpawnActor<AItemBase>(ItemClass, Area->GetActorTransform(), Params);
+		if (!Item)
+		{
+			continue;
+		}
+		if (!Area->PlaceItem(Item, Rng))
+		{
+			UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: no free floor in item area %s"), *Area->GetSeedKey());
+			Item->Destroy();
+			continue;
+		}
+		SpawnedItems.Add(Item);
+		++Spawned;
+	}
+
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: left %d items in %d areas"), Spawned, Areas.Num());
 }
 
 void AMapGenDirector::GeneratePreview()

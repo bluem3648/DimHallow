@@ -154,12 +154,36 @@
 
 ### 모듈
 
-- 각 모듈은 **아이템이 스폰될 수 있는 장소**를 가질 수 있다. 이 부분은 포함하게 될 가능성이 높다.
+- 각 모듈은 **아이템이 놓일 수 있는 영역** `AMapGenItemArea`를 가진다. [확정] 아래 "아이템 영역" 참고
 - 아래 항목들은 **더 고민이 필요해서 아직 정하지 않았다.** 임의로 정하지 말 것.
   - 출입구 방향 정보
   - 괴물 스폰 슬롯
   - 조건(탈출 기믹) 슬롯
 - 모듈 데이터 구조 전체는 위 항목들이 정리된 뒤에 설계한다.
+
+### 아이템 영역 `AMapGenItemArea` [확정]
+
+- 모듈 레벨 안에 놓는 박스. 상자가 아니라 **아이템 자체**가 그 자리에 놓인다.
+- 에디터에서만 주황색 박스, 아이콘, `Item 40%` 라벨이 보인다. 게임에서는 보이지 않고 충돌도 없다. 모듈 레벨마다 `ItemAreas` 폴더에 `ItemArea_##`로 둔다.
+- 맵이 준비되면(`OnMapReady` 직전) 서버가 배치된 모든 모듈의 영역마다 `SpawnChance`를 따로 굴린다. 통과하면 `AMapGenDirector::ItemTable`(공용 확률표, 아이템 클래스 + 가중치)에서 하나를 뽑아 놓는다. 아이템은 리플리케이트되므로 클라이언트에도 보인다.
+- 놓는 규칙은 아이템 버리기와 같다: 박스 윗면에서 아래로 바닥을 찾고(Visibility), 평평한 바닥(법선 Z ≥ 0.9)만 쓰며, 다른 아이템 위나 벽·소품과 겹치는 자리는 건너뛴다. `MaxTries`번 실패하면 경고 로그를 남기고 그 영역은 비운다. `bRandomYaw`로 방향을 무작위로 한다.
+- 영역마다 시드와 `레벨 패키지 이름/액터 이름`으로 난수를 따로 만들어서, 한 모듈에 영역을 추가해도 다른 영역의 결과는 바뀌지 않는다. 같은 시드면 같은 결과다.
+- 박스 위쪽에 선반이 있으면 박스 높이를 선반 아래로 낮춘다(트레이스가 박스 윗면에서 시작한다).
+- 현재 배치 (확률은 임시값)
+
+| 모듈 | 영역 | 위치 |
+|---|---|---|
+| `Lv_Cabin_S01` | 50%, 30% | 실내 탁자 옆, 마당 |
+| `Lv_Well_S01` | 50%, 40% | 우물 양옆 |
+| `Lv_Junkyard_M01` | 50%, 40%, 40% | 고물 더미 사이 빈 곳 |
+| `Lv_Logging_M01` | 40% ×3 | 작업장, 트레일러 옆, 그루터기 사이 |
+| `Lv_Generator_M01` | 35% | 창고 뒤 |
+| `Lv_Exit_L01` | 35% | 경비 초소 옆 |
+| `Lv_Barn_L01` | 50%, 40%, 30%, 30% | 헛간 안 2, 울타리 우리, 트랙터 옆 |
+| `Lv_Church_L01` | 50%, 35%, 35% | 예배당 안, 묘지 2 |
+
+- 배치 스크립트로 다시 만들 때는 각 모듈의 `ItemArea_*`를 지우고 새로 놓는다.
+- `ItemTable`은 아직 비어 있다(아이템 종류·비율 미정). 비어 있으면 경고 로그만 남기고 아무것도 놓지 않는다.
 
 ### 모듈 제작 규칙
 
@@ -200,7 +224,7 @@
   - 네 번째 층 `Ground024`: 외부 스캔 텍스처 `/Game/MapGen/Source/Ground/Ground024/Ground024_2K_*`(Color, Normal, Roughness)를 쓴다. 숲 변형 층 맨 위에 덮인다.
     - 높이맵이 없어서 색 밝기를 높이 대신 써서 경계를 정한다(밝은 흙덩이가 경계 밖으로 나옴).
     - 얼룩은 같은 노이즈를 세 번째 위치(×0.83 + 0.71)에서 읽어서 다른 층과 겹치지 않게 했다.
-    - 파라미터: `Ground024Amount`(0.25, 덮는 비율), `Ground024Scale`(0.5, 4m마다 한 번 반복. `Lv_Modules` 가운데 `Floor_Ground024`와 비슷한 크기), `Ground024Brightness`(0.5)
+    - 파라미터: `Ground024Amount`(머티리얼 기본 0.25, 덮는 비율. `MI_Ground_Main`은 1.0으로 해서 메인 맵 숲 바닥 전체가 Ground024다. 들판 띠는 그대로), `Ground024Scale`(0.5, 4m마다 한 번 반복. `Lv_Modules` 가운데 `Floor_Ground024`와 비슷한 크기), `Ground024Brightness`(0.5)
 
 ### 모듈 바닥 데칼 `M_MapGen_GroundDecal`
 
@@ -245,7 +269,7 @@
 | 폐교회 | 자갈길 Path Gravel (2100,0) 750×220, 계단 앞 Steps Dirt (1650,0) 300×350 |
 
 - 확인용 배치 (`Lv_Modules`)
-  - `Showcase/Ground` 폴더: 데칼 4종을 10m 크기로 늘어놓았다.
+  - 데칼은 아래 "바닥 갤러리"에서 한꺼번에 볼 수 있다.
   - `Showcase_Floor_Modules`: 모듈 미리보기 아래에 깐 숲 바닥판이다. `Floor_Ground`와 겹쳐 깜빡이지 않도록 2cm 낮게 두었다.
   - 발전기와 탈출구 미리보기 `LI_Generator_M`(-6000,5000), `LI_Exit_L`(8000,4500)도 추가했다.
   - 슬롯 크기 표시용 `SlotPreview_*` 액터의 `Ground`(60m 판, 윗면 z=0)는 바닥판보다 2cm 위에 있다. 예전 임시 머티리얼 `MI_ForestSoilPine`이 바닥판을 덮어 일부가 칠해지지 않은 것처럼 보여서, `MI_Ground_Main`으로 바꿨다.
@@ -261,7 +285,7 @@
 | `MI_GroundDecal_Track` | 수레·차 길. 바퀴 자국 두 줄(지그재그 홈, 웅덩이), 가운데와 가장자리에 풀 | 3m | `PathRepeat` 6, `EdgeWidth` 0.4, `EdgeNoise` 1.3, `HeightContrast` 0.8, `Tint` 0.45 |
 | `MI_GroundDecal_Trampled` | 사람이 밟아 다진 오솔길. 가운데 맨흙, 양옆 눌린 풀 | 2m | `PathRepeat` 7, `EdgeWidth` 0.55, `EdgeNoise` 1.2, `HeightContrast` 1.4, `Tint` 0.5 |
 
-- 확인용: `Lv_Modules`의 `Show_Decal_Track`(-7000,-9000) 900×150, `Show_Decal_Trampled`(-7000,-10500) 700×100
+- 확인용: 아래 "바닥 갤러리" 3줄
 - 정적 스위치를 쓰는 인스턴스는 셰이더를 따로 컴파일하므로, 처음 열 때 잠깐 검게 보일 수 있다.
 
 ### 실내 바닥 머티리얼 `M_MapGen_Floor`
@@ -276,7 +300,7 @@
 | `MI_Floor_Concrete` | 콘크리트. 골재, 패인 곳, 이끼 낀 균열, 기름 얼룩, 2m마다 줄눈 | `T_Ground_Concrete_*` | 0.5 |
 | `MI_Floor_Flagstone` | 판석. 엇갈린 5줄, 깨진 모서리, 흙과 이끼 낀 틈 | `T_Ground_Flagstone_*` | 0.5 |
 
-- 확인용: `Lv_Modules`의 `Show_Floor_Planks`/`Concrete`/`Flagstone`(-9000~-5000, -7000), 6×6m
+- 확인용: 아래 "바닥 갤러리" 4줄
 - 모듈 적용
   - 오두막: `SM_Cabin_Floor`의 0번 슬롯(`M_Wood`, 마루판)에 `MI_Floor_Planks`
   - 헛간: `Barn_01`(`SM_Barn_Main`)의 3번 슬롯(`M_Concrete`, 바닥 상자만 씀)에 `MI_Floor_Concrete`
@@ -341,7 +365,15 @@
 - 머티리얼: `MI_Forest_Bark`(세로 골이 깊은 어두운 회갈색 껍질, 지면 1.6m까지 이끼·습기), `MI_Forest_EndGrain`(부러진 단면의 나이테). 둘 다 `M_MapGen_Horror` 기반
 - 시험 숲: `Lv_NightPreview`의 `ForestTest` 폴더에 45그루를 손으로 흩뿌렸다(최소 간격 3.5m). 확인용 손전등 `Night/Preview_Flashlight_Grove`
 - 잎(침엽)은 아직 없다. 추가할 때는 가지 끝에 카드 메시를 붙이는 방식을 검토한다.
-- 다음 단계: 이 5종으로 숲 PCG를 만들어 메인 맵에서 슬롯·들판을 피해 채운다.
+- 메인 맵 배치: 아래 "숲 PCG `PCG_Forest`"
+
+#### V2 (매끈한 줄기 + 새 껍질, 비교 중)
+- 같은 5종을 덜 각지게 다시 만든 `SM_Forest_*_V2`. 원본 블렌드 파일은 V1과 같다(`build_all(2)`, `export_all(2)`). `build_all(1)`로 만든 V1은 그대로 유지된다.
+- 바뀐 점: 줄기 둘레 40분할(V1 22), 높이 간격 25cm(V1 50cm), 줄기 휘어짐과 가지 굽음을 부드러운 곡선으로, 스무스 셰이딩(50° 이상 각은 날카롭게 유지)
+- 삼각형: Spruce 151k, Broken 65k, Pine 50k, Snag 7.7k, Stump 0.6k (Nanite)
+- 껍질: `build_bark_v2()` → `T_Forest_BarkV2_BC/N/R`, `MI_Forest_BarkV2`(Tiling 0.55, 한 장 약 1.8m). 위로 길쭉한 비늘판이 붉은 갈색 틈으로 갈라진 침엽수 껍질
+- V3: V2 메시를 UE에서 복제한 `SM_Forest_*_V3`에 더 어두운 껍질 `MI_Forest_BarkV3`를 씌운 것. 노멀·러프니스는 V2와 같고 색만 `T_Forest_BarkV3_BC`(`build_bark_v2("BarkV3", 0.50, (0.30, 0.28, 0.26))`, 전체 밝기 0.72→0.50, 판 윗면의 바랜 회색도 어둡게)
+- 비교: `Lv_Modules`의 `Showcase/TreeCompare` (V1 Y=24000, V2 Y=26500, V3 Y=29000). `PCG_Forest`는 V3를 쓴다.
 
 ### 숲 바위 에셋
 - 숲에 흩뿌릴 화강암 바위 5종. Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Rocks.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
@@ -359,6 +391,18 @@
 - 생성 스크립트: `SourceArt/MapGen/Forest/build_rocks.py`. `ROCKS`/`PILE` 목록의 크기, 시드, 깎는 면 수(cuts)를 바꾸고 Blender에서 다시 실행하면 같은 규칙으로 다시 만들어진다. 텍스처(`T_Forest_Rock_BC/N/R`, 한 장이 2m)도 같은 스크립트로 만든다.
 - 머티리얼: `MI_Forest_Rock`(`M_MapGen_Horror` 기반). 지면 0.6m까지 때, 윗면에 이끼, 습기 0.5
 - 확인용 배치: `Lv_Modules`의 `Module_Forest/Rocks` 폴더(PlayerStart 북쪽)
+
+### 숲 PCG `PCG_Forest`
+- 그래프 `/Game/MapGen/PCG/PCG_Forest`, `Lv_MapGen_Main`의 `Forest/PCG_Forest` 볼륨(중심 (0,0,8m), 스케일 (455,455,20) → ±455m. 들판 띠 안쪽)에 붙였다.
+- 나무: Landscape 표면 샘플(30㎡당 1개) → 앵커 슬롯 안과 PlayerStart 둘레 30×30m 제거 → `Spatial Noise` 0.25 미만 제거(빈터) → 슬롯 경계에서 10m까지 거리에 비례해 무작위로 솎음(전환 구간) → 줄기 간격 최소 3.5m(`Self Pruning`) → 똑바로 세우고 20~40cm 묻음, 크기 0.85~1.15
+  - 메시 비율(모두 `_V3`): Spruce_A 35, Pine_C 25, Broken_B 15, Stump_E 15, Snag_D 10
+- 바위: 표면 샘플(120㎡당 1개) → 슬롯, PlayerStart, 나무 줄기 자리 제거 → 기울기 ±6°, 크기 0.7~1.3
+  - 메시 비율: Rock_D 30, Rock_C 30, Boulder_A 15, RockPile_E 15, Boulder_B 10
+- 충돌 `BlockAll`, 그림자 켬. 결과: 나무 약 1만 5천 그루, 바위 약 3천 5백 개
+- 슬롯은 `AMapGenAnchorSlot` 클래스로 찾으므로 슬롯을 옮기면 PCG를 다시 생성하면 된다.
+- `GenerationTrigger`는 `GenerateOnDemand`다. 에디터에서 만든 결과가 레벨에 저장되고 게임 중에는 다시 생성하지 않는다(서버·클라이언트가 같은 숲). 다시 만들려면 볼륨 선택 → 디테일의 Generate
+- 밀도는 `TreeSampler`/`RockSampler`의 `Points Per Squared Meter`, 빈터 비율은 `Clearings`의 Lower Bound, 전환 구간 폭은 `SlotFalloff`의 Maximum Distance로 조절한다.
+- 빈 슬롯도 지금은 빈터로 남는다. 시드로 빈 슬롯이 정해진 뒤 그 자리를 숲으로 채우는 런타임 처리는 아직 없다.
 
 ---
 
@@ -441,7 +485,7 @@
 5. `AMapGenDirector::IsMapReady()`는 시드를 받았고 모든 모듈 레벨이 보이면 true다. 준비되면 `OnMapReady`를 한 번 브로드캐스트하고 `MapGenDirector: seed N ready, M modules (server|client)` 로그를 남긴다.
 6. 로딩 화면(`ULoadingScreenSubsystem::IsWorldReady`)은 월드에 Director가 있으면 `IsMapReady()`까지 기다린다. 그래서 서버의 모든 플레이어 로딩 완료 판정도 맵 생성 이후가 된다. `MaxPlayerWait`(60초)를 넘기면 경고를 남기고 진행한다.
 - 자동화 테스트: `gogameso.MapGen.Assignment`(`Source/gogameso/Tests/MapGenDirectorTest.cpp`). 같은 시드면 같은 배치, 시드가 다르면 다른 배치, 탈출구·발전기 수, 등급 일치, MaxCount를 시드 50개로 검사한다.
-- 아직 연결하지 않은 것: 모듈 안의 `BP_Generator`·`BP_ExitGate`, 맵 생성 후 탈출문 `RefreshObjectives` 호출, 아이템·시작 장비 배치
+- 아직 연결하지 않은 것: 모듈 안의 `BP_Generator`·`BP_ExitGate`, 맵 생성 후 탈출문 `RefreshObjectives` 호출, 시작 장비 배치, `ItemTable` 내용
 
 ---
 
@@ -449,7 +493,7 @@
 
 1. ~~지형(Landscape) 제작과 앵커 슬롯 액터 배치~~ → 임시 평면 위에 슬롯 액터 12개 배치 완료. 가장자리 들판·안개 벽·투명 벽 완료. Landscape는 남음
 2. ~~임시 모듈로 배치 파이프라인 구현~~ → `AMapGenDirector` 완료 (오두막·쓰레기장 + 임시 탈출구·발전기 그레이박스)
-3. PCG로 숲 채우기와 모듈 주변 제외 영역/전환 구간 구성
+3. ~~PCG로 숲 채우기와 모듈 주변 제외 영역/전환 구간 구성~~ → `PCG_Forest` 완료. 빈 슬롯을 런타임에 숲으로 채우는 것은 남음
 4. 지도 UI에 생성된 배치 데이터 연동
 5. 실제 모듈(쓰레기장, 발전소, 오두막)을 교체하며 밸런싱
 6. 빈 슬롯 비율, 나무 밀도 등 파라미터 조정
@@ -462,7 +506,8 @@
 - [x] 시드 공유 방식 → 서버가 정해 복제
 - [ ] 도달 가능성 검증을 쓸지, 쓴다면 어떤 방식으로 쓸지 (선택 사항)
 - [ ] 모듈의 출입구 방향 정보, 괴물 스폰 슬롯, 조건 슬롯
-- [ ] 모듈별 아이템 스폰 장소의 구체적인 구조
+- [x] 모듈별 아이템 스폰 장소의 구체적인 구조 → 박스 영역 `AMapGenItemArea`, 영역마다 확률, 아이템은 공용 확률표에서 뽑아 바로 놓음
+- [ ] `ItemTable`에 넣을 아이템 종류와 비율
 - [x] 맵 크기와 앵커 슬롯 개수, 크기 등급 구성 → 1km, S/M/L 20/40/60m, 12개 내외
 - [x] 지형 기복의 정도 → 완만한 언덕
 - [x] 모듈 제작 단위 → Level Instance
