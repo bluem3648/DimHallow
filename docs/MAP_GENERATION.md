@@ -60,7 +60,7 @@
 ### 시드 배치 `AMapGenDirector` [확정]
 - C++: `Source/gogameso/MapGen/MapGenDirector.h/.cpp`(배치 담당 액터), `MapGenModuleSet.h`(모듈 목록 데이터 에셋)
 - 메인 맵의 `Gameplay/MapGenDirector`가 `/Game/MapGen/Data/DA_MapGen_Modules`를 읽는다.
-- 모듈 항목(`FMapGenModuleEntry`): `Id`, `Level`(Level Instance 원본), `Size`(S/M/L), `Role`(Normal / Exit / Generator), `MaxCount`(일반 모듈의 한 맵 최대 개수), `Weight`(가중치)
+- 모듈 항목(`FMapGenModuleEntry`): `Id`, `Level`(Level Instance 원본), `Size`(S/M/L), `Role`(Normal / Exit / Generator / Start), `MaxCount`(일반 모듈의 한 맵 최대 개수), `Weight`(가중치)
 
 | Id | 등급 | 역할 | MaxCount | 레벨 |
 |---|---|---|---|---|
@@ -73,11 +73,13 @@
 | Logging | M | Normal | 2 | `Modules/Logging/Lv_Logging_M01` |
 | Church | L | Normal | 1 | `Modules/Church/Lv_Church_L01` |
 | Forest_S / M / L | S / M / L | Normal | 3 / 2 / 1 | `Modules/Forest/Lv_Forest_{S01,M01,L01}` (가중치 1.5 / 1.0 / 1.0) |
+| Start | M | Start | - | `Modules/Start/Lv_Start_M01` (시작 지점 리프트, 아래 "시작 모듈" 참고) |
 | Clearing_S / M / L | S / M / L | Normal | 2 / 2 / 1 | `Modules/Clearing/Lv_Clearing_{S01,M01,L01}` (가중치 1.0 / 0.7 / 0.7) |
 
 - 배치 순서 (같은 시드 → 항상 같은 결과)
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
-  2. 필수 모듈: 탈출구 `ExitCount`(1)개, 발전기 `GeneratorCount`(3)개를 `bCanHostRequired` 슬롯 중 등급이 맞는 곳에 무작위로 넣는다. 자리가 모자라면 경고 로그를 남긴다.
+  2. 필수 모듈: 탈출구 `ExitCount`(1)개 → 시작 모듈 `StartCount`(1)개 → 발전기 `GeneratorCount`(3)개 순서로 `bCanHostRequired` 슬롯 중 등급이 맞는 곳에 무작위로 넣는다. 자리가 모자라면 경고 로그를 남긴다.
+     - 시작 모듈은 탈출구에서 `StartMinExitDistance`(400m) 이상 떨어진 슬롯 중에서 고른다. 그런 슬롯이 없으면 가장 먼 슬롯을 쓴다. 메인 맵 배치에서는 M 필수 슬롯 4곳 중 3곳이 항상 조건을 만족한다.
   3. 빈 슬롯: 남은 슬롯 중 `EmptySlotRatio`만큼 비운다(기본값 0.25, `Lv_MapGen_Main` 디렉터는 0). 단 필수 포함 총 모듈 수가 `MinModuleCount`(6) 아래로 내려가지 않게 한다.
   4. 일반 모듈: 나머지 슬롯을 순서대로 같은 등급의 Normal 모듈로 채운다(가중치, `MaxCount` 적용). 맞는 모듈이 없으면 빈 슬롯으로 남는다.
 - 실행
@@ -187,6 +189,8 @@
 | `Lv_Forest_*` | 0 | 없음 |
 
 - 배치 스크립트로 다시 만들 때는 각 모듈의 `ItemArea_*`를 지우고 새로 놓는다.
+- 기본 아이템 영역: `bStartingItems`를 켠 영역(에디터에서 파란 `Start Item` 라벨)은 무작위 추첨에서 빠지고, 디렉터의 `StartingItems`(팀당 한 세트)가 영역 이름 순서대로 하나씩 놓인다. 아이템이 영역보다 많으면 처음 영역부터 여러 개가 놓인다. 현재 `StartingItems`: 샷건, 손전등, 오르골(지도 아이템은 아직 없음)
+- 주의: 박스 바닥은 아이템을 올릴 면보다 아래에 있어야 한다. 바닥이 면과 같은 높이면 아래로 쏘는 검사가 면에 닿았다 말았다 해서 자리를 못 찾는 경우가 생긴다(시작 모듈에서 겪음).
 - 임시 확률표 (`Lv_MapGen_Main`의 디렉터에 설정). 필드에서 줍는 아이템만 넣었다. 기본 지급(샷건·손전등·오르골·지도)과 상점 전용(무전기)은 뺐다.
 
 | 항목 | 가중치 | 전체 비율 |
@@ -199,6 +203,31 @@
 | `BP_Item_Valuable_Totem` | 12 | 5% |
 
 - 모듈 12개 안팎이면 한 판에 아이템이 대략 6~10개 놓인다. 표가 비어 있으면 경고 로그만 남기고 아무것도 놓지 않는다.
+
+### 시작 모듈 `Lv_Start_M01` (올라온 리프트) [확정]
+
+- 플레이어가 지하에서 리프트를 타고 막 올라온 자리. 매 판 다른 M 슬롯에 놓여서 시작 위치가 바뀐다(위 배치 순서 참고).
+- 출구 모듈 메시를 그대로 쓰되 출구와 헷갈리지 않게 바꿨다
+  - 해치가 열려 있다: 동쪽 짝은 수직을 지나 젖혀져 서 있고, 서쪽 짝은 바깥으로 뒤집혀 누워 있다
+  - 리프트 플랫폼이 기단 윗면(z=15)까지 올라와 있고, 트인 쪽(체인)이 +Y(보급 상자 쪽)를 향한다
+  - 노랑 경고 칠 대신 바랜 녹슨 칠 `MI_Start_PaintFaded`(액터별 머티리얼 덮어쓰기). 기울어진 제어함과 경광등, 출구보다 적고 흩어진 방호벽(2개는 넘어짐)
+- 시작 지점 `AMapGenStartPoint` 4개(`StartPoints` 폴더)가 플랫폼 위에 +Y를 보고 서 있다. 에디터에서만 파란 캡슐과 화살표, `Start N` 라벨이 보인다. 액터 위치가 발바닥, 화살표가 바라보는 방향이고 `Order` 순서로 배정한다(인원이 더 많으면 처음부터 다시).
+- 보급 상자 `SM_Prop_SupplyChest` 2개가 플랫폼 앞에 있고, 뚜껑 위에 기본 아이템 영역(`bStartingItems`) 3곳이 있다: 상자 1에 긴 영역 1곳(샷건, 방향 고정), 상자 2에 2곳
+- 바닥 데칼: 기단 둘레 자갈 `Apron`, +X 진흙 길 `Track`, 상자 앞 밟힌 풀 `Supply`. 리프트 메시와 소품은 `bReceivesDecals = false`
+- 생성 스크립트(에디터 MCP용)는 저장소 밖에 있다. 다시 만들 때는 이 문서의 위치·회전값을 기준으로 한다.
+
+#### 플레이어 시작 처리
+- 플레이어는 맵에 들어오는 즉시 메인 맵 남쪽의 PlayerStart 4개에서 생긴다(이때는 아직 모듈이 스트리밍되기 전이다).
+- 서버의 디렉터가 맵 준비(`OnMapReady`) 때 모든 플레이어 폰을 시작 지점으로 옮긴다(`TeleportTo` + 컨트롤 회전). 아직 로딩 화면이 떠 있는 동안이라 화면에 보이지 않는다. 준비 뒤에 생긴 플레이어 폰도 다음 틱에 같은 방식으로 옮긴다.
+- 시작 모듈이 없는 맵(시작 지점이 하나도 없음)에서는 PlayerStart 자리에 그대로 남는다.
+- 로그: `MapGenDirector: moved N players to the start module`. PIE 2인(서버+클라이언트)에서 2명 모두 옮겨지는 것을 확인했다.
+
+#### 나중에 넣을 리프트 연출 (미구현)
+- 지금은 순간이동만 한다. 올라오는 연출을 넣을 때는
+  1. 플랫폼을 갱도 아래(출구와 같은 −243)에서 시작하게 하고, 시작 지점을 플랫폼에 붙여(attach) 같이 움직이게 한다
+  2. 플레이어를 옮긴 뒤 플랫폼과 해치를 서버에서 움직이고 복제한다(해치는 경첩이 원점이라 pitch만 돌리면 된다)
+  3. 출구와 같은 문제로 Landscape가 z=0에서 갱도를 막으므로 슬롯 자리에 구멍을 내는 처리가 먼저 필요하다
+- 연출 동안 입력을 막을지, 리프트 소리로 괴물을 부를지는 출구 리프트 동작과 함께 정한다.
 
 ### 출구 모듈 `Lv_Exit_L01` (바닥 해치형 리프트) [확정]
 
@@ -385,7 +414,7 @@
 | 숲 | S/M/L | `/Game/MapGen/Modules/Forest/Lv_Forest_{S01,M01,L01}` | 1차 모델 | 슬롯을 주변 숲처럼 채우는 "빈 자리" 모듈. `PCG_Forest`와 같은 밀도(30㎡당 1그루, 간격 3.5m, V3 나무 5종을 가문비 35·소나무 25·부러진 나무 15·그루터기 15·고사목 10 비율로, 20~40cm 묻음, 크기 0.85~1.15), 쓰러진 통나무 1/2/3개, 바위(120㎡당 1개). 아이템 영역 없음. 액터 수 S 22, M 72, L 156 |
 | 공터 | S/M/L | `/Game/MapGen/Modules/Clearing/Lv_Clearing_{S01,M01,L01}` | 1차 모델 | 숲 속 빈터. 가운데 근처에 꺼진 모닥불 자리(작은 돌 8개 원, 탄 나뭇가지 3개, 그을린 바닥·밟힌 풀 데칼), 바깥 28% 띠에만 숲의 12% 밀도로 나무를 둬서 숲으로 이어짐. 그루터기 2/3/5, 쓰러진 통나무 1/1/2, 작은 바위 3/5/8, 풀 덤불(14㎡당 1개). 아이템 영역 1곳(모닥불 옆) |
 
-- 숲·공터 미리보기: `Lv_Modules`의 Y −17000 줄(기존 갤러리 남쪽)에 Level Instance 6개(`LI_Forest_L/M/S`, `LI_Clearing_S/M/L`)와 바닥판 `Showcase_Floor_ForestClearing`
+- 숲·공터 미리보기: `Lv_Modules`의 Y −17000 줄(기존 갤러리 남쪽)에 Level Instance 6개(`LI_Forest_L/M/S`, `LI_Clearing_S/M/L`)와 바닥판 `Showcase_Floor_ForestClearing`. 그 동쪽 (23000, −17000)에 시작 모듈 `LI_Start_M`
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
@@ -439,6 +468,7 @@
 | `SM_Prop_Desk` | 140×70×76cm | 오래된 원목 책상. 앞면(서랍 쪽)이 −Y. 왼쪽 서랍장 3칸(가운데 칸은 13cm 열림), 가운데 넓은 서랍, 오른쪽은 가늘어지는 사각 다리. 판자 4장 상판, 황동 손잡이와 열쇠구멍. 상판 윗면은 높이 76cm에서 평평해서 아이템 영역을 올릴 수 있다 |
 | `SM_Prop_Crate_A` | 80×60×62cm | 틀을 짠 나무 운송 상자. 틈이 있는 가로 판자, 바깥쪽 테두리 각재와 면마다 대각선 보강재, 못 머리, 바닥에 받침목 2개. 뚜껑 판자가 평평해서(62cm) 아이템을 올리거나 다른 상자를 쌓을 수 있다 |
 | `SM_Prop_Crate_B` | 60×45×46cm | 작은 상자. 앞면(−Y) 판자 하나가 부서져 안이 보인다 |
+| `SM_Prop_SupplyChest` | 110×55×48cm | 칠한 강철 장비함(시작 모듈 보급 상자). 앞면(−Y)에 걸쇠 2개와 열린 자물쇠, 양옆 손잡이, 뒤 경첩, 바닥 받침 2개. 뚜껑 윗면이 평평해서(48cm) 아이템을 올린다. 머티리얼 `MI_Prop_SupplyPaint`(올리브색), 철물은 `MI_Junk_Rust`. 생성 스크립트 `build_supply.py`(Blender 백그라운드 실행 가능). 충돌은 UCX 박스 1개 |
 
 - 피벗은 바닥 중앙. 모서리는 모두 0.35cm 베벨. 충돌은 UCX 박스 4개(상판, 서랍장, 다리 2).
 - 머티리얼: `MI_Prop_DeskWood`, `MI_Prop_DeskWoodInner`(서랍 안쪽, 조금 어둡게), `MI_Prop_Brass`. 모두 `M_MapGen_Horror` 기반이라 금속도가 없어 황동이 칠처럼 보인다.
@@ -539,7 +569,8 @@
 5. `AMapGenDirector::IsMapReady()`는 시드를 받았고 모든 모듈 레벨이 보이면 true다. 준비되면 `OnMapReady`를 한 번 브로드캐스트하고 `MapGenDirector: seed N ready, M modules (server|client)` 로그를 남긴다.
 6. 로딩 화면(`ULoadingScreenSubsystem::IsWorldReady`)은 월드에 Director가 있으면 `IsMapReady()`까지 기다린다. 그래서 서버의 모든 플레이어 로딩 완료 판정도 맵 생성 이후가 된다. `MaxPlayerWait`(60초)를 넘기면 경고를 남기고 진행한다.
 - 자동화 테스트: `gogameso.MapGen.Assignment`(`Source/gogameso/Tests/MapGenDirectorTest.cpp`). 같은 시드면 같은 배치, 시드가 다르면 다른 배치, 탈출구·발전기 수, 등급 일치, MaxCount를 시드 50개로 검사한다.
-- 아직 연결하지 않은 것: 모듈 안의 `BP_Generator`·`BP_ExitGate`, 맵 생성 후 탈출문 `RefreshObjectives` 호출, 시작 장비 배치
+- 시작 위치와 장비: 시작 모듈과 보급 상자(5장 "시작 모듈" 참고). `BP_MultiplayerTestCharacter`의 `StartingItemClass`(플레이어마다 손전등 1개)는 아직 그대로 켜져 있다.
+- 아직 연결하지 않은 것: 모듈 안의 `BP_Generator`·`BP_ExitGate`, 맵 생성 후 탈출문 `RefreshObjectives` 호출, 리프트 올라오는 연출
 
 ---
 

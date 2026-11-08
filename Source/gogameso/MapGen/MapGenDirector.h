@@ -8,6 +8,7 @@
 #include "MapGenDirector.generated.h"
 
 class AItemBase;
+class APawn;
 class ULevelStreamingDynamic;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMapGenReady, int32, Seed);
@@ -87,6 +88,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
 	int32 GeneratorCount = 3;
 
+	/** Number of start modules to place. The players are moved onto its AMapGenStartPoint actors once the map is ready */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, ClampMax = 1))
+	int32 StartCount = 1;
+
+	/** The start module avoids slots closer than this to an exit. If no slot is far enough, the farthest one is used */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
+	float StartMinExitDistance = 40000.0f;
+
 	/** If true, the server generates on BeginPlay and clients follow the replicated seed */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
 	bool bGenerateOnBeginPlay = true;
@@ -98,6 +107,10 @@ public:
 	/** Weight of drawing nothing, compared against the ItemTable weights. Higher leaves more areas empty */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items", meta = (ClampMin = 0))
 	float EmptyWeight = 140.0f;
+
+	/** One set of starting equipment for the whole team, spread over the start module's bStartingItems areas */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
+	TArray<TSubclassOf<AItemBase>> StartingItems;
 
 protected:
 
@@ -123,6 +136,15 @@ protected:
 
 	/** If true, OnMapReady has fired for the current layout */
 	bool bReadyBroadcast = false;
+
+	/** Server: player pawns already moved onto a start point */
+	TSet<TWeakObjectPtr<APawn>> StartedPlayers;
+
+	/** Server: start point the next player takes */
+	int32 NextStartPoint = 0;
+
+	/** Server: watches for player pawns spawned after the map became ready */
+	FDelegateHandle ActorSpawnedHandle;
 
 public:
 
@@ -193,6 +215,18 @@ protected:
 	/** Fires OnMapReady once the layout is ready */
 	void CheckReady();
 
-	/** Server: draws from ItemTable (with EmptyWeight for nothing) for every item area of the placed modules */
+	/** Server: draws from ItemTable (with EmptyWeight for nothing) for every item area of the placed modules, and lays out StartingItems */
 	void SpawnItems();
+
+	/** Server: lays out StartingItems over the bStartingItems areas */
+	void SpawnStartingItems(const TArray<class AMapGenItemArea*>& Areas);
+
+	/** Server: moves every player pawn not yet started onto the start points */
+	void MovePlayersToStart();
+
+	/** Server: moves one player pawn onto the next start point. Returns false if there is no start point */
+	bool MovePlayerToStart(APawn* Pawn);
+
+	/** Server: catches player pawns that spawn after the map is ready */
+	void HandleActorSpawned(AActor* Actor);
 };

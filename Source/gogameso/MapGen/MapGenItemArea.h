@@ -41,6 +41,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area")
 	bool bRandomYaw = true;
 
+	/** If true this area holds the team's starting equipment (AMapGenDirector::StartingItems) instead of a random draw */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area")
+	bool bStartingItems = false;
+
 	/** Random spots tried before giving up when there is no free floor */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area", meta = (ClampMin = 1))
 	int32 MaxTries = 8;

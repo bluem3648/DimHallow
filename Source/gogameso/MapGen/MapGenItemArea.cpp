@@ -46,7 +46,9 @@ void AMapGenItemArea::OnConstruction(const FTransform& Transform)
 	Super::OnConstruction(Transform);
 
 	Label->SetRelativeLocation(FVector(0.0f, 0.0f, Area->GetUnscaledBoxExtent().Z + 30.0f));
-	Label->SetText(FText::FromString(TEXT("Item")));
+	Label->SetText(FText::FromString(bStartingItems ? TEXT("Start Item") : TEXT("Item")));
+	Area->ShapeColor = bStartingItems ? FColor(80, 200, 255) : FColor(255, 140, 0);
+	Label->SetTextRenderColor(Area->ShapeColor);
 }
 
 bool AMapGenItemArea::PlaceItem(AItemBase* Item, const FRandomStream& Rng) const

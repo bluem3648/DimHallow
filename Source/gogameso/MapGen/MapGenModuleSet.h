@@ -16,7 +16,9 @@ enum class EMapGenModuleRole : uint8
 	/** Escape exit. Placed first, always present */
 	Exit,
 	/** Generator the players must power up. Placed first, always present */
-	Generator
+	Generator,
+	/** Where the players begin the round. Placed right after the exit, away from it. Holds AMapGenStartPoint actors */
+	Start
 };
 
 /** One hand-made module that the map generator can place in a slot */

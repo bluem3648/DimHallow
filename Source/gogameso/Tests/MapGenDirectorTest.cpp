@@ -65,11 +65,17 @@ bool FMapGenAssignmentTest::RunTest(const FString& Parameters)
         bAnyDifferent |= Describe(Director->ComputeAssignments(Seed)) != Describe(First);
     TestTrue(TEXT("Different seeds change the layout"), bAnyDifferent);
 
+    bool bHasStartModule = false;
+    for (const FMapGenModuleEntry& Module : ModuleSet->Modules)
+        bHasStartModule |= Module.Role == EMapGenModuleRole::Start;
+
     // 여러 시드에서 규칙 확인
     for (int32 Seed = 1; Seed <= 50; ++Seed)
     {
         const TArray<FMapGenSlotAssignment> Layout = Director->ComputeAssignments(Seed);
-        int32 Exits = 0, Generators = 0;
+        int32 Exits = 0, Generators = 0, Starts = 0;
+        const FTestSlot* ExitSlot = nullptr;
+        const FTestSlot* StartSlot = nullptr;
         TMap<FName, int32> Counts;
         TSet<int32> UsedSlots;
         for (const FMapGenSlotAssignment& Entry : Layout)
@@ -80,7 +86,8 @@ bool FMapGenAssignmentTest::RunTest(const FString& Parameters)
             TestEqual(FString::Printf(TEXT("Seed %d slot %d grade matches"), Seed, Entry.SlotIndex), Module.Size, Slot->Size);
             TestFalse(FString::Printf(TEXT("Seed %d slot %d used once"), Seed, Entry.SlotIndex), UsedSlots.Contains(Entry.SlotIndex));
             UsedSlots.Add(Entry.SlotIndex);
-            if (Module.Role == EMapGenModuleRole::Exit) ++Exits;
+            if (Module.Role == EMapGenModuleRole::Exit) { ++Exits; ExitSlot = Slot; }
+            else if (Module.Role == EMapGenModuleRole::Start) { ++Starts; StartSlot = Slot; }
             else if (Module.Role == EMapGenModuleRole::Generator) ++Generators;
             else ++Counts.FindOrAdd(Module.Id);
             if (Module.Role != EMapGenModuleRole::Normal)
@@ -88,6 +95,16 @@ bool FMapGenAssignmentTest::RunTest(const FString& Parameters)
         }
         TestEqual(FString::Printf(TEXT("Seed %d one exit"), Seed), Exits, Director->ExitCount);
         TestEqual(FString::Printf(TEXT("Seed %d generators"), Seed), Generators, Director->GeneratorCount);
+        // 시작 모듈은 하나, 탈출구에서 StartMinExitDistance 이상 떨어진 곳 (메인 맵 슬롯 배치에서는 항상 그런 자리가 있음)
+        if (bHasStartModule)
+        {
+            TestEqual(FString::Printf(TEXT("Seed %d one start"), Seed), Starts, Director->StartCount);
+            if (ExitSlot && StartSlot)
+            {
+                const float Distance = FVector2D::Distance(FVector2D(ExitSlot->X, ExitSlot->Y), FVector2D(StartSlot->X, StartSlot->Y)) * 100;
+                TestTrue(FString::Printf(TEXT("Seed %d start %.0fm away from exit"), Seed, Distance / 100), Distance >= Director->StartMinExitDistance);
+            }
+        }
         TestTrue(FString::Printf(TEXT("Seed %d minimum module count"), Seed), Layout.Num() >= Director->MinModuleCount);
         for (const FMapGenModuleEntry& Module : ModuleSet->Modules)
             if (Module.Role == EMapGenModuleRole::Normal)

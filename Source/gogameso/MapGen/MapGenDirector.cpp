@@ -4,10 +4,14 @@
 #include "MapGen/MapGenDirector.h"
 #include "MapGen/MapGenAnchorSlot.h"
 #include "MapGen/MapGenItemArea.h"
+#include "MapGen/MapGenStartPoint.h"
 #include "Items/ItemBase.h"
 #include "Engine/World.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "EngineUtils.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
+#include "TimerManager.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "Net/UnrealNetwork.h"
 #include "gogameso.h"
@@ -114,8 +118,23 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 		return Candidates;
 	};
 
-	// 1. required modules go first, into slots that allow them
-	const TPair<EMapGenModuleRole, int32> RequiredRoles[] = { { EMapGenModuleRole::Exit, ExitCount }, { EMapGenModuleRole::Generator, GeneratorCount } };
+	// distance on the ground from a slot to the nearest exit placed so far
+	auto DistanceToExit = [&](const AMapGenAnchorSlot& Slot)
+	{
+		float Best = TNumericLimits<float>::Max();
+		for (const FMapGenSlotAssignment& Entry : Result)
+		{
+			if (Entry.Role == EMapGenModuleRole::Exit)
+			{
+				Best = FMath::Min(Best, FVector::Dist2D(Slot.GetActorLocation(), Entry.Transform.GetLocation()));
+			}
+		}
+		return Best;
+	};
+
+	// 1. required modules go first, into slots that allow them. The start goes after the exit so it can keep away from it
+	const TPair<EMapGenModuleRole, int32> RequiredRoles[] = { { EMapGenModuleRole::Exit, ExitCount }, { EMapGenModuleRole::Start, StartCount },
+		{ EMapGenModuleRole::Generator, GeneratorCount } };
 	for (const TPair<EMapGenModuleRole, int32>& Required : RequiredRoles)
 	{
 		TArray<AMapGenAnchorSlot*> Candidates;
@@ -127,6 +146,20 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 			}
 		}
 		MapGen::Shuffle(Candidates, Rng);
+
+		if (Required.Key == EMapGenModuleRole::Start)
+		{
+			// keep the slots far enough from the exit; if there are none, take the farthest
+			TArray<AMapGenAnchorSlot*> Far = Candidates.FilterByPredicate([&](const AMapGenAnchorSlot* Slot) { return DistanceToExit(*Slot) >= StartMinExitDistance; });
+			if (Far.Num() > 0)
+			{
+				Candidates = MoveTemp(Far);
+			}
+			else
+			{
+				Candidates.StableSort([&](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B) { return DistanceToExit(A) > DistanceToExit(B); });
+			}
+		}
 
 		const int32 Placed = FMath::Min(Required.Value, Candidates.Num());
 		for (int32 i = 0; i < Placed; ++i)
@@ -245,6 +278,13 @@ void AMapGenDirector::CheckReady()
 	if (HasAuthority() && GetWorld()->IsGameWorld())
 	{
 		SpawnItems();
+		MovePlayersToStart();
+
+		// pawns of players who arrive later still begin at the start module
+		if (!ActorSpawnedHandle.IsValid())
+		{
+			ActorSpawnedHandle = GetWorld()->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &AMapGenDirector::HandleActorSpawned));
+		}
 	}
 	OnMapReady.Broadcast(ActiveSeed);
 }
@@ -282,6 +322,14 @@ void AMapGenDirector::Clear()
 
 	Assignments.Reset();
 	bReadyBroadcast = false;
+
+	StartedPlayers.Reset();
+	NextStartPoint = 0;
+	if (ActorSpawnedHandle.IsValid() && GetWorld())
+	{
+		GetWorld()->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
+	}
+	ActorSpawnedHandle.Reset();
 }
 
 void AMapGenDirector::SpawnAssignments()
@@ -340,10 +388,12 @@ void AMapGenDirector::SpawnItems()
 	}
 
 	TArray<AMapGenItemArea*> Areas;
+	TArray<AMapGenItemArea*> StartAreas;
 	for (TActorIterator<AMapGenItemArea> It(World); It; ++It)
 	{
-		Areas.Add(*It);
+		(It->bStartingItems ? StartAreas : Areas).Add(*It);
 	}
+	SpawnStartingItems(StartAreas);
 
 	float TotalWeight = 0.0f;
 	for (const FMapGenItemEntry& Entry : ItemTable)
@@ -404,6 +454,122 @@ void AMapGenDirector::SpawnItems()
 	}
 
 	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: left %d items in %d areas"), Spawned, Areas.Num());
+}
+
+void AMapGenDirector::SpawnStartingItems(const TArray<AMapGenItemArea*>& Areas)
+{
+	UWorld* World = GetWorld();
+	if (!World || StartingItems.Num() == 0)
+	{
+		return;
+	}
+	if (Areas.Num() == 0)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: %d starting items but no starting item area in the map"), StartingItems.Num());
+		return;
+	}
+
+	// a stable area order so the same seed lays the set out the same way
+	TArray<AMapGenItemArea*> Sorted = Areas;
+	Sorted.Sort([](const AMapGenItemArea& A, const AMapGenItemArea& B) { return A.GetSeedKey() < B.GetSeedKey(); });
+
+	int32 Spawned = 0;
+	for (int32 i = 0; i < StartingItems.Num(); ++i)
+	{
+		if (!StartingItems[i])
+		{
+			continue;
+		}
+
+		// one item per area in turn; if there are more items than areas, areas take several
+		AMapGenItemArea* Area = Sorted[i % Sorted.Num()];
+		const FRandomStream Rng(HashCombine(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(Area->GetSeedKey())), GetTypeHash(i)));
+
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AItemBase* Item = World->SpawnActor<AItemBase>(StartingItems[i], Area->GetActorTransform(), Params);
+		if (!Item)
+		{
+			continue;
+		}
+		if (!Area->PlaceItem(Item, Rng))
+		{
+			UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: no free floor for starting item %s in %s"), *GetNameSafe(StartingItems[i]), *Area->GetSeedKey());
+			Item->Destroy();
+			continue;
+		}
+		SpawnedItems.Add(Item);
+		++Spawned;
+	}
+
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: laid out %d of %d starting items in %d areas"), Spawned, StartingItems.Num(), Sorted.Num());
+}
+
+void AMapGenDirector::MovePlayersToStart()
+{
+	int32 Moved = 0;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const AController* Controller = It->Get();
+		if (Controller && MovePlayerToStart(Controller->GetPawn()))
+		{
+			++Moved;
+		}
+	}
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: moved %d players to the start module"), Moved);
+}
+
+bool AMapGenDirector::MovePlayerToStart(APawn* Pawn)
+{
+	if (!IsValid(Pawn) || !Pawn->IsPlayerControlled() || StartedPlayers.Contains(Pawn))
+	{
+		return false;
+	}
+
+	TArray<AMapGenStartPoint*> Points;
+	for (TActorIterator<AMapGenStartPoint> It(GetWorld()); It; ++It)
+	{
+		Points.Add(*It);
+	}
+	if (Points.Num() == 0)
+	{
+		// maps without a start module keep the PlayerStart spawn
+		return false;
+	}
+	Points.Sort([](const AMapGenStartPoint& A, const AMapGenStartPoint& B)
+	{
+		return A.Order != B.Order ? A.Order < B.Order : A.GetName() < B.GetName();
+	});
+
+	// the point is the floor; the pawn's origin sits half its height above it
+	const AMapGenStartPoint* Point = Points[NextStartPoint++ % Points.Num()];
+	const FRotator Facing(0.0f, Point->GetActorRotation().Yaw, 0.0f);
+	const FVector Location = Point->GetActorLocation() + FVector(0.0f, 0.0f, Pawn->GetSimpleCollisionHalfHeight() + 2.0f);
+	Pawn->TeleportTo(Location, Facing, false, true);
+	if (AController* Controller = Pawn->GetController())
+	{
+		Controller->SetControlRotation(Facing);
+		Controller->ClientSetRotation(Facing, true);
+	}
+
+	StartedPlayers.Add(Pawn);
+	return true;
+}
+
+void AMapGenDirector::HandleActorSpawned(AActor* Actor)
+{
+	APawn* Pawn = Cast<APawn>(Actor);
+	if (!Pawn)
+	{
+		return;
+	}
+
+	// the controller possesses the pawn right after spawning it, so check on the next tick
+	TWeakObjectPtr<APawn> WeakPawn = Pawn;
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakPawn]()
+	{
+		MovePlayerToStart(WeakPawn.Get());
+	}));
 }
 
 void AMapGenDirector::GeneratePreview()
