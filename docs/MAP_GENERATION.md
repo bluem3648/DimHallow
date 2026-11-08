@@ -423,7 +423,7 @@
 
 - 갤러리: `Lv_Modules`의 `Showcase/Walls` 폴더, Y −22000 줄 X −6000~−400(700 간격, 9장)에 4×3m 견본 벽 `SM_Wall_SamplePanel`(`build_panel.py`, 미터 UV)과 이름표, 바닥판 `WallShow_Ground`.
 - 메시 UV가 미터 단위(UV 1 = 1m)이고 V가 세로여야 무늬가 바르게 나온다. `Builder.box`는 기본적으로 가장 긴 변을 U로 잡고 상자마다 UV를 무작위로 어긋나게 하므로, 벽에 쓸 상자는 `box(..., world_uv=True)`로 만든다. 그러면 옆면은 U = 벽 방향 위치, V = 높이(미터)가 되어 이웃 상자끼리 무늬가 이어진다(회전 `rot`은 무시).
-- 적용: 폐교회 본당 `MI_Wall_Rubble`, 종탑 `MI_Wall_Ashlar`. 헛간 `SM_Barn_Main`·`SM_Barn_Door`의 `M_BarnWall` 슬롯(판자벽, 문짝) `MI_Wall_BarnRed`, `M_BarnTrim` 슬롯(기둥, 보, 문틀) `MI_Wall_WoodGrey`. 오두막 `SM_Cabin_Walls`의 `M_Log` 슬롯 `MI_Wall_HewnLog`(통나무 UV가 길이 방향 1UV = 1m라 그대로 맞음). 메시 슬롯 기본값만 바꿨고 레벨은 그대로다. 예전 `MI_Barn_Wall`, `MI_Cabin_Log`는 남아 있다.
+- 적용: 폐교회 본당 `MI_Wall_Rubble`, 종탑 `MI_Wall_Ashlar`. 헛간 `SM_Barn_Main`·`SM_Barn_Door`의 `M_BarnWall` 슬롯(판자벽, 문짝) `MI_Wall_BarnRed`, `M_BarnTrim` 슬롯(기둥, 보, 문틀) `MI_Wall_WoodGrey`. 오두막 `SM_Cabin_Walls`의 `M_Log` 슬롯 `MI_Wall_HewnLog`(통나무 UV가 길이 방향 1UV = 1m라 그대로 맞음). 메시 슬롯 기본값만 바꿨고 레벨은 그대로다. 예전 `MI_Barn_Wall`, `MI_Cabin_Log`는 남아 있다. 사일로 `SM_Barn_Silo`의 `M_Metal` 슬롯(몸통) `MI_Wall_Corrugated`: 원기둥 UV는 U가 높이라 골이 수평으로 둘러 감긴다(실제 사일로와 같음). 대신 텍스처의 녹 흘러내림이 옆으로 누운다.
 
 ### 제작된 모듈
 
