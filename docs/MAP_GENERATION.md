@@ -401,6 +401,24 @@
 - 로컬 높이를 쓰므로 메시 원점이 지면(z=0)에 있어야 의도대로 나온다.
 - 텍스처는 Blender에서 절차적으로 생성했다. 원본은 `SourceArt/MapGen/<모듈명>/Textures`, 공용은 `SourceArt/MapGen/Shared`
 
+### 건물 외벽 머티리얼 `M_MapGen_Wall` (POM)
+
+- 경로: `/Game/MapGen/Materials/M_MapGen_Wall`. `M_MapGen_Horror`를 복제하고 엔진 함수 `ParallaxOcclusionMapping`(시차 매핑)을 넣었다. BaseColor·Normal·Roughness가 POM이 밀어낸 UV로 샘플링되어 벽돌·돌이 실제로 튀어나와 보인다. 습기·이끼 등 나머지 파라미터는 `M_MapGen_Horror`와 같다.
+- 추가 파라미터(그룹 `Parallax`): `Height`(높이 텍스처), `HeightDepth`(요철 깊이 cm), `POMMinSteps` 8, `POMMaxSteps` 32. `Tiling` 기본값은 0.5(텍스처 한 장 = 2m, 실제 크기)
+- 텍스처: `SourceArt/MapGen/Walls/build_walls.py` → `/Game/MapGen/Walls/Textures/T_Wall_<이름>_{BC,N,R,H}` (2048px, 2m 타일). `python build_walls.py <이름...>`으로 원하는 것만 다시 만든다.
+
+| 인스턴스 | 내용 | `HeightDepth` |
+|---|---|---|
+| `MI_Wall_Brick` | 붉은 벽돌, 길이쌓기. 색 편차, 깨진 모서리, 깊은 줄눈, 그을음·백화, 빠진 벽돌 | 3.0 |
+| `MI_Wall_Plaster` | 회반죽이 크게 벗겨져 어두운 벽돌이 드러난 벽. 회반죽은 1.8cm 두께, 잔금 | 4.4 |
+| `MI_Wall_CMU` | 콘크리트 블록 40×20cm. 거친 표면, 구멍, 금 간 블록 | 1.5 |
+| `MI_Wall_Ashlar` | 다듬은 석재. 25~40cm 단, 40~100cm 블록, 부푼 면, 닳은 모서리, 지의류 | 4.0 |
+| `MI_Wall_Rubble` | 막돌 쌓기. 크기·색이 다른 들돌과 두꺼운 회반죽 줄눈, 이끼 | 3.3 |
+
+- 갤러리: `Lv_Modules`의 `Showcase/Walls` 폴더, Y −22000 줄 X −6000~−3200(700 간격)에 4×3m 견본 벽 `SM_Wall_SamplePanel`(`build_panel.py`, 미터 UV)과 이름표, 바닥판 `WallShow_Ground`.
+- 메시 UV가 미터 단위(UV 1 = 1m)이고 V가 세로여야 무늬가 바르게 나온다. `Builder.box`는 기본적으로 가장 긴 변을 U로 잡고 상자마다 UV를 무작위로 어긋나게 하므로, 벽에 쓸 상자는 `box(..., world_uv=True)`로 만든다. 그러면 옆면은 U = 벽 방향 위치, V = 높이(미터)가 되어 이웃 상자끼리 무늬가 이어진다(회전 `rot`은 무시).
+- 적용: 폐교회 본당 `MI_Wall_Rubble`, 종탑 `MI_Wall_Ashlar`
+
 ### 제작된 모듈
 
 | 모듈 | 등급 | 경로 | 상태 | 비고 |
@@ -410,7 +428,7 @@
 | 헛간 | L | `/Game/MapGen/Modules/Barn/Lv_Barn_L01` | 1차 모델 | 꺾인 박공지붕(갬브럴) 헛간, 20×12m, 용마루 9.6m, 1층. 정면(+X) 큰 미닫이문 개구부(한 짝은 열림, 한 짝은 떨어져 누움)와 건초 반입구, 뒤쪽 쪽문. 바랜 붉은 판자벽에 빠진 판자, 녹슨 함석지붕에 빠진 함석. 안쪽은 통로 양옆 가축 칸막이와 사각 건초 더미. 바깥: 사일로(14m), 울타리 우리(문 하나 쓰러짐)와 물통, 원형 건초, 트랙터, 건초 수레, 쓰레기장 소품 재사용. 메시 9종은 `Modules/Barn/Meshes`, 생성 스크립트 `SourceArt/MapGen/Barn/build_barn.py` |
 | 우물 | S | `/Game/MapGen/Modules/Well/Lv_Well_S01` | 1차 모델 | 돌을 쌓은 우물(지름 약 1.8m, 높이 0.9m). 안쪽은 새까만 구멍, 깨진 판자 뚜껑, 두 기둥 위 박공지붕(판자 한 장 빠짐)과 손잡이 달린 도르래 축, 우물 속으로 늘어진 밧줄. 주변: 넘어진 두레박, 반지름 5.2m 말뚝 울타리(+X 입구와 무너진 틈 2곳, 기운 칸과 쓰러진 칸), 디딤돌 길, 쓰러진 통나무, 그루터기, 드럼통, 바위. 메시 5종은 `Modules/Well/Meshes`, 생성 스크립트 `SourceArt/MapGen/Well/build_well.py` |
 | 벌목장 | M | `/Game/MapGen/Modules/Logging/Lv_Logging_M01` | 1차 모델 | 숲을 베어 낸 빈터에 잘린 그루터기 30개(3종: 평평하게 잘림, 부러져 쪼개진 조각이 남은 굵은 것, 비스듬히 잘림. 숲 나무 굵기에 맞춘 반지름 0.65~1m, 뿌리가 땅을 움켜쥠)를 흩뿌림. 앞이 트인 연장 헛간(작업대, 톱날), 녹슨 원형톱 작업대와 톱밥 더미, 통나무 더미 2, 긴 통나무 4, 통나무 실은 트레일러, 통나무 받침대, 도끼가 꽂힌 장작 받침. +X 쪽 통로는 비워 둠. 메시 11종은 `Modules/Logging/Meshes`, 생성 스크립트 `SourceArt/MapGen/Logging/build_logging.py` |
-| 폐교회 | L | `/Game/MapGen/Modules/Church/Lv_Church_L01` | 1차 모델 | 돌로 쌓은 본당(22×11m, 처마 7.8m, 용마루 13.5m)과 정면(+X) 종탑(20m, 첨탑과 철 십자가, 꼭대기 30m). 양옆 벽에 뾰족 아치 창 5개씩, 제단 쪽 박공에 큰 창. 남쪽(-Y) 벽 일부가 들쭉날쭉 무너졌고 지붕은 절반 이상 내려앉아 서까래만 남음. 종탑 아래 정문(문짝 하나 열림, 하나 떨어져 누움)과 계단. 내부: 신도석 10개(일부 쓰러지고 부서짐), 제단과 나무 십자가, 무너진 벽 아래 돌무더기와 들보, 떨어진 종. 바깥: 묘지(비석 3종 40기, 기울어진 것 포함), 철제 울타리 둘레(+X 입구, 빠지거나 쓰러진 칸), 자갈길, 고사목. 메시 11종은 `Modules/Church/Meshes`, 생성 스크립트 `SourceArt/MapGen/Church/build_church.py` |
+| 폐교회 | L | `/Game/MapGen/Modules/Church/Lv_Church_L01` | 1차 모델 | 돌로 쌓은 본당(22×11m, 처마 7.8m, 용마루 13.5m)과 정면(+X) 종탑(20m, 첨탑과 철 십자가, 꼭대기 30m). 양옆 벽에 뾰족 아치 창 5개씩, 제단 쪽 박공에 큰 창. 남쪽(-Y) 벽 일부가 들쭉날쭉 무너졌고 지붕은 절반 이상 내려앉아 서까래만 남음. 종탑 아래 정문(문짝 하나 열림, 하나 떨어져 누움)과 계단. 내부: 신도석 10개(일부 쓰러지고 부서짐), 제단과 나무 십자가, 무너진 벽 아래 돌무더기와 들보, 떨어진 종. 바깥: 묘지(비석 3종 40기, 기울어진 것 포함), 철제 울타리 둘레(+X 입구, 빠지거나 쓰러진 칸), 자갈길, 고사목. 메시 11종은 `Modules/Church/Meshes`, 생성 스크립트 `SourceArt/MapGen/Church/build_church.py`. 외벽: 본당 벽(슬롯 `M_Stone`)은 `MI_Wall_Rubble`, 종탑 벽(슬롯 `M_WallTower`)은 `MI_Wall_Ashlar`. 벽 상자는 `world_uv`로 만들어 40cm 기둥 사이에서 무늬가 이어진다 |
 | 숲 | S/M/L | `/Game/MapGen/Modules/Forest/Lv_Forest_{S01,M01,L01}` | 1차 모델 | 슬롯을 주변 숲처럼 채우는 "빈 자리" 모듈. `PCG_Forest`와 같은 밀도(30㎡당 1그루, 간격 3.5m, V3 나무 5종을 가문비 35·소나무 25·부러진 나무 15·그루터기 15·고사목 10 비율로, 20~40cm 묻음, 크기 0.85~1.15), 쓰러진 통나무 1/2/3개, 바위(120㎡당 1개). 아이템 영역 없음. 액터 수 S 22, M 72, L 156 |
 | 공터 | S/M/L | `/Game/MapGen/Modules/Clearing/Lv_Clearing_{S01,M01,L01}` | 1차 모델 | 숲 속 빈터. 가운데 근처에 꺼진 모닥불 자리(작은 돌 8개 원, 탄 나뭇가지 3개, 그을린 바닥·밟힌 풀 데칼), 바깥 28% 띠에만 숲의 12% 밀도로 나무를 둬서 숲으로 이어짐. 그루터기 2/3/5, 쓰러진 통나무 1/1/2, 작은 바위 3/5/8, 풀 덤불(14㎡당 1개). 아이템 영역 1곳(모닥불 옆) |
 

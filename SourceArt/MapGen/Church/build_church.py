@@ -55,9 +55,9 @@ def wall(b, rnd, axis, fixed, lo, hi, top_fn, openings, mat="M_Stone", col=40, t
                 continue
             j = rnd.uniform(-1.5, 1.5)
             if axis == "x":
-                b.box((c, fixed + j, (s0 + s1) / 2), (a1 - a, thick, s1 - s0), mat)
+                b.box((c, fixed + j, (s0 + s1) / 2), (a1 - a, thick, s1 - s0), mat, world_uv=True)
             else:
-                b.box((fixed + j, c, (s0 + s1) / 2), (thick, a1 - a, s1 - s0), mat)
+                b.box((fixed + j, c, (s0 + s1) / 2), (thick, a1 - a, s1 - s0), mat, world_uv=True)
         a = a1
 
 
@@ -77,7 +77,9 @@ def broken_top(base, rnd, x0, x1, low, seed_shift=0.0):
 
 
 def build_church(rnd):
-    b = Builder("SM_Church_Main", ["M_Stone", "M_StoneDark", "M_Wood", "M_Roof", "M_Metal"])
+    # M_Stone = nave walls (MI_Wall_Rubble), M_WallTower = tower walls (MI_Wall_Ashlar). New slots go at the end
+    # so the slot indices already set up in UE stay the same.
+    b = Builder("SM_Church_Main", ["M_Stone", "M_StoneDark", "M_Wood", "M_Roof", "M_Metal", "M_WallTower"])
     # floor
     b.box(((NX0 + TX1) / 2, 0, 5), (TX1 - NX0 + 40, 2 * NY + 40, 10), "M_StoneDark")
     # side walls with tall pointed windows; the south wall has a collapsed stretch
@@ -98,10 +100,11 @@ def build_church(rnd):
             b.box((x, s * (NY + 15), 590), (80, 40, 70), "M_StoneDark")
     # tower
     tw = [(0, 75, 1550, 1800, 90)]
-    wall(b, rnd, "y", TX1 - T / 2, -TY, TY, lambda c: TOWER_H, tw + [(0, 110, 0, 330, 90)])   # front with door
-    wall(b, rnd, "y", TX0 + T / 2, -TY, TY, lambda c: TOWER_H, tw + [(0, 160, 0, 420, 140)])  # back into the nave
+    wall(b, rnd, "y", TX1 - T / 2, -TY, TY, lambda c: TOWER_H, tw + [(0, 110, 0, 330, 90)], mat="M_WallTower")   # front with door
+    wall(b, rnd, "y", TX0 + T / 2, -TY, TY, lambda c: TOWER_H, tw + [(0, 160, 0, 420, 140)], mat="M_WallTower")  # back into the nave
     for s in (-1, 1):
-        wall(b, rnd, "x", s * (TY - T / 2), TX0, TX1, lambda c: TOWER_H, [((TX0 + TX1) / 2, 75, 1550, 1800, 90)])
+        wall(b, rnd, "x", s * (TY - T / 2), TX0, TX1, lambda c: TOWER_H, [((TX0 + TX1) / 2, 75, 1550, 1800, 90)],
+             mat="M_WallTower")
     b.box(((TX0 + TX1) / 2, 0, TOWER_H + 15), (TX1 - TX0 + 30, 2 * TY + 30, 30), "M_StoneDark")
     b.box(((TX0 + TX1) / 2, 0, 1500), (TX1 - TX0 - 2 * T, 2 * TY - 2 * T, 15), "M_Wood")      # belfry floor
     # spire: square pyramid and an iron cross, slightly leaning

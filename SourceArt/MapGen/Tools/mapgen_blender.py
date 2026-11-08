@@ -73,18 +73,24 @@ class Builder:
     def _M(self, c, rot):
         return Matrix.Translation(Vector(c)) @ _rot(rot)
 
-    def box(self, c, d, mat, rot=None):
-        """Box centred at c with size d. UV grain follows the longest side."""
+    def box(self, c, d, mat, rot=None, world_uv=False):
+        """Box centred at c with size d. UV grain follows the longest side.
+        world_uv: UVs from the box's position in the mesh (side faces: u along the wall, v = height), with no random
+        offset, so neighbouring boxes of one wall line up. Used for brick/stone wall materials; ignores rot."""
         hx, hy, hz = d[0] / 2, d[1] / 2, d[2] / 2
         v = [(-hx, -hy, -hz), (hx, -hy, -hz), (hx, hy, -hz), (-hx, hy, -hz),
              (-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz)]
         f = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
         nax = [2, 2, 1, 0, 1, 0]
         g = max(range(3), key=lambda i: d[i])
-        ou, ov = random.random() * 3, random.random() * 3
+        ou, ov = random.random() * 3, random.random() * 3   # always drawn so the random sequence stays the same
         uvs = []
         for fi, face in zip(nax, f):
             rest = [a for a in range(3) if a != fi]
+            if world_uv:
+                ua, va = (0, 1) if fi == 2 else (rest[0], 2)
+                uvs.append([((v[i][ua] + c[ua]) / 100, (v[i][va] + c[va]) / 100) for i in face])
+                continue
             if g in rest:
                 ua, va = g, [a for a in rest if a != g][0]
             else:
