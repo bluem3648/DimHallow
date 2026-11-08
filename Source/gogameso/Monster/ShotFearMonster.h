@@ -45,7 +45,7 @@ protected:
 
 	/** How far the run-through player's view rolls with each shake of the head */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
-	float ShakeViewRoll = 18.0f;
+	float ShakeViewRoll = 32.0f;
 
 	/**
 	 *  How much of the lift goes to the bottom of the neck rather than being shared evenly along it. 0 shares it evenly, so the neck
@@ -88,7 +88,11 @@ protected:
 
 	/** How far the head swings to each side while shaking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
-	float ShakeAngle = 20.0f;
+	float ShakeAngle = 40.0f;
+
+	/** How sharply each shake snaps to the side. 0 swings smoothly back and forth; towards 1 the head whips across and holds at each side */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 0.95))
+	float ShakeSharpness = 0.6f;
 
 	/** How many times a second the head swings back and forth while shaking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.1))

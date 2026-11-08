@@ -653,13 +653,29 @@ void AShotFearMonster::ApplyExecutionPose(TArray<FTransform>& Pose)
 		Pose = Before;
 		// 젖히는 양(양수)만 줄이고 찌를 때 숙이는 양(음수)은 그대로 둡니다
 		const float NeckPitch = Pitch > 0.0f ? Pitch * LiftScale : Pitch;
+		// 1) 위아래: 목은 젖히고 머리는 숙입니다
 		for (int32 Index = 0; Index < Chain.Num(); ++Index)
 		{
 			const bool bHead = Index >= NeckCount;
 			const float PitchShare = bHead ? -HeadTilt : NeckPitch * Weight(Index) / FMath::Max(WeightSum, 1.0f);
-			const FQuat Step = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Yaw / Chain.Num()))
-				* FQuat(FVector::XAxisVector, FMath::DegreesToRadians(PitchShare));
-			TurnPoseBone(Skeleton, Pose, Chain[Index], Step);
+			TurnPoseBone(Skeleton, Pose, Chain[Index], FQuat(FVector::XAxisVector, FMath::DegreesToRadians(PitchShare)));
+		}
+		// 2) 좌우: 지금 목이 뻗은 방향에 수직인 축으로 돌려 목 전체가 옆으로 기울며 휘둘리게 합니다.
+		// 세운 목을 위쪽 축으로 돌리면 제자리에서 비틀리기만 해서 휘두르는 것처럼 보이지 않습니다.
+		// 어깨 쪽 목뼈에 많이, 머리 쪽으로 갈수록 적게 나누고 머리도 조금 함께 돕니다
+		if (!FMath::IsNearlyZero(Yaw) && Pose.IsValidIndex(Head))
+		{
+			const FVector NeckDirection = (Pose[Head].GetLocation() - Pose[Chain[0]].GetLocation()).GetSafeNormal();
+			FVector Axis = FVector::CrossProduct(NeckDirection, FVector::XAxisVector).GetSafeNormal();
+			if (Axis.IsNearlyZero()) Axis = FVector::ZAxisVector;
+			float SideSum = 0.5f;
+			for (int32 Index = 0; Index < NeckCount; ++Index) SideSum += NeckCount - Index;
+			for (int32 Index = 0; Index < Chain.Num(); ++Index)
+			{
+				const float Share = (Index >= NeckCount ? 0.5f : NeckCount - Index) / SideSum;
+				// 이 축으로 양수 회전하면 머리가 +X(사슴 왼쪽)로 가므로, 오른쪽이 양수인 Yaw는 반대로 줍니다
+				TurnPoseBone(Skeleton, Pose, Chain[Index], FQuat(Axis, -FMath::DegreesToRadians(Yaw * Share)));
+			}
 		}
 	};
 	// 머리가 가슴보다 MinHeadForward 이상 앞에 있어야 목이 보입니다. 모자라면 목을 덜 젖힙니다(몸으로 파고들지 않게)
@@ -730,7 +746,10 @@ float AShotFearMonster::GetShakeSwing(float Time) const
 {
 	const float ShakeIn = FMath::SmoothStep(GetShakeStartTime(), GetShakeStartTime() + 0.15f, Time);
 	const float ShakeOut = 1.0f - FMath::SmoothStep(GetShakeStartTime() + ShakeTime - 0.1f, GetShakeStartTime() + ShakeTime, Time);
-	return FMath::Sin((Time - GetShakeStartTime()) * ShakeRate * 2.0f * PI) * ShakeIn * ShakeOut;
+	// 사인파의 크기를 1보다 작은 지수로 키워, 가운데는 빨리 지나가고 양쪽 끝에서 잠깐 버티는 확확 휘두르는 흔들기로 만듭니다
+	const float Wave = FMath::Sin((Time - GetShakeStartTime()) * ShakeRate * 2.0f * PI);
+	const float Snap = FMath::Sign(Wave) * FMath::Pow(FMath::Abs(Wave), 1.0f - ShakeSharpness);
+	return Snap * ShakeIn * ShakeOut;
 }
 
 void AShotFearMonster::GetNeckTurn(float Time, float& OutPitch, float& OutYaw) const

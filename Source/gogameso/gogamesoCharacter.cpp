@@ -361,7 +361,9 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 			{
 				// 잡히는 순간 바로 괴물 쪽을 봅니다. 그 뒤에는 입을 따라 부드럽게 움직입니다.
 				FRotator Wanted = (Target - Eyes).Rotation();
-				FRotator Now = bExecutionLookSnapped ? FMath::RInterpTo(PC->GetControlRotation(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
+				// 뿔에 걸려 휘둘릴 때는 시선이 늦게 따라가면 흔들림이 무뎌지므로 바로 따라갑니다
+				const bool bWhipped = Monster && Monster->HangsVictim();
+				FRotator Now = bExecutionLookSnapped && !bWhipped ? FMath::RInterpTo(PC->GetControlRotation(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
 				// 흔들릴 때는 시야가 옆으로 기울어집니다. 기울기는 바로 따라가야 흔들림이 느껴집니다
 				Now.Roll = Monster ? Monster->GetExecuteViewRoll() : 0.0f;
 				PC->SetControlRotation(Now);
