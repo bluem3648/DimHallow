@@ -431,7 +431,7 @@
 |---|---|---|---|---|
 | 오두막 | S | `/Game/MapGen/Modules/Cabin/Lv_Cabin_S01` | 1차 모델 | 통나무 오두막(본체 6×8m, 30° 박공지붕, 용마루 약 4.1m). 문은 +X 방향이고 따로 분리된 메시(`SM_Cabin_Door`, 경첩이 원점)라 열린 상태로 배치. 메시는 `Modules/Cabin/Meshes`에 있고 UCX 충돌 포함. 머티리얼은 `M_MapGen_Horror` 기반(아래 참고). 서쪽 창 아래 책상은 `SM_Prop_Desk`(아래 공용 소품 참고), 나머지 실내 가구와 외부 소품은 아직 그레이박스 |
 | 쓰레기장 | M | `/Game/MapGen/Modules/Junkyard/Lv_Junkyard_M01` | 1차 모델 | 둘레 ±17m에 함석·판자 울타리를 두르고 각 면에 틈 2~3곳(쓰러진 패널 포함). 안쪽: 컨테이너(문 열림, 내부 진입 가능), 폐차 5대(1대는 겹쳐 쌓임, 1대는 옆으로 누움), 고철 더미 3, 드럼통 10, 타이어 11, 냉장고 2, 팔레트 6. 소품 메시 10종은 `Modules/Junkyard/Meshes`에 있고 다른 모듈에서도 재사용 가능. 칠한 금속은 `MI_Junk_Paint*` 색상 인스턴스로 액터별로 바꿈 |
-| 헛간 | L | `/Game/MapGen/Modules/Barn/Lv_Barn_L01` | 1차 모델 | 꺾인 박공지붕(갬브럴) 헛간, 20×12m, 용마루 9.6m, 1층. 정면(+X) 큰 미닫이문 개구부(한 짝은 열림, 한 짝은 떨어져 누움)와 건초 반입구, 뒤쪽 쪽문. 바랜 붉은 판자벽에 빠진 판자, 녹슨 함석지붕에 빠진 함석. 안쪽은 통로 양옆 가축 칸막이와 사각 건초 더미. 바깥: 사일로(14m), 울타리 우리(문 하나 쓰러짐)와 물통, 원형 건초, 트랙터, 건초 수레, 쓰레기장 소품 재사용. 메시 9종은 `Modules/Barn/Meshes`, 생성 스크립트 `SourceArt/MapGen/Barn/build_barn.py` |
+| 헛간 | L | `/Game/MapGen/Modules/Barn/Lv_Barn_L01` | 1차 모델 | 꺾인 박공지붕(갬브럴) 헛간, 20×12m, 용마루 9.6m, 1층. 정면(+X) 큰 미닫이문 개구부(한 짝은 열림, 한 짝은 떨어져 누움)와 건초 반입구, 뒤쪽 쪽문. 바랜 붉은 판자벽에 빠진 판자, 녹슨 함석지붕에 빠진 함석. 안쪽은 통로 양옆 가축 칸막이와 사각 건초 더미. 바깥: 사일로(14m), 울타리 우리(문 하나 쓰러짐)와 물통, 원형 건초, 트랙터, 건초 수레, 쓰레기장 소품 재사용. 소품 6종은 중간 디테일로 다시 깎음(트랙터: 둥근 보닛·그릴·러그 타이어·펜더·3점 링크, 약 1.5만 삼각형 / 수레: 판자 바닥·바퀴살 나무바퀴·사각 건초 4개, 약 1.4만 / 사각 건초: 압축 덩어리 10개와 끈 / 원형 건초: 바닥이 눌린 회전체와 끈 / 물통: 둥근 끝 아연 탱크, 속이 빔 / 울타리: 깎은 기둥과 쪼갠 가로대). 재질은 `MI_Lib_*` 메시 9종은 `Modules/Barn/Meshes`, 생성 스크립트 `SourceArt/MapGen/Barn/build_barn.py` |
 | 우물 | S | `/Game/MapGen/Modules/Well/Lv_Well_S01` | 1차 모델 | 돌을 쌓은 우물(지름 약 1.8m, 높이 0.9m). 안쪽은 새까만 구멍, 깨진 판자 뚜껑, 두 기둥 위 박공지붕(판자 한 장 빠짐)과 손잡이 달린 도르래 축, 우물 속으로 늘어진 밧줄. 주변: 넘어진 두레박, 반지름 5.2m 말뚝 울타리(+X 입구와 무너진 틈 2곳, 기운 칸과 쓰러진 칸), 디딤돌 길, 쓰러진 통나무, 그루터기, 드럼통, 바위. 메시 5종은 `Modules/Well/Meshes`, 생성 스크립트 `SourceArt/MapGen/Well/build_well.py` |
 | 벌목장 | M | `/Game/MapGen/Modules/Logging/Lv_Logging_M01` | 1차 모델 | 숲을 베어 낸 빈터에 잘린 그루터기 30개(3종: 평평하게 잘림, 부러져 쪼개진 조각이 남은 굵은 것, 비스듬히 잘림. 숲 나무 굵기에 맞춘 반지름 0.65~1m, 뿌리가 땅을 움켜쥠)를 흩뿌림. 앞이 트인 연장 헛간(작업대, 톱날), 녹슨 원형톱 작업대와 톱밥 더미, 통나무 더미 2, 긴 통나무 4, 통나무 실은 트레일러, 통나무 받침대, 도끼가 꽂힌 장작 받침. +X 쪽 통로는 비워 둠. 메시 11종은 `Modules/Logging/Meshes`, 생성 스크립트 `SourceArt/MapGen/Logging/build_logging.py` |
 | 폐교회 | L | `/Game/MapGen/Modules/Church/Lv_Church_L01` | 1차 모델 | 돌로 쌓은 본당(22×11m, 처마 7.8m, 용마루 13.5m)과 정면(+X) 종탑(20m, 첨탑과 철 십자가, 꼭대기 30m). 양옆 벽에 뾰족 아치 창 5개씩, 제단 쪽 박공에 큰 창. 남쪽(-Y) 벽 일부가 들쭉날쭉 무너졌고 지붕은 절반 이상 내려앉아 서까래만 남음. 종탑 아래 정문(문짝 하나 열림, 하나 떨어져 누움)과 계단. 내부: 신도석 10개(일부 쓰러지고 부서짐), 제단과 나무 십자가, 무너진 벽 아래 돌무더기와 들보, 떨어진 종. 바깥: 묘지(비석 3종 40기, 기울어진 것 포함), 철제 울타리 둘레(+X 입구, 빠지거나 쓰러진 칸), 자갈길, 고사목. 메시 11종은 `Modules/Church/Meshes`, 생성 스크립트 `SourceArt/MapGen/Church/build_church.py`. 외벽: 본당 벽(슬롯 `M_Stone`)은 `MI_Wall_Rubble`, 종탑 벽(슬롯 `M_WallTower`)은 `MI_Wall_Ashlar`. 벽 상자는 `world_uv`로 만들어 40cm 기둥 사이에서 무늬가 이어진다 |
@@ -499,6 +499,26 @@
 - 생성 스크립트: `SourceArt/MapGen/Props/build_desk.py` (`build_desk_textures()`, `build_desk()`). 나무 텍스처는 한 장이 1m.
 - 상자: 생성 스크립트 `SourceArt/MapGen/Props/build_crate.py` (`build_crate_textures()`, `build_crate(name, W, D, H, seed, broken)`). 텍스처는 거칠게 켠 바랜 소나무(`T_Prop_CratePine_*`, 한 장이 1m). 머티리얼 `MI_Prop_CratePine`, `MI_Prop_CratePineInner`, 못은 `MI_Junk_Rust`. 충돌은 상자 전체를 덮는 UCX 박스 1개
 - 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개, `Lv_Well_S01`에 3개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개
+
+### 소품 재질 라이브러리 `MI_Lib_*`
+모듈 안 소품(트랙터, 비석, 건초 등)이 함께 쓰는 타일 재질. 소품마다 텍스처를 따로 만들지 않고 이 인스턴스를 슬롯에 연결한다.
+
+- 텍스처: `SourceArt/MapGen/Props/build_matlib.py` (numpy만 사용, `python build_matlib.py [이름...]`) → `/Game/MapGen/Props/Library/Textures/T_Lib_<이름>_{BC,N,R}`. 한 장이 1m(2048px). 결이 있는 재질(나무, 짚)은 이미지 X 방향으로 결이 나 있고, Blender 빌더가 U를 부품의 긴 방향으로 펴므로 결이 부품을 따라간다.
+- 인스턴스: `/Game/MapGen/Materials/Instances/MI_Lib_*`, 모두 `M_MapGen_Horror` 기반, `Tiling` 1. UE 쪽 생성은 비슷한 기존 인스턴스(`MI_Junk_*`, `MI_Barn_Hay` 등)를 복제해 습기·이끼 설정을 이어받고 텍스처와 Tint만 바꿨다.
+
+| 인스턴스 | 텍스처 | 용도 |
+|---|---|---|
+| `MI_Lib_PaintRed`, `MI_Lib_PaintCream` | Paint | 칠한 강철(트랙터 몸체·바퀴). 텍스처는 흰색에 가까워 `Tint`로 색을 정한다. 칠이 벗겨진 곳은 프라이머와 녹 |
+| `MI_Lib_Rust` | Rust | 두껍게 일어난 녹(배기관, 링크, 좌석) |
+| `MI_Lib_Iron` | Iron | 검게 칠한 주철, 칠이 벗겨져 녹(엔진, 바퀴 쇠테, 철물) |
+| `MI_Lib_Galv` | Galv | 아연도금 강판(물통, 양동이) |
+| `MI_Lib_Rubber` | Rubber | 낡은 고무(타이어) |
+| `MI_Lib_Straw`, `MI_Lib_Twine` | Straw | 건초·짚 / 건초 끈(같은 텍스처에 주황 Tint) |
+| `MI_Lib_Stone` | Stone | 풍화된 석회암(비석용, 아직 미사용) |
+| `MI_Lib_Wood` | Wood | 비바람에 바랜 판재(수레, 울타리) |
+
+- 메시 빌더(`Tools/mapgen_blender.py`)에 소품용 도형을 추가했다: `hull`(점들의 볼록 껍질, 평면 UV), `chamfer_box`(모서리 45° 베벨, 윗면 테이퍼), `round_box`(둥근 모서리), `lathe`(회전체, 부분 회전·단면 변형 가능). `finish(smooth=각도)`는 그 각도보다 꺾인 모서리만 끊고 나머지는 부드럽게 셰이딩한다.
+- 메시 교체: UE의 `import_file`은 같은 이름을 덮어쓰지 않으므로 `_New` 폴더에 가져온 뒤 레벨 참조를 옮기고, 옛 에셋 삭제 → 이동 → 레벨을 최종 경로로 다시 저장한 다음에 리디렉터를 지운다. **레벨이 아직 리디렉터를 참조하는 상태에서 리디렉터를 지우면 액터의 메시가 비어 버린다.**
 
 ### 숲 PCG `PCG_Forest`
 - 그래프 `/Game/MapGen/PCG/PCG_Forest`, `Lv_MapGen_Main`의 `Forest/PCG_Forest` 볼륨(중심 (0,0,8m), 스케일 (455,455,20) → ±455m. 들판 띠 안쪽)에 붙였다.

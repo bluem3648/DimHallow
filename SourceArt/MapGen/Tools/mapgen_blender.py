@@ -230,14 +230,133 @@ class Builder:
             mis.append(cap_mat or mat)
         self._add(v, f, uvs, mis, Matrix.Identity(4))
 
-    def finish(self, location=None, recalc_normals=True):
+    # ------------------------------------------------------------ prop primitives (bevelled / turned shapes)
+    def hull(self, pts, mat, c=(0, 0, 0), rot=None, uv_off=True):
+        """Convex hull of local points (chamfered blocks, rounded hoods, wedges, lugs). Coplanar triangles are
+        merged back into flat faces. UV: planar per face by its dominant axis, metres, and U runs along the
+        hull's longest side so wood/strand grain follows the part."""
+        tb = bmesh.new()
+        for p in {tuple(round(x, 3) for x in p) for p in pts}:
+            tb.verts.new(p)
+        res = bmesh.ops.convex_hull(tb, input=tb.verts)
+        drop = {g for g in res["geom_interior"] + res["geom_unused"] if isinstance(g, bmesh.types.BMVert)}
+        if drop:
+            bmesh.ops.delete(tb, geom=list(drop), context="VERTS")
+        bmesh.ops.dissolve_limit(tb, angle_limit=math.radians(1.0), verts=tb.verts, edges=tb.edges)
+        tb.verts.index_update()
+        ext = [max(v.co[i] for v in tb.verts) - min(v.co[i] for v in tb.verts) for i in range(3)]
+        ou, ov = (random.random() * 3, random.random() * 3) if uv_off else (0.0, 0.0)
+        verts = [tuple(v.co) for v in tb.verts]
+        faces, uvs = [], []
+        for f in tb.faces:
+            n = f.normal
+            ax = max(range(3), key=lambda i: abs(n[i]))
+            pa = [a for a in range(3) if a != ax]
+            ua, va = (pa[0], pa[1]) if ext[pa[0]] >= ext[pa[1]] else (pa[1], pa[0])
+            faces.append(tuple(v.index for v in f.verts))
+            uvs.append([(verts[v.index][ua] / 100 + ou, verts[v.index][va] / 100 + ov) for v in f.verts])
+        tb.free()
+        self._add(verts, faces, uvs, [mat] * len(faces), self._M(c, rot))
+
+    def chamfer_box(self, c, d, mat, bev=1.0, rot=None, taper=(1.0, 1.0)):
+        """Box with 45-degree chamfered edges (bev cm). taper scales the top face in X and Y (wedges, plinths)."""
+        hx, hy, hz = d[0] / 2, d[1] / 2, d[2] / 2
+        b = min(bev, hx * 0.45, hy * 0.45, hz * 0.45)
+        pts = []
+        # hull of three boxes, each pulled in by the chamfer on two axes
+        for ex, ey, ez in ((hx - b, hy - b, hz), (hx - b, hy, hz - b), (hx, hy - b, hz - b)):
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    for sz in (-1, 1):
+                        z = sz * ez
+                        t = (z + hz) / (2 * hz)
+                        tx, ty = 1 + (taper[0] - 1) * t, 1 + (taper[1] - 1) * t
+                        pts.append((sx * ex * tx, sy * ey * ty, z))
+        self.hull(pts, mat, c, rot)
+
+    def round_box(self, c, d, mat, r=5.0, steps=3, rot=None, squash=None):
+        """Box with rounded edges and corners of radius r (hull of corner sphere patches).
+        squash: optional fn(x, y, z) -> (x, y, z) applied to every point before the hull (bulge, sag)."""
+        hx, hy, hz = d[0] / 2, d[1] / 2, d[2] / 2
+        r = min(r, hx, hy, hz)
+        pts = []
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                for sz in (-1, 1):
+                    for i in range(steps + 1):
+                        for j in range(steps + 1):
+                            a = math.pi / 2 * i / steps
+                            e = math.pi / 2 * j / steps
+                            p = (sx * (hx - r + r * math.cos(e) * math.cos(a)), sy * (hy - r + r * math.cos(e) * math.sin(a)),
+                                 sz * (hz - r + r * math.sin(e)))
+                            pts.append(squash(*p) if squash else p)
+        self.hull(pts, mat, c, rot)
+
+    def lathe(self, prof, mat, c=(0, 0, 0), axis="Z", seg=24, rot=None, closed=False, arc=None, ring_scale=None,
+              mats=None, cap_mat=None):
+        """Surface of revolution around local Z. prof: [(r, z), ...] in order. Open profiles should start and end
+        on the axis (r = 0) to be solid; closed=True joins the last point to the first (tyre, ring).
+        arc: (deg0, deg1) for a partial turn (fenders); the cut ends are capped (profile must be closed).
+        ring_scale: fn(profile_index, angle) -> radius multiplier (tread, lumps). mats: per profile segment.
+        UV: U around (metres at the widest radius), V along the profile (metres)."""
+        full = arc is None
+        a0, a1 = (0.0, 2 * math.pi) if full else (math.radians(arc[0]), math.radians(arc[1]))
+        cols = seg if full else seg + 1
+        n = len(prof)
+        R = max(p[0] for p in prof)
+        circ = (a1 - a0) * R / 100
+        v = []
+        for k in range(cols):
+            a = a0 + (a1 - a0) * k / seg
+            for i, (r, z) in enumerate(prof):
+                rr = r * (ring_scale(i, a) if ring_scale else 1.0)
+                v.append((rr * math.cos(a), rr * math.sin(a), z))
+        plen = [0.0]
+        for i in range(1, n + (1 if closed else 0)):
+            p, q = prof[i - 1], prof[i % n]
+            plen.append(plen[-1] + math.hypot(q[0] - p[0], q[1] - p[1]) / 100)
+        ou, ov = random.random() * 3, random.random() * 3
+        f, uvs, mis = [], [], []
+        segs = n if closed else n - 1
+        for k in range(seg):
+            k2 = (k + 1) % cols
+            u0, u1 = k / seg * circ + ou, (k + 1) / seg * circ + ou
+            for i in range(segs):
+                i2 = (i + 1) % n
+                q = (k * n + i, k2 * n + i, k2 * n + i2, k * n + i2)
+                f.append(q)
+                uvs.append([(u0, plen[i] + ov), (u1, plen[i] + ov), (u1, plen[i + 1] + ov), (u0, plen[i + 1] + ov)])
+                mis.append(mats[i] if mats else mat)
+        if not full:
+            for k in (0, seg):
+                idx = [k * n + i for i in range(n)]
+                f.append(tuple(idx if k else reversed(idx)))
+                uvs.append([(prof[i][0] / 100, prof[i][1] / 100) for i in (range(n) if k else reversed(range(n)))])
+                mis.append(cap_mat or mat)
+        Rm = Matrix.Identity(4)
+        if axis == "Y":
+            Rm = Matrix.Rotation(math.radians(-90), 4, "X")
+        if axis == "X":
+            Rm = Matrix.Rotation(math.radians(90), 4, "Y")
+        self._add(v, f, uvs, mis, self._M(c, rot) @ Rm)
+
+    def finish(self, location=None, recalc_normals=True, smooth=None):
         """recalc_normals=False keeps the built winding; use it for open meshes (tubes) where
-        recalc_face_normals can flip whole pieces."""
+        recalc_face_normals can flip whole pieces.
+        smooth: angle in degrees. Faces are shaded smooth and edges sharper than this are split, so turned and
+        rounded parts look round while boxes and chamfers stay crisp."""
         S = Matrix.Diagonal((0.01, -0.01, 0.01, 1.0))
         bmesh.ops.transform(self.bm, matrix=S, verts=self.bm.verts)
         bmesh.ops.reverse_faces(self.bm, faces=self.bm.faces)
         if recalc_normals:
             bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+        if smooth is not None:
+            lim = math.radians(smooth)
+            sharp = [e for e in self.bm.edges if len(e.link_faces) != 2 or e.calc_face_angle(math.pi) > lim
+                     or e.link_faces[0].material_index != e.link_faces[1].material_index]
+            bmesh.ops.split_edges(self.bm, edges=sharp)
+            for fc in self.bm.faces:
+                fc.smooth = True
         old = bpy.data.objects.get(self.name)
         if old:
             me = old.data
