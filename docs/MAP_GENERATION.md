@@ -414,10 +414,16 @@
 | `MI_Wall_CMU` | 콘크리트 블록 40×20cm. 거친 표면, 구멍, 금 간 블록 | 1.5 |
 | `MI_Wall_Ashlar` | 다듬은 석재. 25~40cm 단, 40~100cm 블록, 부푼 면, 닳은 모서리, 지의류 | 4.0 |
 | `MI_Wall_Rubble` | 막돌 쌓기. 크기·색이 다른 들돌과 두꺼운 회반죽 줄눈, 이끼 | 3.3 |
+| `MI_Wall_BarnRed` | 표면용. 바랜 붉은 페인트가 결을 따라 벗겨져 회색 나무가 드러남, 옹이, 못 구멍 | 1.0 |
+| `MI_Wall_WoodGrey` | 표면용. 칠 안 된 회색 고재, 무른 결이 패여 나이테가 도드라짐, 갈라짐, 옹이, 녹 번진 못 구멍 | 1.0 |
+| `MI_Wall_Corrugated` | 골함석(골 76mm, 깊이 18mm, 골이 세로). 겹친 이음, 나사 줄과 흘러내린 녹, 아연 백화 | 2.1 |
+| `MI_Wall_HewnLog` | 표면용. 껍질 벗기고 도끼로 다듬은 통나무 면, 결 따라 깊은 갈라짐, 이끼 | 1.7 |
 
-- 갤러리: `Lv_Modules`의 `Showcase/Walls` 폴더, Y −22000 줄 X −6000~−3200(700 간격)에 4×3m 견본 벽 `SM_Wall_SamplePanel`(`build_panel.py`, 미터 UV)과 이름표, 바닥판 `WallShow_Ground`.
+- 표면용(판자·통나무)은 이음매 없는 표면이라 헛간 판자처럼 하나하나 모델링된 부재에 입힌다. 결은 U 방향(`Builder.box`가 긴 변을 U로 잡으므로 부재 길이 방향)이다.
+
+- 갤러리: `Lv_Modules`의 `Showcase/Walls` 폴더, Y −22000 줄 X −6000~−400(700 간격, 9장)에 4×3m 견본 벽 `SM_Wall_SamplePanel`(`build_panel.py`, 미터 UV)과 이름표, 바닥판 `WallShow_Ground`.
 - 메시 UV가 미터 단위(UV 1 = 1m)이고 V가 세로여야 무늬가 바르게 나온다. `Builder.box`는 기본적으로 가장 긴 변을 U로 잡고 상자마다 UV를 무작위로 어긋나게 하므로, 벽에 쓸 상자는 `box(..., world_uv=True)`로 만든다. 그러면 옆면은 U = 벽 방향 위치, V = 높이(미터)가 되어 이웃 상자끼리 무늬가 이어진다(회전 `rot`은 무시).
-- 적용: 폐교회 본당 `MI_Wall_Rubble`, 종탑 `MI_Wall_Ashlar`
+- 적용: 폐교회 본당 `MI_Wall_Rubble`, 종탑 `MI_Wall_Ashlar`. 헛간 `SM_Barn_Main`·`SM_Barn_Door`의 `M_BarnWall` 슬롯(판자벽, 문짝) `MI_Wall_BarnRed`, `M_BarnTrim` 슬롯(기둥, 보, 문틀) `MI_Wall_WoodGrey`. 오두막 `SM_Cabin_Walls`의 `M_Log` 슬롯 `MI_Wall_HewnLog`(통나무 UV가 길이 방향 1UV = 1m라 그대로 맞음). 메시 슬롯 기본값만 바꿨고 레벨은 그대로다. 예전 `MI_Barn_Wall`, `MI_Cabin_Log`는 남아 있다.
 
 ### 제작된 모듈
 

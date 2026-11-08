@@ -334,7 +334,204 @@ def plaster():
     return cv, dict(normal=1.0, ao=0.65, flatten=0.3)
 
 
-WALLS = {"Brick": brick, "CMU": cmu, "Ashlar": ashlar, "Rubble": rubble, "Plaster": plaster}
+# ---------------------------------------------------------------- surfaces for modelled boards and logs
+# The barn planks and cabin logs are modelled one by one, so these are plain surfaces with no seams.
+# The grain runs along image X (U), which the mesh builder lays along the longest side of every board or log.
+
+def _grain(seed, period=11.0, wander=22.0):
+    """Annual rings of a flat-sawn board seen from the face: long wavy lines along X. Returns ring phase 0..1,
+    a fine fibre noise and the slow wander field (for knots to bend the lines)"""
+    # sy < 1 keeps the fields smooth along X and quick across it, so the lines run along the board
+    def smooth(k, sy):
+        f = blur(noise(3.2, k, sx=1.0 / sy, sy=1.0), 40)        # long along X, slow across
+        return (f - f.mean()) / (f.std() + 1e-6)
+    wand = wander * smooth(seed, 0.5) + 0.25 * wander * smooth(seed + 1, 0.35)
+    period = N / round(N / period)                      # whole rings per tile so it tiles
+    t = (YY + wand) / period
+    phase = t - np.floor(t)
+    fibre = blur(noise(1.6, seed + 2, sx=1.0, sy=0.03), 0.8)
+    return phase, fibre, wand
+
+
+def _knots(rng, count, rad=(14, 34)):
+    """Elliptical knots stretched along the grain: (cx, cy, rx, ry)"""
+    return [(rng.uniform(0, N), rng.uniform(0, N), r * rng.uniform(1.6, 2.4), r) for r in rng.uniform(*rad, count)]
+
+
+def _knot_field(knots):
+    """Distance-like field: 0 at a knot centre, 1 at its edge (tileable)"""
+    d = np.full((N, N), 9.0, np.float32)
+    for cx, cy, rx, ry in knots:
+        dx = (XX - cx + N / 2) % N - N / 2
+        dy = (YY - cy + N / 2) % N - N / 2
+        d = np.minimum(d, np.sqrt((dx / rx) ** 2 + (dy / ry) ** 2))
+    return d
+
+
+def _weathered_wood(seed, base_dark, base_light):
+    """Bare boards left out for decades: the soft early wood erodes so the hard rings stand up, long checks
+    along the grain, dark knots, nail holes with rust stains. Silver grey on top, brown in the grooves."""
+    rng = np.random.default_rng(seed)
+    phase, fibre, wand = _grain(seed, period=14.0)
+    knots = _knots(rng, 6)
+    kd = _knot_field(knots)
+    # rings swirl around the knots
+    swirl = sstep(3.0, 0.8, kd) * 9 * np.sin(kd * 6.0)
+    t = (YY + wand + swirl) / (N / 146)
+    phase = t - np.floor(t)
+    late = sstep(0.55, 0.8, phase) * sstep(1.0, 0.85, phase)          # thin hard late-wood band
+    h = 2.2 * late + 0.6 * fibre + 1.5 * noise(2.4, seed + 3)
+    # checks: long thin cracks along the grain
+    chk_line = sstep(0.035, 0.0, np.abs(noise(2.2, seed + 4, sx=1.0, sy=0.02)))
+    chk = chk_line * sstep(0.5, 1.4, noise(2.3, seed + 5, sx=1.0, sy=0.15))
+    h -= chk * 7
+    # knots: raised hard centre, dark ring, a crack round it
+    kn = sstep(1.0, 0.6, kd)
+    h += kn * 1.5 - sstep(1.15, 1.0, kd) * sstep(0.85, 1.0, kd) * 3
+    tone = norm01(noise(2.0, seed + 6, sx=1.0, sy=0.3))
+    col = mix_colors(base_dark, base_light, np.clip(0.15 + 0.7 * late + 0.3 * tone, 0, 1))
+    col *= (1 + 0.08 * fibre)[..., None]
+    col = lerp(col, np.array([0.05, 0.035, 0.025], np.float32), (kn * 0.8 + chk * 0.9)[..., None])
+    cv = Canvas(h, col, 0.9)
+    cv.r = lerp(cv.r, 0.97, chk)
+    # nail holes with a rust halo bleeding down the board
+    for _ in range(14):
+        cx, cy = rng.uniform(0, N, 2)
+        dx = (XX - cx + N / 2) % N - N / 2
+        dy = (YY - cy + N / 2) % N - N / 2
+        r = np.sqrt(dx * dx + dy * dy)
+        hole = sstep(3.5, 2.0, r)
+        stain = np.exp(-(dx / 7) ** 2) * sstep(-4, 4, dy) * np.exp(-np.clip(dy, 0, None) / rng.uniform(40, 120))
+        stain = np.maximum(stain, sstep(16, 4, r) * 0.7)
+        cv.h -= hole * 5
+        cv.overlay(np.clip(stain * 0.55, 0, 1), (0.13, 0.055, 0.025), 0.9)
+        cv.overlay(hole, (0.02, 0.015, 0.01), 0.95)
+    return cv, chk, late, rng
+
+
+def wood_grey():
+    """Unpainted weathered barn/shed boards, silver grey"""
+    cv, chk, late, rng = _weathered_wood(2600, (0.11, 0.095, 0.08), (0.30, 0.29, 0.27))
+    lich = sstep(1.4, 2.1, noise(1.6, 2610)) * 0.5
+    cv.overlay(lich, (0.2, 0.22, 0.16), 0.95, 0.4)
+    weather(cv, 2650, soot=0.25, streaks=0.3, moss_joint=chk, moss=0.5)
+    return cv, dict(normal=1.0, ao=0.6, flatten=0.3)
+
+
+def barn_red():
+    """Barn red paint over weathered boards: the paint is faded and chalky, worn through along the raised
+    grain and flaking off in patches whose edges lift, so grey wood shows through"""
+    seed = 2700
+    cv, chk, late, rng = _weathered_wood(seed, (0.10, 0.085, 0.07), (0.27, 0.26, 0.24))
+    wood_h = cv.h.copy()
+    p = 0.7 * noise(2.7, seed + 1, sx=1.0, sy=0.35) + 0.25 * noise(1.9, seed + 2, sx=1.0, sy=0.15) - 0.35 * late - 0.6 * chk
+    cover = sstep(-0.45, -0.38, p)                         # where the paint still holds
+    edge = cover * sstep(-0.25, -0.4, p)                   # flaking rim lifts a little
+    paint_top = np.maximum(wood_h, blur(wood_h, 3)) + 0.6 + 1.2 * edge + 0.2 * noise(0.6, seed + 3)
+    cv.h = lerp(wood_h, paint_top, cover)
+    fade = norm01(noise(2.4, seed + 4, sx=1.0, sy=0.5))
+    pc = mix_colors((0.20, 0.035, 0.025), (0.36, 0.11, 0.075), fade)
+    pc = lerp(pc, np.array([0.40, 0.25, 0.21], np.float32), (sstep(0.6, 1.0, fade) * 0.35)[..., None])   # chalking
+    pc *= (1 + 0.06 * noise(0.5, seed + 5))[..., None]
+    pc = lerp(pc, pc * 0.55, edge[..., None] * 0.6)
+    cv.col = lerp(cv.col, pc, cover[..., None])
+    cv.r = lerp(cv.r, 0.82, cover)
+    weather(cv, seed + 50, soot=0.25, streaks=0.4, moss_joint=chk, moss=0.3)
+    return cv, dict(normal=1.0, ao=0.55, flatten=0.3)
+
+
+def corrugated():
+    """Galvanised corrugated sheet, ridges running down the wall (76 mm pitch, 18 mm deep): sheet laps every
+    ~1 m, screw rows, white zinc bloom and rust that runs down from the screws and the bottom edge"""
+    seed = 2800
+    rng = np.random.default_rng(seed)
+    pitch = N / 27                                          # 27 waves per 2 m tile, tileable
+    wave = np.cos(2 * np.pi * XX / pitch)
+    dent = 4 * blur(noise(2.4, seed + 1), 30) * sstep(1.0, 2.0, noise(2.6, seed + 2))
+    h = 9 * wave + dent + 0.25 * noise(0.8, seed + 3)
+    # sheet laps: a step every 7 or 8 waves
+    laps = [0, 7, 14, 21]
+    step = np.zeros((N, N), np.float32)
+    for i, l in enumerate(laps):
+        x0 = l * pitch + pitch / 2
+        step += (((XX - x0) % N) < 7.5 * pitch) * (i % 2) * 1.5
+    h += step
+    galv = mix_colors((0.24, 0.245, 0.24), (0.38, 0.385, 0.375), norm01(noise(2.2, seed + 4) + 0.3 * noise(1.2, seed + 5)))
+    spangle = sstep(0.4, 1.2, noise(0.9, seed + 6))
+    col = galv * (1 + 0.08 * spangle)[..., None]
+    cv = Canvas(h, col, 0.55)
+    # general rust: patches that grow in the valleys, plus rust bleeding down
+    valley = sstep(0.3, -0.8, wave)
+    rp = 0.7 * noise(2.3, seed + 7) + 0.3 * noise(1.4, seed + 8) + 0.5 * valley
+    rust = sstep(0.6, 1.4, rp)
+    rcol = mix_colors((0.11, 0.045, 0.02), (0.30, 0.12, 0.045), norm01(noise(1.6, seed + 9)))
+    cv.col = lerp(cv.col, rcol, rust[..., None])
+    cv.r = lerp(cv.r, 0.9, rust)
+    cv.h += rust * 0.6 * norm01(noise(1.0, seed + 10))
+    # screw rows on the ridge tops, every 60 cm, with a rust run down from each screw
+    runs = np.zeros((N, N), np.float32)
+    for row in (150, 750, 1350, 1950):
+        y0 = row + rng.uniform(-8, 8)
+        for k in range(27):
+            if rng.random() < 0.35:
+                continue
+            x0 = k * pitch
+            dx = (XX - x0 + N / 2) % N - N / 2
+            dy = (YY - y0 + N / 2) % N - N / 2
+            r = np.sqrt(dx * dx + dy * dy)
+            cv.h += sstep(7, 4, r) * 2
+            cv.col = lerp(cv.col, np.array([0.12, 0.11, 0.1], np.float32), sstep(7, 4, r)[..., None])
+            L = rng.uniform(60, 420)
+            runs = np.maximum(runs, np.exp(-(dx / rng.uniform(5, 11)) ** 2) * sstep(-3, 6, dy) * np.exp(-np.clip(dy, 0, None) / L))
+    runs *= sstep(-0.5, 1.0, noise(1.6, seed + 11, sx=0.05, sy=1.0)) * 0.6 + 0.4
+    cv.overlay(np.clip(runs * 0.8, 0, 1), (0.16, 0.06, 0.022), 0.85)
+    bloom = sstep(1.1, 1.9, noise(2.0, seed + 12)) * (1 - rust) * 0.5
+    cv.overlay(bloom, (0.47, 0.47, 0.45), 0.8)
+    weather(cv, seed + 50, soot=0.2, streaks=0.45)
+    return cv, dict(normal=1.0, ao=0.5, flatten=0.2)
+
+
+def hewn_log():
+    """Cabin log, bark stripped and the face hewn with an axe: shallow scalloped axe cuts across the grain,
+    deep drying checks along it, grey weathered top with brown wood in the cuts, moss in the cracks"""
+    seed = 2900
+    rng = np.random.default_rng(seed)
+    phase, fibre, wand = _grain(seed, period=8.0, wander=16.0)
+    # axe scallops: shallow scoops every 9-15 cm along the log, their edges wander
+    cuts = [0.0]
+    while cuts[-1] < N - 90:
+        cuts.append(cuts[-1] + rng.uniform(90, 150))
+    cuts[-1] = float(N)
+    wob = blur(noise(3.0, seed + 1), 40)
+    xw = (XX + 30 * wob / (wob.std() + 1e-6)) % N                 # cut edges wander slowly, wrap for tiling
+    sc = np.zeros((N, N), np.float32)
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        u = np.clip((xw - a) / (b - a), 0, 1) * ((xw >= a) & (xw < b))
+        sc += np.where((xw >= a) & (xw < b), (u - 0.5) ** 2 * 4, 0)
+    sc = np.clip(sc, 0, 1)
+    edge_ridge = sstep(0.8, 1.0, sc)
+    h = 6 * sc + 1.2 * edge_ridge + 0.8 * fibre + 1.0 * (sstep(0.6, 0.85, phase) * sstep(1.0, 0.9, phase))
+    h += 2.0 * noise(2.5, seed + 2)
+    chk = sstep(0.03, 0.0, np.abs(noise(2.3, seed + 3, sx=1.0, sy=0.015))) * sstep(0.2, 1.0, noise(2.4, seed + 4, sx=1.0, sy=0.15))
+    chk2 = sstep(0.02, 0.0, np.abs(noise(2.1, seed + 5, sx=1.0, sy=0.02))) * sstep(0.8, 1.6, noise(2.2, seed + 6, sx=1.0, sy=0.2))
+    crack = np.maximum(chk, chk2 * 0.7)
+    h -= crack * 12
+    grey = mix_colors((0.13, 0.115, 0.10), (0.27, 0.255, 0.235), norm01(noise(2.0, seed + 7, sx=1.0, sy=0.3)))
+    brown = mix_colors((0.10, 0.065, 0.04), (0.20, 0.13, 0.08), norm01(noise(1.5, seed + 8, sx=1.0, sy=0.3)))
+    fresh = sstep(0.55, 0.15, sc) * 0.55                    # bottoms of the cuts stay browner
+    col = lerp(grey, brown, fresh[..., None])
+    col *= (1 + 0.1 * fibre)[..., None]
+    col = lerp(col, np.array([0.03, 0.022, 0.016], np.float32), crack[..., None] * 0.9)
+    cv = Canvas(h, col, 0.88)
+    cv.r = lerp(cv.r, 0.97, crack)
+    lich = sstep(1.3, 2.0, noise(1.5, seed + 9)) * 0.55
+    cv.overlay(lich, (0.21, 0.23, 0.17), 0.95, 0.3)
+    weather(cv, seed + 50, soot=0.3, streaks=0.25, moss_joint=np.clip(blur(crack, 3) * 3, 0, 1), moss=0.8)
+    return cv, dict(normal=1.0, ao=0.6, flatten=0.3)
+
+
+WALLS = {"Brick": brick, "CMU": cmu, "Ashlar": ashlar, "Rubble": rubble, "Plaster": plaster,
+         "WoodGrey": wood_grey, "BarnRed": barn_red, "Corrugated": corrugated, "HewnLog": hewn_log}
 
 
 def finish(name, cv, normal=1.0, ao=0.6, flatten=0.35):
