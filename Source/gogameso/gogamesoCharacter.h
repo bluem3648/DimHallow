@@ -38,6 +38,7 @@ class AgogamesoCharacter : public ACharacter
 	friend class FPlayerLifeTest;
 	friend class FVendingMachineTest;
 	friend class FSellMachineTest;
+	friend class FPurchaseCarryOverTest;
 	friend class AExitGateActor;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
@@ -542,6 +543,10 @@ protected:
 	// 클라이언트는 자신이 소유한 캐릭터를 통해 서버에 요청합니다.
 	UFUNCTION(Server, Reliable)
 	void ServerRequestInteract(AActor* Target);
+
+	/** Gives the price back to the owning player's own money when the server turned a shop purchase down */
+	UFUNCTION(Client, Reliable)
+	void ClientRefundPurchase(class AVendingMachineActor* Shop);
 	bool ProcessInteractionRequest(AActor* Target);
 
 	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.

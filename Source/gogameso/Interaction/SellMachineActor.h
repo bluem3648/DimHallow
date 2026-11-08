@@ -15,7 +15,7 @@ class UWidgetComponent;
  *  Shop machine that buys valuables, such as skulls and totems, from players.
  *  Any item made from AValuableItem can be sold. The player sells the item in their hands and gets its price.
  *  Selling runs on the server: the item is taken out of the seller's inventory and destroyed, and its price
- *  is added to the seller's money.
+ *  is sent to the seller's own computer and added to their saved money (AgogamesoPlayerState::GiveMoneyOnServer).
  *  The cabinet is built from basic shapes as a placeholder until a real model is made
  */
 UCLASS(Blueprintable)

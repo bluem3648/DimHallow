@@ -83,7 +83,7 @@ void AItemBase::OnPickedUp(APawn* NewHolder)
 	PlayItemSound(PickupSound);
 }
 
-void AItemBase::OnDropped(const FVector& Location)
+void AItemBase::OnDropped(const FVector& Location, const FRotator& Rotation)
 {
 	if (!HasAuthority()) return;
 
@@ -91,7 +91,7 @@ void AItemBase::OnDropped(const FVector& Location)
 	Holder = nullptr;
 	SetOwner(nullptr);
 	ApplyHeldState();
-	SetActorLocationAndRotation(Location, FRotator::ZeroRotator);
+	SetActorLocationAndRotation(Location, Rotation);
 	ForceNetUpdate();
 }
 

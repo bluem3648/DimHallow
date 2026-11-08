@@ -14,7 +14,7 @@ bool FPlayerLifeTest::RunTest(const FString& Parameters)
 {
     UClass* Class = LoadClass<AgogamesoCharacter>(nullptr, TEXT("/Game/FirstPerson/Blueprints/BP_FirstPersonCharacter.BP_FirstPersonCharacter_C"));
     if (!TestNotNull(TEXT("Character class"), Class)) return false;
-    for (int32 Scenario = 0; Scenario < 3; ++Scenario)
+    for (int32 Scenario = 0; Scenario < 4; ++Scenario)
     {
         const auto Init = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
             .RequiresHitProxies(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
@@ -44,6 +44,15 @@ bool FPlayerLifeTest::RunTest(const FString& Parameters)
             A->bEscaped = B->bEscaped = true;
             Round->Evaluate();
             TestTrue(TEXT("Final result cannot be changed"), Round->Outcome == ERoundOutcome::Defeat);
+        }
+        else if (Scenario == 3)
+        {
+            // 한 명이라도 탈출하고 나머지가 모두 쓰러지면 승리입니다.
+            A->EscapeOnServer(); Round->Evaluate();
+            TestTrue(TEXT("Escape with a teammate still up keeps playing"), Round->Outcome == ERoundOutcome::Playing);
+            B->DownPlayer(); Round->Evaluate();
+            TestTrue(TEXT("One escaped and the rest downed wins"), Round->Outcome == ERoundOutcome::Victory);
+            TestEqual(TEXT("Escaped count"), Round->EscapedCount, 1);
         }
         else
         {

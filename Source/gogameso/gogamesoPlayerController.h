@@ -83,6 +83,8 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UGeneratorRepairWidget> GeneratorRepairUI;
 	/** Local lobby roster, separate from the interactive Tab menu. */
 	UPROPERTY(Transient) TObjectPtr<class ULobbyHUDWidget> LobbyHUD;
+	/** Lobby panel at the top center with the player's own money and bought items. */
+	UPROPERTY(Transient) TObjectPtr<class UShopStatusWidget> ShopStatus;
 	/** Microphone indicator in the lobby, shown while the player is in a room. */
 	UPROPERTY(Transient) TObjectPtr<class UMicrophoneIndicatorWidget> LobbyMicrophone;
 	/** Local health, stamina and microphone presentation in gameplay maps. */

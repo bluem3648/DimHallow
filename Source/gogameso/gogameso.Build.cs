@@ -50,6 +50,7 @@ public class gogameso : ModuleRules
 			"gogameso/Match",
 			"gogameso/Monster",
 			"gogameso/Multiplayer",
+			"gogameso/Shop",
 			"gogameso/Tests",
 			"gogameso/Variant_Horror",
 			"gogameso/Variant_Horror/UI",

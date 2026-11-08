@@ -15,8 +15,9 @@ class UWidgetComponent;
 /**
  *  Shop machine that sells one kind of item. Set the item class and price on each placed machine.
  *  The item's mesh turns slowly in the window and the sign above shows its name and price.
- *  Buying runs on the server: the price is taken from the buyer's money and a new item goes straight into
- *  their inventory, or is left in front of the machine when the inventory is full.
+ *  Each player pays from the money saved on their own computer (UWalletSubsystem), then the server only records
+ *  the bought item in the buyer's bought items. Nothing goes into the inventory: bought items are laid out in
+ *  front of the player at the start of the next round.
  *  The cabinet is built from basic shapes as a placeholder until a real model is made
  */
 UCLASS(Blueprintable)
@@ -34,10 +35,6 @@ protected:
 	/** Money taken from the buyer for one item */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (ClampMin = 0))
 	int32 Price = 50;
-
-	/** Where a bought item is left when the buyer's inventory is full, from the machine's origin on the floor. X points out of the front */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (Units = "cm", MakeEditWidget))
-	FVector DispenseOffset = FVector(75.0f, 0.0f, 5.0f);
 
 	/** Longest side of the item shown in the window. The item's mesh is scaled to fit it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Display", meta = (ClampMin = 1, Units = "cm"))
@@ -108,7 +105,16 @@ public:
 	/** Returns the buy prompt with the item's name and price */
 	virtual FText GetInteractionText_Implementation() const override;
 
-	/** Server: sells one item to the character. Returns false if nothing was sold */
+	/**
+	 *  Local: pays for one item from the local player's own money before the purchase is sent to the server.
+	 *  Returns false and pays nothing when the money is not enough
+	 */
+	bool TryPayLocally() const;
+
+	/** Local: gives the price back to the local player's own money when the server turned the purchase down */
+	void RefundLocally() const;
+
+	/** Server: records one bought item for the character. The server does not check money. Returns false if nothing was recorded */
 	bool TryPurchase(AgogamesoCharacter* Buyer);
 
 	/** Returns the item this machine sells */

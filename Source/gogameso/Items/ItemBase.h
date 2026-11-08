@@ -206,8 +206,8 @@ public:
 	/** Server: hands the item to a pawn. The item stays alive and hidden */
 	virtual void OnPickedUp(APawn* NewHolder);
 
-	/** Server: puts the item back into the world at the given location */
-	virtual void OnDropped(const FVector& Location);
+	/** Server: puts the item back into the world at the given location, turned to the given rotation */
+	virtual void OnDropped(const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator);
 
 	/** Server: puts the item in or out of the holder's hands */
 	void SetEquipped(bool bNewEquipped);

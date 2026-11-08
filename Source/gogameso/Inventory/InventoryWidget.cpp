@@ -1,5 +1,7 @@
 #include "Inventory/InventoryWidget.h"
 #include "SilentFogStyle.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ShotgunItem.h"
 #include "Items/FlashlightItem.h"
@@ -23,8 +25,9 @@ void UInventoryWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
-	// 로비 자판기에서 산 아이템도 보이도록 로비에서도 칸을 표시합니다.
-	SlotBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+	// 로비에서는 인벤토리를 쓰지 않습니다. 상점에서 산 아이템은 화면 위쪽의 구매 목록에 보입니다.
+	const auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
+	SlotBox->SetVisibility(Sessions && Sessions->IsLobbyWorld() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const APawn* Pawn = GetOwningPlayerPawn();
 	const UInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UInventoryComponent>() : nullptr;
 	// 관전 중이거나 폰이 아직 없으면 빈 칸을 유지합니다.

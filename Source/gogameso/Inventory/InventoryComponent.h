@@ -133,6 +133,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Inventory")
 	int32 GetReserveShells() const { return ReserveShells; }
 
+	/** Returns the spare shells a player starts with, as set on the component's defaults */
+	int32 GetStartingReserveShells() const;
+
 protected:
 
 	/** Server RPC for slot selection */

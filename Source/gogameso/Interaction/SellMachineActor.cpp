@@ -77,9 +77,9 @@ FText ASellMachineActor::GetInteractionText_Implementation() const
 bool ASellMachineActor::TrySell(AgogamesoCharacter* Seller)
 {
 	if (!HasAuthority() || !IsValid(Seller)) return false;
-	AgogamesoPlayerState* Wallet = Seller->GetPlayerState<AgogamesoPlayerState>();
+	AgogamesoPlayerState* State = Seller->GetPlayerState<AgogamesoPlayerState>();
 	AValuableItem* Item = GetSellableItem(Seller);
-	if (!Wallet || !Item)
+	if (!State || !Item)
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Sell rejected: nothing sellable in hand / Seller: %s"), *GetNameSafe(Seller));
 		return false;
@@ -90,9 +90,9 @@ bool ASellMachineActor::TrySell(AgogamesoCharacter* Seller)
 	const int32 Price = Item->GetPrice();
 	const FString ItemName = GetNameSafe(Item->GetClass());
 	Item->Destroy();
-	Wallet->AddMoney(Price);
-	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought from player: %s / Price: %d / Money now: %d"),
-		*ItemName, Price, Wallet->GetMoney());
+	// 돈은 판매한 플레이어의 PC에 저장되므로 금액만 그 PC로 보냅니다.
+	State->GiveMoneyOnServer(Price);
+	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought from player: %s / Price: %d"), *ItemName, Price);
 	return true;
 }
 

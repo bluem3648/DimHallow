@@ -543,6 +543,10 @@ void AgogamesoCharacter::InteractInput()
 		*Target->GetName()
 	);
 
+	// 상점은 내 PC에 저장된 돈으로 먼저 계산하고, 서버에는 구매 사실만 보냅니다. 돈이 모자라면 보내지 않습니다.
+	if (const auto* Shop = Cast<AVendingMachineActor>(Target))
+		if (!Shop->TryPayLocally()) return;
+
 	// 호출은 내 캐릭터에서 하지만, 함수 본문은 서버에서 실행됩니다.
 	// _Implementation을 직접 호출하지 않습니다.
 	ServerRequestInteract(Target);
@@ -590,7 +594,14 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 
 void AgogamesoCharacter::ServerRequestInteract_Implementation(AActor* Target)
 {
-	ProcessInteractionRequest(Target);
+	// 상점 구매는 구매자가 자기 PC에서 먼저 돈을 냈으므로, 서버가 거절하면 그 PC에서 돌려줍니다.
+	if (!ProcessInteractionRequest(Target))
+		if (auto* Shop = Cast<AVendingMachineActor>(Target)) ClientRefundPurchase(Shop);
+}
+
+void AgogamesoCharacter::ClientRefundPurchase_Implementation(AVendingMachineActor* Shop)
+{
+	if (IsValid(Shop)) Shop->RefundLocally();
 }
 
 bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)

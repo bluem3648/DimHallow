@@ -10,7 +10,6 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/PlayerController.h"
-#include "gogamesoPlayerState.h"
 #include "SilentFogStyle.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -65,8 +64,6 @@ TSharedRef<SWidget> ULobbyHUDWidget::RebuildWidget()
 	KeyHint({ TEXT("TAB") }, TEXT("· 로비 메뉴"));
 	KeyHint({ TEXT("W"), TEXT("A"), TEXT("S"), TEXT("D") }, TEXT("· 이동"));
 	AddText(NSLOCTEXT("LobbyHUD", "Lobby", "로비"), FAnchors(1, 0), FVector2D(1, 0), FVector2D(-32, 28));
-	MoneyLabel = AddText(FText::GetEmpty(), FAnchors(1, 0), FVector2D(1, 0), FVector2D(-32, 74));
-	LastMoney = INDEX_NONE;
 	auto Rule = [this, Root](FVector2D Position, FAnchors Anchors, FVector2D Alignment, float Width)
 	{
 		auto* Line = WidgetTree->ConstructWidget<UBorder>(); Line->SetBrushColor(SilentFog::Line);
@@ -82,13 +79,6 @@ TSharedRef<SWidget> ULobbyHUDWidget::RebuildWidget()
 void ULobbyHUDWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 {
 	Super::NativeTick(Geometry, DeltaTime);
-	const APlayerController* Owner = GetOwningPlayer();
-	if (const auto* Wallet = Owner ? Owner->GetPlayerState<AgogamesoPlayerState>() : nullptr)
-		if (Wallet->GetMoney() != LastMoney)
-		{
-			LastMoney = Wallet->GetMoney();
-			MoneyLabel->SetText(FText::Format(NSLOCTEXT("LobbyHUD", "Money", "${0}"), FText::AsNumber(LastMoney)));
-		}
 	TArray<FString> Names;
 	if (const auto* State = GetWorld()->GetGameState())
 		for (const APlayerState* Player : State->PlayerArray)

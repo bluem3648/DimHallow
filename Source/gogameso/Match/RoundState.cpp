@@ -5,6 +5,7 @@
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "gogamesoPlayerController.h"
+#include "Shop/ShopRules.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
@@ -71,8 +72,8 @@ void ARoundState::Evaluate()
         else if (!Player->IsDowned()) ++Active;
     }
     if (PlayerCount == 0) return;
-    if (EscapedCount == PlayerCount) Outcome = ERoundOutcome::Victory;
-    else if (Active == 0) Outcome = ERoundOutcome::Defeat;
+    // 남은 사람이 모두 탈출하거나 쓰러졌을 때 결과를 냅니다. 한 명이라도 탈출했으면 승리입니다.
+    if (Active == 0) Outcome = EscapedCount > 0 ? ERoundOutcome::Victory : ERoundOutcome::Defeat;
     if (Outcome == ERoundOutcome::Playing) return;
     ReturnAt = GetWorld()->GetTimeSeconds() + 10;
     for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
@@ -86,6 +87,8 @@ void ARoundState::Evaluate()
     }
     ForceNetUpdate();
     UE_LOG(LogTemp, Log, TEXT("[Round][Server] Result=%s Escaped=%d/%d"), Outcome == ERoundOutcome::Victory ? TEXT("Victory") : TEXT("Defeat"), EscapedCount, PlayerCount);
+    // 구매 아이템을 다음 판 몫으로 바꾸고, 승리면 탈출한 사람에게 상금을 보냅니다.
+    FShopRules::SettleRound(GetWorld(), Outcome);
 }
 void ARoundState::Tick(float DeltaSeconds)
 {

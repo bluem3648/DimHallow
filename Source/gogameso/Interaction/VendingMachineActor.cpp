@@ -1,7 +1,7 @@
 #include "Interaction/VendingMachineActor.h"
 #include "Interaction/VendingSignWidget.h"
-#include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
+#include "Shop/PlayerWallet.h"
 #include "gogamesoCharacter.h"
 #include "gogamesoPlayerState.h"
 #include "gogameso.h"
@@ -116,38 +116,44 @@ FText AVendingMachineActor::GetInteractionText_Implementation() const
 	const AItemBase* Item = GetItemDefaults();
 	if (!Item) return FText::GetEmpty();
 
-	// 안내 문구는 화면을 보는 로컬 플레이어의 잔액으로 판단합니다.
-	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-	const AgogamesoPlayerState* Wallet = PC ? PC->GetPlayerState<AgogamesoPlayerState>() : nullptr;
+	// 안내 문구는 화면을 보는 로컬 플레이어가 자기 PC에 가진 돈으로 판단합니다.
+	const UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this);
 	if (Wallet && !Wallet->CanAfford(Price))
 		return FText::Format(NSLOCTEXT("Shop", "CannotAffordPrompt", "{0} 구매 (${1}) - 돈이 부족합니다"),
 			Item->GetDisplayName(), FText::AsNumber(Price));
 	return FText::Format(NSLOCTEXT("Shop", "BuyPrompt", "{0} 구매 (${1})"), Item->GetDisplayName(), FText::AsNumber(Price));
 }
 
+bool AVendingMachineActor::TryPayLocally() const
+{
+	UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this);
+	if (!ItemClass || !Wallet || !Wallet->TrySpend(Price))
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Shop] Not bought: not enough money / Price: %d / Money: %d"), Price, Wallet ? Wallet->GetMoney() : 0);
+		return false;
+	}
+	UE_LOG(Loggogameso, Log, TEXT("[Shop] Paid %d for %s / Money left: %d"), Price, *GetNameSafe(ItemClass), Wallet->GetMoney());
+	return true;
+}
+
+void AVendingMachineActor::RefundLocally() const
+{
+	if (UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this))
+	{
+		Wallet->Add(Price);
+		UE_LOG(Loggogameso, Log, TEXT("[Shop] Purchase turned down by the server. Refunded %d / Money: %d"), Price, Wallet->GetMoney());
+	}
+}
+
 bool AVendingMachineActor::TryPurchase(AgogamesoCharacter* Buyer)
 {
 	if (!HasAuthority() || !IsValid(Buyer) || !ItemClass) return false;
-	AgogamesoPlayerState* Wallet = Buyer->GetPlayerState<AgogamesoPlayerState>();
-	if (!Wallet || !Wallet->CanAfford(Price))
-	{
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Rejected: not enough money / Price: %d / Money: %d"),
-			Price, Wallet ? Wallet->GetMoney() : 0);
-		return false;
-	}
-
-	// 아이템을 먼저 만든 뒤 돈을 받습니다. 생성에 실패하면 돈은 그대로 남습니다.
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	const FVector DropLocation = GetActorTransform().TransformPosition(DispenseOffset);
-	AItemBase* Item = GetWorld()->SpawnActor<AItemBase>(ItemClass, DropLocation, GetActorRotation(), Params);
-	if (!Item) return false;
-	Wallet->TrySpendMoney(Price);
-
-	// 인벤토리가 꽉 차면 아이템은 자판기 앞 바닥에 남습니다.
-	const int32 Slot = Buyer->GetInventory()->TryAddItem(Item);
-	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Sold: %s / Price: %d / Money left: %d / Slot: %d"),
-		*GetNameSafe(ItemClass), Price, Wallet->GetMoney(), Slot == INDEX_NONE ? 0 : Slot + 1);
+	// 돈은 구매자가 자기 PC에서 이미 냈습니다. 서버는 구매 목록에만 추가하고, 아이템은 다음 판 시작 때 줍니다.
+	AgogamesoPlayerState* State = Buyer->GetPlayerState<AgogamesoPlayerState>();
+	if (!State) return false;
+	State->AddPurchase(ItemClass);
+	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought: %s by %s / Owned now: %d"),
+		*GetNameSafe(ItemClass), *State->GetPlayerName(), State->GetPurchaseCount(ItemClass));
 	return true;
 }
 

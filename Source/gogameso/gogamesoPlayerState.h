@@ -4,12 +4,31 @@
 #include "GameFramework/PlayerState.h"
 #include "gogamesoPlayerState.generated.h"
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMoneyChangedDelegate, int32, NewMoney);
+class AItemBase;
+
+DECLARE_MULTICAST_DELEGATE(FPurchasesChangedDelegate);
+
+/** One kind of item a player bought and how many */
+USTRUCT(BlueprintType)
+struct FPurchasedItem
+{
+	GENERATED_BODY()
+
+	/** Item kind */
+	UPROPERTY(BlueprintReadOnly, Category="Shop")
+	TSubclassOf<AItemBase> ItemClass;
+
+	/** How many are bought */
+	UPROPERTY(BlueprintReadOnly, Category="Shop")
+	int32 Count = 0;
+};
 
 /**
- *  Player state that keeps the player's own money.
- *  Money only changes on the server and is replicated to the owning player.
- *  It is carried over seamless travel, so it stays the same between the lobby and the game map
+ *  Player state that keeps the items the player bought in the lobby shop.
+ *  Money is not kept here: each player keeps their own money on their own computer (UWalletSubsystem).
+ *  The bought items live only as long as the room: they are carried over seamless travel between the lobby and
+ *  the game map, and are gone when the player leaves the room or the room closes.
+ *  The server changes them; they are replicated to the owning player only
  */
 UCLASS()
 class GOGAMESO_API AgogamesoPlayerState : public APlayerState
@@ -19,53 +38,59 @@ class GOGAMESO_API AgogamesoPlayerState : public APlayerState
 
 public:
 
-	/** Money a player has when they first join. Kept high for testing until earning money is added */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
-	int32 StartingMoney = 10000;
-
-	/** Called on the server and the owning client when the money changes */
-	UPROPERTY(BlueprintAssignable, Category="Money")
-	FMoneyChangedDelegate OnMoneyChanged;
+	/** Called on the server and the owning client when the bought items change */
+	FPurchasesChangedDelegate OnPurchasesChanged;
 
 protected:
 
-	/** Money the player can spend. Only the server changes it */
-	UPROPERTY(ReplicatedUsing = OnRep_Money)
-	int32 Money = 0;
+	/** Items the player bought, one entry per kind */
+	UPROPERTY(ReplicatedUsing = OnRep_Purchases)
+	TArray<FPurchasedItem> Purchases;
 
 public:
 
 	/** Replicated properties */
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	/** Server: gives a newly joined player the starting money. Seamless travel then copies the old amount over it */
-	virtual void PostInitializeComponents() override;
+	/** Returns the bought items */
+	const TArray<FPurchasedItem>& GetPurchases() const { return Purchases; }
 
-	/** Returns the money the player can spend */
-	UFUNCTION(BlueprintPure, Category="Money")
-	int32 GetMoney() const { return Money; }
+	/** Returns how many of the item kind are bought */
+	int32 GetPurchaseCount(TSubclassOf<AItemBase> ItemClass) const;
 
-	/** Returns true if the player has at least this much money */
-	bool CanAfford(int32 Amount) const { return Amount >= 0 && Money >= Amount; }
+	/** Server: adds bought items of a kind */
+	void AddPurchase(TSubclassOf<AItemBase> ItemClass, int32 Count = 1);
 
-	/** Server: takes the money if the player has enough. Returns false and changes nothing otherwise */
-	bool TrySpendMoney(int32 Amount);
+	/** Server: replaces every bought item, such as after a round */
+	void SetPurchases(const TMap<TSubclassOf<AItemBase>, int32>& Counts);
 
-	/** Server: gives the player money, such as a reward */
-	void AddMoney(int32 Amount);
+	/** Server: removes every bought item */
+	void ClearPurchases();
+
+	/**
+	 *  Server: gives this player money. The amount is sent to the player's own computer, which adds it to their
+	 *  saved money. Use it for rewards and for selling, such as a totem sold at the exit:
+	 *  	if (auto* Wallet = Character->GetPlayerState<AgogamesoPlayerState>()) Wallet->GiveMoneyOnServer(Price);
+	 *  Does nothing for amounts of zero or less, or when called on a client
+	 */
+	void GiveMoneyOnServer(int32 Amount);
 
 protected:
 
-	/** Carries the money to the new player state on seamless travel */
+	/** Adds the money the server gave to the money saved on this computer */
+	UFUNCTION(Client, Reliable)
+	void ClientReceiveMoney(int32 Amount);
+
+	/** Carries the bought items to the new player state on seamless travel */
 	virtual void CopyProperties(APlayerState* PlayerState) override;
 
-	/** Takes the money back from an older player state of the same player */
+	/** Takes the bought items back from an older player state of the same player */
 	virtual void OverrideWith(APlayerState* PlayerState) override;
 
-	/** Server: sets the money and tells listeners */
-	void SetMoney(int32 NewMoney);
+	/** Server: sets the bought items and tells listeners */
+	void SetPurchaseList(const TArray<FPurchasedItem>& NewPurchases);
 
-	/** Called on the owning client when the money is replicated */
+	/** Called on the owning client when the bought items are replicated */
 	UFUNCTION()
-	void OnRep_Money();
+	void OnRep_Purchases();
 };

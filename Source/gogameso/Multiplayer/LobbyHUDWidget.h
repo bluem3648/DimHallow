@@ -19,8 +19,4 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UVerticalBox> NamesColumn;
 	/** Avoids invalidating layout when the roster is unchanged. */
 	FString LastRoster;
-	/** The local player's money at the top right, under the lobby title. */
-	UPROPERTY(Transient) TObjectPtr<class UTextBlock> MoneyLabel;
-	/** Avoids resetting the money text when it is unchanged. */
-	int32 LastMoney = INDEX_NONE;
 };

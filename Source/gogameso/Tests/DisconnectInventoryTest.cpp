@@ -35,8 +35,9 @@ bool FDisconnectInventoryTest::RunTest(const FString& Parameters)
 	Floor->SetActorLocation(FVector(0, 0, -10));
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	// 내려놓은 아이템이 바라보는 방향으로 놓이는지 보려고 캐릭터를 90도 돌려 세웁니다.
 	AgogamesoCharacter* Character = World->SpawnActor<AgogamesoCharacter>(CharacterClass,
-		FVector(0, 0, 100), FRotator::ZeroRotator, SpawnParams);
+		FVector(0, 0, 100), FRotator(0, 90, 0), SpawnParams);
 	if (!TestNotNull(TEXT("Character"), Character)) { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); return false; }
 	// 주운 아이템은 같은 액터가 숨겨진 채 보관되고, 내려놓으면 그 액터가 다시 바닥에 놓입니다.
 	auto SpawnItem = [&]() { return World->SpawnActor<AInteractionTestActor>(ItemClass, FVector(0, 3000, 0), FRotator::ZeroRotator, SpawnParams); };
@@ -52,6 +53,7 @@ bool FDisconnectInventoryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Equipment cleared"), !Character->Inventory->GetEquippedItem());
 	TestEqual(TEXT("Same two actors back in the world"), CountLying(), 2);
 	TestTrue(TEXT("Dropped near the character"), FVector::Dist2D(First->GetActorLocation(), Character->GetActorLocation()) < 100.0f);
+	TestTrue(TEXT("Dropped item faces where the player looks"), FMath::IsNearlyEqual(First->GetActorRotation().Yaw, 90.0f, 1.0f));
 	TestTrue(TEXT("Repeated callback is safe"), Character->DropInventoryOnDisconnect());
 	TestEqual(TEXT("No actors created by dropping"), CountItems(), 2);
 

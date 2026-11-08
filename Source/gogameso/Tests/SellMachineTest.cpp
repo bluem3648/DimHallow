@@ -2,6 +2,8 @@
 #include "Misc/AutomationTest.h"
 #include "gogamesoCharacter.h"
 #include "gogamesoPlayerState.h"
+#include "Shop/PlayerWallet.h"
+#include "Kismet/GameplayStatics.h"
 #include "Inventory/InventoryComponent.h"
 #include "Interaction/SellMachineActor.h"
 #include "Items/ValuableItem.h"
@@ -24,17 +26,23 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 		.RequiresHitProxies(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
-	// 시작 돈(PostInitializeComponents)과 안내 문구(ProcessEvent)는 플레이용으로 초기화된 월드에서만 동작합니다.
+	// 판매 대금 RPC와 안내 문구(ProcessEvent)는 플레이용으로 초기화된 월드에서만 동작합니다.
 	World->InitializeActorsForPlay(FURL());
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AgogamesoCharacter* Character = World->SpawnActor<AgogamesoCharacter>(CharacterClass, FVector(0, 0, 100), FRotator::ZeroRotator, Spawn);
 	APlayerController* PC = World->SpawnActor<APlayerController>();
 	// 테스트 월드에는 게임 모드가 없어서 PlayerState를 직접 붙입니다.
-	AgogamesoPlayerState* Wallet = World->SpawnActor<AgogamesoPlayerState>();
-	PC->PlayerState = Wallet;
+	AgogamesoPlayerState* State = World->SpawnActor<AgogamesoPlayerState>();
+	PC->PlayerState = State;
 	PC->Possess(Character);
 	UInventoryComponent* Inventory = Character->GetInventory();
+	// 돈은 각자의 PC에 저장됩니다. 테스트 전용 슬롯의 지갑을 판매 대금을 받는 내 PC 지갑으로 씁니다.
+	const FString TestId = TEXT("AutomationSellTest");
+	UGameplayStatics::DeleteGameInSlot(UPlayerWallet::MakeSlotName(TestId), 0);
+	UPlayerWallet* Wallet = NewObject<UPlayerWallet>();
+	Wallet->Load(TestId, 500);
+	UWalletSubsystem::TestWallet = Wallet;
 	const int32 StartMoney = Wallet->GetMoney();
 
 	// 앞면(+X)이 캐릭터를 보도록 돌려 세웁니다.
@@ -68,6 +76,8 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("Totem's slot is empty"), Inventory->GetSlotItem(0));
 	TestTrue(TEXT("Skull in the other slot is kept"), Inventory->GetSlotItem(1) == Skull);
 
+	UWalletSubsystem::TestWallet.Reset();
+	UGameplayStatics::DeleteGameInSlot(UPlayerWallet::MakeSlotName(TestId), 0);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;
