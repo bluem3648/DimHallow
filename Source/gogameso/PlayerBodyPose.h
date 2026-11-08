@@ -49,4 +49,26 @@ namespace PlayerBodyPose
 	 *  while the legs play a sideways or backwards walk. The turn is taken back across the spine bones
 	 */
 	void KeepChestForward(USkeletalMeshComponent* Mesh, FName ChestBone, const TArray<FName>& SpineBones);
+
+	/** How a body hangs limp when it is caught on something by the belly, such as a monster's antlers */
+	struct FHangSettings
+	{
+		/** How far the upper body folds forward over what holds it up, in degrees */
+		float FoldAngle = 65.0f;
+		/** How far the neck and head drop on top of the fold, in degrees */
+		float HeadDrop = 35.0f;
+		/** How far the arms and legs swing as the body is shaken, in degrees */
+		float SwingAngle = 18.0f;
+		/** How many times a second the arms and legs swing */
+		float SwingRate = 2.5f;
+		/** How far the legs trail back behind the body as they hang, as a share of hanging straight down */
+		float LegTrail = 0.2f;
+	};
+
+	/**
+	 *  Folds the body forward at the belly and lets the arms, legs and head hang towards the ground, blended by Alpha.
+	 *  Only turns bones, so nothing stretches. ActorRotation is the rotation of the actor that owns the mesh,
+	 *  Time is any running clock, used to swing the limbs
+	 */
+	void HangLimp(USkeletalMeshComponent* Mesh, const FQuat& ActorRotation, const FHangSettings& Settings, float Alpha, float Time);
 }

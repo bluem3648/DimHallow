@@ -134,6 +134,9 @@ public:
 	/** If true, the grabbed player's view has already snapped to the monster */
 	bool bExecutionLookSnapped = false;
 
+	/** True while the screen is tinted red from being run through, so the tint is cleared once it fades */
+	bool bHurtFlashing = false;
+
 	/** How fast the victim's view turns to the monster's head during an execution */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0))
 	float ExecutionLookSpeed = 14.0f;

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Engine/NetSerialization.h"
+#include "PlayerBodyPose.h"
 #include "MonsterBase.generated.h"
 
 class AAIController;
@@ -34,6 +35,7 @@ class GOGAMESO_API AMonsterBase : public ACharacter
 {
 	GENERATED_BODY()
 	friend class FMonsterCombatSafetyTest;
+	friend class FDeerExecutionTest;
 
 	/** Temporary body shape until a real mesh is available */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -51,7 +53,7 @@ protected:
 
 	/** Walk speed while chasing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Movement", meta = (ClampMin = 0, Units = "cm/s"))
-	float ChaseSpeed = 400.0f;
+	float ChaseSpeed = 900.0f;
 
 	/** Max distance of each random wander move */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Movement", meta = (ClampMin = 0, Units = "cm"))
@@ -578,6 +580,9 @@ private:
 	/** Horizontal direction the attack in progress is aimed in. Fixed when the attack starts */
 	FVector AttackDirection = FVector::ForwardVector;
 
+	/** Where the attack in progress started. The hit sweeps the path run from here, so a fast monster doesn't run past and miss */
+	FVector AttackStartLocation = FVector::ZeroVector;
+
 	/** If true, we're walking towards a wander point */
 	bool bWanderMoving = false;
 
@@ -723,7 +728,7 @@ protected:
 	/** Returns true while the flinch is showing */
 	bool IsHitReacting() const { return HitReactAnimation && GetWorld()->GetTimeSeconds() - HitReactStartTime < HitReactDuration; }
 
-private:
+protected:
 
 	/** Counts attacks. Replicated so every machine plays the swing from the start for each one, even back to back */
 	UPROPERTY(ReplicatedUsing = OnRep_AttackCount)
@@ -752,11 +757,17 @@ private:
 	/** Server: lets go and downs the player */
 	void FinishExecution();
 
-	/** Server: drags the grabbed player in towards the body as the head comes down */
-	void UpdateExecutionHold();
+	/** Drags the grabbed player in towards the body as the head comes down. The base version runs on the server only */
+	virtual void UpdateExecutionHold();
 
 	/** Server: lets go without hurting, such as when the round ends mid-execution */
 	void ReleaseExecution();
+
+	/** Server: called right after a player is grabbed for the execution */
+	virtual void OnExecutionGrab(class AgogamesoCharacter* Victim) {}
+
+	/** Server: called right before the grabbed player is let go, whether downed or not */
+	virtual void OnExecutionRelease(class AgogamesoCharacter* Victim) {}
 
 	/** Where each hand grabs the player this frame, in the body's component space. Valid while bGrabbing */
 	FVector GrabTargets[2];
@@ -764,6 +775,18 @@ private:
 
 	/** Rears the head up and brings the mouth down over the player's head in one bite */
 	void ApplyChewPose(TArray<FTransform>& Pose);
+
+	/** Poses the body for the execution on every machine, after the animation. The base version is the bite (ApplyChewPose) */
+	virtual void ApplyExecutionPose(TArray<FTransform>& Pose) { ApplyChewPose(Pose); }
+
+	/** Time into the execution at which the execution animation stops and holds its pose */
+	virtual float GetExecuteFreezeTime() const { return GetExecuteEngulfedTime(); }
+
+	/** Turns a bone of a component-space pose about its own root and carries everything below it along */
+	static void TurnPoseBone(const FReferenceSkeleton& Skeleton, TArray<FTransform>& Pose, int32 Bone, const FQuat& Turn);
+
+	/** Reference pose of a bone in component space */
+	static FTransform GetRefComponentTransform(const FReferenceSkeleton& Skeleton, int32 Bone);
 
 public:
 
@@ -777,7 +800,28 @@ public:
 	float GetExecuteDescendTime() const { return ExecuteBiteStart + ExecuteRearTime; }
 
 	/** Whole length of the execution: grab, rear up, come down over the head, one bite, then let go */
-	float GetExecuteDuration() const { return GetExecuteEngulfedTime() + ExecuteBiteCloseTime + ExecuteBiteHold; }
+	virtual float GetExecuteDuration() const { return GetExecuteEngulfedTime() + ExecuteBiteCloseTime + ExecuteBiteHold; }
+
+	/** Where the grabbed player's eyes look during the execution */
+	virtual FVector GetExecuteLookTarget() const { return GetMouthLocation(); }
+
+	/** True when the grabbed player's screen should go black now, given where their eyes are. The base version blacks out as the mouth closes over the head */
+	virtual bool ShouldBlackOutVictim(const FVector& Eyes) const;
+
+	/** True when the grabbed player is lifted off the ground and hangs limp, such as on the deer's antlers */
+	virtual bool HangsVictim() const { return false; }
+
+	/** How the grabbed player's body folds and hangs while HangsVictim is true */
+	virtual PlayerBodyPose::FHangSettings GetVictimHangSettings() const { return PlayerBodyPose::FHangSettings(); }
+
+	/** How limp the grabbed player hangs right now, 0 to 1. Only used when HangsVictim is true */
+	virtual float GetVictimHangAlpha() const { return 0.0f; }
+
+	/** How far the grabbed player's view tips sideways right now, in degrees, such as while being shaken */
+	virtual float GetExecuteViewRoll() const { return 0.0f; }
+
+	/** How strongly the grabbed player's screen flashes red right now, 0 to 1, such as when they are run through */
+	virtual float GetVictimHurtFlash() const { return 0.0f; }
 
 	/** Time into the execution when the mouth has finished coming down over the player's head */
 	float GetExecuteEngulfedTime() const { return ExecuteBiteStart + ExecuteRearTime + ExecuteEngulfTime; }

@@ -14,6 +14,7 @@ UCLASS()
 class GOGAMESO_API AShotFearMonster : public AMonsterBase
 {
 	GENERATED_BODY()
+	friend class FDeerExecutionTest;
 
 public:
 
@@ -21,6 +22,125 @@ public:
 	AShotFearMonster();
 
 protected:
+
+	/** Time into the execution when the antlers are lowest and go into the player. The antler swing holds still from here */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.05, Units = "s"))
+	float GoreTime = 0.33f;
+
+	/** Time into the antler swing where it stops and holds while the head lifts. Just after the lowest point the neck still reaches forward; later in the clip the head comes back up over the chest */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "s"))
+	float GoreHoldTime = 0.42f;
+
+	/** How far the head itself tips nose-down as the antlers go in, so the antlers point straight ahead into the player rather than up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float GoreHeadTilt = 75.0f;
+
+	/** How much further down the head drives as the antlers go in, on top of the antler swing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
+	float GoreDipAngle = 15.0f;
+
+	/** How hard the screen of the player who is run through flashes red, 0 to 1 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 1))
+	float GoreFlash = 0.6f;
+
+	/** How far the run-through player's view rolls with each shake of the head */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
+	float ShakeViewRoll = 18.0f;
+
+	/**
+	 *  How much of the lift goes to the bottom of the neck rather than being shared evenly along it. 0 shares it evenly, so the neck
+	 *  curves up while staying forward of the chest; 1 puts most of it at the shoulders, which stands the neck up but can fold the head back into the body
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 1))
+	float LiftNeckBaseBias = 0.0f;
+
+	/** Closest the head may come to being over the chest, forward of it, while lifting. Keeps a clear neck between head and body */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float MinHeadForward = 30.0f;
+
+	/** How far the front of the body rears up while lifting, so the player rises without standing the neck straight up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 45, Units = "deg"))
+	float RearAngle = 12.0f;
+
+	/** Bone the front of the body rears up from. The chest, neck, head and front legs turn with it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
+	FName RearBone = TEXT("STAG_-Spine");
+
+	/** How far the head itself tips nose-down while the neck lifts, so the antlers keep pointing forward into the player's chest */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float LiftHeadTilt = 55.0f;
+
+	/** How long after the antlers go in the player takes to fold over them and start moving with them. Until the gore they stand where they are */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.05, Units = "s"))
+	float CarryBlendTime = 0.25f;
+
+	/** How long the head takes to lift the player up on the antlers */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.05, Units = "s"))
+	float LiftTime = 0.6f;
+
+	/** How far the neck tips up to lift the player. The head itself tips the other way by LiftHeadTilt */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float LiftAngle = 60.0f;
+
+	/** How long the head shakes the player from side to side */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "s"))
+	float ShakeTime = 1.0f;
+
+	/** How far the head swings to each side while shaking */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
+	float ShakeAngle = 20.0f;
+
+	/** How many times a second the head swings back and forth while shaking */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.1))
+	float ShakeRate = 2.5f;
+
+	/** How long the head takes to fling the player off to the side */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.05, Units = "s"))
+	float TossTime = 0.3f;
+
+	/** How far the head swings to the side when flinging the player off */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float TossAngle = 50.0f;
+
+	/** How long the flung player is in the air */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.05, Units = "s"))
+	float TossFlightTime = 0.45f;
+
+	/** How far to the side of the deer the flung player lands */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float TossDistance = 260.0f;
+
+	/** How much higher than a straight line the flung player flies at the top of the arc */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float TossArcHeight = 70.0f;
+
+	/** How long the player lies where they landed before the execution ends and they are downed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "s"))
+	float LandHoldTime = 0.2f;
+
+	/** Where the player hangs on the antlers, in the body's component space in its reference pose. Follows the head as it moves */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (Units = "cm"))
+	FVector AntlerHoldPoint = FVector(0.0f, 60.0f, 215.0f);
+
+	/** How far below the antler hold point the player's middle sits. Negative puts the middle above it, so the body lies over the top of the antlers */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (Units = "cm"))
+	float VictimHangDrop = -5.0f;
+
+	/** How far the hanging player's upper body folds down over the antlers */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 120, Units = "deg"))
+	float VictimFoldAngle = 85.0f;
+
+	/** How far the hanging player's legs trail back behind them, so the body drapes over the head like an upside-down V */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 2))
+	float VictimLegTrail = 0.6f;
+
+	/** Closest the hanging player's eyes may come to the deer's head, so their camera never ends up inside it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float VictimEyeClearance = 30.0f;
+
+	/** Closest the hanging player may come to the middle of the deer, side to side, so they never sink into its body */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float VictimBodyClearance = 15.0f;
 
 	/** Run speed while fleeing after being hit */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm/s"))
@@ -162,8 +282,87 @@ public:
 	/** Gunshots send this monster fleeing */
 	virtual bool ReactsToShots() const override { return true; }
 
+	/** Gore, lift, shake, fling, then lie there a moment */
+	virtual float GetExecuteDuration() const override { return GetLandTime() + LandHoldTime; }
+
+	/** The player looks at the deer's face the whole time */
+	virtual FVector GetExecuteLookTarget() const override;
+
+	/** Black only when the player hits the ground, never while they can see the deer up close */
+	virtual bool ShouldBlackOutVictim(const FVector& Eyes) const override;
+
+	/** The player hangs off the ground on the antlers */
+	virtual bool HangsVictim() const override { return true; }
+
+	/** Limp from the gore until they land */
+	virtual float GetVictimHangAlpha() const override;
+
+	/** Folded deep over the antlers, legs trailing back */
+	virtual PlayerBodyPose::FHangSettings GetVictimHangSettings() const override
+	{
+		PlayerBodyPose::FHangSettings Settings;
+		Settings.FoldAngle = VictimFoldAngle;
+		Settings.LegTrail = VictimLegTrail;
+		return Settings;
+	}
+
+	/** The view rolls with the head as it shakes and flings */
+	virtual float GetExecuteViewRoll() const override;
+
+	/** A red flash as the antlers go in, and a weaker one with each shake */
+	virtual float GetVictimHurtFlash() const override;
+
 protected:
+	/** Puts the player on the antlers, then flings them off, on every machine from the same timeline so they never drift off the antlers */
+	virtual void UpdateExecutionHold() override;
+
+	/** Tips the head up, shakes it and flings it to the side. Only turns bones, so the neck never stretches */
+	virtual void ApplyExecutionPose(TArray<FTransform>& Pose) override;
+
+	/** The antler swing holds at GoreHoldTime, with the neck still reaching forward */
+	virtual float GetExecuteFreezeTime() const override;
+
+	/** Every machine places the player itself from now on, so the server stops sending their position */
+	virtual void OnExecutionGrab(class AgogamesoCharacter* Victim) override;
+
+	/** The server sends the player's position again */
+	virtual void OnExecutionRelease(class AgogamesoCharacter* Victim) override;
 	//~End AMonsterBase interface
+
+	/** Time into the execution when the lift ends and the shaking starts */
+	float GetShakeStartTime() const { return GoreTime + LiftTime; }
+
+	/** Time into the execution when the player comes off the antlers */
+	float GetReleaseTime() const { return GetShakeStartTime() + ShakeTime + TossTime * 0.6f; }
+
+	/** Time into the execution when the flung player hits the ground */
+	float GetLandTime() const { return GetReleaseTime() + TossFlightTime; }
+
+	/** World location of the antler hold point in the body's current pose */
+	FVector GetAntlerHoldLocation() const;
+
+	/** How far the neck tips up (Pitch, negative is down) and turns to the deer's right (Yaw) at this time into the execution, in degrees */
+	void GetNeckTurn(float Time, float& OutPitch, float& OutYaw) const;
+
+	/** Side to side swing of the shake at this time, -1 to 1 */
+	float GetShakeSwing(float Time) const;
+
+	/** Which way the grabbed player faced when grabbed */
+	float GrabYaw = 0.0f;
+
+	/** Where the hanging player's actor goes this frame, kept clear of the deer's head and body */
+	FVector GetHangLocation(const class AgogamesoCharacter* Victim) const;
+
+	/** Where the grabbed player stood when grabbed */
+	FVector GrabLocation = FVector::ZeroVector;
+
+	/** Where the player came off the antlers and where they land, worked out once at the release */
+	FVector TossFrom = FVector::ZeroVector;
+	FVector TossTo = FVector::ZeroVector;
+	bool bTossPlanned = false;
+
+	/** The execution these were worked out for, so a new one starts over */
+	float PlannedExecuteStart = -1.0f;
 
 	/** Updates the record of which players are in sight and since when */
 	void UpdateSeenPlayers();

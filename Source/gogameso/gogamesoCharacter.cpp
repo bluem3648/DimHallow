@@ -356,19 +356,27 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 			// 처음에는 괴물 눈을, 고개를 들며 입을 벌리면 그 입을 올려다봅니다.
 			const AMonsterBase* Monster = Cast<AMonsterBase>(Executor);
 			const FVector Eyes = FirstPersonCameraComponent->GetComponentLocation();
-			const FVector Target = Monster ? Monster->GetMouthLocation() : Executor->GetActorLocation();
+			const FVector Target = Monster ? Monster->GetExecuteLookTarget() : Executor->GetActorLocation();
 			if (!bExecutionBlackout)
 			{
 				// 잡히는 순간 바로 괴물 쪽을 봅니다. 그 뒤에는 입을 따라 부드럽게 움직입니다.
-				const FRotator Wanted = (Target - Eyes).Rotation();
-				PC->SetControlRotation(bExecutionLookSnapped ? FMath::RInterpTo(PC->GetControlRotation(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted);
+				FRotator Wanted = (Target - Eyes).Rotation();
+				FRotator Now = bExecutionLookSnapped ? FMath::RInterpTo(PC->GetControlRotation(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
+				// 흔들릴 때는 시야가 옆으로 기울어집니다. 기울기는 바로 따라가야 흔들림이 느껴집니다
+				Now.Roll = Monster ? Monster->GetExecuteViewRoll() : 0.0f;
+				PC->SetControlRotation(Now);
 				bExecutionLookSnapped = true;
+				// 뿔이 박히는 순간과 흔들릴 때 화면이 붉게 번쩍입니다
+				const float Flash = Monster ? Monster->GetVictimHurtFlash() : 0.0f;
+				if (PC->PlayerCameraManager && (Flash > KINDA_SMALL_NUMBER || bHurtFlashing))
+				{
+					PC->PlayerCameraManager->SetManualCameraFade(Flash, FLinearColor(0.45f, 0.0f, 0.0f), false);
+					bHurtFlashing = Flash > KINDA_SMALL_NUMBER;
+				}
 			}
-			// 입이 눈앞까지 내려와 머리를 덮기 직전에 화면을 까맣게 바꿉니다. 그 안쪽은 보이지 않습니다.
-			// 고개를 들었다가 내려오기 시작한 뒤에만 봅니다. 잡자마자는 얼굴이 가까워도 화면을 가리지 않습니다.
-			const bool bDescending = Monster && Monster->GetExecuteTime() >= Monster->GetExecuteDescendTime();
-			const bool bClose = bDescending && (FVector::Dist(Target, Eyes) <= ExecutionBlackoutDistance
-				|| Monster->GetExecuteTime() >= Monster->GetExecuteEngulfedTime());
+			// 괴물마다 정한 순간에 화면을 까맣게 바꿉니다(빛 괴물은 입이 머리를 덮기 직전, 사슴은 바닥에 떨어지는 순간).
+			// 괴물 몸속이 보이기 전에 가립니다.
+			const bool bClose = Monster && Monster->ShouldBlackOutVictim(Eyes);
 			if (bClose && !bExecutionBlackout && PC->PlayerCameraManager)
 			{
 				bExecutionBlackout = true;
@@ -927,7 +935,10 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 {
 	// 1인칭 팔은 몸 자세를 복사해 옵니다. 내 몸까지 고치면 복사 시점에 따라 두 번 적용돼 떨리므로, 화면에 보이는 쪽만 고칩니다.
 	// 둘러보기 카메라를 켜면 내 화면에서도 3인칭 몸 자세를 그립니다.
-	const bool bShownMesh = bDebugOrbit ? PoseMesh == GetMesh() : (PoseMesh == FirstPersonMesh) == IsLocallyControlled();
+	// 내 카메라가 내 몸이 아닌 곳(관전 카메라 등)을 보고 있으면 내 화면에도 3인칭 몸이 보이므로 그쪽 자세를 그립니다.
+	const APlayerController* ViewPC = Cast<APlayerController>(GetController());
+	const bool bSeeingOwnBody = bDebugOrbit || (ViewPC && ViewPC->IsLocalController() && ViewPC->GetViewTarget() != this);
+	const bool bShownMesh = bSeeingOwnBody ? PoseMesh == GetMesh() : (PoseMesh == FirstPersonMesh) == IsLocallyControlled();
 	if (!bShownMesh) return;
 	// 메시와 액터는 같이 돌아가므로, 좌우 회전은 빼고 위아래 시선만 메시 기준으로 바꿉니다. 회전할 때 손이 늦게 따라오지 않습니다.
 	const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
@@ -935,6 +946,13 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	// 괴물에게 잡혀 있는 동안은 시선만 괴물을 따라가고 몸은 허리를 젖히지 않습니다. 젖히면 머리가 뒤로 빠져 괴물 목이 늘어납니다.
 	const float Pitch = Executor ? 0.0f : FRotator::NormalizeAxis(bDebugOrbit && GetController() ? GetControlRotation().Pitch : GetBaseAimRotation().Pitch);
 	const FQuat Look = MeshToActor * FRotator(Pitch, 0.0f, 0.0f).Quaternion();
+
+	// 사슴 뿔처럼 몸이 들려 걸려 있으면, 다른 사람 화면의 몸은 배를 축으로 접힌 채 팔다리가 축 늘어집니다. 손에 든 자세는 쓰지 않습니다.
+	if (const AMonsterBase* Hanger = Cast<AMonsterBase>(Executor); Hanger && Hanger->HangsVictim())
+	{
+		if (PoseMesh == GetMesh()) PlayerBodyPose::HangLimp(PoseMesh, GetActorQuat(), Hanger->GetVictimHangSettings(), Hanger->GetVictimHangAlpha(), Hanger->GetExecuteTime());
+		return;
+	}
 
 	// 기어가는 동안에는 모션 자세를 그대로 둡니다. 허리 굽히기나 가슴 정면 맞추기가 엎드린 자세를 비틀기 때문입니다.
 	if (bPlayingCrawl) return;
@@ -1466,6 +1484,26 @@ void AgogamesoCharacter::EndExecutionOnServer()
 void AgogamesoCharacter::OnRep_Executor()
 {
 	RefreshLocalHeldItem();
+	// 뿔에 걸려 들려 있는 동안은 괴물 몸과 부딪히지 않게 합니다. 부딪히면 괴물이 밀려나거나 떨립니다.
+	const AMonsterBase* Hanger = Cast<AMonsterBase>(Executor);
+	const bool bHung = Hanger && Hanger->HangsVictim();
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, bHung ? ECR_Ignore : ECR_Block);
+	// 걸려 있는 동안 내 화면의 1인칭 팔은 숨깁니다. 대기 자세 그대로 화면 아래에 떠 있으면 찔린 느낌이 깨집니다.
+	FirstPersonMesh->SetHiddenInGame(bHung && IsLocallyControlled());
+	if (!Executor)
+	{
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			if (PC->IsLocalController())
+			{
+				FRotator Level = PC->GetControlRotation();
+				Level.Roll = 0.0f;
+				PC->SetControlRotation(Level);
+				if (bHurtFlashing && PC->PlayerCameraManager && !bExecutionBlackout) PC->PlayerCameraManager->StopCameraFade();
+			}
+		}
+		bHurtFlashing = false;
+	}
 	bExecutionLookSnapped = false;
 	// 놓여나면 까만 화면이 걷히면서 기절한 시점으로 돌아옵니다.
 	if (!Executor && bExecutionBlackout)

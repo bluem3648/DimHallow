@@ -153,3 +153,57 @@ void PlayerBodyPose::KeepChestForward(USkeletalMeshComponent* Mesh, FName ChestB
 	Delta.ToSwingTwist(FVector::UpVector, Swing, Twist);
 	BendSpine(Mesh, Twist.Inverse(), SpineBones);
 }
+
+namespace
+{
+	/** Turns a bone so the direction to its child points along Direction (component space), carrying everything below it */
+	void AimBone(USkeletalMeshComponent* Mesh, TArray<FTransform>& Pose, int32 Bone, int32 Child, const FVector& Direction, float Alpha)
+	{
+		if (!Pose.IsValidIndex(Bone) || !Pose.IsValidIndex(Child)) return;
+		const FVector Current = (Pose[Child].GetLocation() - Pose[Bone].GetLocation()).GetSafeNormal();
+		const FVector Wanted = Direction.GetSafeNormal();
+		if (Current.IsNearlyZero() || Wanted.IsNearlyZero()) return;
+		const FQuat Turn = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Current, Wanted), Alpha);
+		FTransform Target = Pose[Bone];
+		Target.SetRotation((Turn * Target.GetRotation()).GetNormalized());
+		Propagate(Mesh, Pose, { { Bone, Target } });
+	}
+}
+
+void PlayerBodyPose::HangLimp(USkeletalMeshComponent* Mesh, const FQuat& ActorRotation, const FHangSettings& Settings, float Alpha, float Time)
+{
+	if (!Mesh || !Mesh->GetSkeletalMeshAsset() || Alpha <= KINDA_SMALL_NUMBER) return;
+	Alpha = FMath::Min(Alpha, 1.0f);
+
+	// 액터 기준으로 앞으로 숙이는 회전을 메시 기준으로 바꿉니다(메시는 액터와 다르게 돌아가 있습니다).
+	const FQuat MeshToActor = Mesh->GetComponentQuat().Inverse() * ActorRotation;
+	auto ActorTurnToMesh = [&MeshToActor](const FRotator& Turn) { return MeshToActor * Turn.Quaternion() * MeshToActor.Inverse(); };
+	const FQuat Fold = FQuat::Slerp(FQuat::Identity, ActorTurnToMesh(FRotator(-Settings.FoldAngle, 0.0f, 0.0f)), Alpha);
+	BendSpine(Mesh, Fold, { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03"), TEXT("spine_04"), TEXT("spine_05") });
+	const FQuat Drop = FQuat::Slerp(FQuat::Identity, ActorTurnToMesh(FRotator(-Settings.HeadDrop, 0.0f, 0.0f)), Alpha);
+	BendSpine(Mesh, Drop, { TEXT("neck_01"), TEXT("neck_02"), TEXT("head") });
+
+	// 팔다리는 땅 쪽으로 늘어뜨리고, 흔들릴 때마다 조금씩 출렁이게 합니다. 월드 방향을 메시 기준으로 바꿔 씁니다.
+	const FQuat WorldToMesh = Mesh->GetComponentQuat().Inverse();
+	const FVector Down = WorldToMesh.RotateVector(FVector::DownVector);
+	const FVector Forward = WorldToMesh.RotateVector(ActorRotation.GetForwardVector());
+	const FVector Right = WorldToMesh.RotateVector(ActorRotation.GetRightVector());
+	const float Swing = FMath::Tan(FMath::DegreesToRadians(Settings.SwingAngle));
+	const float Phase = Time * Settings.SwingRate * 2.0f * PI;
+	TArray<FTransform>& Pose = EditablePose(Mesh);
+	auto Bone = [Mesh](const TCHAR* Name) { return Mesh->GetBoneIndex(FName(Name)); };
+
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const TCHAR* S = Side == 0 ? TEXT("l") : TEXT("r");
+		const float Offset = Side == 0 ? 0.0f : 1.3f;
+		// 팔: 앞쪽(괴물 쪽)으로 조금 늘어진 채 좌우로 흔들립니다.
+		const FVector Arm = Down + Forward * (0.25f + Swing * FMath::Sin(Phase + Offset)) + Right * (Side == 0 ? -0.15f : 0.15f);
+		AimBone(Mesh, Pose, Bone(*FString::Printf(TEXT("upperarm_%s"), S)), Bone(*FString::Printf(TEXT("lowerarm_%s"), S)), Arm, Alpha);
+		AimBone(Mesh, Pose, Bone(*FString::Printf(TEXT("lowerarm_%s"), S)), Bone(*FString::Printf(TEXT("hand_%s"), S)), Arm + Forward * 0.2f, Alpha);
+		// 다리: 뒤쪽으로 조금 처지고 무릎이 살짝 굽은 채 흔들립니다.
+		const FVector Thigh = Down - Forward * (Settings.LegTrail + Swing * 0.6f * FMath::Sin(Phase + Offset + 0.8f)) + Right * (Side == 0 ? -0.08f : 0.08f);
+		AimBone(Mesh, Pose, Bone(*FString::Printf(TEXT("thigh_%s"), S)), Bone(*FString::Printf(TEXT("calf_%s"), S)), Thigh, Alpha);
+		AimBone(Mesh, Pose, Bone(*FString::Printf(TEXT("calf_%s"), S)), Bone(*FString::Printf(TEXT("foot_%s"), S)), Thigh - Forward * 0.35f, Alpha);
+	}
+}

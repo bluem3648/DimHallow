@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Monster/LightFearMonster.h"
 #include "Monster/HealthComponent.h"
 #include "Match/RoundState.h"
@@ -45,14 +46,42 @@ bool FMonsterCombatSafetyTest::RunTest(const FString& Parameters)
     Monster->DealAttackDamage();
     TestEqual(TEXT("Wall blocks melee damage"), Health->GetCurrentHealth(), Before);
     Box->SetCollisionEnabled(ECollisionEnabled::NoCollision); Wall->Destroy();
+    // 달려가며 몸이 돌아간 상태(뒤를 봄)에서 잡아도 처형은 플레이어 쪽을 보고 해야 합니다.
+    Monster->SetActorRotation(FRotator(0, 180, 0));
     Monster->DealAttackDamage();
     // a monster with an execution grabs the player instead of hurting them on the hit, and downs them once it lets go
     TestTrue(TEXT("Unobstructed attack catches the player"), Monster->IsExecuting());
+    const FVector ToPlayer = (Player->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+    TestTrue(TEXT("Execution turns the body to the player"), FVector::DotProduct(Monster->GetActorForwardVector(), ToPlayer) > 0.99f);
+    Monster->SetActorRotation(FRotator(0, 90, 0));
+    Monster->UpdateExecutionHold();
+    TestTrue(TEXT("Body stays facing the player during the execution"), FVector::DotProduct(Monster->GetActorForwardVector(), ToPlayer) > 0.99f);
     Monster->FinishExecution();
     TestTrue(TEXT("Unobstructed attack downs the player"), Health->IsDead());
     // 결과가 정해진 뒤의 공격은 피해를 주지 않습니다. 이미 기절했으므로 판이 끝나기 전에 일으켜 세운 뒤 확인합니다.
     TestTrue(TEXT("Downed player revives"), Player->ReviveOnServer());
     const float Revived = Health->GetCurrentHealth();
+    // 멈춘 상태에서 공격을 시작해도 처음부터 추격 속도로 밀고 나가야 합니다(다시 가속하느라 느려지지 않게).
+    Monster->bAttacking = false;
+    Monster->LastAttackStartTime = -100.0f;
+    Monster->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+    Monster->StartAttack(Player->GetActorLocation());
+    TestTrue(TEXT("Attack from a standstill moves at the chase speed"), Monster->GetVelocity().Size2D() >= Monster->ChaseSpeed - 1.0f);
+    Monster->CancelAttack();
+    // 빠르게 달리다 플레이어를 지나친 뒤에 공격이 닿아도, 달려온 길 위에 있던 플레이어는 맞아야 합니다.
+    Monster->SetActorLocation(FVector(400, 0, 100));
+    Monster->AttackDirection = FVector::ForwardVector;
+    Monster->AttackStartLocation = FVector(-100, 0, 100);
+    Monster->DealAttackDamage();
+    TestTrue(TEXT("Player run past during the swing is still caught"), Monster->IsExecuting());
+    Monster->FinishExecution();
+    TestTrue(TEXT("Downed player revives again"), Player->ReviveOnServer());
+    // 달려온 길에서 옆으로 멀리 피한 플레이어는 맞지 않습니다.
+    Player->SetActorLocation(FVector(150, 600, 100));
+    Monster->AttackStartLocation = FVector(-100, 0, 100);
+    Monster->DealAttackDamage();
+    TestFalse(TEXT("Player who dodged far to the side is missed"), Monster->IsExecuting());
+    Player->SetActorLocation(FVector(120, 0, 100));
     auto* Round = World->SpawnActor<ARoundState>(); Round->Outcome = ERoundOutcome::Victory;
     Monster->DealAttackDamage();
     TestEqual(TEXT("Queued attack after result does no damage"), Health->GetCurrentHealth(), Revived);

@@ -29,7 +29,7 @@ protected:
 
 	/** Run speed while rushing at a light that is shining on us */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "cm/s"))
-	float LitChaseSpeed = 600.0f;
+	float LitChaseSpeed = 900.0f;
 
 	/** How close to the light's origin we need to get before attacking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "cm"))

@@ -6,6 +6,7 @@
 #include "GameFramework/Pawn.h"
 #include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "TimerManager.h"
@@ -80,6 +81,10 @@ AShotFearMonster::AShotFearMonster()
 	if (WalkAnim.Succeeded()) WalkAnimation = WalkAnim.Object;
 	if (IdleAnim.Succeeded()) IdleAnimation = IdleAnim.Object;
 	if (AttackAnim.Succeeded()) AttackAnimation = AttackAnim.Object;
+
+	// 처형: 같은 뿔 공격으로 들이받아 뿔이 가장 낮을 때 멈추고, 그 뒤 들어 올리기·흔들기·내던지기는 목과 머리를 돌려서 합니다
+	if (AttackAnim.Succeeded()) ExecuteAnimation = AttackAnim.Object;
+	ExecuteAnimationRate = 1.0f;
 	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
 
 	// the antlers come down lowest a third of a second in; the front half swings them while the hind legs keep running
@@ -224,8 +229,10 @@ void AShotFearMonster::UpdateWisps(float DeltaTime)
 	LastWispHead = HeadNow;
 	bHasWispHeadLocation = true;
 
-	// new puffs, as many as the hunt asks for this frame
-	WispSpawnDebt += WispRate * EyeAlpha * DeltaTime;
+	// new puffs, as many as the hunt asks for this frame. 처형당하는 플레이어 본인 화면에서는 눈앞을 가리지 않게 새로 만들지 않습니다
+	const APawn* Caught = ExecuteVictim;
+	const bool bVictimView = Caught && Caught->IsLocallyControlled();
+	WispSpawnDebt += bVictimView ? 0.0f : WispRate * EyeAlpha * DeltaTime;
 
 	for (FWisp& Puff : Wisps)
 	{
@@ -485,4 +492,275 @@ void AShotFearMonster::FleeStep()
 			}
 		}
 	}
+}
+
+FVector AShotFearMonster::GetAntlerHoldLocation() const
+{
+	// 기본 자세에서 정한 뿔 지점을 머리뼈 기준으로 바꿔 두고, 지금 머리 위치에 붙여 따라가게 합니다
+	const USkeletalMeshComponent* Body = GetMesh();
+	const int32 Head = Body && Body->GetSkeletalMeshAsset() ? Body->GetBoneIndex(HeadBone) : INDEX_NONE;
+	if (Head == INDEX_NONE)
+	{
+		return GetActorLocation() + GetActorForwardVector() * VictimBodyClearance;
+	}
+	const FTransform RefHead = GetRefComponentTransform(Body->GetSkeletalMeshAsset()->GetRefSkeleton(), Head);
+	const FVector InHead = RefHead.InverseTransformPosition(AntlerHoldPoint);
+	return Body->GetSocketTransform(HeadBone, RTS_World).TransformPosition(InHead);
+}
+
+FVector AShotFearMonster::GetHangLocation(const AgogamesoCharacter* Victim) const
+{
+	FVector Location = GetAntlerHoldLocation() - FVector(0.0f, 0.0f, VictimHangDrop);
+	const FVector Eyes = Victim ? Victim->GetPawnViewLocation() - Victim->GetActorLocation() : FVector(0.0f, 0.0f, 64.0f);
+
+	// 사슴 몸 가운데에서 옆으로 너무 가까우면 앞으로 밀어 냅니다. 몸속에 파묻히지 않게 합니다
+	const FVector Center = GetActorLocation();
+	FVector Out = (Location - Center).GetSafeNormal2D();
+	if (Out.IsNearlyZero()) Out = GetActorForwardVector().GetSafeNormal2D();
+	const float Flat = FVector::Dist2D(Location, Center);
+	if (Flat < VictimBodyClearance)
+	{
+		Location += Out * (VictimBodyClearance - Flat);
+	}
+
+	// 플레이어 눈(카메라)이 사슴 머리와 너무 가까우면 머리에서 멀어지는 쪽으로 밀어 냅니다. 화면에 머리 속이 보이지 않게 합니다
+	const FVector HeadAt = GetMesh() ? GetMesh()->GetSocketLocation(HeadBone) : Center;
+	const FVector EyeAt = Location + Eyes;
+	const float EyeDistance = FVector::Dist(EyeAt, HeadAt);
+	if (EyeDistance < VictimEyeClearance)
+	{
+		FVector Away = (EyeAt - HeadAt).GetSafeNormal();
+		if (Away.IsNearlyZero()) Away = FVector::UpVector;
+		Location += Away * (VictimEyeClearance - EyeDistance);
+	}
+	return Location;
+}
+
+void AShotFearMonster::UpdateExecutionHold()
+{
+	AgogamesoCharacter* Victim = Cast<AgogamesoCharacter>(ExecuteVictim);
+	if (!Victim)
+	{
+		return;
+	}
+
+	// 모든 컴퓨터가 같은 시간표로 직접 놓습니다. 서버가 보낸 위치를 기다리면 흔드는 동안 뿔에서 어긋나 보입니다
+	const float Time = GetExecuteTime();
+	if (PlannedExecuteStart != ExecuteStartTime)
+	{
+		PlannedExecuteStart = ExecuteStartTime;
+		// 잡는 순간 서버가 옮긴 위치는 다른 컴퓨터에 안 갈 수 있어서, 사슴의 위치·방향으로 모든 컴퓨터가 같게 정합니다
+		const FVector Facing = GetActorForwardVector().GetSafeNormal2D();
+		GrabLocation = GetActorLocation() + Facing * ExecuteHoldDistance;
+		GrabLocation.Z = Victim->GetActorLocation().Z;
+		GrabYaw = (-Facing).Rotation().Yaw;
+		bTossPlanned = false;
+	}
+
+	FVector Location;
+	if (Time < GetReleaseTime())
+	{
+		// 찌르는 동안에는 서 있던 자리 그대로 있고, 뿔이 박힌 뒤부터 뿔 위에 얹힌 채 따라갑니다.
+		// 사슴이 고개를 숙여도 사람은 서 있던 높이보다 내려가지 않고, 뿔이 올라가야 같이 들립니다
+		const FVector Hang = GetHangLocation(Victim);
+		Location = FMath::Lerp(GrabLocation, Hang, FMath::SmoothStep(GoreTime, GoreTime + CarryBlendTime, Time));
+		Location.Z = FMath::Max(Location.Z, GrabLocation.Z);
+	}
+	else
+	{
+		if (!bTossPlanned)
+		{
+			// 머리를 휘두르는 쪽(사슴의 오른쪽)으로 던집니다. 떨어질 자리는 바닥을 찾아 정합니다
+			bTossPlanned = true;
+			TossFrom = Victim->GetActorLocation();
+			const FVector Side = GetActorRightVector().GetSafeNormal2D();
+			FVector Land = GetActorLocation() + Side * TossDistance + GetActorForwardVector().GetSafeNormal2D() * 60.0f;
+			FHitResult Floor;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(DeerTossFloor), false, this);
+			Params.AddIgnoredActor(Victim);
+			const float HalfHeight = Victim->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			if (GetWorld()->LineTraceSingleByChannel(Floor, Land + FVector(0.0f, 0.0f, 300.0f), Land - FVector(0.0f, 0.0f, 1000.0f), ECC_Visibility, Params))
+			{
+				Land.Z = Floor.ImpactPoint.Z + HalfHeight + 2.0f;
+			}
+			else
+			{
+				Land.Z = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + HalfHeight;
+			}
+			TossTo = Land;
+		}
+
+		// 포물선을 그리며 날아가 떨어집니다
+		const float Flight = FMath::Clamp((Time - GetReleaseTime()) / FMath::Max(TossFlightTime, KINDA_SMALL_NUMBER), 0.0f, 1.0f);
+		Location = FMath::Lerp(TossFrom, TossTo, Flight) + FVector(0.0f, 0.0f, TossArcHeight * 4.0f * Flight * (1.0f - Flight));
+	}
+
+	// 몸은 뿔에 박힌 채 머리가 도는 만큼 같이 돕니다(위에서 볼 때 사슴 오른쪽으로 돌면 액터 기준으로도 오른쪽)
+	float Pitch = 0.0f, Yaw = 0.0f;
+	GetNeckTurn(FMath::Min(Time, GetReleaseTime()), Pitch, Yaw);
+	Victim->SetActorLocationAndRotation(Location, FRotator(0.0f, GrabYaw + Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void AShotFearMonster::ApplyExecutionPose(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Body || !Body->GetSkeletalMeshAsset())
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const float Time = GetExecuteTime();
+
+	float Pitch = 0.0f, Yaw = 0.0f;
+	GetNeckTurn(Time, Pitch, Yaw);
+
+	TArray<int32> Chain;
+	for (const FName& Name : HuntNeckBones)
+	{
+		const int32 Bone = Body->GetBoneIndex(Name);
+		if (Pose.IsValidIndex(Bone)) Chain.Add(Bone);
+	}
+	const int32 Head = Body->GetBoneIndex(HeadBone);
+	if (Pose.IsValidIndex(Head)) Chain.Add(Head);
+	if (Chain.Num() == 0 || Time < 0.0f)
+	{
+		return;
+	}
+
+	const float Lift = FMath::SmoothStep(GoreTime, GetShakeStartTime(), Time) * (1.0f - FMath::SmoothStep(GetReleaseTime(), GetLandTime(), Time));
+
+	// 몸 앞쪽을 살짝 일으켜 세워(앞다리가 들림) 목을 억지로 세우지 않고도 플레이어를 들어 올립니다
+	const int32 Rear = Body->GetBoneIndex(RearBone);
+	if (Pose.IsValidIndex(Rear) && Lift > 0.0f)
+	{
+		TurnPoseBone(Skeleton, Pose, Rear, FQuat(FVector::XAxisVector, FMath::DegreesToRadians(RearAngle * Lift)));
+	}
+
+	// 목뼈에 나눠 젖혀 목이 앞으로 뻗은 채 들립니다. 머리뼈는 반대로 코끝을 숙여 뿔이 위가 아니라 앞(플레이어 가슴)을
+	// 향하게 둡니다. 좌우 회전은 머리까지 함께 나눕니다. 위치는 옮기지 않아 늘어나지 않습니다
+	const int32 NeckCount = Pose.IsValidIndex(Head) && Chain.Last() == Head ? Chain.Num() - 1 : Chain.Num();
+	auto Weight = [this, NeckCount](int32 Index) { return 1.0f + LiftNeckBaseBias * (NeckCount - 1 - Index); };
+	float WeightSum = 0.0f;
+	for (int32 Index = 0; Index < NeckCount; ++Index) WeightSum += Weight(Index);
+
+	const TArray<FTransform> Before = Pose;
+	// 찌를 때는 머리만 크게 숙여 뿔이 앞을 향하게 하고, 들어 올리면서 들기용 숙임(LiftHeadTilt)으로 자연스럽게 넘어갑니다
+	const float GoreIn = FMath::SmoothStep(0.0f, GoreTime * 0.8f, Time);
+	const float HeadTilt = FMath::Lerp(GoreHeadTilt * GoreIn, LiftHeadTilt, Lift);
+	auto ApplyNeck = [&](float LiftScale)
+	{
+		Pose = Before;
+		// 젖히는 양(양수)만 줄이고 찌를 때 숙이는 양(음수)은 그대로 둡니다
+		const float NeckPitch = Pitch > 0.0f ? Pitch * LiftScale : Pitch;
+		for (int32 Index = 0; Index < Chain.Num(); ++Index)
+		{
+			const bool bHead = Index >= NeckCount;
+			const float PitchShare = bHead ? -HeadTilt : NeckPitch * Weight(Index) / FMath::Max(WeightSum, 1.0f);
+			const FQuat Step = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Yaw / Chain.Num()))
+				* FQuat(FVector::XAxisVector, FMath::DegreesToRadians(PitchShare));
+			TurnPoseBone(Skeleton, Pose, Chain[Index], Step);
+		}
+	};
+	// 머리가 가슴보다 MinHeadForward 이상 앞에 있어야 목이 보입니다. 모자라면 목을 덜 젖힙니다(몸으로 파고들지 않게)
+	const int32 Chest = Skeleton.GetParentIndex(Chain[0]);
+	auto HeadForward = [&]() { return Pose.IsValidIndex(Chest) && Pose.IsValidIndex(Head) ? Pose[Head].GetLocation().Y - Pose[Chest].GetLocation().Y : MinHeadForward; };
+	ApplyNeck(1.0f);
+	if (HeadForward() < MinHeadForward && Pitch > 0.0f)
+	{
+		// 목을 덜 젖히다가 그래도 모자라면 조금 앞으로 숙여서라도 머리를 가슴 앞에 둡니다
+		float Low = -0.5f, High = 1.0f;
+		for (int32 Step = 0; Step < 6; ++Step)
+		{
+			const float Mid = (Low + High) * 0.5f;
+			ApplyNeck(Mid);
+			(HeadForward() >= MinHeadForward ? Low : High) = Mid;
+		}
+		ApplyNeck(Low);
+	}
+}
+
+FVector AShotFearMonster::GetExecuteLookTarget() const
+{
+	// 사슴 얼굴 대신 뿔이 내 몸에 박힌 곳(가슴)을 내려다봅니다. 몸이 뿔을 따라 움직이니 시선도 함께 휘둘립니다
+	if (const APawn* Victim = ExecuteVictim)
+	{
+		return GetAntlerHoldLocation() + Victim->GetActorForwardVector() * 20.0f - FVector(0.0f, 0.0f, 10.0f);
+	}
+	return GetMesh() ? GetMesh()->GetSocketLocation(HeadBone) : GetActorLocation();
+}
+
+bool AShotFearMonster::ShouldBlackOutVictim(const FVector& Eyes) const
+{
+	// 바닥에 떨어지는 순간에만 까맣게 합니다. 놓여나면 기절한 시점으로 돌아옵니다
+	return GetExecuteTime() >= GetLandTime() - 0.05f;
+}
+
+float AShotFearMonster::GetVictimHangAlpha() const
+{
+	const float Time = GetExecuteTime();
+	if (Time < 0.0f)
+	{
+		return 0.0f;
+	}
+	// 찔린 순간부터 축 늘어진 자세로 바뀝니다
+	return FMath::SmoothStep(GoreTime, GoreTime + CarryBlendTime, Time) * (1.0f - FMath::SmoothStep(GetLandTime() - 0.05f, GetLandTime() + 0.1f, Time));
+}
+
+void AShotFearMonster::OnExecutionGrab(AgogamesoCharacter* Victim)
+{
+	// 처형 동안에는 각 컴퓨터가 같은 시간표로 플레이어를 직접 놓습니다. 서버 위치를 받거나 바로잡으면 뿔에서 떨려 보입니다
+	Victim->SetReplicateMovement(false);
+	Victim->GetCharacterMovement()->bIgnoreClientMovementErrorChecksAndCorrection = true;
+}
+
+void AShotFearMonster::OnExecutionRelease(AgogamesoCharacter* Victim)
+{
+	Victim->SetReplicateMovement(true);
+	Victim->GetCharacterMovement()->bIgnoreClientMovementErrorChecksAndCorrection = false;
+	Victim->ForceNetUpdate();
+}
+
+float AShotFearMonster::GetExecuteFreezeTime() const
+{
+	return GoreHoldTime;
+}
+
+float AShotFearMonster::GetShakeSwing(float Time) const
+{
+	const float ShakeIn = FMath::SmoothStep(GetShakeStartTime(), GetShakeStartTime() + 0.15f, Time);
+	const float ShakeOut = 1.0f - FMath::SmoothStep(GetShakeStartTime() + ShakeTime - 0.1f, GetShakeStartTime() + ShakeTime, Time);
+	return FMath::Sin((Time - GetShakeStartTime()) * ShakeRate * 2.0f * PI) * ShakeIn * ShakeOut;
+}
+
+void AShotFearMonster::GetNeckTurn(float Time, float& OutPitch, float& OutYaw) const
+{
+	// 찌르기(더 숙임) → 들기(위로 젖힘) → 흔들기(좌우) → 던지기(오른쪽으로 휘두름) → 제자리.
+	// 몸은 +Y를 보고 +X가 왼쪽이라 X축으로 돌리면 고개가 위아래로, Z축으로 돌리면 좌우로 움직입니다
+	const float Lift = FMath::SmoothStep(GoreTime, GetShakeStartTime(), Time) * (1.0f - FMath::SmoothStep(GetReleaseTime(), GetLandTime(), Time));
+	const float Dip = FMath::SmoothStep(0.0f, GoreTime * 0.8f, Time) * (1.0f - FMath::SmoothStep(GoreTime, GoreTime + LiftTime * 0.6f, Time));
+	const float TossStart = GetShakeStartTime() + ShakeTime;
+	const float Toss = FMath::SmoothStep(TossStart, TossStart + TossTime, Time) * (1.0f - FMath::SmoothStep(GetLandTime(), GetLandTime() + LandHoldTime, Time));
+	OutPitch = LiftAngle * Lift - GoreDipAngle * Dip;
+	// Z축 양수 회전은 +Y(앞)를 -X(사슴의 오른쪽)로 돌립니다. 플레이어를 던지는 오른쪽으로 머리를 휘두릅니다
+	OutYaw = ShakeAngle * GetShakeSwing(Time) + TossAngle * Toss;
+}
+
+float AShotFearMonster::GetExecuteViewRoll() const
+{
+	const float Time = GetExecuteTime();
+	return Time < 0.0f || Time >= GetReleaseTime() ? 0.0f : ShakeViewRoll * GetShakeSwing(Time);
+}
+
+float AShotFearMonster::GetVictimHurtFlash() const
+{
+	const float Time = GetExecuteTime();
+	if (Time < 0.0f || Time >= GetLandTime())
+	{
+		return 0.0f;
+	}
+	// 뿔이 들어가는 순간 크게, 흔들 때마다 약하게 번쩍입니다
+	const float Gore = FMath::SmoothStep(GoreTime * 0.6f, GoreTime, Time) * (1.0f - FMath::SmoothStep(GoreTime, GoreTime + 0.5f, Time));
+	const float Shake = FMath::Abs(GetShakeSwing(Time)) * 0.3f;
+	return GoreFlash * FMath::Max(Gore, Shake);
 }

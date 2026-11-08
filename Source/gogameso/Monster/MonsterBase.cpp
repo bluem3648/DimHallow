@@ -160,6 +160,11 @@ void AMonsterBase::BeginPlay()
 		// the body reads the swing copy's pose; a frame behind at worst, which doesn't show
 		SwingPoseMesh->SetSkeletalMeshAsset(GetMesh()->GetSkeletalMeshAsset());
 
+		// the copy is never drawn, so the engine can drop it to a low LOD whose skeleton leaves bones out.
+		// Their pose is then never updated and the swing laid on the body shows nothing (the deer's swing was lost this way).
+		// Always work out the full skeleton
+		SwingPoseMesh->SetForcedLOD(1);
+
 		// the eyes on the body's own texture glow while hunting, through the material
 		if (bGlowingEyes && GetNetMode() != NM_DedicatedServer)
 		{
@@ -424,7 +429,7 @@ void AMonsterBase::UpdateMoveAnimation()
 		if (ExecuteVictim && PlayingAnimation == ExecuteAnimation)
 		{
 			const float Since = GetWorld()->GetTimeSeconds() - ExecuteStartTime;
-			GetMesh()->SetPlayRate(Since >= GetExecuteEngulfedTime() ? 0.0f : ExecuteAnimationRate);
+			GetMesh()->SetPlayRate(Since >= GetExecuteFreezeTime() ? 0.0f : ExecuteAnimationRate);
 		}
 	}
 	else if (bHitReact)
@@ -495,7 +500,10 @@ void AMonsterBase::ApplyFacePose()
 	ApplyHeadPose(Pose);
 	ApplyAlertHead(Pose);
 	ApplyMouthPose(Pose);
-	ApplyChewPose(Pose);
+	if (ExecuteVictim)
+	{
+		ApplyExecutionPose(Pose);
+	}
 
 	// ease out of the last pose before the switch into the new one, adjustments and all, so posture changes fade in too
 	const float BlendTime = GetWorld()->GetTimeSeconds() - BlendStartTime;
@@ -1335,6 +1343,13 @@ void AMonsterBase::StartAttack(const FVector& AimLocation)
 		}
 
 		MoveToward(Past, FMath::Max(GetVelocity().Size2D(), ChaseSpeed), 10.0f);
+
+		// don't speed up again from a standstill while running on past it
+		if (GetVelocity().Size2D() < ChaseSpeed)
+		{
+			GetCharacterMovement()->Velocity = Through * ChaseSpeed + FVector(0.0f, 0.0f, GetVelocity().Z);
+		}
+
 		return;
 	}
 
@@ -1358,6 +1373,7 @@ void AMonsterBase::StartAttack(const FVector& AimLocation)
 	}
 
 	SetState(EMonsterState::Attack);
+	AttackStartLocation = GetActorLocation();
 
 	const float SwingTime = AttackResumeDelay + 0.3f;
 	const FVector Ahead = GetActorLocation() + Heading * FMath::Max(AttackCarryDistance, Pace * SwingTime);
@@ -1370,8 +1386,9 @@ void AMonsterBase::StartAttack(const FVector& AimLocation)
 
 	MoveToward(Goal, Pace, 10.0f);
 
-	// the state change stopped us for a moment; carry the speed we had straight on
-	GetCharacterMovement()->Velocity = Heading * Velocity.Size2D() + FVector(0.0f, 0.0f, Velocity.Z);
+	// the state change stopped us for a moment; carry on straight at full pace (at least the chase speed) at once.
+	// Arriving at the end of the chase path can leave us standing, and speeding up again from there slowed the swing
+	GetCharacterMovement()->Velocity = Heading * Pace + FVector(0.0f, 0.0f, Velocity.Z);
 
 	// face the aim location, turning left and right only. If we're standing right on it, keep facing the way we came
 	AttackDirection = (AimLocation - GetActorLocation()).GetSafeNormal2D();
@@ -1402,12 +1419,25 @@ void AMonsterBase::StartExecution(APawn* Victim)
 		return;
 	}
 
-	// face the player and pull them in front, facing back
-	const FVector Facing = AttackDirection.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : AttackDirection;
+	// turn the whole body to where the player is now, not the way the swing started: after rushing past and
+	// turning round, the old direction can point behind us, which bent only the head and hands backwards
+	FVector Facing = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+
+	if (Facing.IsNearlyZero())
+	{
+		Facing = AttackDirection.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : AttackDirection;
+	}
+
+	AttackDirection = Facing;
+	GetCharacterMovement()->StopMovementImmediately();
+	SetActorRotation(FRotator(0.0f, Facing.Rotation().Yaw, 0.0f));
+
+	// pull them in front, facing back
 	const FVector Hold = GetActorLocation() + Facing * ExecuteHoldDistance;
 	Player->SetActorLocationAndRotation(FVector(Hold.X, Hold.Y, Player->GetActorLocation().Z), (-Facing).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
 	if (AController* PlayerController = Player->GetController()) PlayerController->SetControlRotation((-Facing).Rotation());
 	Player->BeginExecutionOnServer(this);
+	OnExecutionGrab(Player);
 
 	StopMove();
 	ExecuteVictim = Player;
@@ -1551,6 +1581,9 @@ void AMonsterBase::UpdateExecutionHold()
 	const FVector Facing = AttackDirection.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : AttackDirection;
 	const FVector Hold = GetActorLocation() + Facing * Distance;
 	Victim->SetActorLocation(FVector(Hold.X, Hold.Y, Victim->GetActorLocation().Z), false, nullptr, ETeleportType::None);
+
+	// keep the body facing the player for the whole execution, even if something nudged it round
+	SetActorRotation(FRotator(0.0f, Facing.Rotation().Yaw, 0.0f));
 }
 
 void AMonsterBase::FinishExecution()
@@ -1563,6 +1596,7 @@ void AMonsterBase::FinishExecution()
 	// let go, then down the player. The execution always downs, whatever their health
 	if (IsValid(Player))
 	{
+		OnExecutionRelease(Player);
 		Player->EndExecutionOnServer();
 
 		if (ARoundState::IsPlaying(GetWorld()))
@@ -1581,6 +1615,7 @@ void AMonsterBase::ReleaseExecution()
 {
 	if (AgogamesoCharacter* Player = Cast<AgogamesoCharacter>(ExecuteVictim))
 	{
+		OnExecutionRelease(Player);
 		Player->EndExecutionOnServer();
 	}
 
@@ -1617,6 +1652,30 @@ void AMonsterBase::PlayExecuteAnimation()
 	SwingAlpha = 0.0f;
 	GetMesh()->PlayAnimation(ExecuteAnimation, false);
 	GetMesh()->SetPlayRate(ExecuteAnimationRate);
+}
+
+void AMonsterBase::TurnPoseBone(const FReferenceSkeleton& Skeleton, TArray<FTransform>& Pose, int32 Bone, const FQuat& Turn)
+{
+	TurnBone(Skeleton, Pose, Bone, Turn);
+}
+
+FTransform AMonsterBase::GetRefComponentTransform(const FReferenceSkeleton& Skeleton, int32 Bone)
+{
+	return RefComponentTransform(Skeleton, Bone);
+}
+
+bool AMonsterBase::ShouldBlackOutVictim(const FVector& Eyes) const
+{
+	// 입이 눈앞까지 내려와 머리를 덮기 직전에 까맣게 합니다. 고개를 들었다가 내려오기 시작한 뒤에만 봅니다
+	const float Time = GetExecuteTime();
+	if (Time < GetExecuteDescendTime())
+	{
+		return false;
+	}
+
+	const AgogamesoCharacter* Victim = Cast<AgogamesoCharacter>(ExecuteVictim);
+	const float Distance = Victim ? Victim->ExecutionBlackoutDistance : 28.0f;
+	return FVector::Dist(GetMouthLocation(), Eyes) <= Distance || Time >= GetExecuteEngulfedTime();
 }
 
 FVector AMonsterBase::GetMouthLocation() const
@@ -1793,6 +1852,7 @@ void AMonsterBase::PlayAttackAnimation()
 void AMonsterBase::CancelAttack()
 {
 	bAttacking = false;
+	AttackStartLocation = FVector::ZeroVector;
 	if (HasAuthority() && ExecuteVictim) ReleaseExecution();
 
 	GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
@@ -1805,7 +1865,14 @@ void AMonsterBase::DealAttackDamage()
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MonsterAttack), false, this);
 
-	GetWorld()->OverlapMultiByObjectType(Overlaps, GetActorLocation(), FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(AttackHitRadius), QueryParams);
+	// the swing sweeps the whole way we ran since it started: running at the chase speed we can pass the player
+	// before the hit lands, and checking only where we ended up then missed someone we went straight through
+	const FVector SweepStart = AttackStartLocation.IsZero() ? GetActorLocation() : AttackStartLocation;
+	const FVector SweepEnd = GetActorLocation();
+	const float SweepLength = FVector::Dist2D(SweepStart, SweepEnd);
+	const int32 SweepSteps = FMath::Clamp(FMath::CeilToInt(SweepLength / 50.0f), 1, 40);
+	GetWorld()->OverlapMultiByObjectType(Overlaps, (SweepStart + SweepEnd) * 0.5f, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
+		FCollisionShape::MakeSphere(AttackHitRadius + FVector::Dist(SweepStart, SweepEnd) * 0.5f), QueryParams);
 
 	// let every player see the attack land
 	MulticastAttackLanded(AttackDirection);
@@ -1831,10 +1898,20 @@ void AMonsterBase::DealAttackDamage()
 			continue;
 		}
 
-		// only hit what's inside the arc. Anything standing right on top of us has no direction, so it always counts
-		const FVector ToTarget = (HitActor->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		// only hit what's inside the arc, seen from anywhere along the way we ran. Anything standing right on top of us
+		// has no direction, so it always counts
+		bool bInArc = false;
 
-		if (!ToTarget.IsNearlyZero() && FVector::DotProduct(AttackDirection, ToTarget) < MinDot)
+		for (int32 Step = 0; Step <= SweepSteps && !bInArc; ++Step)
+		{
+			const FVector From = FMath::Lerp(SweepStart, SweepEnd, static_cast<float>(Step) / SweepSteps);
+			const FVector Offset = HitActor->GetActorLocation() - From;
+			const FVector ToTarget = Offset.GetSafeNormal2D();
+			bInArc = Offset.SizeSquared2D() <= FMath::Square(AttackHitRadius + HitActor->GetSimpleCollisionRadius())
+				&& (ToTarget.IsNearlyZero() || FVector::DotProduct(AttackDirection, ToTarget) >= MinDot);
+		}
+
+		if (!bInArc)
 		{
 			continue;
 		}
@@ -1892,6 +1969,7 @@ void AMonsterBase::MulticastAttackLanded_Implementation(FVector_NetQuantizeNorma
 void AMonsterBase::FinishAttack()
 {
 	bAttacking = false;
+	AttackStartLocation = FVector::ZeroVector;
 
 	// decide what to do next only while the round is active
 	UpdateStateIfPlaying();
