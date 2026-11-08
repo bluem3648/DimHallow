@@ -184,10 +184,11 @@ class Builder:
             uvs.append([(0, 0), (0, 0.01), (0.01, 0.01), (0.01, 0)])
         self._add(v, f, uvs, [mat] * len(f), self._M(c, rot))
 
-    def tube(self, points, radii, mat, seg=8, cap_mat=None, close_end=True, ring_scale=None):
+    def tube(self, points, radii, mat, seg=8, cap_mat=None, close_end=True, ring_scale=None, cap_start=False):
         """Tapered tube along a polyline (trunks, branches). UV: u around (m), v along length (m).
         points: list of (x, y, z) in UE cm, radii: one radius per point.
-        ring_scale: optional fn(point_index, angle) -> radius multiplier (root flare, bark ridges)."""
+        ring_scale: optional fn(point_index, angle) -> radius multiplier (root flare, bark ridges).
+        cap_start: also close the first ring (logs cut at both ends); caps get a disc UV for end-grain rings."""
         pts = [Vector(p) for p in points]
         n = len(pts)
         # tangents and a parallel-transported frame so rings don't twist
@@ -227,6 +228,10 @@ class Builder:
             last = list(range((n - 1) * seg, n * seg))
             f.append(tuple(last))
             uvs.append([(0.5 + 0.5 * math.cos(2 * math.pi * k / seg), 0.5 + 0.5 * math.sin(2 * math.pi * k / seg)) for k in range(seg)])
+            mis.append(cap_mat or mat)
+        if cap_start:
+            f.append(tuple(reversed(range(seg))))
+            uvs.append([(0.5 + 0.5 * math.cos(2 * math.pi * k / seg), 0.5 + 0.5 * math.sin(2 * math.pi * k / seg)) for k in reversed(range(seg))])
             mis.append(cap_mat or mat)
         self._add(v, f, uvs, mis, Matrix.Identity(4))
 
