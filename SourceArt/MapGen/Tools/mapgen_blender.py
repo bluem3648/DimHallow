@@ -340,6 +340,50 @@ class Builder:
             Rm = Matrix.Rotation(math.radians(90), 4, "Y")
         self._add(v, f, uvs, mis, self._M(c, rot) @ Rm)
 
+    def mound(self, c, rx, ry, H, mat, rnd, seg=28, rings=7, rough=0.12, power=1.0, edge=0.15):
+        """Low lumpy heap (rubble/scrap core): elliptical, wobbly outline, sunk 2 cm at the rim, closed underneath.
+        Returns height(x, y) relative to c (0 outside), for setting debris on its surface. UV planar, metres."""
+        cx, cy, cz = c
+        ph = [rnd.uniform(0, 2 * math.pi) for _ in range(8)]
+        def wob(a):
+            return 1 + edge * (0.6 * math.sin(2 * a + ph[0]) + 0.3 * math.sin(3 * a + ph[1]) + 0.2 * math.sin(5 * a + ph[2]))
+        def lump(t, a):
+            return 1 + rough * (math.sin(3 * a + 4 * t + ph[3]) * 0.6 + math.sin(5 * a - 7 * t + ph[4]) * 0.4
+                                + math.sin(9 * a + 11 * t + ph[5]) * 0.25)
+        def h(t, a):
+            return H * max(0.0, 1 - t * t) ** power * lump(t, a)
+        v, f, uvs = [(0.0, 0.0, h(0, 0))], [], []
+        for i in range(1, rings + 1):
+            t = i / rings
+            for k in range(seg):
+                a = 2 * math.pi * k / seg
+                z = h(t, a) if i < rings else -2.0
+                v.append((rx * t * wob(a) * math.cos(a), ry * t * wob(a) * math.sin(a), z))
+        idx = lambda i, k: 1 + (i - 1) * seg + k % seg
+        for k in range(seg):
+            f.append((0, idx(1, k), idx(1, k + 1)))
+        for i in range(1, rings):
+            for k in range(seg):
+                f.append((idx(i, k), idx(i + 1, k), idx(i + 1, k + 1), idx(i, k + 1)))
+        f.append(tuple(idx(rings, k) for k in reversed(range(seg))))
+        for fc in f:
+            uvs.append([(v[i][0] / 100, v[i][1] / 100) for i in fc])
+        self._add(v, f, uvs, [mat] * len(f), self._M(c, None))
+
+        def height(x, y):
+            x, y = x - cx, y - cy
+            a = math.atan2(y / ry, x / rx)
+            t = math.hypot(x / rx, y / ry) / wob(a)
+            return cz + (h(t, a) if t < 1 else 0.0)
+        return height
+
+    def group(self, c, rot, parts):
+        """Rigid group of chamfered boxes: parts = [(local centre, size, mat, bevel), ...] turned together by rot"""
+        R = _rot(rot)
+        for lc, d, mat, bev in parts:
+            p = R @ Vector(lc)
+            self.chamfer_box((c[0] + p.x, c[1] + p.y, c[2] + p.z), d, mat, bev=bev, rot=rot)
+
     def finish(self, location=None, recalc_normals=True, smooth=None):
         """recalc_normals=False keeps the built winding; use it for open meshes (tubes) where
         recalc_face_normals can flip whole pieces.
