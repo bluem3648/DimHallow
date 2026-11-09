@@ -17,6 +17,9 @@ public:
 	/** Sets the two lines shown on the sign */
 	void SetLines(const FText& InTitle, const FText& InSubtitle);
 
+	/** true: dark letters with no board, as if painted on a light panel of a model. false: gold letters on a framed board */
+	void SetPainted(bool bInPainted);
+
 protected:
 
 	/** Builds the framed title and subtitle */
@@ -24,6 +27,13 @@ protected:
 
 	/** Applies the stored lines to the labels */
 	void ApplyLines();
+
+	/** Applies the board and letter colors for the current style */
+	void ApplyStyle();
+
+	/** Board behind the lines */
+	UPROPERTY(Transient)
+	TObjectPtr<class UBorder> Frame;
 
 	/** Large top line */
 	UPROPERTY(Transient)
@@ -38,4 +48,7 @@ protected:
 
 	/** Subtitle to show, kept until the labels are built */
 	FText Subtitle;
+
+	/** Whether the lines look painted on a panel instead of on a framed board */
+	bool bPainted = false;
 };
