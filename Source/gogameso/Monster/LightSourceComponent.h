@@ -54,6 +54,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Light Source")
 	bool bIgnoreAfterAttack = true;
 
+	/**
+	 *  If true, a light-drawn monster that perceives this light drops everything else and keeps attacking it until it goes out,
+	 *  and players standing in it stay hidden. Used for decoys like a burning flare
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Light Source")
+	bool bDecoy = false;
+
 	/** If true, draws the range monsters perceive this light in. Monster.ShowLightSources 1 draws it for every light source */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Light Source")
 	bool bShowDebug = false;

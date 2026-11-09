@@ -36,7 +36,8 @@ void UFootstepNoiseComponent::BeginPlay()
 
 void UFootstepNoiseComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	GetWorld()->GetTimerManager().ClearTimer(NoiseTimer);
+	// the world can already be gone when the actor is torn down from the editor, such as when its asset is reloaded
+	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(NoiseTimer);
 
 	Super::EndPlay(EndPlayReason);
 }

@@ -21,6 +21,10 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
+#include "NiagaraSystem.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "UObject/UObjectIterator.h"
 
 namespace
 {
@@ -152,6 +156,8 @@ void ULoadingScreenSubsystem::Hide()
 {
 	if (!bActive || bHiding) return;
 	bHiding = true;
+	// 시간 초과로 걷힐 때 뒤에서 틀던 이펙트가 남지 않게 합니다.
+	StopRehearsal();
 	if (Progress) Progress->SetTarget(1.0f);
 	HideRequestTime = FPlatformTime::Seconds();
 }
@@ -185,9 +191,88 @@ void ULoadingScreenSubsystem::HandlePostLoadMap(UWorld* World)
 	}
 	AsyncLoadingMap.Empty();
 	ShaderWorkPeak = TextureWorkPeak = 0;
+	EffectsCompiling.Reset();
+	EffectsSkipped.Reset();
+	StopRehearsal();
+	RehearsalStart = 0.0;
 	AddToViewport();
 	bWaitingForWorld = true;
 	WorldLoadedTime = FPlatformTime::Seconds();
+}
+
+int32 ULoadingScreenSubsystem::WarmUpEffects()
+{
+	int32 Remaining = 0;
+	// 데디케이티드 서버는 이펙트를 그리지 않습니다.
+	if (!GIsClient) return 0;
+	// 늦게 불러온 이펙트도 잡도록 기다리는 동안 매번 다시 훑습니다. 이미 준비된 이펙트는 바로 넘어갑니다.
+	for (TObjectIterator<UNiagaraSystem> It(RF_ClassDefaultObject | RF_ArchetypeObject); It; ++It)
+	{
+		UNiagaraSystem* Effect = *It;
+		if (EffectsSkipped.Contains(Effect)) continue;
+#if WITH_EDITORONLY_DATA
+		// 에디터·에디터로 띄운 게임은 처음 켤 때 컴파일하므로 미리 컴파일합니다. 패키징한 게임은 미리 구워져 있습니다.
+		if (Effect->HasOutstandingCompilationRequests(true))
+		{
+			if (!EffectsCompiling.Contains(Effect))
+			{
+				EffectsCompiling.Add(Effect);
+				// 컴파일을 시작하지 못한 이펙트는 기존처럼 처음 켤 때 컴파일되도록 두고 기다리지 않습니다.
+				if (!Effect->RequestCompile(false) && Effect->HasOutstandingCompilationRequests(true))
+				{
+					EffectsSkipped.Add(Effect);
+					continue;
+				}
+			}
+			else
+			{
+				Effect->PollForCompilationComplete();
+			}
+			if (Effect->HasOutstandingCompilationRequests(true))
+			{
+				++Remaining;
+				continue;
+			}
+		}
+#endif
+		// 그리는 데 쓸 GPU 파이프라인(PSO)도 미리 만들어 둡니다. 없으면 처음 그릴 때 렌더 스레드가 기다립니다.
+		// 한 번만 요청되고, 진행 중인 요청은 셰이더 단계의 PSO 수에 잡힙니다.
+		Effect->PrecacheAssetPSOs();
+	}
+	return Remaining;
+}
+
+bool ULoadingScreenSubsystem::RehearseEffects(UWorld* World, APlayerController* PC)
+{
+	const ULoadingScreenSettings* Settings = GetDefault<ULoadingScreenSettings>();
+	if (!GIsClient || Settings->EffectRehearsalTime <= 0.0f || !World || !PC || !PC->PlayerCameraManager) return true;
+	const double Now = FPlatformTime::Seconds();
+	if (RehearsalStart <= 0.0)
+	{
+		RehearsalStart = Now;
+		// 화면에 걸리도록 카메라 바로 앞에 놓습니다. 로딩 화면이 가리고 있어서 플레이어에게는 보이지 않습니다.
+		const FRotator ViewRotation = PC->PlayerCameraManager->GetCameraRotation();
+		const FVector Location = PC->PlayerCameraManager->GetCameraLocation() + ViewRotation.Vector() * 150.0f;
+		for (TObjectIterator<UNiagaraSystem> It(RF_ClassDefaultObject | RF_ArchetypeObject); It; ++It)
+		{
+			UNiagaraSystem* Effect = *It;
+			if (EffectsSkipped.Contains(Effect) || !Effect->IsReadyToRun()) continue;
+			if (UNiagaraComponent* Copy = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Location, ViewRotation,
+				FVector::OneVector, false, true, ENCPoolMethod::None, false))
+				RehearsalEffects.Add(Copy);
+		}
+		UE_LOG(LogTemp, Display, TEXT("[Loading] Playing %d effects once behind the screen"), RehearsalEffects.Num());
+	}
+	if (Now - RehearsalStart < Settings->EffectRehearsalTime) return false;
+	StopRehearsal();
+	return true;
+}
+
+void ULoadingScreenSubsystem::StopRehearsal()
+{
+	for (const TWeakObjectPtr<UNiagaraComponent>& Effect : RehearsalEffects)
+		if (Effect.IsValid()) Effect->DestroyComponent();
+	RehearsalEffects.Reset();
 }
 
 bool ULoadingScreenSubsystem::IsWorldReady(double Waited, float& OutFraction)
@@ -227,6 +312,10 @@ bool ULoadingScreenSubsystem::IsWorldReady(double Waited, float& OutFraction)
 	Done += bLocalPlayer ? 1.0f : 0.0f;
 	bReady &= bLocalPlayer;
 
+	// Niagara 이펙트는 에디터·에디터로 띄운 게임에서 처음 켤 때 컴파일되어 그 프레임이 멈춥니다(샷건 첫 발 0.2초 등).
+	// 서브 레벨까지 불러온 뒤 메모리에 있는 이펙트를 모두 미리 컴파일하고, 셰이더 단계에 함께 셉니다.
+	const int32 EffectsPending = bStreamed ? WarmUpEffects() : 0;
+
 	// 셰이더 컴파일과 텍스처 스트리밍은 각각 정해진 시간까지만 기다립니다. 진행률은 가장 많았을 때 대비 남은 양입니다.
 	// 에셋 컴파일(화면의 "Preparing Shaders")이 남아 있으면 하늘 자리에 엔진 안내 문구가 그려지므로 함께 기다립니다.
 	auto WorkStep = [&](int64 Remaining, int64& Peak, double Limit)
@@ -238,8 +327,12 @@ bool ULoadingScreenSubsystem::IsWorldReady(double Waited, float& OutFraction)
 		return Remaining > 0;
 	};
 	const bool bShadersPending = WorkStep(int64(FShaderPipelineCache::NumPrecompilesRemaining()) + PipelineStateCache::NumActivePrecacheRequests()
-		+ FAssetCompilingManager::Get().GetNumRemainingAssets(), ShaderWorkPeak, Settings->MaxShaderWait);
+		+ FAssetCompilingManager::Get().GetNumRemainingAssets() + EffectsPending, ShaderWorkPeak, Settings->MaxShaderWait);
 	const bool bTexturesPending = WorkStep(IStreamingManager::Get().GetNumWantingResources(), TextureWorkPeak, Settings->MaxTextureWait);
+
+	// 컴파일이 끝난 이펙트도 처음 그릴 때는 렌더 쪽 자원을 만드느라 한 프레임 멈춥니다(샷건 첫 발 30ms).
+	// 나머지가 다 준비되면 로딩 화면 뒤 카메라 앞에서 모든 이펙트를 잠깐 한 번씩 틀어 미리 만들어 둡니다.
+	if (bReady) bReady &= RehearseEffects(World, PC);
 
 	// 여기까지 끝났으면 서버에 알리고, 게임 맵에서는 모든 플레이어를 기다립니다.
 	if (bReady && GamePC && !bReportedReady)

@@ -109,10 +109,10 @@ void UPlayerOptionsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
-	if (GEngine)
-	{
-		BaseDisplayGamma = GEngine->DisplayGamma;
-	}
+	// 에디터에서는 플레이를 다시 시작해도 엔진이 그대로라, 이미 밝기를 곱한 감마를 원래 값으로 잡으면 다시 곱해집니다.
+	// 그래서 프로그램이 처음 켜졌을 때의 감마를 한 번만 기억해 둡니다.
+	static const float OriginalDisplayGamma = GEngine ? GEngine->DisplayGamma : 2.2f;
+	BaseDisplayGamma = OriginalDisplayGamma;
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::Tick), CheckInterval);
 }
@@ -120,6 +120,12 @@ void UPlayerOptionsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void UPlayerOptionsSubsystem::Deinitialize()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+
+	// 플레이를 끝내면 에디터 화면은 원래 밝기로 돌려놓습니다.
+	if (GEngine)
+	{
+		GEngine->DisplayGamma = BaseDisplayGamma;
+	}
 
 	Super::Deinitialize();
 }

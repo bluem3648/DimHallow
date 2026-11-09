@@ -12,6 +12,10 @@
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimSequenceBase.h"
+#include "Animation/AnimSingleNodeInstance.h"
+#include "Camera/CameraComponent.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDownedTest, "gogameso.Downed.Revive",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -65,11 +69,24 @@ bool FDownedTest::RunTest(const FString& Parameters)
     Hit(Health, std::numeric_limits<float>::infinity());
     TestEqual(TEXT("Infinite damage rejected"), Health->GetCurrentHealth(), Health->MaxHealth);
     TestFalse(TEXT("Alive player cannot be revived"), Character->ReviveOnServer());
+    // 블렌드 없이 바로 내려가게 해서 카메라 높이를 확인합니다.
+    Character->DownedCameraBlendTime = 0.f;
+    const double StandingEyeZ = Character->GetFirstPersonCameraComponent()->GetComponentLocation().Z;
     Hit(Health, 1.0f);
     TestTrue(TEXT("Any hit downs the player at once"), Character->IsDowned());
+    TestEqual(TEXT("Downed view drops toward the floor"), Character->GetFirstPersonCameraComponent()->GetComponentLocation().Z,
+        StandingEyeZ - double(Character->DownedCameraDrop), 0.5);
     TestTrue(TEXT("Downed player is out of play"), Character->IsOutOfPlay());
     TestTrue(TEXT("Downed player can move"), Character->CanMoveInCurrentState());
     TestEqual(TEXT("Downed movement uses slow cap"), Character->GetCharacterMovement()->GetMaxSpeed(), Character->GetDownedMoveSpeed());
+    // 기절하면 몸이 애니메이션 블루프린트 대신 기어가기 모션을 반복 재생합니다.
+    USkeletalMeshComponent* Body = Character->GetMesh();
+    TestNotNull(TEXT("Crawl animation assigned by default"), Character->DownedCrawlAnimation.Get());
+    TestTrue(TEXT("Downed body plays the crawl"), Character->bPlayingCrawl);
+    TestEqual(TEXT("Downed body uses single animation"), Body->GetAnimationMode(), EAnimationMode::AnimationSingleNode);
+    TestEqual(TEXT("Downed body plays the crawl asset"), static_cast<const UObject*>(Body->GetSingleNodeInstance() ? Body->GetSingleNodeInstance()->GetAnimationAsset() : nullptr), static_cast<const UObject*>(Character->DownedCrawlAnimation.Get()));
+    Character->UpdateDownedAnimation();
+    TestEqual(TEXT("Crawl pauses while not moving"), Body->GetPlayRate(), 0.f);
     Character->GetCharacterMovement()->MaxWalkSpeed = 900.f;
     TestEqual(TEXT("Sprint updates cannot override downed cap"), Character->GetCharacterMovement()->GetMaxSpeed(), Character->GetDownedMoveSpeed());
     Character->DoMove(0.f, 1.f);
@@ -95,6 +112,9 @@ bool FDownedTest::RunTest(const FString& Parameters)
 
     TestTrue(TEXT("Downed player revives"), Character->ReviveOnServer());
     TestFalse(TEXT("Revived player standing"), Character->IsDowned());
+    TestFalse(TEXT("Revived body stops the crawl"), Character->bPlayingCrawl);
+    TestEqual(TEXT("Revived view rises back"), Character->GetFirstPersonCameraComponent()->GetComponentLocation().Z, StandingEyeZ, 0.5);
+    TestEqual(TEXT("Revived body returns to its animation blueprint"), Body->GetAnimationMode(), EAnimationMode::AnimationBlueprint);
     TestFalse(TEXT("Revive health restored"), Health->IsDead());
     TestEqual(TEXT("Revive health fraction"), Health->GetCurrentHealth(), Health->MaxHealth * Character->ReviveHealthFraction);
     TestEqual(TEXT("Revived movement restored"), Character->GetCharacterMovement()->MovementMode.GetValue(), MOVE_Walking);

@@ -12,6 +12,20 @@ class USlider;
 class UTextBlock;
 class UVerticalBox;
 
+/** Steps a settings dropdown to its previous or next entry when one of the ‹ › marks beside it is clicked. */
+UCLASS()
+class GOGAMESO_API USettingsDropdownStepper : public UObject
+{
+	GENERATED_BODY()
+public:
+	/** Dropdown this mark steps through. */
+	UPROPERTY() TObjectPtr<UComboBoxString> Box;
+	/** -1 for the previous entry, +1 for the next. Wraps around at either end */
+	int32 Direction = 1;
+	/** Selects the neighbouring entry and reports it as picked by the player, so the setting applies and saves. */
+	UFUNCTION() void Step();
+};
+
 /**
  *  Screen and graphics settings (window mode, resolution, frame limit, quality, vsync), and sound and control settings
  *  (microphone, speakers, volumes, aim sensitivity), applied and saved as soon as they change.
@@ -45,6 +59,10 @@ public:
 
 	/** Broadcast when the popup's close button, Esc or Tab is pressed. */
 	FSimpleMulticastDelegate OnCloseRequested;
+
+	/** Width of every value box between its ‹ › marks, just wide enough for the system default device's name. Sliders and the key box match it */
+	UPROPERTY(EditDefaultsOnly, Category="Settings", meta = (ClampMin = 100))
+	float DropdownWidth = 200.f;
 
 protected:
 	/** Builds the dropdown rows, and the popup frame when bPopup is set. */
@@ -198,4 +216,30 @@ protected:
 	float MicrophoneRecordingTime = 0.f;
 	/** Set while a slider has changed an option that hasn't been saved yet. */
 	bool bOptionsDirty = false;
+
+	/** Draws the frame's corner marks, the heading underline, the microphone level bars and the close button's hover arrow. */
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	/** Fades the label brightness of each hovered row and the close button's hover arrow. */
+	void UpdateHoverHighlights(float DeltaTime);
+	/** Speed of the hover arrow fade; higher is snappier. */
+	UPROPERTY(EditDefaultsOnly, Category="Settings|Look", meta = (ClampMin = 0.1)) float HoverAnimSpeed = 14.0f;
+	/** Number of bars in the microphone level meter. */
+	UPROPERTY(EditDefaultsOnly, Category="Settings|Look", meta = (ClampMin = 2)) int32 MicrophoneMeterBars = 14;
+	/** Keeps the ‹ › steppers alive for as long as the widget. */
+	UPROPERTY(Transient) TArray<TObjectPtr<USettingsDropdownStepper>> Steppers;
+	/** One entry per setting row: the row, its name, and how highlighted it is (0 to 1). */
+	UPROPERTY(Transient) TArray<TObjectPtr<UWidget>> SettingRows;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> SettingLabels;
+	TArray<float> RowHighlight;
+	/** Resolution dropdown together with its ‹ › marks, disabled as one in borderless fullscreen. */
+	UPROPERTY(Transient) TObjectPtr<UWidget> ResolutionControl;
+	/** Popup frame, for the corner marks. */
+	UPROPERTY(Transient) TObjectPtr<UWidget> FrameWidget;
+	/** Empty space under the heading where its scratched underline is drawn. */
+	UPROPERTY(Transient) TObjectPtr<UWidget> HeadingUnderline;
+	/** Close button, the space its hover arrow grows into, and how highlighted it is. */
+	UPROPERTY(Transient) TObjectPtr<class UButton> CloseButton;
+	UPROPERTY(Transient) TObjectPtr<class USizeBox> CloseArrowSpace;
+	float CloseHighlight = 0.f;
 };

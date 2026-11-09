@@ -63,6 +63,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
 	float MaxTextureWait = 10.0f;
 
+	/**
+	 *  How long every loaded effect plays once in front of the camera, hidden behind the screen, before it is removed.
+	 *  This builds what the renderer needs the first time an effect is drawn, so the first shot doesn't stall. 0 turns it off
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
+	float EffectRehearsalTime = 0.3f;
+
 	/** Longest wait for every player to finish loading the game map. The server also stops waiting after this long. */
 	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
 	float MaxPlayerWait = 60.0f;
@@ -112,6 +119,17 @@ private:
 	 *  OutFraction is how much of that is done, 0 to 1, for the progress bar
 	 */
 	bool IsWorldReady(double Waited, float& OutFraction);
+	/**
+	 *  Starts compiling every loaded Niagara effect that isn't compiled yet and returns how many are still compiling.
+	 *  Editor and editor-launched games otherwise compile an effect the first time it plays, stalling that frame.
+	 *  Always 0 in packaged games, whose effects are compiled when cooked.
+	 *  Compiled effects also start building their GPU pipelines (PSOs), counted with the shader work
+	 */
+	int32 WarmUpEffects();
+	/** Plays every compiled effect once in front of the camera behind the screen; true once that has run long enough. */
+	bool RehearseEffects(UWorld* World, APlayerController* PC);
+	/** Removes the effects played behind the screen. */
+	void StopRehearsal();
 	/** Waits for the world to be ready, then runs the fade out; also enforces the safety timeout. */
 	bool Tick(float DeltaTime);
 	/** Builds a new screen widget from the current content. */
@@ -147,6 +165,14 @@ private:
 	FString AsyncLoadingMap;
 	/** Most shader and texture work seen since the map loaded, so the remaining work can be shown as a fraction. */
 	int64 ShaderWorkPeak = 0, TextureWorkPeak = 0;
+	/** Effects asked to compile on this loading screen, so each is asked only once. */
+	TSet<TWeakObjectPtr<class UNiagaraSystem>> EffectsCompiling;
+	/** Effects that couldn't start compiling, left to compile when first played. */
+	TSet<TWeakObjectPtr<class UNiagaraSystem>> EffectsSkipped;
+	/** Effects playing behind the screen. */
+	TArray<TWeakObjectPtr<class UNiagaraComponent>> RehearsalEffects;
+	/** When the effects started playing behind the screen, 0 if not yet on this load. */
+	double RehearsalStart = 0.0;
 
 	/** Line under the spinner or above the progress line. */
 	FText Message;

@@ -6,12 +6,52 @@
 #include "GameFramework/GameStateBase.h"
 #include "TimerManager.h"
 #include "Net/UnrealNetwork.h"
+#include "Monster/SoundSourceSubsystem.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
+#include "UObject/ConstructorHelpers.h"
 #include "gogameso.h"
 
 AMedkitItem::AMedkitItem()
 {
 	InteractionText = NSLOCTEXT("Item", "PickupMedkit", "구급상자 줍기");
 	DisplayName = NSLOCTEXT("Item", "Medkit", "구급상자");
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultBandage(TEXT("/Game/Audio/Items/SW_MedkitBandage.SW_MedkitBandage"));
+	if (DefaultBandage.Succeeded()) BandageSound = DefaultBandage.Object;
+}
+
+void AMedkitItem::OnRep_ReviveTarget()
+{
+	UpdateBandageSound();
+}
+
+void AMedkitItem::UpdateBandageSound()
+{
+	if (GetNetMode() == NM_DedicatedServer || !BandageSound) return;
+	if (ReviveTarget && Holder)
+	{
+		// 치료하는 사람 머리 쪽에서 붕대 감는 소리를 반복합니다. 손에 든 아이템은 숨겨져 있어도 소리는 납니다.
+		if (!BandageAudio)
+		{
+			USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(this);
+			Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ItemSoundRadius);
+			BandageAudio = UGameplayStatics::SpawnSoundAttached(BandageSound, Holder->GetRootComponent(), NAME_None,
+				FVector(0, 0, 60), EAttachLocation::KeepRelativeOffset, true, 1.f, 1.f, 0.f, Attenuation, nullptr, false);
+		}
+		else if (!BandageAudio->IsPlaying())
+		{
+			BandageAudio->Play();
+		}
+	}
+	else if (BandageAudio)
+	{
+		BandageAudio->Stop();
+		BandageAudio->DestroyComponent();
+		BandageAudio = nullptr;
+	}
 }
 
 void AMedkitItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -91,6 +131,7 @@ void AMedkitItem::StartUse()
 	ReviveStartTime = GetServerTime();
 	GetWorldTimerManager().SetTimer(ReviveCheckTimer, this, &AMedkitItem::TickRevive, ReviveCheckInterval, true);
 	ForceNetUpdate();
+	UpdateBandageSound();
 
 	UE_LOG(Loggogameso, Log, TEXT("[Medkit][Server] %s started reviving %s"), *GetNameSafe(Holder), *Target->GetName());
 }
@@ -103,6 +144,13 @@ void AMedkitItem::StopUse()
 void AMedkitItem::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(ReviveCheckTimer);
+	// 다 쓴 구급상자가 사라지면 클라이언트에서는 OnRep이 오지 않을 수 있으므로 여기서 소리를 끕니다.
+	if (BandageAudio)
+	{
+		BandageAudio->Stop();
+		BandageAudio->DestroyComponent();
+		BandageAudio = nullptr;
+	}
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -128,6 +176,7 @@ void AMedkitItem::CancelRevive()
 	UE_LOG(Loggogameso, Log, TEXT("[Medkit][Server] %s stopped reviving %s"), *GetNameSafe(Holder), *GetNameSafe(ReviveTarget));
 	ReviveTarget = nullptr;
 	ForceNetUpdate();
+	UpdateBandageSound();
 }
 
 void AMedkitItem::FinishRevive()
@@ -135,6 +184,7 @@ void AMedkitItem::FinishRevive()
 	AgogamesoCharacter* Target = ReviveTarget;
 	GetWorldTimerManager().ClearTimer(ReviveCheckTimer);
 	ReviveTarget = nullptr;
+	UpdateBandageSound();
 	if (!Target->ReviveOnServer())
 	{
 		ForceNetUpdate();

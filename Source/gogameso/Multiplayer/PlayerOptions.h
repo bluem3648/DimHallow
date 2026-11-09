@@ -32,7 +32,7 @@ public:
 	static constexpr float MinFieldOfView = 70.0f;
 	static constexpr float MaxFieldOfView = 110.0f;
 	static constexpr float MinPlayerVoiceVolume = 0.0f;
-	static constexpr float MaxPlayerVoiceVolume = 2.0f;
+	static constexpr float MaxPlayerVoiceVolume = 3.0f;
 
 	/** Screen brightness. 1 keeps the engine's display gamma, lower is darker and higher is brighter */
 	UPROPERTY(Config)

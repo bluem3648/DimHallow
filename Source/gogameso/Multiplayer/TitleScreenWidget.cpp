@@ -1,6 +1,9 @@
 #include "Multiplayer/TitleScreenWidget.h"
 #include "Multiplayer/TitlePlayerController.h"
 #include "Multiplayer/GameSettingsWidget.h"
+#include "Multiplayer/JoinGameWidget.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "SilentFogStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -10,6 +13,8 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/Image.h"
 #include "Components/ScaleBox.h"
@@ -71,32 +76,44 @@ TSharedRef<SWidget> UTitleScreenWidget::RebuildWidget()
 	{
 		AddText(GameTitle, 76, FLinearColor(0.90f, 0.88f, 0.82f), 64);
 	}
+	MenuButtons.Reset(); MenuArrows.Reset(); MenuLabels.Reset(); MenuHighlight.Reset();
 	auto AddButton = [this, Content](const FText& Text)
 	{
 		auto* Button = WidgetTree->ConstructWidget<UButton>();
+		// 마우스를 올려도 네모 배경이 생기지 않게 모든 상태를 투명하게 둡니다. 강조는 화살표가 맡습니다.
 		FButtonStyle Style = Button->GetStyle();
-		Style.Normal.DrawAs = ESlateBrushDrawType::Image;
-		Style.Normal.TintColor = FLinearColor::Transparent;
-		Style.Hovered = Style.Normal; Style.Hovered.TintColor = FLinearColor(0.90f, 0.88f, 0.82f, 0.12f);
-		Style.Pressed = Style.Normal; Style.Pressed.TintColor = FLinearColor(0.90f, 0.88f, 0.82f, 0.22f);
+		Style.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
+		Style.Hovered = Style.Normal; Style.Pressed = Style.Normal; Style.Disabled = Style.Normal;
+		Style.NormalPadding = FMargin(0); Style.PressedPadding = FMargin(0);
+		SilentFog::ApplyButtonSounds(Style);
 		Button->SetStyle(Style);
+
+		// 화살표 자리: 너비가 0에서 늘어나며 글자를 오른쪽으로 밀어내고, 화살표 자체는 NativePaint에서 그립니다.
+		auto* Arrow = WidgetTree->ConstructWidget<USizeBox>();
+		Arrow->SetWidthOverride(0);
+
 		auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
 		Label->SetText(Text);
 		FSlateFontInfo Font = Label->GetFont(); Font.Size = 20; Label->SetFont(Font);
-		Label->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
-		Button->SetContent(Label);
-		if (auto* ButtonSlot = Cast<UButtonSlot>(Label->Slot))
+		Label->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f, 0.72f));
+
+		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Row->AddChildToHorizontalBox(Arrow)->SetVerticalAlignment(VAlign_Center);
+		Row->AddChildToHorizontalBox(Label)->SetVerticalAlignment(VAlign_Center);
+		Button->SetContent(Row);
+		if (auto* ButtonSlot = Cast<UButtonSlot>(Row->Slot))
 		{
 			ButtonSlot->SetHorizontalAlignment(HAlign_Left);
 			ButtonSlot->SetPadding(FMargin(16, 0));
 		}
+		MenuButtons.Add(Button); MenuArrows.Add(Arrow); MenuLabels.Add(Label); MenuHighlight.Add(0.f);
 		auto* Size = WidgetTree->ConstructWidget<USizeBox>();
 		Size->SetWidthOverride(300); Size->SetHeightOverride(54); Size->SetContent(Button);
 		auto* Slot = Content->AddChildToVerticalBox(Size);
 		Slot->SetHorizontalAlignment(HAlign_Left); Slot->SetPadding(FMargin(0, 0, 0, 12));
 		return Button;
 	};
-	StartButton = AddButton(NSLOCTEXT("Title", "Start", "시작하기"));
+	StartButton = AddButton(NSLOCTEXT("Title", "Start", "게임 참가하기"));
 	StartButton->OnClicked.AddDynamic(this, &ThisClass::HandleStart);
 	AddButton(NSLOCTEXT("Title", "Settings", "설정"))->OnClicked.AddDynamic(this, &ThisClass::HandleSettings);
 	UButton* Quit = AddButton(NSLOCTEXT("Title", "Quit", "종료"));
@@ -108,11 +125,79 @@ void UTitleScreenWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	if (StartButton) StartButton->SetKeyboardFocus();
+	// 방을 나왔거나 접속에 실패해 타이틀로 돌아왔으면 이유가 보이도록 참가 창을 바로 엽니다.
+	if (UMultiplayerSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>())
+		if (Sessions->ConsumeReturnNotice()) HandleStart();
+}
+
+void UTitleScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	// 마우스가 올라간 버튼을 강조하고, 없으면 키보드로 선택된 버튼을 강조합니다.
+	int32 Target = MenuButtons.IndexOfByPredicate([](const UButton* B) { return B && B->IsHovered(); });
+	if (Target == INDEX_NONE)
+	{
+		Target = MenuButtons.IndexOfByPredicate([](const UButton* B) { return B && B->HasKeyboardFocus(); });
+	}
+	for (int32 i = 0; i < MenuButtons.Num(); ++i)
+	{
+		const float Goal = i == Target ? 1.f : 0.f;
+		const float Prev = MenuHighlight[i];
+		const float Next = FMath::FInterpTo(Prev, Goal, InDeltaTime, ArrowAnimSpeed);
+		MenuHighlight[i] = FMath::Abs(Next - Goal) < 0.002f ? Goal : Next;
+		if (MenuHighlight[i] == Prev) continue;
+		const float A = MenuHighlight[i];
+		MenuArrows[i]->SetWidthOverride(ArrowWidth * A);
+		MenuLabels[i]->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f, FMath::Lerp(0.72f, 1.f, A)));
+	}
+}
+
+int32 UTitleScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	for (int32 i = 0; i < MenuArrows.Num(); ++i)
+	{
+		const float A = MenuHighlight.IsValidIndex(i) ? MenuHighlight[i] : 0.f;
+		if (A <= 0.01f || !MenuArrows[i]) continue;
+		const FGeometry& ArrowGeo = MenuArrows[i]->GetCachedGeometry();
+		const FVector2D Origin = AllottedGeometry.AbsoluteToLocal(ArrowGeo.GetAbsolutePosition())
+			+ FVector2D(0, (ArrowGeo.GetLocalSize().Y - 14 * ArrowScale) * 0.5);
+		FLinearColor Color = ArrowColor * InWidgetStyle.GetColorAndOpacityTint(); Color.A *= A;
+		SilentFog::DrawScratchArrow(OutDrawElements, Layer + 1, AllottedGeometry, Origin, ArrowScale, Color, A);
+	}
+	return Layer + 1;
 }
 
 void UTitleScreenWidget::HandleStart()
 {
-	if (auto* PC = Cast<ATitlePlayerController>(GetOwningPlayer())) PC->OpenLobby();
+	if (!JoinPopup)
+	{
+		JoinPopup = CreateWidget<UJoinGameWidget>(GetOwningPlayer(), UJoinGameWidget::StaticClass());
+		if (!JoinPopup) return;
+		JoinPopup->OnCloseRequested.AddUObject(this, &ThisClass::CloseJoinGame);
+	}
+	if (!JoinPopup->IsInViewport()) JoinPopup->AddToPlayerScreen(200);
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		FInputModeUIOnly Mode;
+		Mode.SetWidgetToFocus(JoinPopup->TakeWidget());
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PC->SetInputMode(Mode);
+	}
+}
+
+void UTitleScreenWidget::CloseJoinGame()
+{
+	if (!JoinPopup || !JoinPopup->IsInViewport()) return;
+	JoinPopup->RemoveFromParent();
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		FInputModeUIOnly Mode;
+		if (StartButton) Mode.SetWidgetToFocus(StartButton->TakeWidget());
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PC->SetInputMode(Mode);
+	}
 }
 
 void UTitleScreenWidget::HandleQuit()
@@ -157,5 +242,6 @@ void UTitleScreenWidget::NativeDestruct()
 {
 	// 맵을 떠날 때 설정 창이 남지 않게 합니다.
 	if (SettingsPopup) SettingsPopup->RemoveFromParent();
+	if (JoinPopup) JoinPopup->RemoveFromParent();
 	Super::NativeDestruct();
 }

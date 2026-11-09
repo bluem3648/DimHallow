@@ -20,6 +20,7 @@
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Multiplayer/LobbyMenuWidget.h"
 #include "Multiplayer/LobbyHUDWidget.h"
+#include "Shop/ShopStatusWidget.h"
 #include "Interaction/SurvivalHUDWidget.h"
 #include "Voice/MicrophoneIndicatorWidget.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
@@ -74,6 +75,9 @@ void AgogamesoPlayerController::BeginPlay()
 		{
 			LobbyHUD = CreateWidget<ULobbyHUDWidget>(this, ULobbyHUDWidget::StaticClass());
 			if (LobbyHUD) LobbyHUD->AddToPlayerScreen(10);
+			// 화면 위쪽 가운데에 내 돈과 구매 목록을 보여 주는 임시 위젯입니다.
+			ShopStatus = CreateWidget<UShopStatusWidget>(this, UShopStatusWidget::StaticClass());
+			if (ShopStatus) ShopStatus->AddToPlayerScreen(10);
 			// 게임 맵과 같은 자리(화면 가운데 아래)에 마이크 표시를 둡니다. 방에 들어가 있을 때만 보입니다.
 			LobbyMicrophone = CreateWidget<UMicrophoneIndicatorWidget>(this, UMicrophoneIndicatorWidget::StaticClass());
 			if (LobbyMicrophone)
@@ -310,6 +314,22 @@ void AgogamesoPlayerController::ServerTestGiveItem_Implementation(const FString&
 		return;
 	}
 	Inventory->RequestSelectSlot(SlotIndex);
+#endif
+}
+
+void AgogamesoPlayerController::TestThirdPerson(float Distance)
+{
+#if !UE_BUILD_SHIPPING
+	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->ToggleDebugOrbitCamera(Distance);
+#endif
+}
+
+void AgogamesoPlayerController::TestReload()
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
+	if (AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr) Item->RequestReload();
 #endif
 }
 

@@ -39,6 +39,13 @@ void UInventoryComponent::InitializeComponent()
 	Slots.SetNum(MaxSlots);
 }
 
+int32 UInventoryComponent::GetStartingReserveShells() const
+{
+	// 블루프린트 기본값(아키타입)이 시작할 때의 예비탄입니다.
+	const auto* Defaults = Cast<UInventoryComponent>(GetArchetype());
+	return Defaults ? Defaults->ReserveShells : ReserveShells;
+}
+
 APawn* UInventoryComponent::GetOwnerPawn() const
 {
 	return Cast<APawn>(GetOwner());
@@ -213,12 +220,15 @@ bool UInventoryComponent::TryDropSlot(int32 SlotIndex, bool bAllowStacking)
 		return false;
 	}
 
+	// 바라보는 방향(수평 회전)대로 아이템을 돌려 놓습니다. 겹침 검사도 같은 방향의 상자로 합니다.
+	const FRotator DropRotation(0.0f, Pawn->GetViewRotation().Yaw, 0.0f);
+	const FQuat DropQuat = DropRotation.Quaternion();
 	const FVector Center = FloorHit.ImpactPoint + FVector(0, 0, Extent.Z + 3.0f);
 	const FCollisionShape Shape = FCollisionShape::MakeBox(Extent);
 	FHitResult PathHit;
 	// 경로 검사로 벽 너머에 놓이는 것을 막고, 최종 부피 검사로 겹침을 막습니다.
-	if (World->SweepSingleByChannel(PathHit, ProbeStart, Center, FQuat::Identity, ECC_Visibility, Shape, Params) ||
-		World->OverlapBlockingTestByChannel(Center, FQuat::Identity, ECC_Visibility, Shape, Params))
+	if (World->SweepSingleByChannel(PathHit, ProbeStart, Center, DropQuat, ECC_Visibility, Shape, Params) ||
+		World->OverlapBlockingTestByChannel(Center, DropQuat, ECC_Visibility, Shape, Params))
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Drop rejected: blocked placement"));
 		return false;
@@ -226,7 +236,7 @@ bool UInventoryComponent::TryDropSlot(int32 SlotIndex, bool bAllowStacking)
 
 	// 검사한 메시 중심을 액터 원점으로 환산해 그 자리에 다시 보이게 합니다.
 	Slots[SlotIndex] = nullptr;
-	Item->OnDropped(Center - Bounds.Origin);
+	Item->OnDropped(Center - DropQuat.RotateVector(Bounds.Origin), DropRotation);
 	CommitSlotsChange();
 	UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s dropped slot: %d / actor: %s"),
 		*Pawn->GetName(), SlotIndex + 1, *Item->GetName());

@@ -5,6 +5,8 @@
 #include "Match/RoundState.h"
 #include "Engine/DamageEvents.h"
 #include "Interaction/ExitGateActor.h"
+#include "Interaction/VendingMachineActor.h"
+#include "Interaction/SellMachineActor.h"
 #include "Net/UnrealNetwork.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
@@ -20,14 +22,21 @@
 #include "Interaction/Interactable.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "InputCoreTypes.h"
 #include "Items/ItemBase.h"
+#include "Items/ShotgunItem.h"
+#include "Items/FlashlightItem.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimTypes.h"
 #include "Interaction/GeneratorActor.h"
 #include "Inventory/InventoryComponent.h"
 #include "Multiplayer/PlayerOptions.h"
 #include "Monster/HealthComponent.h"
+#include "Monster/MonsterBase.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
+#include "UObject/ConstructorHelpers.h"
 
 AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -39,6 +48,10 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
+
+	// 모든 캐릭터 블루프린트가 같은 기어가기 모션을 쓰도록 기본값을 코드에서 정합니다. 블루프린트에서 바꿀 수 있습니다.
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Crawl(TEXT("/Game/Characters/Player/Anims/A_Player_Crawl.A_Player_Crawl"));
+	DownedCrawlAnimation = Crawl.Object;
 
 	// Create the first person mesh that will be viewed only by this character's owner
 	FirstPersonMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("First Person Mesh"));
@@ -57,6 +70,12 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	FirstPersonCameraComponent->bEnableFirstPersonScale = true;
 	FirstPersonCameraComponent->FirstPersonFieldOfView = 70.0f;
 	FirstPersonCameraComponent->FirstPersonScale = 0.6f;
+
+	// 개발용: 3인칭 몸을 둘러보는 카메라입니다. 평소에는 꺼져 있습니다.
+	DebugOrbitCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("DebugOrbitCamera"));
+	DebugOrbitCamera->SetupAttachment(GetCapsuleComponent());
+	DebugOrbitCamera->bUsePawnControlRotation = false;
+	DebugOrbitCamera->SetAutoActivate(false);
 
 	// 표현 전용 컴포넌트입니다. 월드 아이템을 재생성하거나 네트워크에 복제하지 않습니다.
 	LocalHeldMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LocalHeldMesh"));
@@ -78,6 +97,30 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	ThirdPersonHeldMesh->SetVisibility(false);
 	ThirdPersonHeldMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
 
+	// 샷건 총열처럼 따로 움직이는 부품과 장전할 때 손에 드는 탄입니다. 손에 든 메시를 따라갑니다.
+	auto MakeHeldPart = [this](const TCHAR* Name, USceneComponent* Parent, bool bFirstPerson)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Part->SetupAttachment(Parent);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetGenerateOverlapEvents(false);
+		Part->SetCastShadow(false);
+		Part->SetVisibility(false);
+		if (bFirstPerson) Part->SetOnlyOwnerSee(true);
+		else Part->SetOwnerNoSee(true);
+		Part->FirstPersonPrimitiveType = bFirstPerson ? EFirstPersonPrimitiveType::FirstPerson : EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+		return Part;
+	};
+	LocalHeldPartMesh = MakeHeldPart(TEXT("LocalHeldPartMesh"), LocalHeldMesh, true);
+	ThirdPersonHeldPartMesh = MakeHeldPart(TEXT("ThirdPersonHeldPartMesh"), ThirdPersonHeldMesh, false);
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		LocalReloadShells.Add(MakeHeldPart(*FString::Printf(TEXT("LocalReloadShell%d"), Index), FirstPersonMesh, true));
+		ThirdPersonReloadShells.Add(MakeHeldPart(*FString::Printf(TEXT("ThirdPersonReloadShell%d"), Index), GetMesh(), false));
+		LocalEjectShells.Add(MakeHeldPart(*FString::Printf(TEXT("LocalEjectShell%d"), Index), FirstPersonMesh, true));
+		ThirdPersonEjectShells.Add(MakeHeldPart(*FString::Printf(TEXT("ThirdPersonEjectShell%d"), Index), GetMesh(), false));
+	}
+
 	// configure the character comps
 	GetMesh()->SetOwnerNoSee(true);
 	GetMesh()->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
@@ -89,9 +132,67 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	GetCharacterMovement()->AirControl = 0.5f;
 }
 
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<float> CVarShotgunReloadPreview(TEXT("gogameso.ShotgunReloadPreview"), -1.0f,
+	TEXT("Development only: holds the shotgun reload pose at this progress (0 to 1) on every character with a shotgun. Negative plays real reloads"));
+#endif
+
+namespace
+{
+	/** Eases from 0 to 1 while Progress goes from Start to End */
+	float Phase(float Progress, float Start, float End)
+	{
+		return FMath::SmoothStep(Start, End, Progress);
+	}
+
+	// 샷건 장전의 진행도(0~1)별 동작입니다. 총열이 저절로 열려 헌 탄이 튀어나오고, 왼손이 새 탄 두 발을 넣고, 오른손 반동으로 닫습니다.
+	float ReloadBarrelOpen(float Progress)
+	{
+		return Phase(Progress, 0.10f, 0.20f) * (1.0f - Phase(Progress, 0.76f, 0.84f));
+	}
+
+	float ReloadGunPitch(float Progress, float Lift, float Open, float Kick)
+	{
+		float Pitch = FMath::Lerp(0.0f, Lift, Phase(Progress, 0.0f, 0.10f));
+		Pitch = FMath::Lerp(Pitch, Open, Phase(Progress, 0.10f, 0.26f));
+		Pitch = FMath::Lerp(Pitch, Kick, Phase(Progress, 0.76f, 0.84f));
+		return FMath::Lerp(Pitch, 0.0f, Phase(Progress, 0.84f, 1.0f));
+	}
+
+	/** Progress at which the old shells pop out, and until which they fly */
+	constexpr float ReloadEjectStart = 0.20f;
+	constexpr float ReloadEjectEnd = 0.45f;
+
+	/** How far the left arm comes into the reload: up from rest, and back down after pushing the shells in */
+	float ReloadLeftHandIn(float Progress)
+	{
+		return Phase(Progress, 0.24f, 0.36f) * (1.0f - Phase(Progress, 0.68f, 0.82f));
+	}
+
+	/** How far the left hand has brought the shells from below to behind the open chambers, and back away after */
+	float ReloadApproach(float Progress)
+	{
+		return Phase(Progress, 0.30f, 0.50f) * (1.0f - Phase(Progress, 0.66f, 0.78f));
+	}
+
+	/** How far the shells have been pushed home */
+	float ReloadPush(float Progress)
+	{
+		return Phase(Progress, 0.52f, 0.64f);
+	}
+
+	/** Whether the new shells show: from when the left hand brings them up until the barrels close over them */
+	bool AreReloadShellsShown(float Progress)
+	{
+		return Progress >= 0.30f && Progress < 0.84f;
+	}
+}
+
 void AgogamesoCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	// 내 화면의 1인칭 몸은 머리를 숨깁니다. 카메라가 머리 안에 있어 위를 보면 모자 챙이 보였습니다.
+	if (FirstPersonMesh && FirstPersonMesh->GetBoneIndex(TEXT("head")) != INDEX_NONE) FirstPersonMesh->HideBoneByName(TEXT("head"), PBO_None);
 	GetCharacterMovement()->JumpZVelocity = JumpLaunchSpeed;
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanJump = true;
 	// 캐릭터 블루프린트에 모서리 걸어 내려가기가 꺼져 있어, 올라간 물체에서 점프해야만 내려올 수 있었습니다.
@@ -189,6 +290,13 @@ void AgogamesoCharacter::LookInput(const FInputActionValue& Value)
 
 void AgogamesoCharacter::DoAim(float Yaw, float Pitch)
 {
+	// 둘러보는 동안에는 마우스가 캐릭터 대신 카메라를 돌립니다.
+	if (bDebugOrbit)
+	{
+		DebugOrbitRotation.Yaw += Yaw;
+		DebugOrbitRotation.Pitch = FMath::Clamp(DebugOrbitRotation.Pitch + Pitch, -80.0f, 80.0f);
+		return;
+	}
 	if (GetController())
 	{
 		// pass the rotation inputs
@@ -236,8 +344,75 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
-	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset);
-	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset);
+	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
+	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
+	if (bDebugOrbit) UpdateDebugOrbitCamera();
+	UpdateDownedAnimation();
+	// 처형당하는 동안 내 시선은 괴물 머리를 향합니다.
+	if (Executor && IsLocallyControlled())
+	{
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			// 처음에는 괴물 눈을, 고개를 들며 입을 벌리면 그 입을 올려다봅니다.
+			const AMonsterBase* Monster = Cast<AMonsterBase>(Executor);
+			const FVector Eyes = FirstPersonCameraComponent->GetComponentLocation();
+			const FVector Target = Monster ? Monster->GetExecuteLookTarget() : Executor->GetActorLocation();
+			if (!bExecutionBlackout)
+			{
+				FRotator Now;
+				if (Monster && Monster->LocksVictimView())
+				{
+					// 머리에 붙은 시선은 괴물 자세가 끝난 뒤 RefreshExecutionView에서 다시 맞춥니다. 여기서도 한 번 맞춰 둡니다
+					bViewLockedToMonster = true;
+					RefreshExecutionView();
+					Now = PC->GetControlRotation();
+				}
+				else
+				{
+					// 잡히는 순간 바로 괴물 쪽을 봅니다. 그 뒤에는 대상을 따라 부드럽게 움직입니다(던져진 뒤에도 튀지 않게).
+					bViewLockedToMonster = false;
+					bViewHeadAxisTaken = false;
+					FRotator Wanted = (Target - Eyes).Rotation();
+					Wanted.Roll = Monster ? Monster->GetExecuteViewRoll() : 0.0f;
+					Now = bExecutionLookSnapped ? FMath::RInterpTo(PC->GetControlRotation(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
+				}
+				PC->SetControlRotation(Now);
+				bExecutionLookSnapped = true;
+				// 뿔이 박히는 순간과 흔들릴 때 화면이 붉게 번쩍입니다
+				const float Flash = Monster ? Monster->GetVictimHurtFlash() : 0.0f;
+				if (PC->PlayerCameraManager && (Flash > KINDA_SMALL_NUMBER || bHurtFlashing))
+				{
+					PC->PlayerCameraManager->SetManualCameraFade(Flash, FLinearColor(0.45f, 0.0f, 0.0f), false);
+					bHurtFlashing = Flash > KINDA_SMALL_NUMBER;
+				}
+			}
+			// 괴물마다 정한 순간에 화면을 까맣게 바꿉니다(빛 괴물은 입이 머리를 덮기 직전, 사슴은 바닥에 떨어지는 순간).
+			// 괴물 몸속이 보이기 전에 가립니다.
+			const bool bClose = Monster && Monster->ShouldBlackOutVictim(Eyes);
+			if (bClose && !bExecutionBlackout && PC->PlayerCameraManager)
+			{
+				bExecutionBlackout = true;
+				PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, ExecutionBlackoutFadeTime, FLinearColor::Black, false, true);
+			}
+		}
+	}
+	// 다른 사람이 든 손전등은 얼굴이 아니라 손에 든 손전등의 렌즈에서 빛이 나가게 합니다.
+	if (AFlashlightItem* Flashlight = Cast<AFlashlightItem>(Inventory ? Inventory->GetEquippedItem() : nullptr))
+	{
+		if ((!IsLocallyControlled() || bDebugOrbit) && ThirdPersonHeldMesh->IsVisible()) Flashlight->PlaceBeamAt(ThirdPersonHeldMesh->GetComponentTransform());
+		else Flashlight->RestoreBeam();
+	}
+	// 장전 진행도는 서버 시각 기준이라 모든 컴퓨터에서 같은 동작을 그립니다.
+	const AShotgunItem* Gun = Cast<AShotgunItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
+	ReloadProgress = Gun && ShouldHoldItemForward() ? Gun->GetReloadProgress() : -1.0f;
+#if !UE_BUILD_SHIPPING
+	if (Gun && ShouldHoldItemForward() && CVarShotgunReloadPreview.GetValueOnGameThread() >= 0.0f)
+	{
+		ReloadProgress = FMath::Min(CVarShotgunReloadPreview.GetValueOnGameThread(), 1.0f);
+	}
+#endif
+	UpdateReloadVisuals(LocalHeldPartMesh, LocalHeldPartBase, LocalReloadShells, LocalEjectShells, FirstPersonMesh);
+	UpdateReloadVisuals(ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, ThirdPersonReloadShells, ThirdPersonEjectShells, GetMesh());
     if (!ARoundState::IsPlaying(GetWorld()))
     {
         GetCharacterMovement()->StopMovementImmediately();
@@ -388,6 +563,10 @@ void AgogamesoCharacter::InteractInput()
 		*Target->GetName()
 	);
 
+	// 상점은 내 PC에 저장된 돈으로 먼저 계산하고, 서버에는 구매 사실만 보냅니다. 돈이 모자라면 보내지 않습니다.
+	if (const auto* Shop = Cast<AVendingMachineActor>(Target))
+		if (!Shop->TryPayLocally()) return;
+
 	// 호출은 내 캐릭터에서 하지만, 함수 본문은 서버에서 실행됩니다.
 	// _Implementation을 직접 호출하지 않습니다.
 	ServerRequestInteract(Target);
@@ -435,7 +614,14 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 
 void AgogamesoCharacter::ServerRequestInteract_Implementation(AActor* Target)
 {
-	ProcessInteractionRequest(Target);
+	// 상점 구매는 구매자가 자기 PC에서 먼저 돈을 냈으므로, 서버가 거절하면 그 PC에서 돌려줍니다.
+	if (!ProcessInteractionRequest(Target))
+		if (auto* Shop = Cast<AVendingMachineActor>(Target)) ClientRefundPurchase(Shop);
+}
+
+void AgogamesoCharacter::ClientRefundPurchase_Implementation(AVendingMachineActor* Shop)
+{
+	if (IsValid(Shop)) Shop->RefundLocally();
 }
 
 bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
@@ -456,7 +642,9 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 
 	AGeneratorActor* Generator = Cast<AGeneratorActor>(Target);
 	AExitGateActor* Exit = Cast<AExitGateActor>(Target);
-	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit))
+	AVendingMachineActor* Shop = Cast<AVendingMachineActor>(Target);
+	ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target);
+	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop))
 	{
 		UE_LOG(Loggogameso, Warning,
 			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
@@ -508,6 +696,8 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	// 발전기는 인벤토리에 넣지 않습니다. 같은 검사 뒤 서버 발전기 처리로 분기합니다.
 	if (Generator) return Generator->HandleInteractionRequest(this);
 	if (Exit) return Exit->TryEscape(this);
+	if (Shop) return Shop->TryPurchase(this);
+	if (SellShop) return SellShop->TrySell(this);
 
 	// 아이템 액터는 제거하지 않고 숨긴 채 인벤토리에 보관합니다.
 	const int32 Slot = Inventory->TryAddItem(Item);
@@ -589,6 +779,7 @@ void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AgogamesoCharacter, bEscaped);
 	DOREPLIFETIME(AgogamesoCharacter, bDowned);
+	DOREPLIFETIME(AgogamesoCharacter, Executor);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, RepairGenerator, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, SkillCheck, COND_OwnerOnly);
 }
@@ -600,6 +791,8 @@ void AgogamesoCharacter::PostInitializeComponents()
 	// 체력은 공포 캐릭터에만 있으므로 찾아서 연결합니다.
 	if (UHealthComponent* Health = FindComponentByClass<UHealthComponent>())
 		Health->OnDeath.AddDynamic(this, &AgogamesoCharacter::HandleHealthDepleted);
+	// 기절 시 카메라를 내렸다가 되돌릴 기준 위치입니다. 블루프린트에서 바꾼 값까지 반영됩니다.
+	CameraBaseRelativeLocation = FirstPersonCameraComponent->GetRelativeLocation();
 }
 
 void AgogamesoCharacter::HandleInventoryChanged()
@@ -644,12 +837,13 @@ void AgogamesoCharacter::RefreshLocalHeldItem()
 	if (GetNetMode() == NM_DedicatedServer) return;
 	// 인벤토리 수신 순서와 무관하게 서버가 확정한 장착 종류만 사용합니다.
 	const AItemBase* EquippedItem = Inventory->GetEquippedItem();
-	const TSubclassOf<AItemBase> EquippedItemClass = EquippedItem ? EquippedItem->GetClass() : nullptr;
-	RefreshHeldMesh(LocalHeldMesh, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
+	// 괴물에게 잡혀 있는 동안은 손에 아무것도 들지 않은 것으로 보입니다.
+	const TSubclassOf<AItemBase> EquippedItemClass = EquippedItem && !Executor ? EquippedItem->GetClass() : nullptr;
+	RefreshHeldMesh(LocalHeldMesh, LocalHeldPartMesh, LocalHeldPartBase, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
 		IsLocallyControlled() ? EquippedItemClass : nullptr, DisplayedItemClass, true);
 	// 소유자 화면에서는 OwnerNoSee로 숨기고 다른 플레이어에게는 3인칭 몸에 표시합니다.
-	RefreshHeldMesh(ThirdPersonHeldMesh, GetMesh(), ThirdPersonHeldItemSocket, ThirdPersonHeldItemOffset,
-		EquippedItemClass, ThirdPersonDisplayedItemClass, false);
+	RefreshHeldMesh(ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, GetMesh(), ThirdPersonHeldItemSocket,
+		ThirdPersonHeldItemOffset, EquippedItemClass, ThirdPersonDisplayedItemClass, false);
 }
 
 double AgogamesoCharacter::GetRepairClock() const
@@ -752,29 +946,268 @@ void AgogamesoCharacter::EndPlay(const EEndPlayReason::Type Reason)
 void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 {
 	// 1인칭 팔은 몸 자세를 복사해 옵니다. 내 몸까지 고치면 복사 시점에 따라 두 번 적용돼 떨리므로, 화면에 보이는 쪽만 고칩니다.
-	if ((PoseMesh == FirstPersonMesh) != IsLocallyControlled()) return;
+	// 둘러보기 카메라를 켜면 내 화면에서도 3인칭 몸 자세를 그립니다.
+	// 내 카메라가 내 몸이 아닌 곳(관전 카메라 등)을 보고 있으면 내 화면에도 3인칭 몸이 보이므로 그쪽 자세를 그립니다.
+	const APlayerController* ViewPC = Cast<APlayerController>(GetController());
+	const bool bSeeingOwnBody = bDebugOrbit || (ViewPC && ViewPC->IsLocalController() && ViewPC->GetViewTarget() != this);
+	const bool bShownMesh = bSeeingOwnBody ? PoseMesh == GetMesh() : (PoseMesh == FirstPersonMesh) == IsLocallyControlled();
+	if (!bShownMesh) return;
 	// 메시와 액터는 같이 돌아가므로, 좌우 회전은 빼고 위아래 시선만 메시 기준으로 바꿉니다. 회전할 때 손이 늦게 따라오지 않습니다.
 	const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
-	const float Pitch = FRotator::NormalizeAxis(GetBaseAimRotation().Pitch);
+	// 둘러보기 카메라로 볼 때는 카메라가 아니라 원래 시선 방향을 씁니다.
+	// 괴물에게 잡혀 있는 동안은 시선만 괴물을 따라가고 몸은 허리를 젖히지 않습니다. 젖히면 머리가 뒤로 빠져 괴물 목이 늘어납니다.
+	const float Pitch = Executor ? 0.0f : FRotator::NormalizeAxis(bDebugOrbit && GetController() ? GetControlRotation().Pitch : GetBaseAimRotation().Pitch);
 	const FQuat Look = MeshToActor * FRotator(Pitch, 0.0f, 0.0f).Quaternion();
 
+	// 사슴 뿔처럼 몸이 들려 걸려 있으면, 다른 사람 화면의 몸은 배를 축으로 접힌 채 팔다리가 축 늘어집니다. 손에 든 자세는 쓰지 않습니다.
+	if (const AMonsterBase* Hanger = Cast<AMonsterBase>(Executor); Hanger && Hanger->HangsVictim())
+	{
+		if (PoseMesh == GetMesh()) PlayerBodyPose::HangLimp(PoseMesh, GetActorQuat(), Hanger->GetVictimHangSettings(), Hanger->GetVictimHangAlpha(), Hanger->GetExecuteTime());
+		return;
+	}
+
+	// 기어가는 동안에는 모션 자세를 그대로 둡니다. 허리 굽히기나 가슴 정면 맞추기가 엎드린 자세를 비틀기 때문입니다.
+	if (bPlayingCrawl) return;
+
+	// 3인칭 몸은 위아래를 볼 때 허리를 굽혀서 봅니다. 팔은 가슴을 따라가 앞을 겨눈 모양 그대로 함께 기울어집니다.
+	if (PoseMesh == GetMesh())
+	{
+		// 옆이나 뒤로 걸을 때 애니메이션이 상체까지 돌리면 팔이 몸 안쪽으로 말려 들어옵니다. 상체는 늘 정면을 보고 다리만 돌게 합니다.
+		PlayerBodyPose::KeepChestForward(PoseMesh, LookBendSpineBones.Num() > 0 ? LookBendSpineBones.Last() : NAME_None, LookBendSpineBones);
+		// 걷기 애니메이션은 몸이 돌 때 고개를 반대로 돌려 두므로, 머리도 목에서 정면으로 맞춥니다.
+		PlayerBodyPose::KeepChestForward(PoseMesh, TEXT("head"), { TEXT("neck_01"), TEXT("neck_02") });
+		const FQuat Bend = MeshToActor * FRotator(FMath::Clamp(Pitch, -LookBendMaxPitch, LookBendMaxPitch), 0.0f, 0.0f).Quaternion() * MeshToActor.Inverse();
+		PlayerBodyPose::BendSpine(PoseMesh, Bend, LookBendSpineBones);
+	}
+
 	if (HoldPoseAlpha <= 0.0f) return;
+	// 카메라는 1인칭 팔의 머리뼈에 붙어 있고, 몸 메시도 같은 뼈대라 같은 눈 위치를 씁니다.
+	const FVector EyeOffset = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetRelativeLocation() : FVector::ZeroVector;
 	PlayerBodyPose::FArmSettings Right;
-	Right.HandOffset = FMath::Lerp(HeldHandOffset, TwoHandRightOffset, TwoHandAlpha);
+	Right.EyeOffset = EyeOffset;
+	// 손을 아이템에 맞게 돌릴 때는 손바닥 가운데를 축으로 돌려, 아이템이 화면에서 같은 자리에 있게 합니다.
+	const AItemBase* HeldDefaults = ThirdPersonDisplayedItemClass ? ThirdPersonDisplayedItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	const FQuat Turn = GetHeldHandTurn(ThirdPersonDisplayedItemClass);
+	const FVector Palm = FMath::Lerp(HeldItemGripOffset, TwoHandGripOffset, TwoHandAlpha);
+	Right.HandOffset = FMath::Lerp(HeldHandOffset, TwoHandRightOffset, TwoHandAlpha) + Palm - Turn.RotateVector(Palm);
+	if (HeldDefaults) Right.HandOffset += HeldDefaults->GetHandShift() * (1.0f - TwoHandAlpha);
 	Right.ElbowHint = HeldElbowHint;
-	Right.HandRotation = HeldHandRotation.Quaternion();
-	Right.FingerCurl = HeldFingerCurl;
-	Right.ThumbCurl = HeldThumbCurl;
+	Right.HandRotation = Turn * HeldHandRotation.Quaternion();
+	// 얇은 물건은 더 감싸 쥐고 넓은 물건은 덜 쥡니다.
+	Right.FingerCurl = HeldDefaults ? HeldDefaults->GetHandFingerCurl() : HeldFingerCurl;
+	Right.ThumbCurl = HeldDefaults ? HeldDefaults->GetHandThumbCurl() : HeldThumbCurl;
+	if (HeldDefaults) Right.ThumbRootRotation = HeldDefaults->GetHandThumbRotation().Quaternion();
+	// 장전하는 동안 총을 들어 올렸다가, 총열이 열려 있는 동안 약실이 눈을 향하게 숙이고, 튕겨 올려 닫습니다.
+	const bool bReloading = ReloadProgress >= 0.0f;
+	if (bReloading)
+	{
+		const float GunPitch = ReloadGunPitch(ReloadProgress, ReloadLiftPitch, ReloadOpenPitch, ReloadCloseKick);
+		Right.HandRotation = FRotator(GunPitch, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
+		Right.HandOffset += ReloadGunShift * ReloadBarrelOpen(ReloadProgress);
+	}
+	// 화면에 고정된 아이템은 그 자리에 두고, 손이 아이템의 손잡이를 찾아갑니다.
+	if (HeldDefaults && HeldDefaults->IsFixedInView())
+	{
+		const FTransform Hand = HeldDefaults->GetHandInItem() * HeldDefaults->GetHeldViewTransform();
+		Right.HandOffset = Hand.GetLocation();
+		Right.HandRotation = Hand.GetRotation();
+		if (bReloading)
+		{
+			const float ViewGunPitch = ReloadGunPitch(ReloadProgress, ReloadLiftPitch, ReloadOpenPitch, ReloadCloseKick);
+			Right.HandRotation = FRotator(ViewGunPitch, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
+			Right.HandOffset += ReloadGunShift * ReloadBarrelOpen(ReloadProgress);
+		}
+	}
+	// 아이템에 잡는 동작이 있으면 그 동작의 손 자리, 손목 각도, 손가락 모양을 씁니다. 팔은 어깨에 붙은 채 IK로 따라갑니다.
+	if (HoldPoseItemClass != ThirdPersonDisplayedItemClass) BuildHoldPose(ThirdPersonDisplayedItemClass);
+	const FTransform Aim = GetHoldPoseAim(HeldDefaults);
+	if (bHasHoldPose)
+	{
+		const FTransform Hand = HoldPoseRight.Hand * Aim;
+		Right.HandOffset = Hand.GetLocation();
+		Right.HandRotation = Hand.GetRotation();
+		Right.ElbowHint = Aim.TransformPosition(HoldPoseRight.Elbow);
+		Right.FingerPose = &HoldPoseRight.Fingers;
+		if (bReloading)
+		{
+			const float PoseGunPitch = ReloadGunPitch(ReloadProgress, ReloadLiftPitch, ReloadOpenPitch, ReloadCloseKick);
+			Right.HandRotation = FRotator(PoseGunPitch, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
+			Right.HandOffset += ReloadGunShift * ReloadBarrelOpen(ReloadProgress);
+		}
+	}
+	// 쏠 때 총이 손목을 축으로 위로 들리며 뒤로 밀렸다가 천천히 돌아옵니다.
+	const float SinceRecoil = static_cast<float>(GetWorld()->GetTimeSeconds() - LastRecoilTime);
+	const float Recoil = SinceRecoil < RecoilRiseTime ? FMath::Sin(SinceRecoil / RecoilRiseTime * HALF_PI)
+		: 1.0f - FMath::SmoothStep(0.0f, 1.0f, (SinceRecoil - RecoilRiseTime) / RecoilRecoverTime);
+	if (Recoil > 0.0f)
+	{
+		Right.HandRotation = FRotator(RecoilPitch * Recoil, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
+		Right.HandOffset += FVector(-RecoilKickBack, 0.0f, RecoilKickBack * 0.3f) * Recoil;
+	}
+	// 1인칭 팔은 화면에 맞춰 작게 그려지므로, 같은 손 자리를 3인칭 몸에 쓰면 팔이 앞으로 쭉 뻗습니다. 3인칭은 몸 가까이 낮게 둡니다.
+	const bool bThirdPerson = PoseMesh == GetMesh();
+	auto ToThirdPerson = [this](const FVector& FromEyes) { return FromEyes * ThirdPersonHoldScale + ThirdPersonHoldShift; };
+	if (bThirdPerson)
+	{
+		Right.HandOffset = ToThirdPerson(Right.HandOffset);
+		Right.ElbowHint = ToThirdPerson(Right.ElbowHint);
+	}
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Right, HoldPoseAlpha);
-	if (TwoHandAlpha <= 0.0f) return;
+	// 한 손으로 드는 샷건은 장전할 때만 왼손이 나와 탄을 넣고 돌아갑니다. 총열은 저절로 열리고, 오른손 반동으로 닫힙니다.
+	const float ReloadLeftAlpha = bReloading && TwoHandAlpha <= 0.0f ? ReloadLeftHandIn(ReloadProgress) : 0.0f;
+	if (TwoHandAlpha <= 0.0f && ReloadLeftAlpha <= 0.0f) return;
 	PlayerBodyPose::FArmSettings Left;
 	Left.bLeft = true;
+	Left.EyeOffset = EyeOffset;
 	Left.HandOffset = TwoHandLeftOffset;
 	Left.ElbowHint = TwoHandLeftElbowHint;
 	Left.HandRotation = TwoHandLeftRotation.Quaternion();
-	Left.FingerCurl = HeldFingerCurl;
-	Left.ThumbCurl = HeldThumbCurl;
-	PlayerBodyPose::ApplyArm(PoseMesh, Look, Left, TwoHandAlpha);
+	// 아이템이 받칠 자리를 정해 두었으면 왼손은 그 자리를 따라갑니다. 총열이 꺾여도 손이 총열에 붙어 있습니다.
+	FVector Support;
+	if (bHasHoldPose)
+	{
+		// 장전하며 오른손이 움직여도 왼손은 총을 따라가도록 오른손 기준으로 붙입니다.
+		const FTransform Hand = HoldPoseLeft.Hand * HoldPoseRight.Hand.Inverse() * FTransform(Right.HandRotation, Right.HandOffset);
+		Left.HandOffset = Hand.GetLocation();
+		Left.HandRotation = Hand.GetRotation();
+		Left.ElbowHint = Aim.TransformPosition(HoldPoseLeft.Elbow);
+		Left.FingerPose = &HoldPoseLeft.Fingers;
+	}
+	else if (HeldDefaults && !HeldDefaults->GetSupportHandPoint().IsZero()
+		&& GetHeldPointFromEyes(PoseMesh, Look, EyeOffset, HeldDefaults->GetSupportHandPoint(), true, Support))
+	{
+		Left.HandOffset = Support + TwoHandSupportOffset;
+	}
+	// 왼손은 아래에서 새 탄 두 발을 가져와 약실 바로 뒤에 맞춘 뒤 밀어 넣고 다시 내려갑니다. 손 자리는 열린 총열을 기준으로 잡습니다.
+	const AShotgunItem* Gun = Cast<AShotgunItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
+	FTransform PartFromEyes;
+	const bool bShellHand = bReloading && Gun && GetHeldPartFromEyes(PoseMesh, Look, EyeOffset, PartFromEyes);
+	if (bShellHand)
+	{
+		const float Pull = ReloadShellPull * (1.0f - ReloadPush(ReloadProgress));
+		const FTransform OnBarrels = ReloadHandOnBarrels * FTransform(FVector(-Pull, 0.0f, 0.0f)) * PartFromEyes;
+		const float Approach = ReloadApproach(ReloadProgress);
+		const FVector From = ReloadLeftAlpha > 0.0f ? ReloadPocketOffset : Left.HandOffset;
+		Left.HandOffset = FMath::Lerp(From, OnBarrels.GetLocation(), Approach);
+		Left.HandRotation = OnBarrels.GetRotation();
+		Left.FingerPose = nullptr;
+	}
+	Left.FingerCurl = bShellHand ? ReloadHandFingerCurl : HeldFingerCurl;
+	Left.ThumbCurl = bShellHand ? ReloadHandThumbCurl : HeldThumbCurl;
+	Left.MaxStretch = TwoHandLeftMaxStretch;
+	if (bThirdPerson && !bShellHand)
+	{
+		Left.HandOffset = ToThirdPerson(Left.HandOffset);
+		Left.ElbowHint = ToThirdPerson(Left.ElbowHint);
+	}
+	PlayerBodyPose::ApplyArm(PoseMesh, Look, Left, FMath::Max(TwoHandAlpha, ReloadLeftAlpha));
+}
+
+bool AgogamesoCharacter::GetHeldPointFromEyes(USkeletalMeshComponent* PoseMesh, const FQuat& Look, const FVector& EyeOffset,
+	const FVector& Point, bool bOnPart, FVector& OutFromEyes) const
+{
+	// 손에 든 메시의 지난 프레임 위치를 읽습니다. 한 프레임 늦어도 손은 부드럽게 따라갑니다.
+	const bool bFirstPerson = PoseMesh == FirstPersonMesh;
+	const UStaticMeshComponent* Part = bFirstPerson ? LocalHeldPartMesh : ThirdPersonHeldPartMesh;
+	const UStaticMeshComponent* Held = bFirstPerson ? LocalHeldMesh : ThirdPersonHeldMesh;
+	const UStaticMeshComponent* Source = bOnPart && Part->IsVisible() ? Part : Held;
+	const int32 Head = PoseMesh->GetBoneIndex(TEXT("head"));
+	if (!Source->IsVisible() || !PoseMesh->GetComponentSpaceTransforms().IsValidIndex(Head)) return false;
+	const FVector InMesh = PoseMesh->GetComponentTransform().InverseTransformPosition(Source->GetComponentTransform().TransformPosition(Point));
+	const FVector Eye = PoseMesh->GetComponentSpaceTransforms()[Head].TransformPosition(EyeOffset);
+	OutFromEyes = Look.UnrotateVector(InMesh - Eye);
+	return true;
+}
+
+bool AgogamesoCharacter::GetHeldPartFromEyes(USkeletalMeshComponent* PoseMesh, const FQuat& Look, const FVector& EyeOffset, FTransform& OutFromEyes) const
+{
+	const bool bFirstPerson = PoseMesh == FirstPersonMesh;
+	const UStaticMeshComponent* Part = bFirstPerson ? LocalHeldPartMesh : ThirdPersonHeldPartMesh;
+	const UStaticMeshComponent* Held = bFirstPerson ? LocalHeldMesh : ThirdPersonHeldMesh;
+	const UStaticMeshComponent* Source = Part->IsVisible() ? Part : Held;
+	const int32 Head = PoseMesh->GetBoneIndex(TEXT("head"));
+	if (!Source->IsVisible() || !PoseMesh->GetComponentSpaceTransforms().IsValidIndex(Head)) return false;
+	const FTransform Eyes(Look, PoseMesh->GetComponentSpaceTransforms()[Head].TransformPosition(EyeOffset));
+	OutFromEyes = Source->GetComponentTransform().GetRelativeTransform(PoseMesh->GetComponentTransform()).GetRelativeTransform(Eyes);
+	OutFromEyes.SetScale3D(FVector::OneVector);
+	return true;
+}
+
+void AgogamesoCharacter::ToggleDebugOrbitCamera(float Distance)
+{
+	if (!IsLocallyControlled()) return;
+	bDebugOrbit = !bDebugOrbit;
+	if (Distance > 0.0f) DebugOrbitDistance = Distance;
+	// 처음에는 캐릭터 정면에서 바라봅니다.
+	if (bDebugOrbit) DebugOrbitRotation = FRotator(-10.0f, GetActorRotation().Yaw + 180.0f, 0.0f);
+	FirstPersonCameraComponent->SetActive(!bDebugOrbit);
+	DebugOrbitCamera->SetActive(bDebugOrbit);
+	ApplyDebugOrbitVisibility();
+	if (bDebugOrbit) UpdateDebugOrbitCamera();
+}
+
+void AgogamesoCharacter::UpdateDebugOrbitCamera()
+{
+	const FVector Pivot = GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
+	DebugOrbitCamera->SetWorldLocationAndRotation(Pivot - DebugOrbitRotation.Vector() * DebugOrbitDistance, DebugOrbitRotation);
+	// 아이템을 바꾸면 손에 든 메시가 새로 만들어지므로 매번 보이게 맞춥니다.
+	ApplyDebugOrbitVisibility();
+}
+
+void AgogamesoCharacter::ApplyDebugOrbitVisibility()
+{
+	// 둘러볼 때는 다른 사람이 보는 3인칭 몸과 아이템을 내 화면에도 그리고, 1인칭 팔은 숨깁니다.
+	const EFirstPersonPrimitiveType BodyType = bDebugOrbit ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh };
+	Body.Append(ThirdPersonReloadShells); Body.Append(ThirdPersonEjectShells);
+	for (UPrimitiveComponent* Part : Body)
+	{
+		Part->SetOwnerNoSee(!bDebugOrbit);
+		Part->SetFirstPersonPrimitiveType(BodyType);
+	}
+	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh };
+	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
+	// 기어가는 동안에는 1인칭 몸의 상체가 낮아진 카메라 앞을 가리므로 숨깁니다.
+	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit || bPlayingCrawl);
+}
+
+void AgogamesoCharacter::PlayHeldRecoil()
+{
+	LastRecoilTime = GetWorld()->GetTimeSeconds();
+}
+
+UStaticMeshComponent* AgogamesoCharacter::GetViewedHeldPart(bool& bOutFirstPerson) const
+{
+	bOutFirstPerson = IsLocallyControlled() && !bDebugOrbit;
+	return bOutFirstPerson ? LocalHeldPartMesh : ThirdPersonHeldPartMesh;
+}
+
+FTransform AgogamesoCharacter::GetHeldPartViewTransform(const FTransform& PartOffset) const
+{
+	bool bOwnerView = false;
+	const UStaticMeshComponent* Part = GetViewedHeldPart(bOwnerView);
+	const FTransform Point = PartOffset * Part->GetComponentTransform();
+	if (!bOwnerView) return Point;
+
+	// 1인칭 메시는 카메라 쪽으로 줄이고 다른 시야각으로 그립니다. 화면에서 같은 자리에 보이는 월드 위치로 옮깁니다.
+	const UCameraComponent* Camera = FirstPersonCameraComponent;
+	FTransform View = Camera->GetComponentTransform();
+	// 걸을 때 흔들리는 실제 화면 시점을 기준으로 합니다.
+	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+		if (PC->PlayerCameraManager) View = FTransform(PC->PlayerCameraManager->GetCameraRotation(), PC->PlayerCameraManager->GetCameraLocation());
+	const float Scale = Camera->bEnableFirstPersonScale ? Camera->FirstPersonScale : 1.0f;
+	const float Spread = Camera->bEnableFirstPersonFieldOfView
+		? FMath::Tan(FMath::DegreesToRadians(Camera->FieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(Camera->FirstPersonFieldOfView * 0.5f)) : 1.0f;
+	auto ToScreenWorld = [&](const FVector& Location)
+	{
+		FVector Local = View.InverseTransformPositionNoScale(Location) * Scale;
+		Local.Y *= Spread;
+		Local.Z *= Spread;
+		return View.TransformPositionNoScale(Local);
+	};
+	const FVector Location = ToScreenWorld(Point.GetLocation());
+	const FVector Ahead = ToScreenWorld(Point.GetLocation() + Point.GetUnitAxis(EAxis::X) * 10.0f);
+	return FTransform((Ahead - Location).Rotation(), Location);
 }
 
 bool AgogamesoCharacter::IsHoldingTwoHanded() const
@@ -783,16 +1216,106 @@ bool AgogamesoCharacter::IsHoldingTwoHanded() const
 	return Defaults && Defaults->IsHeldWithBothHands();
 }
 
-void AgogamesoCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset) const
+void AgogamesoCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass) const
 {
 	// 손뼈에 붙은 아이템만 맞춥니다. 손 소켓이 없어 카메라에 붙은 경우는 그대로 둡니다.
 	if (!HeldMeshComponent || !HeldMeshComponent->IsVisible() || HeldMeshComponent->GetAttachSocketName().IsNone()) return;
 	// 손은 HeldHandRotation만큼 돌아가 있으므로, 그만큼 되돌려 아이템이 바라보는 방향을 향하게 합니다.
-	const FQuat HandRotation = HeldHandRotation.Quaternion();
+	const FQuat HandRotation = GetHeldHandRotation(ItemClass);
 	const FQuat Grip = FQuat::Slerp(FQuat::Identity, HandRotation.Inverse(), HoldPoseAlpha);
 	const FVector GripOffset = FMath::Lerp(HeldItemGripOffset, TwoHandGripOffset, TwoHandAlpha);
+	// 손바닥 가운데는 손뼈에 대해 늘 같은 자리라, 손이 어느 쪽으로 돌아가 있든 시선 방향으로 옮겨 씁니다.
+	const FQuat PalmTurn = HandRotation * HeldHandRotation.Quaternion().Inverse();
+	// 아이템마다 손에 쥐는 지점과 각도가 다르므로, 그 지점이 손바닥에 오도록 아이템을 옮깁니다.
+	const AItemBase* Defaults = ItemClass ? ItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	// 화면에 고정된 아이템은 손뼈가 아이템의 손잡이에 오도록 붙입니다. 손이 고정 자리로 가므로 아이템도 그 자리에 놓입니다.
+	if (Defaults && Defaults->IsFixedInView())
+	{
+		FTransform Placed;
+		Placed.Blend(FTransform(ItemOffset.GetRotation(), ItemOffset.GetLocation()), Defaults->GetHandInItem().Inverse(), HoldPoseAlpha);
+		HeldMeshComponent->SetRelativeTransform(Placed);
+		return;
+	}
+	const FQuat ItemRotation = Grip * ItemOffset.GetRotation() * (Defaults ? Defaults->GetHandGripRotation().Quaternion() : FQuat::Identity);
+	const FVector GripPoint = Defaults ? ItemRotation.RotateVector(Defaults->GetHandGripPoint()) : FVector::ZeroVector;
 	HeldMeshComponent->SetRelativeLocationAndRotation(
-		Grip.RotateVector(GripOffset * HoldPoseAlpha + ItemOffset.GetLocation()), Grip * ItemOffset.GetRotation());
+		Grip.RotateVector(PalmTurn.RotateVector(GripOffset) * HoldPoseAlpha + ItemOffset.GetLocation()) - GripPoint, ItemRotation);
+}
+
+FQuat AgogamesoCharacter::GetHeldHandRotation(TSubclassOf<AItemBase> ItemClass) const
+{
+	if (bHasHoldPose && HoldPoseItemClass == ItemClass)
+	{
+		// 아이템은 조준선을 따라 향하므로, 손에서 조준 방향만큼 되돌린 값을 손 회전으로 씁니다.
+		const AItemBase* Defaults = ItemClass->GetDefaultObject<AItemBase>();
+		return Defaults->GetHoldPoseTurn().Quaternion().Inverse() * (HoldPoseRight.Hand * GetHoldPoseAim(Defaults)).GetRotation();
+	}
+	return GetHeldHandTurn(ItemClass) * HeldHandRotation.Quaternion();
+}
+
+FTransform AgogamesoCharacter::GetHoldPoseAim(const AItemBase* Defaults) const
+{
+	if (!Defaults) return FTransform::Identity;
+	return FTransform(Defaults->GetHoldPoseTurn(), TwoHandRightOffset + Defaults->GetHoldPoseOffset());
+}
+
+void AgogamesoCharacter::BuildHoldPose(TSubclassOf<AItemBase> ItemClass)
+{
+	HoldPoseItemClass = ItemClass;
+	bHasHoldPose = false;
+	HoldPoseRight.Fingers.Reset();
+	HoldPoseLeft.Fingers.Reset();
+	const AItemBase* Defaults = ItemClass ? ItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	const UAnimSequence* Anim = Defaults ? Defaults->GetHoldPoseAnimation() : nullptr;
+	const USkeleton* Skeleton = Anim ? Anim->GetSkeleton() : nullptr;
+	if (!Skeleton) return;
+	const FReferenceSkeleton& Bones = Skeleton->GetReferenceSkeleton();
+	const FAnimExtractContext Context(static_cast<double>(Defaults->GetHoldPoseTime()));
+	auto Local = [&](int32 Bone)
+	{
+		FTransform Out;
+		Anim->GetBoneTransform(Out, FSkeletonPoseBoneIndex(Bone), Context, false);
+		return Out;
+	};
+	auto InMesh = [&](FName Name)
+	{
+		FTransform Out = FTransform::Identity;
+		for (int32 Bone = Bones.FindBoneIndex(Name); Bone != INDEX_NONE; Bone = Bones.GetParentIndex(Bone)) Out = Out * Local(Bone);
+		return Out;
+	};
+	const FTransform HandR = InMesh(TEXT("hand_r"));
+	const FTransform HandL = InMesh(TEXT("hand_l"));
+	if (Bones.FindBoneIndex(TEXT("hand_r")) == INDEX_NONE || Bones.FindBoneIndex(TEXT("hand_l")) == INDEX_NONE) return;
+
+	// 총은 오른손에서 왼손으로 이어지는 선을 따라 놓여 있습니다. 손은 그 조준선 기준으로 읽어서, 화면에서는 조준선을 원하는 곳에 둡니다.
+	FVector AimLine = HandL.GetLocation() - HandR.GetLocation();
+	AimLine.Z = 0.0f;
+	if (!AimLine.Normalize()) return;
+	const FTransform View(FRotationMatrix::MakeFromXZ(AimLine, FVector::UpVector).ToQuat(), HandR.GetLocation());
+	auto Read = [&](FHoldPoseHand& Out, const FTransform& Hand, const TCHAR* Side)
+	{
+		Out.Hand = Hand.GetRelativeTransform(View);
+		Out.Elbow = View.InverseTransformPosition(InMesh(FName(FString::Printf(TEXT("lowerarm_%s"), Side))).GetLocation());
+		static const TCHAR* Fingers[] = { TEXT("thumb"), TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") };
+		for (const TCHAR* Finger : Fingers)
+			for (int32 Joint = 1; Joint <= 3; ++Joint)
+			{
+				const FName Name(FString::Printf(TEXT("%s_%02d_%s"), Finger, Joint, Side));
+				const int32 Bone = Bones.FindBoneIndex(Name);
+				if (Bone != INDEX_NONE) Out.Fingers.Add(Name, Local(Bone).GetRotation());
+			}
+	};
+	Read(HoldPoseRight, HandR, TEXT("r"));
+	Read(HoldPoseLeft, HandL, TEXT("l"));
+	bHasHoldPose = true;
+}
+
+FQuat AgogamesoCharacter::GetHeldHandTurn(TSubclassOf<AItemBase> ItemClass) const
+{
+	// 두 손으로 드는 동안은 두 손 자세를 그대로 씁니다.
+	const AItemBase* Defaults = ItemClass ? ItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	if (!Defaults) return FQuat::Identity;
+	return FQuat::Slerp(FQuat::Identity, Defaults->GetHandTurn().Quaternion(), 1.0f - TwoHandAlpha);
 }
 
 bool AgogamesoCharacter::ShouldHoldItemForward() const
@@ -801,8 +1324,8 @@ bool AgogamesoCharacter::ShouldHoldItemForward() const
 	return ThirdPersonHeldMesh && ThirdPersonHeldMesh->IsVisible() && !IsDowned() && !HasEscaped();
 }
 
-void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, USkeletalMeshComponent* ParentMesh,
-	FName Socket, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass,
+void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, UStaticMeshComponent* PartComponent, FTransform& PartBase,
+	USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass,
 	TSubclassOf<AItemBase>& CachedClass, bool bFirstPerson)
 {
 	if (CachedClass == ItemClass) return;
@@ -810,6 +1333,9 @@ void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent
 	HeldMeshComponent->SetVisibility(false);
 	HeldMeshComponent->SetStaticMesh(nullptr);
 	HeldMeshComponent->EmptyOverrideMaterials();
+	PartComponent->SetVisibility(false);
+	PartComponent->SetStaticMesh(nullptr);
+	PartComponent->EmptyOverrideMaterials();
 	if (!ItemClass) return;
 
 	const AItemBase* Defaults = ItemClass->GetDefaultObject<AItemBase>();
@@ -840,6 +1366,72 @@ void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent
 	Offset.SetScale3D(Offset.GetScale3D() * SourceMesh->GetRelativeScale3D());
 	HeldMeshComponent->SetRelativeTransform(Offset);
 	HeldMeshComponent->SetVisibility(true);
+
+	// 따로 움직이는 부품은 바닥 메시에 붙은 자리 그대로 손에 든 메시에 붙입니다.
+	const UStaticMeshComponent* SourcePart = Defaults->GetMovingPart();
+	if (!SourcePart || !SourcePart->GetStaticMesh()) return;
+	PartComponent->SetStaticMesh(SourcePart->GetStaticMesh());
+	for (int32 Index = 0; Index < SourcePart->GetNumMaterials(); ++Index)
+	{
+		PartComponent->SetMaterial(Index, SourcePart->GetMaterial(Index));
+	}
+	PartBase = SourcePart->GetRelativeTransform();
+	PartComponent->SetRelativeTransform(PartBase);
+	PartComponent->SetVisibility(true);
+}
+
+void AgogamesoCharacter::UpdateReloadVisuals(UStaticMeshComponent* PartComponent, const FTransform& PartBase,
+	const TArray<TObjectPtr<UStaticMeshComponent>>& Shells, const TArray<TObjectPtr<UStaticMeshComponent>>& EjectShells,
+	USkeletalMeshComponent* ArmMesh) const
+{
+	const AShotgunItem* Gun = Cast<AShotgunItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
+	const bool bPartShown = PartComponent->IsVisible();
+	// 총열은 경첩 핀이 있는 부품의 피벗을 축으로 아래로 꺾입니다.
+	if (bPartShown)
+	{
+		const float Open = Gun && ReloadProgress >= 0.0f ? ReloadBarrelOpen(ReloadProgress) * Gun->GetBreakOpenAngle() : 0.0f;
+		PartComponent->SetRelativeTransform(FTransform(FRotator(-Open, 0.0f, 0.0f)) * PartBase);
+	}
+	const bool bActive = bPartShown && Gun && Gun->GetShellMesh() && ReloadProgress >= 0.0f;
+	const TArray<FTransform> NoChambers;
+	const TArray<FTransform>& Chambers = Gun ? Gun->GetChamberShells() : NoChambers;
+
+	// 총열이 열리면 약실마다 탄피가 하나씩 뒤로 튀어나와 떨어집니다. 쏜 수와 상관없이 늘 약실 수만큼 나옵니다.
+	const int32 EjectCount = Chambers.Num();
+	const float EjectTime = bActive ? (ReloadProgress - ReloadEjectStart) * Gun->GetReloadDuration() : -1.0f;
+	const bool bEjecting = bActive && ReloadProgress >= ReloadEjectStart && ReloadProgress < ReloadEjectEnd;
+	const FQuat View = GetBaseAimRotation().Quaternion();
+	for (int32 Index = 0; Index < EjectShells.Num(); ++Index)
+	{
+		UStaticMeshComponent* Shell = EjectShells[Index];
+		const bool bShow = bEjecting && Index < EjectCount && Chambers.IsValidIndex(Index);
+		Shell->SetVisibility(bShow);
+		if (!bShow) continue;
+		if (Shell->GetStaticMesh() != Gun->GetShellMesh()) Shell->SetStaticMesh(Gun->GetShellMesh());
+		const FTransform Start = Chambers[Index] * PartComponent->GetComponentTransform();
+		// 두 탄이 조금 다르게 날아가도록 옆 속도를 나눕니다.
+		FVector Velocity = ShellEjectVelocity;
+		Velocity.Y += Index == 0 ? -15.0f : 15.0f;
+		const FVector Offset = View.RotateVector(Velocity) * EjectTime + FVector(0.0f, 0.0f, -0.5f * 980.0f * EjectTime * EjectTime);
+		const FQuat Spin(View.GetRightVector(), FMath::DegreesToRadians(ShellEjectSpin * EjectTime * (Index == 0 ? 1.0f : 1.3f)));
+		Shell->SetWorldTransform(FTransform(Spin * Start.GetRotation(), Start.GetLocation() + Offset, Start.GetScale3D()));
+	}
+
+	// 새 탄은 왼손이 약실 간격 그대로 쥐고 와서 똑바로 밀어 넣습니다. 다 들어가면 약실에 남고, 총열이 닫히면 가려집니다.
+	const bool bShowShells = bActive && AreReloadShellsShown(ReloadProgress);
+	const FTransform Hand = ArmMesh->GetSocketTransform(TEXT("hand_l"));
+	const bool bInChambers = bShowShells && ReloadPush(ReloadProgress) >= 1.0f;
+	const int32 ShellCount = Gun && Gun->GetReloadingShells() > 0 ? Gun->GetReloadingShells() : Chambers.Num();
+	for (int32 Index = 0; Index < Shells.Num(); ++Index)
+	{
+		UStaticMeshComponent* Shell = Shells[Index];
+		const bool bShow = bShowShells && Index < ShellCount && Chambers.IsValidIndex(Index);
+		Shell->SetVisibility(bShow);
+		if (!bShow) continue;
+		if (Shell->GetStaticMesh() != Gun->GetShellMesh()) Shell->SetStaticMesh(Gun->GetShellMesh());
+		const FTransform InChamber = Chambers[Index] * PartComponent->GetComponentTransform();
+		Shell->SetWorldTransform(bInChambers ? InChamber : Chambers[Index] * ReloadHandOnBarrels.Inverse() * Hand);
+	}
 }
 
 // 출구의 서버 검증을 통과했을 때만 상태를 확정합니다. 세션은 유지해 동료를 기다립니다.
@@ -871,12 +1463,124 @@ void AgogamesoCharacter::HandleHealthDepleted()
 }
 
 // 몸은 쓰러진 자리에 남겨 동료가 구급상자로 살릴 수 있게 합니다. 인벤토리는 그대로 보관합니다.
+void AgogamesoCharacter::BeginExecutionOnServer(AActor* Monster)
+{
+	if (!HasAuthority() || !Monster || IsOutOfPlay() || Executor) return;
+	StopRepairOnServer();
+	if (AItemBase* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+	Inventory->SetLocked(true);
+	// 손에 든 것은 놓은 것처럼 보이므로 손전등도 끕니다.
+	for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
+	{
+		if (AFlashlightItem* Flashlight = Cast<AFlashlightItem>(Inventory->GetSlotItem(Slot))) Flashlight->SwitchOffOnServer();
+	}
+	// 잡혀 있는 동안은 움직이지 못합니다. 괴물이 자기 앞으로 끌어다 둡니다.
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	Executor = Monster;
+	OnRep_Executor();
+	ForceNetUpdate();
+	UE_LOG(Loggogameso, Log, TEXT("[Execution][Server] %s grabbed by %s"), *GetName(), *GetNameSafe(Monster));
+}
+
+void AgogamesoCharacter::EndExecutionOnServer()
+{
+	if (!HasAuthority() || !Executor) return;
+	Executor = nullptr;
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Inventory->SetLocked(false);
+	OnRep_Executor();
+	ForceNetUpdate();
+}
+
+void AgogamesoCharacter::RefreshExecutionView()
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	const AMonsterBase* Monster = Cast<AMonsterBase>(Executor);
+	if (!PC || !PC->IsLocalController() || !Monster || !Monster->LocksVictimView() || bExecutionBlackout) return;
+	// 뿔에 찔린 순간부터 시선은 괴물 머리 한가운데를 똑바로 봐서 화면 가운데에 머리가 멈춰 있게 합니다.
+	// 화면 기울기는 괴물 목이 내 기준 좌우로 실제로 기운 각도만 씁니다. 고개를 드는 앞뒤 회전까지 쓰면 화면이 뒤집힙니다
+	const FVector Forward = Monster->GetVictimViewCentre() - FirstPersonCameraComponent->GetComponentLocation();
+	if (Forward.IsNearlyZero()) return;
+	FRotator Now = Forward.Rotation();
+	Now.Roll = Monster->GetExecuteViewRoll();
+
+	// 뿔 위에 완전히 걸친 뒤부터는 몸이 괴물 머리에 통째로 붙어 같이 움직이므로(괴물 쪽에서 놓음), 시야도 그 순간
+	// 머리 기준 방향을 기억해 두고 머리와 똑같이 돌립니다. 머리를 휘둘러도 내 화면에서는 정수리가 처음 모양 그대로 보입니다
+	if (Monster->IsVictimViewSettled())
+	{
+		const FQuat Head = Monster->GetVictimViewAnchor();
+		if (!bViewHeadAxisTaken)
+		{
+			ViewInHead = Head.Inverse() * PC->GetControlRotation().Quaternion();
+			bViewHeadAxisTaken = true;
+		}
+		Now = (Head * ViewInHead).Rotator();
+	}
+	PC->SetControlRotation(Now);
+}
+
+void AgogamesoCharacter::OnRep_Executor()
+{
+	RefreshLocalHeldItem();
+	// 뿔에 걸려 들려 있는 동안은 괴물 몸과 부딪히지 않게 합니다. 부딪히면 괴물이 밀려나거나 떨립니다.
+	const AMonsterBase* Hanger = Cast<AMonsterBase>(Executor);
+	const bool bHung = Hanger && Hanger->HangsVictim();
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, bHung ? ECR_Ignore : ECR_Block);
+	// 걸려 있는 동안 내 화면의 1인칭 팔은 숨깁니다. 대기 자세 그대로 화면 아래에 떠 있으면 찔린 느낌이 깨집니다.
+	FirstPersonMesh->SetHiddenInGame(bHung && IsLocallyControlled());
+	if (!Executor)
+	{
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			if (PC->IsLocalController())
+			{
+				FRotator Level = PC->GetControlRotation();
+				Level.Roll = 0.0f;
+				PC->SetControlRotation(Level);
+				if (bHurtFlashing && PC->PlayerCameraManager && !bExecutionBlackout) PC->PlayerCameraManager->StopCameraFade();
+			}
+		}
+		bHurtFlashing = false;
+		bViewLockedToMonster = false;
+		bViewHeadAxisTaken = false;
+	}
+	bExecutionLookSnapped = false;
+	// 놓여나면 까만 화면이 걷히면서 기절한 시점으로 돌아옵니다.
+	if (!Executor && bExecutionBlackout)
+	{
+		bExecutionBlackout = false;
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+			if (PC->IsLocalController() && PC->PlayerCameraManager) PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, ExecutionRecoverFadeTime, FLinearColor::Black, false, false);
+	}
+	// 잡힌 사람 화면에서만 괴물 얼굴을 비춥니다. 다른 플레이어 화면에는 이 빛이 없습니다.
+	if (IsLocallyControlled())
+	{
+		if (AMonsterBase* Monster = Cast<AMonsterBase>(Executor)) { Monster->SetExecuteFaceLight(true); LastExecutor = Monster; }
+		else if (AMonsterBase* Previous = Cast<AMonsterBase>(LastExecutor.Get())) { Previous->SetExecuteFaceLight(false); LastExecutor = nullptr; }
+	}
+	// 잡힌 플레이어 자신의 화면에서만 조작을 막습니다. 시선은 Tick에서 괴물 머리로 돌립니다.
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (PC->IsLocalController())
+		{
+			PC->SetIgnoreMoveInput(Executor != nullptr);
+			PC->SetIgnoreLookInput(Executor != nullptr);
+		}
+	}
+}
+
 void AgogamesoCharacter::DownOnServer()
 {
 	if (!HasAuthority() || IsOutOfPlay() || bDisconnectDropPending) return;
 	StopRepairOnServer();
 	// 오르골·무전기처럼 누르고 있던 사용을 끝냅니다. 장착 상태는 유지합니다.
 	if (AItemBase* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+	// 쓰러지면 가진 손전등을 모두 끕니다. 기어가는 동안에는 손에 든 것이 보이지 않고, 인벤토리도 잠겨 다시 켤 수 없습니다.
+	for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
+	{
+		if (AFlashlightItem* Flashlight = Cast<AFlashlightItem>(Inventory->GetSlotItem(Slot))) Flashlight->SwitchOffOnServer();
+	}
 	Inventory->SetLocked(true);
 	bDowned = true;
 	OnRep_Downed();
@@ -917,7 +1621,40 @@ void AgogamesoCharacter::OnRep_Downed()
 		SpectateTarget.Reset();
 		RefreshSpectateView();
 	}
+	UpdateDownedAnimation();
 	OnDownedChanged(bDowned);
+}
+
+void AgogamesoCharacter::UpdateDownedAnimation()
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Body) return;
+	const bool bWantCrawl = bDowned && !bEscaped && DownedCrawlAnimation;
+	if (bWantCrawl != bPlayingCrawl)
+	{
+		bPlayingCrawl = bWantCrawl;
+		// 기절 중에는 몸의 애니메이션 블루프린트 대신 모션 하나만 반복 재생합니다. 일어나면 원래 블루프린트로 돌아갑니다.
+		// 1인칭 팔(ABP_FP_Copy)은 머리를 복사하지 않으므로, 내 시점 카메라는 아래에서 따로 내립니다.
+		if (bPlayingCrawl) Body->PlayAnimation(DownedCrawlAnimation, true);
+		else Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		ApplyDebugOrbitVisibility();
+	}
+	// 기어가는 몸의 머리 높이에 맞춰 카메라를 부드럽게 내립니다. 관전하는 동료도 이 카메라로 보므로 모든 컴퓨터에서 계산합니다.
+	const float DeltaSeconds = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.f;
+	DownedCameraAlpha = DownedCameraBlendTime > 0.f
+		? FMath::FInterpConstantTo(DownedCameraAlpha, bPlayingCrawl ? 1.f : 0.f, DeltaSeconds, 1.f / DownedCameraBlendTime)
+		: (bPlayingCrawl ? 1.f : 0.f);
+	if (FirstPersonCameraComponent && FirstPersonCameraComponent->GetAttachParent())
+	{
+		// 카메라는 머리뼈에 붙어 있어 상대 좌표축이 머리 방향을 따릅니다. 월드 아래쪽을 머리 기준으로 바꿔 더합니다.
+		const FTransform Socket = FirstPersonCameraComponent->GetAttachParent()->GetSocketTransform(FirstPersonCameraComponent->GetAttachSocketName());
+		const FVector Drop = Socket.InverseTransformVectorNoScale(FVector(0.f, 0.f, -DownedCameraDrop * FMath::SmoothStep(0.f, 1.f, DownedCameraAlpha)));
+		FirstPersonCameraComponent->SetRelativeLocation(CameraBaseRelativeLocation + Drop);
+	}
+	if (!bPlayingCrawl) return;
+	// 제자리 모션이라 실제 이동 속도에 맞춰 재생 속도를 바꿉니다. 멈추면 모션도 멈춥니다.
+	const float Speed = GetVelocity().Size2D();
+	Body->SetPlayRate(FMath::Clamp(Speed / DownedCrawlAnimationSpeed, 0.f, DownedCrawlMaxPlayRate));
 }
 
 bool AgogamesoCharacter::CanBeSpectated() const

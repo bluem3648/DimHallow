@@ -35,8 +35,16 @@ protected:
 	float ReviveCheckInterval = 0.1f;
 
 	/** Teammate being revived. Null when not in use */
-	UPROPERTY(Replicated)
+	UPROPERTY(ReplicatedUsing = OnRep_ReviveTarget)
 	TObjectPtr<AgogamesoCharacter> ReviveTarget;
+
+	/** Bandage being wrapped, looped for as long as the revive lasts */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Medkit|Sound")
+	TObjectPtr<class USoundBase> BandageSound;
+
+	/** Plays the bandage loop while a revive is in progress. Created on demand on each machine */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> BandageAudio;
 
 	/** Server world time the revive started at, used by both players' progress bars */
 	UPROPERTY(Replicated)
@@ -92,4 +100,11 @@ protected:
 
 	/** Server: revives the target and uses up the medkit */
 	void FinishRevive();
+
+	/** Starts or stops the bandage loop when the revive starts or ends on a client */
+	UFUNCTION()
+	void OnRep_ReviveTarget();
+
+	/** Starts the bandage loop while reviving and stops it otherwise */
+	void UpdateBandageSound();
 };

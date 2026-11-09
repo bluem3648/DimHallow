@@ -23,6 +23,7 @@ class GOGAMESO_API UInventoryComponent : public UActorComponent
 	friend class FDisconnectInventoryTest;
 	friend class FGeneratorInteractionTest;
 	friend class FItemUseTest;
+	friend class FVendingMachineTest;
 
 public:
 
@@ -131,6 +132,9 @@ public:
 	/** Returns the number of spare shotgun shells */
 	UFUNCTION(BlueprintPure, Category="Inventory")
 	int32 GetReserveShells() const { return ReserveShells; }
+
+	/** Returns the spare shells a player starts with, as set on the component's defaults */
+	int32 GetStartingReserveShells() const;
 
 protected:
 

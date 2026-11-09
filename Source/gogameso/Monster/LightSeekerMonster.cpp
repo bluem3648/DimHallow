@@ -4,7 +4,81 @@
 #include "Monster/HealthComponent.h"
 #include "gogamesoCharacter.h"
 #include "GameFramework/PlayerController.h"
+#include "Animation/AnimSequence.h"
+#include "Components/CapsuleComponent.h"
+#include "Sound/SoundBase.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "UObject/ConstructorHelpers.h"
+
+ALightSeekerMonster::ALightSeekerMonster()
+{
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/LightSeeker/SK_LightSeeker.SK_LightSeeker"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnimation(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Run2.A_LightSeeker_Run2"));
+
+	if (BodyMesh.Succeeded())
+	{
+		// feet on the bottom of the capsule; the mesh faces +Y, so turn it to face forward
+		GetMesh()->SetSkeletalMeshAsset(BodyMesh.Object);
+		GetMesh()->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), FRotator(0.0f, -90.0f, 0.0f));
+	}
+
+	if (RunAnimation.Succeeded())
+	{
+		MoveAnimation = RunAnimation.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Walking.A_LightSeeker_Walking"));
+
+	if (WalkAnim.Succeeded())
+	{
+		WalkAnimation = WalkAnim.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Idle.A_LightSeeker_Idle"));
+
+	if (IdleAnim.Succeeded())
+	{
+		IdleAnimation = IdleAnim.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/SW_LightSeekerRoar.SW_LightSeekerRoar"));
+
+	if (Roar.Succeeded())
+	{
+		AlertSound = Roar.Object;
+	}
+
+	// M_LightSeeker lights up the red eye on its texture through EyeGlow
+	bGlowingEyes = true;
+	EyeLocation = FVector(0.0f, 38.0f, 157.0f);
+
+	// claws swiped across in front, from the Mixamo zombie swipe retargeted onto this body
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Attack.A_LightSeeker_Attack"));
+
+	if (AttackAnim.Succeeded())
+	{
+		AttackAnimation = AttackAnim.Object;
+	}
+
+	// grabs the caught player by the shoulders and bites the head, from the Mixamo zombie headbutt with the head held still
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> ExecuteAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Execute.A_LightSeeker_Execute"));
+
+	if (ExecuteAnim.Succeeded())
+	{
+		ExecuteAnimation = ExecuteAnim.Object;
+	}
+
+	BodyScale = 1.37f;
+
+	// the body came with a bone chain from the neck through the skull and down the tongue
+	HeadBone = TEXT("Bone_023");
+
+	// the walk and the idle clench the right hand; the left already hangs open
+	WalkRelaxedHands = { TEXT("hand_r") };
+	TongueBones = { TEXT("Bone_021"), TEXT("Bone_020"), TEXT("Bone_019") };
+}
 
 void ALightSeekerMonster::UpdateState()
 {
@@ -16,9 +90,41 @@ void ALightSeekerMonster::UpdateState()
 
 	const float Now = GetWorld()->GetTimeSeconds();
 
+	// the alert plays out in full before the hunt goes on
+	if (IsAlerting())
+	{
+		if (Now < AlertEndTime)
+		{
+			return;
+		}
+
+		// the hunt is on even if the light went out while roaring: head for where it was
+		SetState(EMonsterState::Chase);
+		bHasGoal = true;
+		GoalLocation = AlertLocation;
+		ProjectToNav(GoalLocation);
+	}
+
 	TArray<const ULightSourceComponent*> Perceived;
 	TSet<const ULightSourceComponent*> ShiningOnUs;
 	UpdatePerceivedLights(Perceived, ShiningOnUs);
+
+	// calm and noticing a light for the first time: stop, snap the head round to it and roar before setting off
+	if ((GetState() == EMonsterState::Wander || GetState() == EMonsterState::Linger) && Perceived.Num() > 0)
+	{
+		const ULightSourceComponent* Closest = Perceived[0];
+
+		for (const ULightSourceComponent* Light : Perceived)
+		{
+			if (FVector::DistSquared(Light->GetSourceLocation(), GetActorLocation()) < FVector::DistSquared(Closest->GetSourceLocation(), GetActorLocation()))
+			{
+				Closest = Light;
+			}
+		}
+
+		StartAlert(Closest->GetSourceLocation());
+		return;
+	}
 
 	// has our light gone out or been destroyed? we still head for where it was, unless another light takes over below
 	const ULightSourceComponent* Target = TargetLight.Get();
@@ -29,7 +135,20 @@ void ALightSeekerMonster::UpdateState()
 		Target = nullptr;
 	}
 
-	// a lit player in sight comes before any light
+	// a decoy like a burning flare beats everything, players included. Once we're on one we stay on it until it goes out
+	const ULightSourceComponent* Decoy = Target && Target->bDecoy ? Target : FindClosestDecoy(Perceived);
+
+	if (Decoy && TickDecoy(Decoy, ShiningOnUs.Contains(Decoy)))
+	{
+		return;
+	}
+
+	if (Target && Target->bDecoy)
+	{
+		Target = nullptr;
+	}
+
+	// a lit player in sight comes before any other light
 	UpdateChaseTarget();
 
 	if (const APawn* Player = ChaseTarget.Get())
@@ -82,6 +201,12 @@ void ALightSeekerMonster::UpdateState()
 
 		for (const ULightSourceComponent* Light : Perceived)
 		{
+			// decoys are handled above. One we get here with is out of reach
+			if (Light->bDecoy)
+			{
+				continue;
+			}
+
 			const float* FirstPerceived = FirstPerceivedTimes.Find(Light);
 
 			if (FirstPerceived && *FirstPerceived < EarliestTime)
@@ -210,6 +335,65 @@ void ALightSeekerMonster::StartLinger()
 	LingerEndTime = GetWorld()->GetTimeSeconds() + LingerDuration;
 }
 
+const ULightSourceComponent* ALightSeekerMonster::FindClosestDecoy(const TArray<const ULightSourceComponent*>& Perceived) const
+{
+	const ULightSourceComponent* Closest = nullptr;
+	float ClosestDistSq = TNumericLimits<float>::Max();
+
+	for (const ULightSourceComponent* Light : Perceived)
+	{
+		const float DistSq = Light->bDecoy ? FVector::DistSquared(GetActorLocation(), Light->GetSourceLocation()) : ClosestDistSq;
+
+		if (DistSq < ClosestDistSq)
+		{
+			ClosestDistSq = DistSq;
+			Closest = Light;
+		}
+	}
+
+	return Closest;
+}
+
+bool ALightSeekerMonster::TickDecoy(const ULightSourceComponent* Decoy, bool bShiningOnUs)
+{
+	// whoever and whatever we were after, the decoy takes over
+	ChaseTarget = nullptr;
+	bSearchingPlayer = false;
+	bHasGoal = false;
+	bLingerAfterAttack = false;
+	bTargetCarried = false;
+	TargetLight = Decoy;
+
+	if (bShiningOnUs)
+	{
+		bTargetLitUs = true;
+	}
+
+	const FVector DecoyLocation = Decoy->GetSourceLocation();
+	FVector Goal = DecoyLocation;
+	ProjectToNav(Goal);
+
+	SetState(EMonsterState::Chase);
+	SetDebugTarget(Goal);
+
+	// close enough: strike at it on the run, swinging through and coming back round for the next swing
+	if (FVector::Dist2D(GetActorLocation(), Goal) <= FMath::Max(LightArrivalRadius, AttackStartRange))
+	{
+		StartAttack(DecoyLocation);
+		return true;
+	}
+
+	if (MoveToward(Goal, bTargetLitUs ? LitChaseSpeed : ChaseSpeed, LightArrivalRadius * 0.5f))
+	{
+		return true;
+	}
+
+	// out of reach, like on a ledge we can't walk to. Leave it for a while instead of standing still
+	IgnoredLights.Add(Decoy, GetWorld()->GetTimeSeconds() + LightIgnoreAfterAttack);
+	DropTargetLight();
+	return false;
+}
+
 void ALightSeekerMonster::UpdateChaseTarget()
 {
 	// keep our target for as long as they stay lit and nothing blocks the view. We can't see them in the dark.
@@ -294,8 +478,8 @@ bool ALightSeekerMonster::IsPlayerLit(const APawn* Player) const
 	{
 		const ULightSourceComponent* Light = WeakSource.Get();
 
-		// a player's own flashlight lights up what's in front of them, not the player
-		if (Light && Light->GetOwner() && Light->GetOwner()->GetOwner() != Player && Light->IsActorLit(Player))
+		// a player's own flashlight lights up what's in front of them, not the player. A decoy's light hides whoever stands in it
+		if (Light && !Light->bDecoy && Light->GetOwner() && Light->GetOwner()->GetOwner() != Player && Light->IsActorLit(Player))
 		{
 			return true;
 		}
@@ -346,7 +530,7 @@ void ALightSeekerMonster::UpdatePerceivedLights(TArray<const ULightSourceCompone
 		// a light is perceived when it shines on our body or when we can see its origin
 		const bool bShiningOnUs = Light->IsActorLit(this);
 
-		if (!bShiningOnUs && !CanSeePoint(Light->GetSourceLocation(), Light->GetOwner()))
+		if (!bShiningOnUs && !CanSeePoint(Light->GetSourceLocation(), Light->GetOwner(), false, LightSightRange))
 		{
 			continue;
 		}

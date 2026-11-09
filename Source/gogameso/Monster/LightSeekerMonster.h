@@ -9,8 +9,10 @@
  *  Goes after the first light it perceives, either one shining on its body or one it can see,
  *  and sticks with it for as long as it stays on, no matter what other lights show up.
  *  Lights carried by a player, like a flashlight, are rushed at and attacked at their origin.
- *  Lights set in the world, like a flare, are only checked out: once there it chases a player standing in that light,
+ *  Lights set in the world, like a generator lamp, are only checked out: once there it chases a player standing in that light,
  *  and if nobody is there it lingers without attacking and moves on.
+ *  A decoy light, like a burning flare, beats everything: once perceived, it keeps attacking it until it goes out,
+ *  and players standing in a decoy's light stay hidden.
  *  Any lit player in sight is chased for as long as they stay lit and in sight. When lost, it searches where they were last seen
  */
 UCLASS()
@@ -18,15 +20,24 @@ class GOGAMESO_API ALightSeekerMonster : public AMonsterBase
 {
 	GENERATED_BODY()
 
+public:
+
+	/** Constructor */
+	ALightSeekerMonster();
+
 protected:
 
 	/** Run speed while rushing at a light that is shining on us */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "cm/s"))
-	float LitChaseSpeed = 600.0f;
+	float LitChaseSpeed = 900.0f;
 
 	/** How close to the light's origin we need to get before attacking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "cm"))
 	float LightArrivalRadius = 120.0f;
+
+	/** How far away it notices a light's origin in its view. Lights stand out in the dark, so this is further than it sees players */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "cm"))
+	float LightSightRange = 4000.0f;
 
 	/** How long to hang around after attacking at a light we've lost interest in */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
@@ -118,4 +129,10 @@ protected:
 
 	/** Starts lingering where we are */
 	void StartLinger();
+
+	/** Returns the closest perceived decoy light, or null if there is none */
+	const ULightSourceComponent* FindClosestDecoy(const TArray<const ULightSourceComponent*>& Perceived) const;
+
+	/** Goes to the decoy light and keeps attacking it. Returns false if it can't be reached, after ignoring it for a while */
+	bool TickDecoy(const ULightSourceComponent* Decoy, bool bShiningOnUs);
 };

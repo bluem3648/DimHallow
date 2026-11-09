@@ -28,8 +28,7 @@ TSharedRef<SWidget> UPlayerVoiceRowWidget::RebuildWidget()
 	VolumeSlider->SetMinValue(UPlayerOptions::MinPlayerVoiceVolume);
 	VolumeSlider->SetMaxValue(UPlayerOptions::MaxPlayerVoiceVolume);
 	VolumeSlider->SetStepSize(0.01f);
-	VolumeSlider->SetSliderBarColor(FLinearColor(0.90f, 0.88f, 0.82f, 0.35f));
-	VolumeSlider->SetSliderHandleColor(FLinearColor(0.92f, 0.92f, 0.87f));
+	SilentFog::StyleThinSlider(VolumeSlider);
 	VolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleVolumeChanged);
 	VolumeSlider->OnMouseCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
 	VolumeSlider->OnControllerCaptureEnd.AddDynamic(this, &ThisClass::HandleSliderReleased);
@@ -38,13 +37,15 @@ TSharedRef<SWidget> UPlayerVoiceRowWidget::RebuildWidget()
 	Row->AddChildToHorizontalBox(SliderSize)->SetVerticalAlignment(VAlign_Center);
 
 	ValueText = WidgetTree->ConstructWidget<UTextBlock>();
-	ValueText->SetFont(SilentFog::Font(14));
-	ValueText->SetColorAndOpacity(SilentFog::Ivory);
+	ValueText->SetFont(SilentFog::LatinFont(16));
+	ValueText->SetColorAndOpacity(SilentFog::Ember);
 	ValueText->SetJustification(ETextJustify::Right);
 	auto* ValueSize = WidgetTree->ConstructWidget<USizeBox>();
 	ValueSize->SetWidthOverride(52); ValueSize->SetContent(ValueText);
 	Row->AddChildToHorizontalBox(ValueSize)->SetVerticalAlignment(VAlign_Center);
 
+	// 메뉴를 다시 열면 행이 새로 만들어지므로, 만들 때마다 이름과 볼륨을 다시 채웁니다.
+	ApplyPlayer();
 	return Super::RebuildWidget();
 }
 
@@ -52,8 +53,15 @@ void UPlayerVoiceRowWidget::Setup(APlayerState* InPlayer)
 {
 	Player = InPlayer;
 	TakeWidget();
-	NameText->SetText(FText::FromString(InPlayer ? InPlayer->GetPlayerName() : FString()));
-	VolumeSlider->SetValue(UPlayerOptions::GetPlayerVoiceVolume(InPlayer));
+	ApplyPlayer();
+}
+
+void UPlayerVoiceRowWidget::ApplyPlayer()
+{
+	if (!NameText || !VolumeSlider) return;
+	const APlayerState* State = Player.Get();
+	NameText->SetText(FText::FromString(State ? State->GetPlayerName() : FString()));
+	VolumeSlider->SetValue(UPlayerOptions::GetPlayerVoiceVolume(State));
 	RefreshValue();
 }
 

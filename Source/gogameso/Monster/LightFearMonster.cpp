@@ -7,6 +7,54 @@
 #include "Engine/World.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInterface.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
+
+ALightFearMonster::ALightFearMonster()
+{
+	// the light seeker's body and moves; only the skin is black
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/LightSeeker/SK_LightSeeker.SK_LightSeeker"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Skin(TEXT("/Game/Monster/LightFear/MI_LightFear.MI_LightFear"));
+
+	if (BodyMesh.Succeeded())
+	{
+		// feet on the bottom of the capsule; the mesh faces +Y, so turn it to face forward
+		GetMesh()->SetSkeletalMeshAsset(BodyMesh.Object);
+		GetMesh()->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), FRotator(0.0f, -90.0f, 0.0f));
+
+		if (Skin.Succeeded())
+		{
+			GetMesh()->SetMaterial(0, Skin.Object);
+		}
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Run2.A_LightSeeker_Run2"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Walking.A_LightSeeker_Walking"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Idle.A_LightSeeker_Idle"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Attack.A_LightSeeker_Attack"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> ExecuteAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Execute.A_LightSeeker_Execute"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/SW_LightSeekerRoar.SW_LightSeekerRoar"));
+
+	if (RunAnim.Succeeded()) MoveAnimation = RunAnim.Object;
+	if (WalkAnim.Succeeded()) WalkAnimation = WalkAnim.Object;
+	if (IdleAnim.Succeeded()) IdleAnimation = IdleAnim.Object;
+	if (AttackAnim.Succeeded()) AttackAnimation = AttackAnim.Object;
+	if (ExecuteAnim.Succeeded()) ExecuteAnimation = ExecuteAnim.Object;
+	if (Roar.Succeeded()) AlertSound = Roar.Object;
+
+	// the red eye on the texture glows while hunting, like the light seeker's
+	bGlowingEyes = true;
+	EyeLocation = FVector(0.0f, 38.0f, 157.0f);
+
+	BodyScale = 1.37f;
+	HeadBone = TEXT("Bone_023");
+	WalkRelaxedHands = { TEXT("hand_r") };
+	TongueBones = { TEXT("Bone_021"), TEXT("Bone_020"), TEXT("Bone_019") };
+}
 
 void ALightFearMonster::UpdateState()
 {
@@ -14,7 +62,13 @@ void ALightFearMonster::UpdateState()
 
 	UpdateSeenPlayers();
 
-	// is light shining on us? drop everything and run, even in the middle of an attack
+	// an execution always plays out in full, light or not
+	if (IsExecuting())
+	{
+		return;
+	}
+
+	// is light shining on us? drop everything and run, even in the middle of an attack or the roar
 	TArray<ULightSourceComponent*> Lights;
 	GetLightsShiningOnMe(Lights);
 
@@ -55,6 +109,14 @@ void ALightFearMonster::UpdateState()
 		return;
 	}
 
+	// the roar plays out in full before the chase
+	if (IsAlerting() && Now < AlertEndTime)
+	{
+		return;
+	}
+
+	const bool bWasCalm = GetState() == EMonsterState::Wander || GetState() == EMonsterState::Linger;
+
 	// keep our target until we've lost them for LoseSightTime, which is when they drop out of the record.
 	// other players coming into sight or getting closer don't change it
 	if (!SeenPlayers.Contains(ChaseTarget))
@@ -77,6 +139,13 @@ void ALightFearMonster::UpdateState()
 	if (const APawn* Target = ChaseTarget.Get())
 	{
 		SetDebugTarget(Target->GetActorLocation());
+
+		// first sight of a player while calm: stop, snap the head round to them and roar before the chase
+		if (bWasCalm)
+		{
+			StartAlert(Target->GetActorLocation());
+			return;
+		}
 
 		if (FVector::Dist(GetActorLocation(), Target->GetActorLocation()) <= AttackStartRange)
 		{

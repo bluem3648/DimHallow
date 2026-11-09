@@ -5,6 +5,11 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
+#include "Monster/SoundSourceSubsystem.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
+#include "UObject/ConstructorHelpers.h"
 
 AItemBase::AItemBase()
 {
@@ -27,6 +32,24 @@ AItemBase::AItemBase()
 
 	InteractionText = NSLOCTEXT("Interaction", "PickupPrompt", "줍기");
 	DisplayName = NSLOCTEXT("Inventory", "TestItem", "테스트 아이템");
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPickup(TEXT("/Game/Audio/Items/SW_ItemPickup.SW_ItemPickup"));
+	if (DefaultPickup.Succeeded()) PickupSound = DefaultPickup.Object;
+}
+
+void AItemBase::PlayItemSound(USoundBase* Sound)
+{
+	if (HasAuthority() && Sound) MulticastPlayItemSound(Sound);
+}
+
+void AItemBase::MulticastPlayItemSound_Implementation(USoundBase* Sound)
+{
+	if (!Sound || GetNetMode() == NM_DedicatedServer) return;
+	// 들고 있으면 소유자 머리 위치에서, 바닥에 있으면 아이템 위치에서 들립니다.
+	const FVector Location = Holder ? Holder->GetPawnViewLocation() : GetActorLocation();
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ItemSoundRadius);
+	UGameplayStatics::SpawnSoundAtLocation(this, Sound, Location, FRotator::ZeroRotator, 1.f, 1.f, 0.f, Attenuation);
 }
 
 void AItemBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -57,9 +80,10 @@ void AItemBase::OnPickedUp(APawn* NewHolder)
 	SetOwner(NewHolder);
 	ApplyHeldState();
 	ForceNetUpdate();
+	PlayItemSound(PickupSound);
 }
 
-void AItemBase::OnDropped(const FVector& Location)
+void AItemBase::OnDropped(const FVector& Location, const FRotator& Rotation)
 {
 	if (!HasAuthority()) return;
 
@@ -67,7 +91,7 @@ void AItemBase::OnDropped(const FVector& Location)
 	Holder = nullptr;
 	SetOwner(nullptr);
 	ApplyHeldState();
-	SetActorLocationAndRotation(Location, FRotator::ZeroRotator);
+	SetActorLocationAndRotation(Location, Rotation);
 	ForceNetUpdate();
 }
 

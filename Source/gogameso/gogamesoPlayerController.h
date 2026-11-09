@@ -30,6 +30,10 @@ public:
 	/** Development only: puts an item, such as Shotgun for BP_Item_Shotgun, in the player's hands. */
 	UFUNCTION(Exec) void TestGiveItem(const FString& ItemName);
 	UFUNCTION(Server, Reliable) void ServerTestGiveItem(const FString& ItemName);
+	/** Development only: reloads the item in the player's hands, like pressing R. */
+	UFUNCTION(Exec) void TestReload();
+	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional number sets the distance in cm. */
+	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f);
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();
@@ -79,6 +83,8 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UGeneratorRepairWidget> GeneratorRepairUI;
 	/** Local lobby roster, separate from the interactive Tab menu. */
 	UPROPERTY(Transient) TObjectPtr<class ULobbyHUDWidget> LobbyHUD;
+	/** Lobby panel at the top center with the player's own money and bought items. */
+	UPROPERTY(Transient) TObjectPtr<class UShopStatusWidget> ShopStatus;
 	/** Microphone indicator in the lobby, shown while the player is in a room. */
 	UPROPERTY(Transient) TObjectPtr<class UMicrophoneIndicatorWidget> LobbyMicrophone;
 	/** Local health, stamina and microphone presentation in gameplay maps. */

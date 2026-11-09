@@ -25,6 +25,7 @@ void UInventoryWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
+	// 로비에서는 인벤토리를 쓰지 않습니다. 상점에서 산 아이템은 화면 위쪽의 구매 목록에 보입니다.
 	const auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
 	SlotBox->SetVisibility(Sessions && Sessions->IsLobbyWorld() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const APawn* Pawn = GetOwningPlayerPawn();

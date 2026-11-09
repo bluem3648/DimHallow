@@ -3,6 +3,8 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Net/UnrealNetwork.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 AFlashlightItem::AFlashlightItem()
 {
@@ -11,8 +13,8 @@ AFlashlightItem::AFlashlightItem()
 
 	// 기존 캐릭터 손전등과 같은 값입니다. 보이는 빛과 괴물이 인식하는 원뿔이 일치하도록 경계를 좁게 둡니다.
 	SpotLight->SetIntensityUnits(ELightUnits::Candelas);
-	SpotLight->Intensity = 2000.0f;
-	SpotLight->AttenuationRadius = 1050.0f;
+	SpotLight->Intensity = 4000.0f;
+	SpotLight->AttenuationRadius = 1800.0f;
 	SpotLight->InnerConeAngle = 27.0f;
 	SpotLight->OuterConeAngle = 30.0f;
 	SpotLight->SetVisibility(false);
@@ -24,6 +26,11 @@ AFlashlightItem::AFlashlightItem()
 
 	InteractionText = NSLOCTEXT("Item", "PickupFlashlight", "손전등 줍기");
 	DisplayName = NSLOCTEXT("Item", "Flashlight", "손전등");
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOn(TEXT("/Game/Audio/Items/SW_FlashlightOn.SW_FlashlightOn"));
+	if (DefaultOn.Succeeded()) SwitchOnSound = DefaultOn.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOff(TEXT("/Game/Audio/Items/SW_FlashlightOff.SW_FlashlightOff"));
+	if (DefaultOff.Succeeded()) SwitchOffSound = DefaultOff.Object;
 }
 
 void AFlashlightItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -51,11 +58,35 @@ void AFlashlightItem::StartUse()
 	bOn = !bOn;
 	UpdateBeam();
 	ForceNetUpdate();
+	PlayItemSound(bOn ? SwitchOnSound : SwitchOffSound);
+}
+
+void AFlashlightItem::SwitchOffOnServer()
+{
+	if (!HasAuthority() || !bOn) return;
+	bOn = false;
+	UpdateBeam();
+	ForceNetUpdate();
+	PlayItemSound(SwitchOffSound);
+}
+
+void AFlashlightItem::PlaceBeamAt(const FTransform& HeldMeshTransform)
+{
+	if (!bHasBeamRest) { BeamRestLocation = SpotLight->GetRelativeLocation(); bHasBeamRest = true; }
+	SpotLight->SetWorldLocation(HeldMeshTransform.TransformPosition(BeamRestLocation));
+}
+
+void AFlashlightItem::RestoreBeam()
+{
+	if (bHasBeamRest) SpotLight->SetRelativeLocation(BeamRestLocation);
 }
 
 void AFlashlightItem::ApplyHeldState()
 {
 	Super::ApplyHeldState();
+
+	// 다른 사람 손에 맞춰 옮겨 둔 빛 위치를 원래대로 돌립니다.
+	RestoreBeam();
 
 	UpdateBeam();
 }
