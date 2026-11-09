@@ -139,9 +139,9 @@ def build_hatch_door(rnd):
     return o
 
 
-def build_lift_platform(rnd):
-    """Cage platform, deck top at z = 0, railings on three sides, open towards +X."""
-    b = Builder("SM_Exit_LiftPlatform", ["M_Rust", "M_PaintYellow", "M_PaintBlack"])
+def build_lift_platform(rnd, name="SM_Exit_LiftPlatform", chain=True):
+    """Cage platform, deck top at z = 0, railings on three sides, open towards +X (a chain across it unless chain=False)."""
+    b = Builder(name, ["M_Rust", "M_PaintYellow", "M_PaintBlack"])
     D = O - 12
     b.box((0, 0, -10), (2 * D, 2 * D, 20), "M_Rust")
     # tread plates
@@ -163,7 +163,8 @@ def build_lift_platform(rnd):
         else:
             b.box((0, (-D + 3) if side == "-Y" else (D - 3), 8), (2 * D, 2, 16), "M_PaintBlack")
     # chain across the open side
-    b.tube([(D - 4, -D + 4, 90), (D - 2, -D / 2, 72), (D, 0, 66), (D - 2, D / 2, 72), (D - 4, D - 4, 90)], [1.5] * 5, "M_Rust", seg=4)
+    if chain:
+        b.tube([(D - 4, -D + 4, 90), (D - 2, -D / 2, 72), (D, 0, 66), (D - 2, D / 2, 72), (D - 4, D - 4, 90)], [1.5] * 5, "M_Rust", seg=4)
     # frame under the deck and the lifting ram
     for s in (-1, 1):
         b.box((0, s * (D - 30), -30), (2 * D, 16, 22), "M_Rust")
@@ -171,10 +172,10 @@ def build_lift_platform(rnd):
     b.cyl((0, 0, -250), 26, 440, "Z", "M_Rust", seg=16, jitter=0.0)
     b.cyl((0, 0, -500), 34, 120, "Z", "M_PaintBlack", seg=16, jitter=0.0)
     o = b.finish()
-    ucx("SM_Exit_LiftPlatform", 0, (0, 0, -10), (2 * D, 2 * D, 20))
-    ucx("SM_Exit_LiftPlatform", 1, (0, -D + 4, rail_h / 2), (2 * D, 8, rail_h))
-    ucx("SM_Exit_LiftPlatform", 2, (0, D - 4, rail_h / 2), (2 * D, 8, rail_h))
-    ucx("SM_Exit_LiftPlatform", 3, (-D + 4, 0, rail_h / 2), (8, 2 * D, rail_h))
+    ucx(name, 0, (0, 0, -10), (2 * D, 2 * D, 20))
+    ucx(name, 1, (0, -D + 4, rail_h / 2), (2 * D, 8, rail_h))
+    ucx(name, 2, (0, D - 4, rail_h / 2), (2 * D, 8, rail_h))
+    ucx(name, 3, (-D + 4, 0, rail_h / 2), (8, 2 * D, rail_h))
     return o
 
 

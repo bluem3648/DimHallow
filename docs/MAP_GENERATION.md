@@ -536,6 +536,37 @@
 - 밀도는 `TreeSampler`/`RockSampler`의 `Points Per Squared Meter`, 빈터 비율은 `Clearings`의 Lower Bound, 전환 구간 폭은 `SlotFalloff`의 Maximum Distance로 조절한다.
 - 슬롯 안은 PCG가 비워 두므로, 그 자리는 숲 모듈·공터 모듈이 채운다(`EmptySlotRatio` 0이라 빈 슬롯이 생기지 않는다). 비율을 다시 올리면 빈 슬롯은 빈터로 남는다.
 
+### 로비 `Lv_Lobby` (지하 대피소)
+숲 오두막 로비는 폐기하고, 리프트 아래의 지하 대피소로 정했다. 멀티플레이 쪽이 쓰는 `/Game/Maps/L_Lobby`는 건드리지 않고 `/Game/MapGen/Level/Lv_Lobby`에 따로 만들었다.
+
+- 메시 생성: `SourceArt/MapGen/Lobby/build_lobby.py` → `/Game/MapGen/Lobby/Meshes/SM_Lobby_*` (Shell, Pipes, Rubble, Door, ShopCounter, Cot, Table, Stove, Locker, MapBoard, Lamp, FluoLamp, Shelf). 쉘은 world UV 상자이고 상자마다 UCX 1개라서 계단·구덩이도 그대로 걸어 다닌다. 배관(`SM_Lobby_Pipes`)은 UCX가 없어 UE가 홀 전체를 덮는 볼록 충돌체를 자동으로 만들므로 충돌을 지웠다(지우지 않으면 플레이어가 끼어 움직이지 못한다). 다시 가져오면 충돌을 다시 지울 것.
+- 재질은 기존 인스턴스를 쓴다: 벽 `MI_Wall_CMU`, 바닥 `MI_Floor_Concrete`, 천장 `MI_Exit_Concrete`, 경고 띠 `MI_Exit_PaintYellow`, 철물 `MI_Lib_Iron`, 간이침대 `MI_Lib_Canvas`/`MI_Lib_Cloth`(이번에 추가)
+- 배치 (원점 = 리프트 중심, 단위 cm)
+
+| 구역 | 범위 | 내용 |
+|---|---|---|
+| 리프트 홀 | X −450~450, Y −450~450, 천장 4.2m | 바닥에 2.2m 리프트 구덩이(깊이 6.2m, 경고 띠). 위로 18m 수직갱, 맨 위는 닫힌 해치와 3cm 틈(`RL_ShaftCrack`). 벽에 사다리 발판. `SM_Lobby_LiftPlatform`이 바닥 높이에 있다. 탈출 모듈의 리프트와 같은 모델인데 열린 쪽의 체인만 뺐다(`build_lift_platform(chain=False)`) |
+| 대기실 | X 480~1580, Y −550~550, 천장 3.4m | 간이침대 4, 테이블과 무전기, 난로, 사물함, 지도 게시판. PlayerStart 4개(X 650~1250, Y 200, 리프트 쪽을 봄) |
+| 보급실(상점) | X 650~1350, Y −1130~−580 | 대기실 남쪽 벽의 철망 창구(폭 3m, 높이 0.95~2.15m)와 카운터, 옆에 철문. 안에 선반 3개 |
+| 무너진 계단 | X 1610~2050, Y −160~160 | 지상으로 가는 계단 14단을 흙더미가 막고, 입구는 판자로 막았다. 리프트 말고는 나갈 길이 없다는 설정 |
+
+- 조명: 로비는 안전한 곳이라 밝고 따뜻하게 했다. 리프트 홀 벽등 2(3000K, 2000lm), 대기실 형광등 2(3800K, 3200/2800lm), 난로(1700K), 보급실 전구(2800K), 수직갱 틈만 차가운 햇빛(9000K). 모두 Movable, Lumens 단위
+  - 색은 `Temperature`로 정한다. MCP `set_properties`로는 `LightColor`가 바뀌지 않는다.
+- 노출: `PPV_Lobby`(Unbound)가 EV100 3.5로 고정. 0으로 두면 하얗게 날아가고 Lumen 경고가 뜬다.
+- 리프트 연출과 상점 기능은 아직 없다. 자리만 표시해 두었다(태그로 찾으면 된다).
+
+| 액터 | 태그 | 용도 |
+|---|---|---|
+| `Lift_Anchor` (0,0,0) | `LobbyLift` | 리프트 기준점. 플랫폼을 이 점에서 위로 올리면 된다 |
+| `Lift_Spot_1..4` (±80, ±80) | `LobbyLiftSpot` | 리프트에 탄 플레이어가 설 자리 |
+| `Lift_Platform` | `LobbyLiftPlatform` | 움직일 플랫폼 메시 |
+| `Lift_Panel`, `Lift_ControlBox` | `LobbyLiftPanel` | 출발 버튼(상호작용) 자리 |
+| `Shop_Counter` (1000, −480) | `LobbyShop` | 상점 UI를 여는 상호작용 지점 |
+| `Shop_Slot_1..4` (카운터 위) | `LobbyShopSlot` | 산 물건을 내려놓을 자리 |
+
+- 나중에 `L_Lobby`를 이 레벨로 바꿀 때 옮겨야 할 것: `L_Lobby`의 레벨 블루프린트(H/F/J 단축키), 월드 세팅의 GameMode 오버라이드, 프로젝트 설정의 로비 맵 경로
+- 바닥 데칼이 없는 레벨이라 소품의 `Receives Decals`는 기본값 그대로다.
+
 ---
 
 ## 6. 조명·안개·포스트 프로세스
