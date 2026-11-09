@@ -1,4 +1,5 @@
 #include "Monster/MonsterBase.h"
+#include "NavigationInvokerComponent.h"
 #include "Components/PointLightComponent.h"
 #include "gogamesoCharacter.h"
 #include "Match/RoundState.h"
@@ -77,6 +78,10 @@ namespace
 AMonsterBase::AMonsterBase()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
+	// 괴물 주변 60m만 실행 중에 내비메시를 만들고, 80m 밖으로 멀어지면 지웁니다
+	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
+	NavInvoker->SetGenerationRadii(6000.0f, 8000.0f);
 
 	// let a plain AI controller drive placed and spawned monsters
 	AIControllerClass = AAIController::StaticClass();

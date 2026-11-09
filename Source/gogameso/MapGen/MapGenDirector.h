@@ -112,6 +112,42 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
 	TArray<TSubclassOf<AItemBase>> StartingItems;
 
+	/** Monster kinds to pick from. Every kind appears at least once (if MonsterCount allows), the rest are random with repeats */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters")
+	TArray<TSubclassOf<class AMonsterBase>> MonsterClasses;
+
+	/** Monsters the server puts on the map once it is ready. They stay for the whole round */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
+	int32 MonsterCount = 12;
+
+	/** How many of them are put near a placed module (not the start), one module each in random order; the rest go anywhere */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
+	int32 ModuleMonsterCount = 8;
+
+	/** How far outside a module's edge a monster near it is put, from nearest to farthest */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (Units = "cm"))
+	FVector2D ModuleMonsterGap = FVector2D(500.0f, 3000.0f);
+
+	/** Monsters are never put closer than this to the start module */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
+	float MonsterMinStartDistance = 15000.0f;
+
+	/** Monsters are kept at least this far apart */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
+	float MonsterMinSpacing = 3000.0f;
+
+	/** Half size of the square, around the map centre, where monsters anywhere may be put (inside the edge field) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
+	float MonsterAreaHalfSize = 46000.0f;
+
+	/** A spot is used only if the body can move this far in at least 6 of 8 directions, so monsters do not start wedged between trees or walls */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
+	float MonsterClearance = 200.0f;
+
+		/** Random spots tried per monster before giving up on it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 1))
+	int32 MonsterSpawnTries = 30;
+
 protected:
 
 	/** Seed of the current layout. Replicated so clients build the same map */
@@ -217,6 +253,9 @@ protected:
 
 	/** Server: draws from ItemTable (with EmptyWeight for nothing) for every item area of the placed modules, and lays out StartingItems */
 	void SpawnItems();
+
+	/** Server: puts MonsterCount monsters on the map, ModuleMonsterCount of them near placed modules, none near the start */
+	void SpawnMonsters();
 
 	/** Server: lays out StartingItems over the bStartingItems areas */
 	void SpawnStartingItems(const TArray<class AMapGenItemArea*>& Areas);
