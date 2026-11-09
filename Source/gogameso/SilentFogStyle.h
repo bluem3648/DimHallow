@@ -74,6 +74,14 @@ namespace SilentFog
 		return FSlateFontInfo(Typeface, Size);
 	}
 
+	/** Latin-only old map serif (IM Fell English), for the field map's compass, grid letters and scale. */
+	inline FSlateFontInfo OldMapFont(int32 Size)
+	{
+		static TSharedPtr<const FCompositeFont> Typeface = MakeShared<FCompositeFont>(FName(TEXT("Regular")),
+			FPaths::ProjectContentDir() / TEXT("UI/Fonts/IMFellEnglish-Regular.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+		return FSlateFontInfo(Typeface, Size);
+	}
+
 	namespace Detail
 	{
 		/** Samples a cubic bezier into Out, skipping the first point, which the previous segment already added. */

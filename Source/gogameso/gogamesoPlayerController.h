@@ -34,6 +34,8 @@ public:
 	UFUNCTION(Server, Reliable) void ServerTestGiveItem(const FString& ItemName);
 	/** Development only: reloads the item in the player's hands, like pressing R. */
 	UFUNCTION(Exec) void TestReload();
+	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
+	UFUNCTION(Exec) void TestUseItem();
 	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional number sets the distance in cm. */
 	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f);
 	/** Development only: interacts with whatever you are looking at, like pressing E. */

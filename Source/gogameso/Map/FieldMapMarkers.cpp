@@ -1,0 +1,135 @@
+#include "Map/FieldMapMarkers.h"
+#include "MapGen/MapGenDirector.h"
+#include "Interaction/GeneratorActor.h"
+#include "Interaction/ExitGateActor.h"
+#include "Monster/MonsterBase.h"
+#include "gogamesoCharacter.h"
+#include "gogamesoPlayerState.h"
+#include "EngineUtils.h"
+#include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+
+#if !UE_BUILD_SHIPPING
+// 괴물 위치는 개발 확인용입니다. 배포 빌드에서는 이 변수와 그리는 코드가 함께 빠집니다.
+static TAutoConsoleVariable<int32> CVarFieldMapShowMonsters(
+	TEXT("gogameso.Map.ShowMonsters"), 1,
+	TEXT("Development only: draws monsters on the field map. 0 hides them."));
+#endif
+
+FFieldMapArea UFieldMapSubsystem::GetArea(const TArray<FFieldMapMarker>& Markers) const
+{
+	FFieldMapArea Area;
+	if (const AMapGenDirector* Director = AMapGenDirector::Find(GetWorld()))
+	{
+		Area.Center = FVector2D(Director->GetActorLocation());
+		Area.HalfSize = Director->MapHalfSize;
+		Area.FieldBand = Director->MapFieldBand;
+		Area.Name = Director->MapName;
+		Area.Seed = Director->GetActiveSeed();
+		return Area;
+	}
+	// 생성 맵이 아닌 레벨에서는 표시할 것들을 모두 담는 정사각형을 씁니다.
+	FBox2D Box(ForceInit);
+	for (const FFieldMapMarker& Marker : Markers) Box += FVector2D(Marker.Location);
+	if (Box.bIsValid)
+	{
+		Area.Center = Box.GetCenter();
+		const float Half = FMath::Max(Box.GetExtent().GetMax() * 1.2f, 5000.0f);
+		Area.HalfSize = FVector2D(Half, Half);
+	}
+	Area.FieldBand = 0.0f;
+	Area.Name = NSLOCTEXT("FieldMap", "UnknownMap", "지도");
+	return Area;
+}
+
+void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<FFieldMapMarker>& OutMarkers) const
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	// 발전기와 탈출구는 실제 위치와 상태를 씁니다. 둘 다 거리와 상관없이 모두에게 복제됩니다.
+	for (TActorIterator<AGeneratorActor> It(World); It; ++It)
+	{
+		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
+		Marker.Kind = EFieldMapMarkerKind::Generator;
+		Marker.Location = It->GetActorLocation();
+		Marker.Progress = It->GetRepairProgress();
+	}
+	for (TActorIterator<AExitGateActor> It(World); It; ++It)
+	{
+		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
+		Marker.Kind = EFieldMapMarkerKind::Exit;
+		Marker.Location = It->GetActorLocation();
+		Marker.bOpen = It->IsUnlocked();
+	}
+
+	// 출발 지점과 이름 있는 구역은 생성된 배치에서 읽습니다. 시드가 같으면 모두 같은 배치입니다.
+	if (const AMapGenDirector* Director = AMapGenDirector::Find(World))
+	{
+		for (const FMapGenSlotAssignment& Slot : Director->GetAssignments())
+		{
+			if (Slot.Role == EMapGenModuleRole::Start || Slot.Role == EMapGenModuleRole::Normal)
+			{
+				const FText Label = Slot.Role == EMapGenModuleRole::Start ? FText::GetEmpty() : Director->GetModuleMapLabel(Slot);
+				if (Slot.Role == EMapGenModuleRole::Normal && Label.IsEmpty()) continue;
+				FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
+				Marker.Kind = Slot.Role == EMapGenModuleRole::Start ? EFieldMapMarkerKind::Start : EFieldMapMarkerKind::Area;
+				Marker.Location = Slot.Transform.GetLocation();
+				Marker.Label = Label;
+				Marker.Size = AMapGenAnchorSlot::GetHalfExtentCm(Slot.Size) * 2.0f;
+			}
+		}
+	}
+
+	// 플레이어: 내 위치는 내 폰에서 바로 읽어 부드럽게, 다른 사람은 플레이어 상태로 받은 위치를 씁니다.
+	const APlayerState* ViewerState = Viewer ? Viewer->PlayerState.Get() : nullptr;
+	if (const AGameStateBase* GameState = World->GetGameState())
+	{
+		for (APlayerState* Player : GameState->PlayerArray)
+		{
+			const AgogamesoPlayerState* State = Cast<AgogamesoPlayerState>(Player);
+			if (!State) continue;
+			const bool bSelf = State == ViewerState;
+			FFieldMapMarker Marker;
+			Marker.Number = State->GetMapNumber();
+			if (bSelf && Viewer->GetPawn())
+			{
+				const AgogamesoCharacter* Own = Cast<AgogamesoCharacter>(Viewer->GetPawn());
+				if (Own && Own->HasEscaped()) continue;
+				Marker.Kind = EFieldMapMarkerKind::Self;
+				Marker.Location = Viewer->GetPawn()->GetActorLocation();
+				Marker.Yaw = Viewer->GetControlRotation().Yaw;
+				OutMarkers.Add(Marker);
+				continue;
+			}
+			const EFieldMapPlayerStatus Status = State->GetMapStatus();
+			if (Status == EFieldMapPlayerStatus::Hidden || Status == EFieldMapPlayerStatus::Escaped) continue;
+			Marker.Kind = Status == EFieldMapPlayerStatus::Downed ? EFieldMapMarkerKind::DownedTeammate : EFieldMapMarkerKind::Teammate;
+			// 폰이 이 컴퓨터에 보이면 그 위치가 더 최신입니다.
+			const APawn* Pawn = State->GetPawn();
+			Marker.Location = Pawn ? Pawn->GetActorLocation() : State->GetMapLocation();
+			Marker.Yaw = State->GetMapYaw();
+			OutMarkers.Add(Marker);
+		}
+	}
+
+	GatherDebugMonsters(OutMarkers);
+	OnGatherMarkers.Broadcast(Viewer, OutMarkers);
+}
+
+void UFieldMapSubsystem::GatherDebugMonsters(TArray<FFieldMapMarker>& OutMarkers) const
+{
+#if !UE_BUILD_SHIPPING
+	if (CVarFieldMapShowMonsters.GetValueOnGameThread() == 0) return;
+	// 클라이언트에는 가까운 괴물만 복제되므로, 방장 화면에서 전부 보입니다.
+	for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It)
+	{
+		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
+		Marker.Kind = EFieldMapMarkerKind::Monster;
+		Marker.Location = It->GetActorLocation();
+		Marker.Yaw = It->GetActorRotation().Yaw;
+	}
+#endif
+}

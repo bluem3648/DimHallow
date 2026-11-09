@@ -92,6 +92,8 @@ public:
 	bool CanMoveInCurrentState() const;
 	/** Speed cap used by server and autonomous movement prediction. */
 	float GetDownedMoveSpeed() const { return DownedMoveSpeed; }
+	/** Speed cap while the player holds the field map up to read it, or a negative value while not reading */
+	float GetMapReadingMoveSpeed() const;
 	/** Rejects jumping in movement simulation as well as at the input boundary. */
 	virtual bool CanJumpInternal_Implementation() const override;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();

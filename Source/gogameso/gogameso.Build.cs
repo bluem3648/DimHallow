@@ -49,6 +49,7 @@ public class gogameso : ModuleRules
 			"gogameso/Interaction",
 			"gogameso/Inventory",
 			"gogameso/Items",
+			"gogameso/Map",
 			"gogameso/MapGen",
 			"gogameso/Match",
 			"gogameso/Monster",

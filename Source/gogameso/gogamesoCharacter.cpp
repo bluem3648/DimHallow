@@ -26,6 +26,7 @@
 #include "InputCoreTypes.h"
 #include "Items/ItemBase.h"
 #include "Items/ShotgunItem.h"
+#include "Items/MapItem.h"
 #include "Items/FlashlightItem.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimTypes.h"
@@ -1687,6 +1688,13 @@ void AgogamesoCharacter::OnRep_Downed()
 	}
 	UpdateDownedAnimation();
 	OnDownedChanged(bDowned);
+}
+
+float AgogamesoCharacter::GetMapReadingMoveSpeed() const
+{
+	// 지도를 펼쳐 보는 동안은 천천히 걷기만 됩니다. 펼친 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
+	const AMapItem* Map = Cast<AMapItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
+	return Map && Map->IsOpen() ? Map->GetReadingMoveSpeed() : -1.0f;
 }
 
 void AgogamesoCharacter::UpdateDownedAnimation()

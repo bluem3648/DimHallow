@@ -23,6 +23,7 @@
 #include "Monster/ShotFearMonster.h"
 #include "Components/CapsuleComponent.h"
 #include "LandscapeProxy.h"
+#include "Misc/Paths.h"
 
 namespace MapGen
 {
@@ -750,4 +751,24 @@ void AMapGenDirector::OnRep_ActiveSeed()
 	{
 		Generate(ActiveSeed);
 	}
+}
+
+FText AMapGenDirector::GetModuleMapLabel(const FMapGenSlotAssignment& Assignment) const
+{
+	if (!ModuleSet || !ModuleSet->Modules.IsValidIndex(Assignment.ModuleIndex)) return FText::GetEmpty();
+	const FMapGenModuleEntry& Entry = ModuleSet->Modules[Assignment.ModuleIndex];
+	if (!Entry.MapLabel.IsEmpty()) return Entry.MapLabel;
+	// 이름을 따로 적지 않은 모듈은 레벨 폴더 이름(/Game/MapGen/Modules/Cabin/...)으로 정합니다. 숲·공터는 지도에 그리지 않습니다.
+	const FString Path = Entry.Level.ToSoftObjectPath().GetLongPackageName();
+	FString Folder = FPaths::GetPathLeaf(FPaths::GetPath(Path));
+	static const TMap<FString, FText> Names = {
+		{ TEXT("Cabin"), NSLOCTEXT("FieldMap", "Cabin", "오두막") },
+		{ TEXT("Barn"), NSLOCTEXT("FieldMap", "Barn", "헛간") },
+		{ TEXT("Church"), NSLOCTEXT("FieldMap", "Church", "교회") },
+		{ TEXT("Junkyard"), NSLOCTEXT("FieldMap", "Junkyard", "쓰레기장") },
+		{ TEXT("Logging"), NSLOCTEXT("FieldMap", "Logging", "벌목장") },
+		{ TEXT("Well"), NSLOCTEXT("FieldMap", "Well", "우물") },
+	};
+	if (const FText* Name = Names.Find(Folder)) return *Name;
+	return FText::GetEmpty();
 }

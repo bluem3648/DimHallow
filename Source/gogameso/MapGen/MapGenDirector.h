@@ -96,6 +96,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
 	float StartMinExitDistance = 40000.0f;
 
+	/** Half size of the whole play area around the director, edge field included. The field map draws this area */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Field Map", meta = (Units = "cm"))
+	FVector2D MapHalfSize = FVector2D(50000.0f, 50000.0f);
+
+	/** Width of the open field along the edge of the play area, dotted on the field map */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Field Map", meta = (ClampMin = 0, Units = "cm"))
+	float MapFieldBand = 4000.0f;
+
+	/** Name written on the field map's title ribbon */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Field Map")
+	FText MapName = NSLOCTEXT("FieldMap", "DefaultMapName", "어두운 숲");
+
+	/** Name of a placed module on the field map, or empty if it is left off (forest, clearing). See FMapGenModuleEntry::MapLabel */
+	FText GetModuleMapLabel(const FMapGenSlotAssignment& Assignment) const;
+
 	/** If true, the server generates on BeginPlay and clients follow the replicated seed */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
 	bool bGenerateOnBeginPlay = true;

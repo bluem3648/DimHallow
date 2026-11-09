@@ -354,7 +354,9 @@ void AgogamesoPlayerController::ServerTestGiveItem_Implementation(const FString&
 	auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
 	UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
 	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
-	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path);
+	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn);
+	// 블루프린트 없이 코드로만 있는 아이템(예: Map → AMapItem)도 줄 수 있게 합니다.
+	if (!ItemClass) ItemClass = LoadClass<AItemBase>(nullptr, *FString::Printf(TEXT("/Script/gogameso.%sItem"), *ItemName), nullptr, LOAD_Quiet | LOAD_NoWarn);
 	if (!Inventory || !ItemClass)
 	{
 		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestGiveItem: %s not found"), *Path);
@@ -398,6 +400,15 @@ void AgogamesoPlayerController::TestOpenSettings()
 	OpenSettings();
 #endif
 }
+void AgogamesoPlayerController::TestUseItem()
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
+	if (AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr) { Item->RequestStartUse(); Item->RequestStopUse(); }
+#endif
+}
+
 void AgogamesoPlayerController::TestEscapeMenu()
 {
 #if !UE_BUILD_SHIPPING
