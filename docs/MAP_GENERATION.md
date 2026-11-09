@@ -495,18 +495,26 @@
 | `SM_Prop_Crate_B` | 60×45×46cm | 작은 상자. 앞면(−Y) 판자 하나가 부서져 안이 보인다 |
 | `SM_Prop_SupplyChest` | 110×55×48cm | 칠한 강철 장비함(시작 모듈 보급 상자). 앞면(−Y)에 걸쇠 2개와 열린 자물쇠, 양옆 손잡이, 뒤 경첩, 바닥 받침 2개. 뚜껑 윗면이 평평해서(48cm) 아이템을 올린다. 머티리얼 `MI_Prop_SupplyPaint`(올리브색), 철물은 `MI_Junk_Rust`. 생성 스크립트 `build_supply.py`(Blender 백그라운드 실행 가능). 충돌은 UCX 박스 1개 |
 | `SM_Prop_SellHopper` | 126×157×228cm (뚜껑을 연 높이, 테두리는 120cm) | 판매용 깔대기(장식만, 판매 기능은 `ASellMachineActor`). 다리 4개로 선 아연도금 사각 호퍼, 뒤(+Y) 가장자리에 경첩으로 열린 뚜껑, 앞면(−Y)에 노란 표지판 자리. 아래 사각 목이 녹슨 관으로 이어져 바닥 플랜지 속으로 들어간다. 슬롯 `M_Galv`→`MI_Lib_Galv`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Hazard`→`MI_Exit_PaintYellow`, `M_Black`→`MI_Lib_Rubber`. 생성 스크립트 `build_hopper.py`. 충돌은 UCX 박스 2개(몸체, 열린 뚜껑) |
+| `SM_Prop_LampPole_Wood` | 202×180×745cm | 나무 전봇대 갓등. 살짝 기운 타르칠 전봇대, 애자 4개가 달린 가로대와 끊어진 전선, 발판, 분전함. 꺾인 철관 팔 끝에 녹색 법랑 갓과 전구가 +X 쪽으로 매달린다. 슬롯 `M_Wood`→`MI_Lib_WoodDark`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Paint`→`MI_Lib_PaintGreen`, `M_Glass`→`MI_Lib_PaintCream`, `M_Black`→`MI_Lib_Rubber`, `M_Bulb`→`MI_Lamp_BulbWarm`. 전구 위치(로컬) (150, 0, 560). 충돌은 기둥 UCX 1개 |
+| `SM_Prop_LampPost_Iron` | 230×48×512cm | 철제 가로등. 홈이 파인 받침, 가늘어지는 기둥, 휘어진 팔 끝의 코브라형 갓과 아래쪽 유리 덮개. 슬롯 `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Black`→`MI_Lib_Rubber`, `M_Bulb`→`MI_Lamp_Sodium`. 전구 위치(로컬) (175, 0, 488). 충돌은 UCX 2개(받침, 기둥) |
 
 - 피벗은 바닥 중앙. 모서리는 모두 0.35cm 베벨. 충돌은 UCX 박스 4개(상판, 서랍장, 다리 2).
 - 머티리얼: `MI_Prop_DeskWood`, `MI_Prop_DeskWoodInner`(서랍 안쪽, 조금 어둡게), `MI_Prop_Brass`. 모두 `M_MapGen_Horror` 기반이라 금속도가 없어 황동이 칠처럼 보인다.
 - 생성 스크립트: `SourceArt/MapGen/Props/build_desk.py` (`build_desk_textures()`, `build_desk()`). 나무 텍스처는 한 장이 1m.
 - 상자: 생성 스크립트 `SourceArt/MapGen/Props/build_crate.py` (`build_crate_textures()`, `build_crate(name, W, D, H, seed, broken)`). 텍스처는 거칠게 켠 바랜 소나무(`T_Prop_CratePine_*`, 한 장이 1m). 머티리얼 `MI_Prop_CratePine`, `MI_Prop_CratePineInner`, 못은 `MI_Junk_Rust`. 충돌은 상자 전체를 덮는 UCX 박스 1개
-- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개, `Lv_Well_S01`에 3개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개, 판매 호퍼(`PropShow_SellHopper`)
+- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개, `Lv_Well_S01`에 3개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개, 판매 호퍼(`PropShow_SellHopper`), 가로등 2개(`PropShow_LampPole_Wood`, `PropShow_LampPost_Iron`)와 각 전구 아래 스포트라이트(`PropShow_SL_*`)
 
 ### 소품 재질 라이브러리 `MI_Lib_*`
 모듈 안 소품(트랙터, 비석, 건초 등)이 함께 쓰는 타일 재질. 소품마다 텍스처를 따로 만들지 않고 이 인스턴스를 슬롯에 연결한다.
 
 - 텍스처: `SourceArt/MapGen/Props/build_matlib.py` (numpy만 사용, `python build_matlib.py [이름...]`) → `/Game/MapGen/Props/Library/Textures/T_Lib_<이름>_{BC,N,R}`. 한 장이 1m(2048px). 결이 있는 재질(나무, 짚)은 이미지 X 방향으로 결이 나 있고, Blender 빌더가 U를 부품의 긴 방향으로 펴므로 결이 부품을 따라간다.
 - 인스턴스: `/Game/MapGen/Materials/Instances/MI_Lib_*`, 모두 `M_MapGen_Horror` 기반, `Tiling` 1. UE 쪽 생성은 비슷한 기존 인스턴스(`MI_Junk_*`, `MI_Barn_Hay` 등)를 복제해 습기·이끼 설정을 이어받고 텍스처와 Tint만 바꿨다.
+
+#### 가로등 (빛 내는 소품)
+- 생성 스크립트: `SourceArt/MapGen/Props/build_lamps.py` (`SM_Prop_LampPole_Wood`, `SM_Prop_LampPost_Iron`). 피벗은 기둥 바닥 중심이고 등은 +X 쪽에 달린다. 전구 위치는 스크립트의 `LAMP_AT`
+- 메시는 빛을 내지 않는다. 실제 조명은 따로 둔 라이트 액터다. 전구 위치(로컬 좌표를 액터 위치·Yaw로 변환)에서 6cm 아래에 SpotLight를 아래로 향하게(Pitch −90) 둔다. Movable, Lumens, 색은 `bUseTemperature`+`Temperature`(`LightColor`는 MCP로 바뀌지 않음). 진열대 값: 나무 2700K 1800lm, 철제 2000K 2200lm, 감쇠 반경 1600, 원뿔 25°/62°
+- 괴물 빛 감지(`LightSourceComponent`)는 붙이지 않았다. 순수 조명용
+- 발광 머티리얼 `/Game/MapGen/Materials/M_MapGen_Emissive`: 벡터 파라미터 `Color` × 스칼라 `Intensity` → Emissive, BaseColor는 거의 검정. 인스턴스 `MI_Lamp_BulbWarm`(따뜻한 전구, 1/0.72/0.4, 25), `MI_Lamp_Sodium`(나트륨등 주황, 1/0.5/0.16, 25)
 
 | 인스턴스 | 텍스처 | 용도 |
 |---|---|---|
