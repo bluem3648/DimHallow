@@ -67,6 +67,7 @@
 모델은 Meshy 사슴(`Content/Monster/ShotFear/`), 뼈대와 모션은 Animal Variety Pack(PROTOFACTOR, 무료)의 수사슴입니다.
 
 - **뼈대:** `SK_ShotFear`는 팩의 `SK_DeerStag_Skeleton`을 같이 씁니다. 관절을 Meshy 사슴 비율(1.25배)에 맞게 옮기고 턱뼈 `STAG_-Jaw`를 머리 밑에 추가했습니다. 팩 스켈레톤에도 턱뼈가 들어가 있습니다.
+- **추격 중 기괴한 움직임:** 플레이어를 쫓는 동안(`Chase`)에만 서서히 바뀌고 평소 배회는 그대로입니다. ① 끊기며 돌진: `ChaseStutterCycle`(0.55초)마다 끝에서 `ChaseHitchTime`(0.08~0.2초) 동안 속도를 `ChaseHitchSpeed`(25%)로 떨어뜨리고 달리기 모션을 얼렸다가, 나머지 동안 더 빨리 달려 평균 속도는 `ChaseSpeed` 그대로입니다. 멈칫하는 순간은 서버 시간과 복제되는 시드(`StutterSeed`)로 계산해서 모든 화면이 같습니다. ② 머리 고정: 몸이 출렁여도 머리는 쫓는 플레이어 쪽을 향한 채 흔들리지 않습니다(`ChaseHeadLockMaxAngle` 80°까지). ③ 고개 꺾기: `ChaseHeadTiltInterval`(2~4.5초)마다 고개가 옆으로 `ChaseHeadTiltAngle`(80°) 확 꺾였다가 `ChaseHeadTiltHold`(0.5~1.2초) 버티고 홱 돌아옵니다. ④ 목(가슴과 머리 사이) 꺾임: 목뼈 3개가 박자를 조금씩 밀어 뱀처럼 좌우·위아래로 `ChaseNeckSwayAngle`(45°) 꿈틀대고(`ChaseNeckSwayRate` 초당 2.2번), `ChaseNeckJerkInterval`(0.35~1초)마다 목 전체가 마디마다 반대 방향으로 `ChaseNeckJerkAngle`(75°)씩 꺾여 지그재그로 부러진 것처럼 접혔다가 `ChaseNeckJerkHold`(0.15~0.45초) 버티고 돌아옵니다(위아래·옆·비스듬히 중 무작위). 목이 움직여도 머리는 플레이어에 고정됩니다. 뼈를 늘리지 않고 회전만 씁니다.
 - **모션:** `Anim/A_ShotFear_*`는 수사슴 모션을 복제해 뼈 길이만 이 몸에 맞게 다시 구운 것입니다(걷기·달리기·둘러보기·뿔 공격·피격·죽음 등).
 - **공격:** 뿔 공격(`A_ShotFear_AntlersAttack`)을 `STAG_-Spine1`부터 앞쪽 몸에만 입혀 뒷다리는 계속 달리면서 들이받습니다. 캡슐은 길찾기 메시에 맞춰 반경 35, 반높이 100 cm이고, 몸이 긴 만큼 닿으면 공격 여유 거리를 60 cm로 늘렸습니다. 달리기(갤럽)가 공중에 뜨는 모션이라 추격 중 벽이나 다른 괴물에 막혀 멈추면 달리기를 정지하지 않고 대기 모션으로 바꿉니다(`bIdleWhenStoppedHunting`).
 - **처형 (뿔로 꿰어 들어 올리기):** 휘두르기에 맞거나 몸에 닿으면 처형에 들어갑니다. 약 2.6초.

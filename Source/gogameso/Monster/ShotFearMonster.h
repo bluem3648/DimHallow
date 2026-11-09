@@ -74,6 +74,61 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 0.5, Units = "s"))
 	float VictimSwingLag = 0.3f;
 
+	/** How fast the strange chase movement fades in once a player is spotted, and out after */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (ClampMin = 0))
+	float ChaseCreepBlendSpeed = 6.0f;
+
+	/** Length of one burst-and-hitch of the stuttering charge */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (ClampMin = 0.1, Units = "s"))
+	float ChaseStutterCycle = 0.55f;
+
+	/** How long the deer freezes at the end of each cycle, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (Units = "s"))
+	FVector2D ChaseHitchTime = FVector2D(0.08f, 0.2f);
+
+	/** Speed while frozen, as a share of ChaseSpeed. The bursts run faster so the average speed stays ChaseSpeed */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (ClampMin = 0, ClampMax = 1))
+	float ChaseHitchSpeed = 0.25f;
+
+	/** How far the head may turn from straight ahead to stay locked on the player while the body runs */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (ClampMin = 0, ClampMax = 120, Units = "deg"))
+	float ChaseHeadLockMaxAngle = 80.0f;
+
+	/** How far the head snaps over onto its side now and then while chasing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (ClampMin = 0, ClampMax = 180, Units = "deg"))
+	float ChaseHeadTiltAngle = 80.0f;
+
+	/** Time between head tilts while chasing, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (Units = "s"))
+	FVector2D ChaseHeadTiltInterval = FVector2D(2.0f, 4.5f);
+
+	/** How long a head tilt is held, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (Units = "s"))
+	FVector2D ChaseHeadTiltHold = FVector2D(0.5f, 1.2f);
+
+	/** How far each neck bone sways from side to side and up and down while chasing, like a snake. The head stays locked on regardless */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
+	float ChaseNeckSwayAngle = 45.0f;
+
+	/** Sways of the neck per second while chasing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (ClampMin = 0))
+	float ChaseNeckSwayRate = 2.2f;
+
+	/**
+	 *  How far each neck bone cracks over when the neck breaks into a zigzag while chasing. Neighbouring bones bend
+	 *  the opposite way so the neck folds up and down or side to side like it is broken. 0 turns it off
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float ChaseNeckJerkAngle = 75.0f;
+
+	/** Time between neck breaks while chasing, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (Units = "s"))
+	FVector2D ChaseNeckJerkInterval = FVector2D(0.35f, 1.0f);
+
+	/** How long the broken neck holds before easing back, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (Units = "s"))
+	FVector2D ChaseNeckJerkHold = FVector2D(0.15f, 0.45f);
+
 	/** How long the head takes to lift the player up on the antlers */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.05, Units = "s"))
 	float LiftTime = 0.6f;
@@ -358,6 +413,35 @@ protected:
 
 	/** Tips the head up, shakes it and flings it to the side. Only turns bones, so the neck never stretches */
 	virtual void ApplyExecutionPose(TArray<FTransform>& Pose) override;
+
+	/** While chasing: locks the head on the player and now and then snaps it over onto its side */
+	virtual void ApplyChasePose(TArray<FTransform>& Pose) override;
+
+	/** While chasing: freezes the run in the hitch of each stutter */
+	virtual float GetMoveAnimationRateScale() const override;
+
+	/** Speed share of ChaseSpeed at this moment of the stuttering charge. Same on every machine */
+	float GetChaseStutterScale() const;
+
+	/** Random seed for this deer's stutter, picked by the server */
+	UPROPERTY(Replicated)
+	int32 StutterSeed = 0;
+
+	/** How far the strange chase movement has faded in */
+	float ChaseCreepAlpha = 0.0f;
+
+	/** Head tilt timing, local to each machine since it is only for show */
+	float NextHeadTiltTime = 0.0f;
+	float HeadTiltStart = -100.0f;
+	float HeadTiltHoldTime = 0.0f;
+	float HeadTiltSign = 1.0f;
+
+	/** Neck jerk timing and direction, local to each machine since it is only for show */
+	float NextNeckJerkTime = 0.0f;
+	float NeckJerkStart = -100.0f;
+	float NeckJerkHoldTime = 0.0f;
+	FVector2D NeckJerkDirection = FVector2D::ZeroVector;
+	TArray<float> NeckJerkScales;
 
 	/** The antler swing holds at GoreHoldTime, with the neck still reaching forward */
 	virtual float GetExecuteFreezeTime() const override;

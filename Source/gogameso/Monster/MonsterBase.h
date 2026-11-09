@@ -786,6 +786,18 @@ protected:
 	/** Poses the body for the execution on every machine, after the animation. The base version is the bite (ApplyChewPose) */
 	virtual void ApplyExecutionPose(TArray<FTransform>& Pose) { ApplyChewPose(Pose); }
 
+	/** Extra pose on top of everything else while not executing, such as a monster that moves strangely while chasing. Runs on every machine */
+	virtual void ApplyChasePose(TArray<FTransform>& Pose) {}
+
+	/** Multiplies the move animation's play rate, such as to freeze it for a stutter. 1 leaves it as the speed sets it */
+	virtual float GetMoveAnimationRateScale() const { return 1.0f; }
+
+	/** Moves every bone below Bone the same way Bone moved, from Before to where it is now in a component-space pose */
+	static void CarryPoseChildren(const FReferenceSkeleton& Skeleton, TArray<FTransform>& Pose, int32 Bone, const FTransform& Before);
+
+	/** Component-space rest transform of a bone, from the reference pose */
+	static FTransform GetRestComponentTransform(const FReferenceSkeleton& Skeleton, int32 Bone);
+
 	/** Time into the execution at which the execution animation stops and holds its pose */
 	virtual float GetExecuteFreezeTime() const { return GetExecuteEngulfedTime(); }
 

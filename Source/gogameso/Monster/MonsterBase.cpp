@@ -448,7 +448,7 @@ void AMonsterBase::UpdateMoveAnimation()
 	else
 	{
 		const float AnimationSpeed = bWalk ? WalkAnimationSpeed : MoveAnimationSpeed;
-		GetMesh()->SetPlayRate(Speed >= MoveAnimationMinSpeed ? Speed / AnimationSpeed : 0.0f);
+		GetMesh()->SetPlayRate(Speed >= MoveAnimationMinSpeed ? Speed / AnimationSpeed * GetMoveAnimationRateScale() : 0.0f);
 	}
 
 	// State is replicated, so every machine opens the jaw for the attack, and a little for the roar
@@ -496,6 +496,21 @@ void AMonsterBase::UpdateMoveAnimation()
 	}
 }
 
+void AMonsterBase::CarryPoseChildren(const FReferenceSkeleton& Skeleton, TArray<FTransform>& Pose, int32 Bone, const FTransform& Before)
+{
+	CarryChildren(Skeleton, Pose, Bone, Before);
+}
+
+FTransform AMonsterBase::GetRestComponentTransform(const FReferenceSkeleton& Skeleton, int32 Bone)
+{
+	FTransform Rest = FTransform::Identity;
+	for (; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone))
+	{
+		Rest = Rest * Skeleton.GetRefBonePose()[Bone];
+	}
+	return Rest;
+}
+
 void AMonsterBase::ApplyFacePose()
 {
 	// the engine hands these out read-only, but changing them right after the animation finishes still draws this frame
@@ -505,6 +520,10 @@ void AMonsterBase::ApplyFacePose()
 	ApplyHeadPose(Pose);
 	ApplyAlertHead(Pose);
 	ApplyMouthPose(Pose);
+	if (!ExecuteVictim)
+	{
+		ApplyChasePose(Pose);
+	}
 	if (ExecuteVictim)
 	{
 		ApplyExecutionPose(Pose);
