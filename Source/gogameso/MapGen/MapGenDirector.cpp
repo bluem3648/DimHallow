@@ -1,0 +1,617 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+
+#include "MapGen/MapGenDirector.h"
+#include "MapGen/MapGenAnchorSlot.h"
+#include "MapGen/MapGenItemArea.h"
+#include "MapGen/MapGenStartPoint.h"
+#include "Items/ItemBase.h"
+#include "Engine/World.h"
+#include "Engine/LevelStreamingDynamic.h"
+#include "EngineUtils.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
+#include "TimerManager.h"
+#include "LevelInstance/LevelInstanceActor.h"
+#include "Net/UnrealNetwork.h"
+#include "gogameso.h"
+
+namespace MapGen
+{
+	/** Fisher-Yates shuffle driven by the seeded stream */
+	template <typename T>
+	void Shuffle(TArray<T>& Items, const FRandomStream& Rng)
+	{
+		for (int32 i = Items.Num() - 1; i > 0; --i)
+		{
+			Items.Swap(i, Rng.RandRange(0, i));
+		}
+	}
+
+	/** Weighted pick among candidate module indices. Returns INDEX_NONE if there are none */
+	int32 PickWeighted(const TArray<int32>& Candidates, const TArray<FMapGenModuleEntry>& Modules, const FRandomStream& Rng)
+	{
+		float Total = 0.0f;
+		for (int32 Index : Candidates)
+		{
+			Total += FMath::Max(Modules[Index].Weight, 0.0f);
+		}
+
+		if (Candidates.Num() == 0 || Total <= 0.0f)
+		{
+			return Candidates.Num() > 0 ? Candidates[0] : INDEX_NONE;
+		}
+
+		float Roll = Rng.FRand() * Total;
+		for (int32 Index : Candidates)
+		{
+			Roll -= FMath::Max(Modules[Index].Weight, 0.0f);
+			if (Roll <= 0.0f)
+			{
+				return Index;
+			}
+		}
+		return Candidates.Last();
+	}
+}
+
+AMapGenDirector::AMapGenDirector()
+{
+	PrimaryActorTick.bCanEverTick = false;
+
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	// clients need the seed to build the same layout
+	bReplicates = true;
+	bAlwaysRelevant = true;
+}
+
+TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) const
+{
+	TArray<FMapGenSlotAssignment> Result;
+
+	if (!ModuleSet)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: no ModuleSet assigned"));
+		return Result;
+	}
+
+	const TArray<FMapGenModuleEntry>& Modules = ModuleSet->Modules;
+	const FRandomStream Rng(InSeed);
+
+	// gather slots in a stable order so the seed alone decides the layout
+	TArray<AMapGenAnchorSlot*> Slots;
+	for (TActorIterator<AMapGenAnchorSlot> It(GetWorld()); It; ++It)
+	{
+		Slots.Add(*It);
+	}
+	Slots.Sort([](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B) { return A.SlotIndex < B.SlotIndex; });
+
+	TSet<AMapGenAnchorSlot*> Used;
+	TMap<int32, int32> UseCount;
+
+	auto Assign = [&](AMapGenAnchorSlot* Slot, int32 ModuleIndex)
+	{
+		FMapGenSlotAssignment& Entry = Result.AddDefaulted_GetRef();
+		Entry.SlotIndex = Slot->SlotIndex;
+		Entry.ModuleIndex = ModuleIndex;
+		Entry.ModuleId = Modules[ModuleIndex].Id;
+		Entry.Role = Modules[ModuleIndex].Role;
+		Entry.Size = Slot->SizeGrade;
+		Entry.Transform = Slot->GetActorTransform();
+		Used.Add(Slot);
+		UseCount.FindOrAdd(ModuleIndex)++;
+	};
+
+	auto ModulesFor = [&](EMapGenModuleRole ModuleRole, EMapGenSlotSize Size, bool bRespectMaxCount)
+	{
+		TArray<int32> Candidates;
+		for (int32 i = 0; i < Modules.Num(); ++i)
+		{
+			const FMapGenModuleEntry& Module = Modules[i];
+			if (Module.Role == ModuleRole && Module.Size == Size && !Module.Level.IsNull()
+				&& (!bRespectMaxCount || UseCount.FindRef(i) < Module.MaxCount))
+			{
+				Candidates.Add(i);
+			}
+		}
+		return Candidates;
+	};
+
+	// distance on the ground from a slot to the nearest exit placed so far
+	auto DistanceToExit = [&](const AMapGenAnchorSlot& Slot)
+	{
+		float Best = TNumericLimits<float>::Max();
+		for (const FMapGenSlotAssignment& Entry : Result)
+		{
+			if (Entry.Role == EMapGenModuleRole::Exit)
+			{
+				Best = FMath::Min(Best, FVector::Dist2D(Slot.GetActorLocation(), Entry.Transform.GetLocation()));
+			}
+		}
+		return Best;
+	};
+
+	// 1. required modules go first, into slots that allow them. The start goes after the exit so it can keep away from it
+	const TPair<EMapGenModuleRole, int32> RequiredRoles[] = { { EMapGenModuleRole::Exit, ExitCount }, { EMapGenModuleRole::Start, StartCount },
+		{ EMapGenModuleRole::Generator, GeneratorCount } };
+	for (const TPair<EMapGenModuleRole, int32>& Required : RequiredRoles)
+	{
+		TArray<AMapGenAnchorSlot*> Candidates;
+		for (AMapGenAnchorSlot* Slot : Slots)
+		{
+			if (Slot->bCanHostRequired && !Used.Contains(Slot) && ModulesFor(Required.Key, Slot->SizeGrade, false).Num() > 0)
+			{
+				Candidates.Add(Slot);
+			}
+		}
+		MapGen::Shuffle(Candidates, Rng);
+
+		if (Required.Key == EMapGenModuleRole::Start)
+		{
+			// keep the slots far enough from the exit; if there are none, take the farthest
+			TArray<AMapGenAnchorSlot*> Far = Candidates.FilterByPredicate([&](const AMapGenAnchorSlot* Slot) { return DistanceToExit(*Slot) >= StartMinExitDistance; });
+			if (Far.Num() > 0)
+			{
+				Candidates = MoveTemp(Far);
+			}
+			else
+			{
+				Candidates.StableSort([&](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B) { return DistanceToExit(A) > DistanceToExit(B); });
+			}
+		}
+
+		const int32 Placed = FMath::Min(Required.Value, Candidates.Num());
+		for (int32 i = 0; i < Placed; ++i)
+		{
+			Assign(Candidates[i], MapGen::PickWeighted(ModulesFor(Required.Key, Candidates[i]->SizeGrade, false), Modules, Rng));
+		}
+
+		if (Placed < Required.Value)
+		{
+			UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: placed %d of %d required modules (role %d). Not enough slots or modules"), Placed, Required.Value, static_cast<int32>(Required.Key));
+		}
+	}
+
+	// 2. leave a share of the remaining slots empty, but keep at least MinModuleCount modules
+	TArray<AMapGenAnchorSlot*> Free;
+	for (AMapGenAnchorSlot* Slot : Slots)
+	{
+		if (!Used.Contains(Slot))
+		{
+			Free.Add(Slot);
+		}
+	}
+
+	const int32 MaxEmpty = FMath::Max(0, Free.Num() - FMath::Max(0, MinModuleCount - Result.Num()));
+	const int32 EmptyCount = FMath::Min(FMath::FloorToInt(Free.Num() * EmptySlotRatio), MaxEmpty);
+
+	TArray<AMapGenAnchorSlot*> Shuffled = Free;
+	MapGen::Shuffle(Shuffled, Rng);
+	TSet<AMapGenAnchorSlot*> Empty;
+	for (int32 i = 0; i < EmptyCount; ++i)
+	{
+		Empty.Add(Shuffled[i]);
+	}
+
+	// 3. fill the rest in slot order with matching Normal modules, respecting MaxCount
+	for (AMapGenAnchorSlot* Slot : Free)
+	{
+		if (Empty.Contains(Slot))
+		{
+			continue;
+		}
+
+		const int32 ModuleIndex = MapGen::PickWeighted(ModulesFor(EMapGenModuleRole::Normal, Slot->SizeGrade, true), Modules, Rng);
+		if (ModuleIndex != INDEX_NONE)
+		{
+			Assign(Slot, ModuleIndex);
+		}
+	}
+
+	Result.Sort([](const FMapGenSlotAssignment& A, const FMapGenSlotAssignment& B) { return A.SlotIndex < B.SlotIndex; });
+	return Result;
+}
+
+void AMapGenDirector::Generate(int32 InSeed)
+{
+	Clear();
+
+	ActiveSeed = InSeed;
+	Assignments = ComputeAssignments(InSeed);
+	SpawnAssignments();
+
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: seed %d placed %d modules"), ActiveSeed, Assignments.Num());
+
+	// layouts with nothing to stream (or editor previews) are ready right away
+	CheckReady();
+}
+
+AMapGenDirector* AMapGenDirector::Find(const UWorld* World)
+{
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	for (TActorIterator<AMapGenDirector> It(World); It; ++It)
+	{
+		return *It;
+	}
+	return nullptr;
+}
+
+bool AMapGenDirector::IsMapReady() const
+{
+	if (ActiveSeed == 0)
+	{
+		return false;
+	}
+
+	// a module that failed to stream is skipped rather than waited on forever
+	for (const ULevelStreamingDynamic* Level : SpawnedLevels)
+	{
+		if (Level && !Level->IsLevelVisible())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void AMapGenDirector::HandleModuleShown()
+{
+	CheckReady();
+}
+
+void AMapGenDirector::CheckReady()
+{
+	if (bReadyBroadcast || !IsMapReady())
+	{
+		return;
+	}
+
+	bReadyBroadcast = true;
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: seed %d ready, %d modules (%s)"), ActiveSeed, Assignments.Num(),
+		HasAuthority() ? TEXT("server") : TEXT("client"));
+
+	if (HasAuthority() && GetWorld()->IsGameWorld())
+	{
+		SpawnItems();
+		MovePlayersToStart();
+
+		// pawns of players who arrive later still begin at the start module
+		if (!ActorSpawnedHandle.IsValid())
+		{
+			ActorSpawnedHandle = GetWorld()->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &AMapGenDirector::HandleActorSpawned));
+		}
+	}
+	OnMapReady.Broadcast(ActiveSeed);
+}
+
+void AMapGenDirector::Clear()
+{
+	for (ULevelStreamingDynamic* Level : SpawnedLevels)
+	{
+		if (Level)
+		{
+			Level->SetIsRequestingUnloadAndRemoval(true);
+		}
+	}
+	SpawnedLevels.Reset();
+
+	for (AActor* Actor : PreviewActors)
+	{
+		if (IsValid(Actor))
+		{
+			Actor->Destroy();
+		}
+	}
+	PreviewActors.Reset();
+
+	// items still lying where they were left are removed; picked up ones belong to their holder now
+	for (AActor* Item : SpawnedItems)
+	{
+		const AItemBase* AsItem = Cast<AItemBase>(Item);
+		if (IsValid(Item) && AsItem && !AsItem->GetHolder())
+		{
+			Item->Destroy();
+		}
+	}
+	SpawnedItems.Reset();
+
+	Assignments.Reset();
+	bReadyBroadcast = false;
+
+	StartedPlayers.Reset();
+	NextStartPoint = 0;
+	if (ActorSpawnedHandle.IsValid() && GetWorld())
+	{
+		GetWorld()->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
+	}
+	ActorSpawnedHandle.Reset();
+}
+
+void AMapGenDirector::SpawnAssignments()
+{
+	UWorld* World = GetWorld();
+	if (!World || !ModuleSet)
+	{
+		return;
+	}
+
+	for (const FMapGenSlotAssignment& Entry : Assignments)
+	{
+		const TSoftObjectPtr<UWorld>& Level = ModuleSet->Modules[Entry.ModuleIndex].Level;
+
+		if (World->IsGameWorld())
+		{
+			// stream the module in. The name keeps repeated modules apart and must match on server and clients,
+			// so replicated actors placed inside modules resolve to the same objects everywhere
+			bool bSuccess = false;
+			const FString Name = FString::Printf(TEXT("MapGen_Slot%02d_%s"), Entry.SlotIndex, *Entry.ModuleId.ToString());
+			if (ULevelStreamingDynamic* Streamed = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(this, Level, Entry.Transform, bSuccess, Name))
+			{
+				Streamed->OnLevelShown.AddUniqueDynamic(this, &AMapGenDirector::HandleModuleShown);
+				SpawnedLevels.Add(Streamed);
+			}
+			else
+			{
+				UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: failed to stream %s into slot %d"), *Entry.ModuleId.ToString(), Entry.SlotIndex);
+			}
+		}
+		else
+		{
+			// editor preview: transient Level Instance actors are never saved with the map
+			FActorSpawnParameters Params;
+			Params.ObjectFlags |= RF_Transient;
+			if (ALevelInstance* Instance = World->SpawnActor<ALevelInstance>(Entry.Transform.GetLocation(), Entry.Transform.Rotator(), Params))
+			{
+				Instance->SetWorldAsset(Level);
+#if WITH_EDITOR
+				Instance->SetActorLabel(FString::Printf(TEXT("Preview_Slot%02d_%s"), Entry.SlotIndex, *Entry.ModuleId.ToString()));
+				Instance->SetFolderPath(TEXT("MapGenPreview"));
+				Instance->LoadLevelInstance();
+#endif
+				PreviewActors.Add(Instance);
+			}
+		}
+	}
+}
+
+void AMapGenDirector::SpawnItems()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	TArray<AMapGenItemArea*> Areas;
+	TArray<AMapGenItemArea*> StartAreas;
+	for (TActorIterator<AMapGenItemArea> It(World); It; ++It)
+	{
+		(It->bStartingItems ? StartAreas : Areas).Add(*It);
+	}
+	SpawnStartingItems(StartAreas);
+
+	float TotalWeight = 0.0f;
+	for (const FMapGenItemEntry& Entry : ItemTable)
+	{
+		TotalWeight += Entry.ItemClass ? FMath::Max(Entry.Weight, 0.0f) : 0.0f;
+	}
+	if (Areas.Num() == 0)
+	{
+		return;
+	}
+	if (TotalWeight <= 0.0f)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: %d item areas but ItemTable is empty"), Areas.Num());
+		return;
+	}
+
+	// each area rolls on its own stream, so adding an area to one module does not change the others
+	int32 Spawned = 0;
+	for (AMapGenItemArea* Area : Areas)
+	{
+		const FRandomStream Rng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(Area->GetSeedKey())));
+		float Roll = Rng.FRand() * (TotalWeight + FMath::Max(EmptyWeight, 0.0f));
+		if (Roll >= TotalWeight)
+		{
+			continue;
+		}
+
+		TSubclassOf<AItemBase> ItemClass;
+		for (const FMapGenItemEntry& Entry : ItemTable)
+		{
+			if (!Entry.ItemClass)
+			{
+				continue;
+			}
+			ItemClass = Entry.ItemClass;
+			Roll -= FMath::Max(Entry.Weight, 0.0f);
+			if (Roll < 0.0f)
+			{
+				break;
+			}
+		}
+
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AItemBase* Item = World->SpawnActor<AItemBase>(ItemClass, Area->GetActorTransform(), Params);
+		if (!Item)
+		{
+			continue;
+		}
+		if (!Area->PlaceItem(Item, Rng))
+		{
+			UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: no free floor in item area %s"), *Area->GetSeedKey());
+			Item->Destroy();
+			continue;
+		}
+		SpawnedItems.Add(Item);
+		++Spawned;
+	}
+
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: left %d items in %d areas"), Spawned, Areas.Num());
+}
+
+void AMapGenDirector::SpawnStartingItems(const TArray<AMapGenItemArea*>& Areas)
+{
+	UWorld* World = GetWorld();
+	if (!World || StartingItems.Num() == 0)
+	{
+		return;
+	}
+	if (Areas.Num() == 0)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: %d starting items but no starting item area in the map"), StartingItems.Num());
+		return;
+	}
+
+	// a stable area order so the same seed lays the set out the same way
+	TArray<AMapGenItemArea*> Sorted = Areas;
+	Sorted.Sort([](const AMapGenItemArea& A, const AMapGenItemArea& B) { return A.GetSeedKey() < B.GetSeedKey(); });
+
+	int32 Spawned = 0;
+	for (int32 i = 0; i < StartingItems.Num(); ++i)
+	{
+		if (!StartingItems[i])
+		{
+			continue;
+		}
+
+		// one item per area in turn; if there are more items than areas, areas take several
+		AMapGenItemArea* Area = Sorted[i % Sorted.Num()];
+		const FRandomStream Rng(HashCombine(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(Area->GetSeedKey())), GetTypeHash(i)));
+
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AItemBase* Item = World->SpawnActor<AItemBase>(StartingItems[i], Area->GetActorTransform(), Params);
+		if (!Item)
+		{
+			continue;
+		}
+		if (!Area->PlaceItem(Item, Rng))
+		{
+			UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: no free floor for starting item %s in %s"), *GetNameSafe(StartingItems[i]), *Area->GetSeedKey());
+			Item->Destroy();
+			continue;
+		}
+		SpawnedItems.Add(Item);
+		++Spawned;
+	}
+
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: laid out %d of %d starting items in %d areas"), Spawned, StartingItems.Num(), Sorted.Num());
+}
+
+void AMapGenDirector::MovePlayersToStart()
+{
+	int32 Moved = 0;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const AController* Controller = It->Get();
+		if (Controller && MovePlayerToStart(Controller->GetPawn()))
+		{
+			++Moved;
+		}
+	}
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: moved %d players to the start module"), Moved);
+}
+
+bool AMapGenDirector::MovePlayerToStart(APawn* Pawn)
+{
+	if (!IsValid(Pawn) || !Pawn->IsPlayerControlled() || StartedPlayers.Contains(Pawn))
+	{
+		return false;
+	}
+
+	TArray<AMapGenStartPoint*> Points;
+	for (TActorIterator<AMapGenStartPoint> It(GetWorld()); It; ++It)
+	{
+		Points.Add(*It);
+	}
+	if (Points.Num() == 0)
+	{
+		// maps without a start module keep the PlayerStart spawn
+		return false;
+	}
+	Points.Sort([](const AMapGenStartPoint& A, const AMapGenStartPoint& B)
+	{
+		return A.Order != B.Order ? A.Order < B.Order : A.GetName() < B.GetName();
+	});
+
+	// the point is the floor; the pawn's origin sits half its height above it
+	const AMapGenStartPoint* Point = Points[NextStartPoint++ % Points.Num()];
+	const FRotator Facing(0.0f, Point->GetActorRotation().Yaw, 0.0f);
+	const FVector Location = Point->GetActorLocation() + FVector(0.0f, 0.0f, Pawn->GetSimpleCollisionHalfHeight() + 2.0f);
+	Pawn->TeleportTo(Location, Facing, false, true);
+	if (AController* Controller = Pawn->GetController())
+	{
+		Controller->SetControlRotation(Facing);
+		Controller->ClientSetRotation(Facing, true);
+	}
+
+	StartedPlayers.Add(Pawn);
+	return true;
+}
+
+void AMapGenDirector::HandleActorSpawned(AActor* Actor)
+{
+	APawn* Pawn = Cast<APawn>(Actor);
+	if (!Pawn)
+	{
+		return;
+	}
+
+	// the controller possesses the pawn right after spawning it, so check on the next tick
+	TWeakObjectPtr<APawn> WeakPawn = Pawn;
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakPawn]()
+	{
+		MovePlayerToStart(WeakPawn.Get());
+	}));
+}
+
+void AMapGenDirector::GeneratePreview()
+{
+	Generate(Seed != 0 ? Seed : FMath::RandRange(1, MAX_int32));
+}
+
+void AMapGenDirector::ClearPreview()
+{
+	Clear();
+	ActiveSeed = 0;
+}
+
+void AMapGenDirector::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// the server picks the seed; clients generate when it replicates
+	if (bGenerateOnBeginPlay && HasAuthority())
+	{
+		Generate(Seed != 0 ? Seed : FMath::RandRange(1, MAX_int32));
+	}
+}
+
+void AMapGenDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	Clear();
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void AMapGenDirector::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(AMapGenDirector, ActiveSeed);
+}
+
+void AMapGenDirector::OnRep_ActiveSeed()
+{
+	if (ActiveSeed != 0)
+	{
+		Generate(ActiveSeed);
+	}
+}

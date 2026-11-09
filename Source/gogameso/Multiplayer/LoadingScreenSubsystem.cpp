@@ -10,6 +10,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "gogamesoPlayerController.h"
 #include "Match/RoundState.h"
+#include "MapGen/MapGenDirector.h"
 #include "MoviePlayer.h"
 #include "HAL/IConsoleManager.h"
 #include "AssetCompilingManager.h"
@@ -56,7 +57,7 @@ static FAutoConsoleCommandWithWorldAndArgs GLoadingPreviewCommand(
 	{
 		ULoadingScreenSubsystem* Loading = FindLoadingScreen(World);
 		if (!Loading) return;
-		if (Args.Num() == 1 && Args[0] == TEXT("map")) Loading->ShowMap(UMultiplayerSessionSubsystem::GameMap);
+		if (Args.Num() == 1 && Args[0] == TEXT("map")) Loading->ShowMap(UMultiplayerSessionSubsystem::GetGameMapPath());
 		else Loading->ShowMessage(FText::FromString(Args.Num() > 0 ? FString::Join(Args, TEXT(" ")) : FString(TEXT("방을 만드는 중"))));
 	}));
 
@@ -140,6 +141,7 @@ void ULoadingScreenSubsystem::BeginShow()
 	bHiding = false;
 	bWaitingForWorld = false;
 	bReportedReady = false;
+	bGaveUpOnMapGen = false;
 	BarFullTime = 0.0;
 	AsyncLoadingMap.Empty();
 	Progress = MakeShared<FLoadingProgress>();
@@ -288,6 +290,17 @@ bool ULoadingScreenSubsystem::IsWorldReady(double Waited, float& OutFraction)
 	bool bStreamed = !World->IsVisibilityRequestPending() && World->AreAlwaysLoadedLevelsLoaded();
 	if (const UWorldPartitionSubsystem* Partition = World->GetSubsystem<UWorldPartitionSubsystem>())
 		bStreamed &= Partition->IsStreamingCompleted();
+	// 맵 생성이 있는 맵은 시드를 받고 모든 모듈이 보일 때까지 기다립니다. 오래 걸리면 포기하고 진행합니다.
+	if (const AMapGenDirector* MapGen = AMapGenDirector::Find(World))
+	{
+		const bool bGenerated = MapGen->IsMapReady();
+		if (!bGenerated && Waited >= Settings->MaxPlayerWait && !bGaveUpOnMapGen)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[Loading] Gave up waiting for map generation after %.1f s"), Waited);
+			bGaveUpOnMapGen = true;
+		}
+		bStreamed &= bGenerated || Waited >= Settings->MaxPlayerWait;
+	}
 	Done += bStreamed ? 1.0f : 0.0f;
 	bReady &= bStreamed;
 

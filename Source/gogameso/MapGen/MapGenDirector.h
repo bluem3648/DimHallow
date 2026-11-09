@@ -1,0 +1,232 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "MapGenModuleSet.h"
+#include "MapGenDirector.generated.h"
+
+class AItemBase;
+class APawn;
+class ULevelStreamingDynamic;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMapGenReady, int32, Seed);
+
+/** Result of assigning one slot. Also the source data for the map UI */
+USTRUCT(BlueprintType)
+struct FMapGenSlotAssignment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	int32 SlotIndex = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	FName ModuleId;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	EMapGenModuleRole Role = EMapGenModuleRole::Normal;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	EMapGenSlotSize Size = EMapGenSlotSize::S;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	FTransform Transform;
+
+	/** Index into the module set, used to spawn the level */
+	int32 ModuleIndex = INDEX_NONE;
+};
+
+/** One row of the item table used by AMapGenItemArea */
+USTRUCT(BlueprintType)
+struct FMapGenItemEntry
+{
+	GENERATED_BODY()
+
+	/** Item to leave in the area */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
+	TSubclassOf<AItemBase> ItemClass;
+
+	/** Relative chance against the other rows */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen", meta = (ClampMin = 0))
+	float Weight = 1.0f;
+};
+
+/**
+ *  Assigns modules to the anchor slots of the level from a seed and spawns them as Level Instances.
+ *  The same seed always gives the same layout, so only the seed has to be shared between players.
+ */
+UCLASS()
+class GOGAMESO_API AMapGenDirector : public AActor
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Modules to choose from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
+	TObjectPtr<UMapGenModuleSet> ModuleSet;
+
+	/** Seed to generate with. 0 picks a random seed when the game starts */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
+	int32 Seed = 0;
+
+	/** Share of the non-required slots left empty (filled with forest later) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen", meta = (ClampMin = 0, ClampMax = 1))
+	float EmptySlotRatio = 0.25f;
+
+	/** Lower bound on placed modules, required ones included, however high EmptySlotRatio is */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen", meta = (ClampMin = 0))
+	int32 MinModuleCount = 6;
+
+	/** Number of escape exits to place */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
+	int32 ExitCount = 1;
+
+	/** Number of generators to place */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
+	int32 GeneratorCount = 3;
+
+	/** Number of start modules to place. The players are moved onto its AMapGenStartPoint actors once the map is ready */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, ClampMax = 1))
+	int32 StartCount = 1;
+
+	/** The start module avoids slots closer than this to an exit. If no slot is far enough, the farthest one is used */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
+	float StartMinExitDistance = 40000.0f;
+
+	/** If true, the server generates on BeginPlay and clients follow the replicated seed */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
+	bool bGenerateOnBeginPlay = true;
+
+	/** Items left in the AMapGenItemArea boxes of the placed modules. Every area draws one entry from here (or nothing, see EmptyWeight) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
+	TArray<FMapGenItemEntry> ItemTable;
+
+	/** Weight of drawing nothing, compared against the ItemTable weights. Higher leaves more areas empty */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items", meta = (ClampMin = 0))
+	float EmptyWeight = 140.0f;
+
+	/** One set of starting equipment for the whole team, spread over the start module's bStartingItems areas */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
+	TArray<TSubclassOf<AItemBase>> StartingItems;
+
+protected:
+
+	/** Seed of the current layout. Replicated so clients build the same map */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, ReplicatedUsing = OnRep_ActiveSeed, Category="MapGen")
+	int32 ActiveSeed = 0;
+
+	/** Current layout */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="MapGen")
+	TArray<FMapGenSlotAssignment> Assignments;
+
+	/** Streamed module levels spawned in game */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ULevelStreamingDynamic>> SpawnedLevels;
+
+	/** Items spawned by the server for the current layout */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> SpawnedItems;
+
+	/** Transient Level Instance actors spawned for the editor preview */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> PreviewActors;
+
+	/** If true, OnMapReady has fired for the current layout */
+	bool bReadyBroadcast = false;
+
+	/** Server: player pawns already moved onto a start point */
+	TSet<TWeakObjectPtr<APawn>> StartedPlayers;
+
+	/** Server: start point the next player takes */
+	int32 NextStartPoint = 0;
+
+	/** Server: watches for player pawns spawned after the map became ready */
+	FDelegateHandle ActorSpawnedHandle;
+
+public:
+
+	/** Fires once on every machine when all modules of the current layout are loaded and visible */
+	UPROPERTY(BlueprintAssignable, Category="MapGen")
+	FOnMapGenReady OnMapReady;
+
+	/** Returns the director placed in the world, if any */
+	static AMapGenDirector* Find(const UWorld* World);
+
+	/** True once the seed is known and every streamed module is visible. Clients stay false until the seed replicates */
+	UFUNCTION(BlueprintPure, Category="MapGen")
+	bool IsMapReady() const;
+
+	/** Constructor */
+	AMapGenDirector();
+
+	/** Computes the layout for a seed without spawning anything */
+	UFUNCTION(BlueprintCallable, Category="MapGen")
+	TArray<FMapGenSlotAssignment> ComputeAssignments(int32 InSeed) const;
+
+	/** Clears the current layout, then computes and spawns the layout for a seed */
+	UFUNCTION(BlueprintCallable, Category="MapGen")
+	void Generate(int32 InSeed);
+
+	/** Removes all spawned modules */
+	UFUNCTION(BlueprintCallable, Category="MapGen")
+	void Clear();
+
+	/** Returns the current layout */
+	UFUNCTION(BlueprintPure, Category="MapGen")
+	const TArray<FMapGenSlotAssignment>& GetAssignments() const { return Assignments; }
+
+	/** Returns the seed of the current layout */
+	UFUNCTION(BlueprintPure, Category="MapGen")
+	int32 GetActiveSeed() const { return ActiveSeed; }
+
+	/** Editor: spawns a preview of the layout for Seed (a random seed if Seed is 0) */
+	UFUNCTION(CallInEditor, Category="MapGen")
+	void GeneratePreview();
+
+	/** Editor: removes the preview */
+	UFUNCTION(CallInEditor, Category="MapGen")
+	void ClearPreview();
+
+protected:
+
+	/** Gameplay initialization */
+	virtual void BeginPlay() override;
+
+	/** Gameplay cleanup */
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Replication setup */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Clients rebuild the layout when the seed arrives */
+	UFUNCTION()
+	void OnRep_ActiveSeed();
+
+	/** Spawns the modules in Assignments */
+	void SpawnAssignments();
+
+	/** Called by each streamed module when it becomes visible */
+	UFUNCTION()
+	void HandleModuleShown();
+
+	/** Fires OnMapReady once the layout is ready */
+	void CheckReady();
+
+	/** Server: draws from ItemTable (with EmptyWeight for nothing) for every item area of the placed modules, and lays out StartingItems */
+	void SpawnItems();
+
+	/** Server: lays out StartingItems over the bStartingItems areas */
+	void SpawnStartingItems(const TArray<class AMapGenItemArea*>& Areas);
+
+	/** Server: moves every player pawn not yet started onto the start points */
+	void MovePlayersToStart();
+
+	/** Server: moves one player pawn onto the next start point. Returns false if there is no start point */
+	bool MovePlayerToStart(APawn* Pawn);
+
+	/** Server: catches player pawns that spawn after the map is ready */
+	void HandleActorSpawned(AActor* Actor);
+};

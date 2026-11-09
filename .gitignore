@@ -11,3 +11,6 @@
 /Intermediate/
 /Saved/
 /Plugins/**/Intermediate/
+
+# Blender 자동 백업
+*.blend1

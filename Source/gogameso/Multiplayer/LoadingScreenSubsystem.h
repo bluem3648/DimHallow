@@ -155,6 +155,8 @@ private:
 	double WorldLoadedTime = 0.0;
 	/** Set once this player has told the server it finished loading. */
 	bool bReportedReady = false;
+	/** Set once the screen stopped waiting for map generation, so the warning is logged only once. */
+	bool bGaveUpOnMapGen = false;
 	/** When the progress bar first showed 100%, so the screen fades only after the bar is full. */
 	double BarFullTime = 0.0;
 	/** Progress shown by the bar, shared with the screens. Replaced each time the screen is shown */

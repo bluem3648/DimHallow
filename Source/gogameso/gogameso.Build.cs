@@ -22,7 +22,8 @@ public class gogameso : ModuleRules
 			"GameplayStateTreeModule",
 			"UMG",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"PCG"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -47,6 +48,7 @@ public class gogameso : ModuleRules
 			"gogameso/Interaction",
 			"gogameso/Inventory",
 			"gogameso/Items",
+			"gogameso/MapGen",
 			"gogameso/Match",
 			"gogameso/Monster",
 			"gogameso/Multiplayer",
