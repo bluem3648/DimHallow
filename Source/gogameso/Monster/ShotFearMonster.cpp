@@ -15,6 +15,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Components/MaterialBillboardComponent.h"
 #include "Net/UnrealNetwork.h"
+#include "GameFramework/GameStateBase.h"
 
 AShotFearMonster::AShotFearMonster()
 {
@@ -127,6 +128,11 @@ void AShotFearMonster::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (HasAuthority())
+	{
+		StutterSeed = FMath::Rand();
+	}
+
 	// the mesh's lower LODs are laid out differently on the texture, so the eye mask lands on the legs and the antlers
 	// and the face doesn't sit where the smoke expects it. A smaller view (PIE, a far deer) picks them, so always draw the full one
 	GetMesh()->SetForcedLOD(1);
@@ -191,6 +197,148 @@ void AShotFearMonster::Tick(float DeltaTime)
 	}
 
 	UpdateWisps(DeltaTime);
+
+	// 플레이어를 쫓을 때만 기괴한 움직임으로 서서히 바뀝니다. State는 복제돼서 모든 컴퓨터가 같이 바뀝니다
+	const bool bChasing = GetState() == EMonsterState::Chase && !ExecuteVictim;
+	ChaseCreepAlpha = FMath::FInterpTo(ChaseCreepAlpha, bChasing ? 1.0f : 0.0f, DeltaTime, ChaseCreepBlendSpeed);
+
+	// 끊기며 돌진: 서버가 속도를 순간순간 바꿉니다. 위치는 원래대로 복제됩니다
+	if (HasAuthority() && bChasing)
+	{
+		GetCharacterMovement()->MaxWalkSpeed = ChaseSpeed * GetChaseStutterScale();
+	}
+}
+
+float AShotFearMonster::GetChaseStutterScale() const
+{
+	// 모든 컴퓨터가 같은 서버 시간과 같은 시드로 계산해서, 멈칫하는 순간이 화면마다 같습니다
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	const double Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	const float Cycle = FMath::Max(ChaseStutterCycle, 0.1f);
+	const int64 Index = FMath::FloorToInt64(Now / Cycle);
+	const float Into = static_cast<float>(Now - Index * Cycle);
+	const FRandomStream Rng(HashCombine(GetTypeHash(StutterSeed), GetTypeHash(Index)));
+	const float Hitch = FMath::Clamp(Rng.FRandRange(ChaseHitchTime.X, ChaseHitchTime.Y), 0.0f, Cycle * 0.8f);
+
+	// 한 주기의 끝에서 멈칫하고, 나머지는 평균 속도가 ChaseSpeed가 되도록 더 빨리 달립니다
+	if (Into >= Cycle - Hitch)
+	{
+		return ChaseHitchSpeed;
+	}
+	return (Cycle - Hitch * ChaseHitchSpeed) / FMath::Max(Cycle - Hitch, KINDA_SMALL_NUMBER);
+}
+
+float AShotFearMonster::GetMoveAnimationRateScale() const
+{
+	if (ChaseCreepAlpha <= KINDA_SMALL_NUMBER || GetState() != EMonsterState::Chase)
+	{
+		return 1.0f;
+	}
+	// 멈칫하는 동안 달리기 모션을 얼려서 몸이 툭 멈췄다가 다시 튀어나가게 합니다
+	const float Scale = GetChaseStutterScale() <= ChaseHitchSpeed + KINDA_SMALL_NUMBER ? 0.0f : 1.0f;
+	return FMath::Lerp(1.0f, Scale, ChaseCreepAlpha);
+}
+
+void AShotFearMonster::ApplyChasePose(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (ChaseCreepAlpha <= KINDA_SMALL_NUMBER || !Body || !Body->GetSkeletalMeshAsset())
+	{
+		return;
+	}
+	const int32 Head = Body->GetBoneIndex(HeadBone);
+	if (!Pose.IsValidIndex(Head))
+	{
+		return;
+	}
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	// 목(가슴과 머리 사이): 목뼈마다 박자를 조금씩 밀어서 뱀처럼 좌우·위아래로 크게 꿈틀대고, 가끔 목 전체가
+	// 마디마다 반대로 꺾여 지그재그로 부러진 것처럼 접혔다가 잠시 버티고 돌아옵니다.
+	// 몸은 +Y를 보고 +X가 왼쪽이라 Z축 회전이 좌우, X축 회전이 위아래입니다. 머리는 이 다음에 플레이어 쪽으로 다시 고정합니다
+	if (Now >= NextNeckJerkTime && HuntNeckBones.Num() > 0)
+	{
+		NeckJerkStart = Now;
+		NeckJerkHoldTime = FMath::FRandRange(ChaseNeckJerkHold.X, ChaseNeckJerkHold.Y);
+		// 위아래로 접힐지, 옆으로 꺾일지, 비스듬히 꺾일지 고릅니다
+		const float Angle = FMath::FRandRange(0.0f, 2.0f * PI);
+		NeckJerkDirection = FVector2D(FMath::Cos(Angle), FMath::Sin(Angle));
+		NeckJerkScales.SetNum(HuntNeckBones.Num());
+		for (float& Scale : NeckJerkScales) Scale = FMath::FRandRange(0.6f, 1.0f);
+		NextNeckJerkTime = Now + NeckJerkHoldTime + FMath::FRandRange(ChaseNeckJerkInterval.X, ChaseNeckJerkInterval.Y);
+	}
+	const float SinceJerk = Now - NeckJerkStart;
+	const float JerkSnap = 0.04f;
+	const float JerkRelease = 0.15f;
+	float Jerk = 0.0f;
+	if (SinceJerk < JerkSnap) Jerk = SinceJerk / JerkSnap;
+	else if (SinceJerk < JerkSnap + NeckJerkHoldTime) Jerk = 1.0f;
+	else if (SinceJerk < JerkSnap + NeckJerkHoldTime + JerkRelease) Jerk = 1.0f - FMath::SmoothStep(0.0f, JerkRelease, SinceJerk - JerkSnap - NeckJerkHoldTime);
+
+	for (int32 Index = 0; Index < HuntNeckBones.Num(); ++Index)
+	{
+		const int32 Neck = Body->GetBoneIndex(HuntNeckBones[Index]);
+		if (!Pose.IsValidIndex(Neck)) continue;
+		const float Phase = Now * ChaseNeckSwayRate * 2.0f * PI - Index * 1.3f;
+		float Yaw = ChaseNeckSwayAngle * FMath::Sin(Phase);
+		float Pitch = ChaseNeckSwayAngle * 0.6f * FMath::Sin(Phase * 1.7f + 0.8f);
+		if (Jerk > 0.0f)
+		{
+			// 이웃한 마디끼리 반대로 꺾어서 지그재그로 부러진 목이 됩니다
+			const float Sign = Index % 2 == 0 ? 1.0f : -1.0f;
+			const float Scale = NeckJerkScales.IsValidIndex(Index) ? NeckJerkScales[Index] : 1.0f;
+			Yaw += ChaseNeckJerkAngle * NeckJerkDirection.X * Sign * Scale * Jerk;
+			Pitch += ChaseNeckJerkAngle * NeckJerkDirection.Y * Sign * Scale * Jerk;
+		}
+		const FQuat Turn = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Yaw * ChaseCreepAlpha)) * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(Pitch * ChaseCreepAlpha));
+		const FTransform NeckBefore = Pose[Neck];
+		Pose[Neck].SetRotation((Turn * NeckBefore.GetRotation()).GetNormalized());
+		CarryPoseChildren(Skeleton, Pose, Neck, NeckBefore);
+	}
+
+	const FTransform Before = Pose[Head];
+	const FQuat RestRotation = GetRestComponentTransform(Skeleton, Head).GetRotation();
+
+	// 머리 고정: 몸이 출렁이며 달려도 머리는 쫓는 플레이어(복제되는 목표 위치) 쪽을 향한 채 흔들리지 않습니다. 몸은 +Y를 봅니다
+	FVector Look = FVector::YAxisVector;
+	if (bHasDebugTarget)
+	{
+		const FTransform Component = Body->GetComponentTransform();
+		const FVector HeadAt = Component.TransformPosition(Before.GetLocation());
+		const FVector Wanted = Component.InverseTransformVectorNoScale(FVector(DebugTargetLocation) + FVector(0.0f, 0.0f, 60.0f) - HeadAt).GetSafeNormal();
+		if (!Wanted.IsNearlyZero())
+		{
+			// 너무 뒤를 보지 않도록 정면에서 ChaseHeadLockMaxAngle까지만 돌립니다
+			const float Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Wanted, FVector::YAxisVector), -1.0f, 1.0f)));
+			const float Keep = Angle > ChaseHeadLockMaxAngle ? ChaseHeadLockMaxAngle / Angle : 1.0f;
+			Look = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(FVector::YAxisVector, Wanted), Keep).RotateVector(FVector::YAxisVector);
+		}
+	}
+	FQuat Locked = FQuat::FindBetweenNormals(FVector::YAxisVector, Look) * RestRotation;
+
+	// 가끔 고개가 옆으로 확 꺾였다가 잠시 버티고 홱 돌아옵니다
+	if (Now >= NextHeadTiltTime)
+	{
+		HeadTiltStart = Now;
+		HeadTiltHoldTime = FMath::FRandRange(ChaseHeadTiltHold.X, ChaseHeadTiltHold.Y);
+		HeadTiltSign = FMath::RandBool() ? 1.0f : -1.0f;
+		NextHeadTiltTime = Now + HeadTiltHoldTime + FMath::FRandRange(ChaseHeadTiltInterval.X, ChaseHeadTiltInterval.Y);
+	}
+	const float SinceTilt = Now - HeadTiltStart;
+	const float SnapIn = 0.06f;
+	const float SnapOut = 0.1f;
+	float Tilt = 0.0f;
+	if (SinceTilt < SnapIn) Tilt = SinceTilt / SnapIn;
+	else if (SinceTilt < SnapIn + HeadTiltHoldTime) Tilt = 1.0f;
+	else if (SinceTilt < SnapIn + HeadTiltHoldTime + SnapOut) Tilt = 1.0f - (SinceTilt - SnapIn - HeadTiltHoldTime) / SnapOut;
+	if (Tilt > 0.0f)
+	{
+		Locked = FQuat(Look, FMath::DegreesToRadians(ChaseHeadTiltAngle * HeadTiltSign * Tilt)) * Locked;
+	}
+
+	Pose[Head].SetRotation(FQuat::Slerp(Before.GetRotation(), Locked, ChaseCreepAlpha).GetNormalized());
+	CarryPoseChildren(Skeleton, Pose, Head, Before);
 }
 
 void AShotFearMonster::UpdateWisps(float DeltaTime)
@@ -779,6 +927,7 @@ void AShotFearMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AShotFearMonster, ShakeSeed);
+	DOREPLIFETIME(AShotFearMonster, StutterSeed);
 }
 
 void AShotFearMonster::OnExecutionRelease(AgogamesoCharacter* Victim)
