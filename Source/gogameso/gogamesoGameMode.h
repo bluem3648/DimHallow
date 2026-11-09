@@ -24,8 +24,13 @@ public:
 		const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual void HandleSeamlessTravelPlayer(AController*& C) override;
 
-	/** Spawns the player, then on a game map lays out their bought items (and the team's starting items once) in front of them */
+	/** Spawns the player, then on a game map lays out their bought items (and the team's starting items once) in front of them.
+	 *  On a generated map the map director does this instead, once it has moved the player to the start module */
 	virtual void RestartPlayer(AController* NewPlayer) override;
+
+	/** Server: lays out the starting and bought items in front of the player's pawn, once per player on a game map.
+	 *  On a generated map only the bought items, since the map director lays out the starting items on the supply chests */
+	void GrantRoundItems(AController* Player);
 
 protected:
 
@@ -35,8 +40,11 @@ protected:
 	/** Whether the team's starting items were laid out on this map */
 	bool bTeamItemsGranted = false;
 
-	/** Server: lays out the starting and bought items in front of the player's new pawn, once per player on a game map */
-	void GrantRoundItems(AController* Player);
+	/** Bought item tables already handed out on this map */
+	TSet<TWeakObjectPtr<class AMapGenItemArea>> UsedTables;
+
+	/** Server: gives the player the next free bought item table, putting a table with their name on the ground. Null if there is none */
+	class AMapGenItemArea* TakeBoughtItemTable(const FString& OwnerName);
 };
 
 

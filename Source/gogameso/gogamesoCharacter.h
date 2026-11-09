@@ -40,6 +40,7 @@ class AgogamesoCharacter : public ACharacter
 	friend class FSellMachineTest;
 	friend class FPurchaseCarryOverTest;
 	friend class AExitGateActor;
+	friend class AgogamesoPlayerController;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -530,6 +531,12 @@ protected:
 	void SelectNextSlot();
 	void SelectPreviousSlot();
 	void SelectInventorySlot(int32 SlotIndex);
+
+public:
+	/** How long G must be held over the shotgun or shells before the wheel picks how many shells to drop */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Drop", meta = (ClampMin = 0, Units = "s"))
+	float ShellDropHoldTime = 0.3f;
+protected:
 	void RefreshLocalHeldItem();
 	void RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, UStaticMeshComponent* PartComponent, FTransform& PartBase,
 		USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& Offset, TSubclassOf<AItemBase> ItemClass,
@@ -570,7 +577,34 @@ protected:
 	bool ProcessInteractionRequest(AActor* Target);
 
 	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.
+	// 샷건이나 탄약을 들고 G를 길게 누르면 휠로 버릴 탄 수를 고르고, 떼면 그만큼만 버립니다.
 	void DropItemInput();
+	void DropItemReleased();
+
+	/** Local: true while G is held */
+	bool bDropKeyHeld = false;
+
+	/** Local: when G was pressed */
+	double DropKeyDownTime = 0.0;
+
+	/** Local: true once holding G has turned into choosing how many shells to drop */
+	bool bChoosingShells = false;
+
+	/** Local: shells to drop when G is released */
+	int32 ShellDropCount = 1;
+
+	/** Local: the shell count panel while choosing */
+	UPROPERTY(Transient)
+	TObjectPtr<class UShellDropWidget> ShellDropWidget;
+
+	/** Local: starts choosing how many shells to drop, showing the panel */
+	void BeginChoosingShells();
+
+	/** Local: hides the shell count panel */
+	void EndChoosingShells();
+
+	/** Local: while G is held over shells, changes the count instead of the slot. Returns true if it did */
+	bool AdjustShellDrop(int32 Step);
 
 	// 좌클릭은 장착한 아이템 사용, R은 재장전입니다. 판정과 상태 변경은 아이템이 서버에서 처리합니다.
 	bool CanUseItemInput() const;

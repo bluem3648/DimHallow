@@ -105,6 +105,15 @@ public:
 	/** Local: asks the server to drop the selected item */
 	void RequestDropSelected();
 
+	/**
+	 *  Shells that can be dropped a few at a time from what is in hand: the spare shells while holding the shotgun,
+	 *  or the shells in the box while holding shells. 0 for anything else
+	 */
+	int32 GetDroppableShells() const;
+
+	/** Local: asks the server to drop Count shells from what is in hand as one shell box, keeping the rest */
+	void RequestDropShells(int32 Count);
+
 	/** Returns the slot label shown by the inventory widget */
 	UFUNCTION(BlueprintPure, Category="Inventory")
 	FText GetSlotText(int32 SlotIndex) const;
@@ -149,6 +158,13 @@ protected:
 	/** Server RPC for dropping the selected item */
 	UFUNCTION(Server, Reliable)
 	void ServerDropSelected();
+
+	/** Server RPC for dropping some shells */
+	UFUNCTION(Server, Reliable)
+	void ServerDropShells(int32 Count);
+
+	/** Server: puts an item on the floor below the owner with the same checks as dropping. Returns false if there is no room */
+	bool PlaceOnFloor(AItemBase* Item, bool bAllowStacking);
 
 	/** Called on the owning client when the slots or spare shells are replicated */
 	UFUNCTION()

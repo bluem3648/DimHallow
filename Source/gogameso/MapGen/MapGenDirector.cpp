@@ -15,6 +15,7 @@
 #include "LevelInstance/LevelInstanceActor.h"
 #include "Net/UnrealNetwork.h"
 #include "gogameso.h"
+#include "gogamesoGameMode.h"
 
 namespace MapGen
 {
@@ -391,6 +392,11 @@ void AMapGenDirector::SpawnItems()
 	TArray<AMapGenItemArea*> StartAreas;
 	for (TActorIterator<AMapGenItemArea> It(World); It; ++It)
 	{
+		// the bought item table is filled by the game mode, not by the draw
+		if (It->bBoughtItems)
+		{
+			continue;
+		}
 		(It->bStartingItems ? StartAreas : Areas).Add(*It);
 	}
 	SpawnStartingItems(StartAreas);
@@ -533,7 +539,8 @@ bool AMapGenDirector::MovePlayerToStart(APawn* Pawn)
 	}
 	if (Points.Num() == 0)
 	{
-		// maps without a start module keep the PlayerStart spawn
+		// maps without a start module keep the PlayerStart spawn, and the bought items go in front of it
+		GrantBoughtItems(Pawn);
 		return false;
 	}
 	Points.Sort([](const AMapGenStartPoint& A, const AMapGenStartPoint& B)
@@ -553,7 +560,18 @@ bool AMapGenDirector::MovePlayerToStart(APawn* Pawn)
 	}
 
 	StartedPlayers.Add(Pawn);
+	GrantBoughtItems(Pawn);
 	return true;
+}
+
+void AMapGenDirector::GrantBoughtItems(APawn* Pawn) const
+{
+	// the game mode skips this on generated maps, so the shop items appear at the start module instead of where the pawn first spawned
+	AgogamesoGameMode* GameMode = GetWorld()->GetAuthGameMode<AgogamesoGameMode>();
+	if (GameMode && Pawn)
+	{
+		GameMode->GrantRoundItems(Pawn->GetController());
+	}
 }
 
 void AMapGenDirector::HandleActorSpawned(AActor* Actor)

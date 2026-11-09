@@ -31,6 +31,7 @@
 #include "Animation/AnimTypes.h"
 #include "Interaction/GeneratorActor.h"
 #include "Inventory/InventoryComponent.h"
+#include "Inventory/ShellDropWidget.h"
 #include "Multiplayer/PlayerOptions.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/MonsterBase.h"
@@ -256,6 +257,7 @@ void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		PlayerInputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AgogamesoCharacter::SelectPreviousSlot);
 		PlayerInputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AgogamesoCharacter::SelectNextSlot);
 		PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &AgogamesoCharacter::DropItemInput);
+		PlayerInputComponent->BindKey(EKeys::G, IE_Released, this, &AgogamesoCharacter::DropItemReleased);
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AgogamesoCharacter::UseItemPressed);
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AgogamesoCharacter::UseItemReleased);
 		PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, this, &AgogamesoCharacter::ReloadItemInput);
@@ -348,6 +350,21 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
 	if (bDebugOrbit) UpdateDebugOrbitCamera();
 	UpdateDownedAnimation();
+	if (bDropKeyHeld && IsLocallyControlled())
+	{
+		// G를 일정 시간 이상 누르고 있고 샷건이나 탄약을 들고 있으면 탄 수 고르기로 바뀝니다
+		const int32 Held = Inventory->GetDroppableShells();
+		if (!bChoosingShells && Held > 0 && FPlatformTime::Seconds() - DropKeyDownTime >= ShellDropHoldTime) BeginChoosingShells();
+		if (bChoosingShells)
+		{
+			ShellDropCount = FMath::Clamp(ShellDropCount, 0, Held);
+			if (ShellDropWidget) ShellDropWidget->SetCounts(ShellDropCount, Held);
+		}
+	}
+	else if (bChoosingShells)
+	{
+		EndChoosingShells();
+	}
 	// 처형당하는 동안 내 시선은 괴물 머리를 향합니다.
 	if (Executor && IsLocallyControlled())
 	{
@@ -711,7 +728,49 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 void AgogamesoCharacter::DropItemInput()
 {
 	if (IsOutOfPlay()) return;
-	Inventory->RequestDropSelected();
+	// 바로 버리지 않고 뗄 때 결정합니다. 짧게 누르면 지금처럼 통째로 버리고, 길게 누르면 탄 수를 고릅니다
+	bDropKeyHeld = true;
+	DropKeyDownTime = FPlatformTime::Seconds();
+	bChoosingShells = false;
+	ShellDropCount = 1;
+}
+
+void AgogamesoCharacter::DropItemReleased()
+{
+	if (!bDropKeyHeld) return;
+	bDropKeyHeld = false;
+	if (bChoosingShells)
+	{
+		EndChoosingShells();
+		if (ShellDropCount > 0 && !IsOutOfPlay()) Inventory->RequestDropShells(ShellDropCount);
+		return;
+	}
+	if (!IsOutOfPlay()) Inventory->RequestDropSelected();
+}
+
+void AgogamesoCharacter::BeginChoosingShells()
+{
+	if (bChoosingShells) return;
+	bChoosingShells = true;
+	ShellDropCount = FMath::Clamp(ShellDropCount, 1, FMath::Max(1, Inventory->GetDroppableShells()));
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!ShellDropWidget && PC) ShellDropWidget = CreateWidget<UShellDropWidget>(PC, UShellDropWidget::StaticClass());
+	if (ShellDropWidget && !ShellDropWidget->IsInViewport()) ShellDropWidget->AddToViewport(20);
+}
+
+void AgogamesoCharacter::EndChoosingShells()
+{
+	bChoosingShells = false;
+	if (ShellDropWidget) ShellDropWidget->RemoveFromParent();
+}
+
+bool AgogamesoCharacter::AdjustShellDrop(int32 Step)
+{
+	const int32 Held = Inventory->GetDroppableShells();
+	if (!bDropKeyHeld || Held <= 0) return false;
+	BeginChoosingShells();
+	ShellDropCount = FMath::Clamp(ShellDropCount + Step, 0, Held);
+	return true;
 }
 
 bool AgogamesoCharacter::CanUseItemInput() const
@@ -824,8 +883,9 @@ bool AgogamesoCharacter::IsInventorySlotSelected(int32 SlotIndex) const
 void AgogamesoCharacter::SelectFirstSlot() { SelectInventorySlot(0); }
 void AgogamesoCharacter::SelectSecondSlot() { SelectInventorySlot(1); }
 // 휠을 아래로 굴리면 다음 칸, 위로 굴리면 이전 칸이며 양 끝에서 반대편으로 넘어갑니다.
-void AgogamesoCharacter::SelectNextSlot() { Inventory->RequestCycleSlot(1); }
-void AgogamesoCharacter::SelectPreviousSlot() { Inventory->RequestCycleSlot(-1); }
+// G를 누르고 있는 동안 휠은 슬롯 대신 버릴 탄 수를 바꿉니다(위로 늘리고 아래로 줄임)
+void AgogamesoCharacter::SelectNextSlot() { if (!AdjustShellDrop(-1)) Inventory->RequestCycleSlot(1); }
+void AgogamesoCharacter::SelectPreviousSlot() { if (!AdjustShellDrop(1)) Inventory->RequestCycleSlot(-1); }
 
 void AgogamesoCharacter::SelectInventorySlot(int32 SlotIndex)
 {

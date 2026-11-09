@@ -109,7 +109,45 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 TArray<AItemBase*> FShopRules::SpawnItemsInFront(UWorld* World, const FTransform& Start, const TArray<TSubclassOf<AItemBase>>& Items)
 {
 	TArray<AItemBase*> Spawned;
-	if (!World || Items.Num() == 0) return Spawned;
+	if (!World) return Spawned;
+	for (const TSubclassOf<AItemBase>& ItemClass : Items)
+	{
+		if (!ItemClass) continue;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AItemBase* Item = World->SpawnActor<AItemBase>(ItemClass, Start, Params)) Spawned.Add(Item);
+	}
+	LayOutItemsInFront(World, Start, Spawned);
+	return Spawned;
+}
+
+TArray<AItemBase*> FShopRules::SpawnMergingAmmo(UWorld* World, const FTransform& Where, const TArray<TSubclassOf<AItemBase>>& Items)
+{
+	TArray<AItemBase*> Spawned;
+	if (!World) return Spawned;
+	AAmmoItem* AmmoBox = nullptr;
+	for (const TSubclassOf<AItemBase>& ItemClass : Items)
+	{
+		if (!ItemClass) continue;
+		// 탄약은 첫 상자에 나머지 상자의 탄 수를 더해 한 상자로 만듭니다
+		if (AmmoBox && ItemClass->IsChildOf(AAmmoItem::StaticClass()))
+		{
+			AmmoBox->AddShells(GetDefault<AAmmoItem>(ItemClass)->GetShellCount());
+			continue;
+		}
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AItemBase* Item = World->SpawnActor<AItemBase>(ItemClass, Where, Params);
+		if (!Item) continue;
+		if (AAmmoItem* Ammo = Cast<AAmmoItem>(Item)) AmmoBox = Ammo;
+		Spawned.Add(Item);
+	}
+	return Spawned;
+}
+
+void FShopRules::LayOutItemsInFront(UWorld* World, const FTransform& Start, const TArray<AItemBase*>& Items)
+{
+	if (!World || Items.Num() == 0) return;
 	const UShopSettings* Settings = UShopSettings::Get();
 	const FVector Forward = Start.GetRotation().GetForwardVector().GetSafeNormal2D();
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
@@ -117,17 +155,14 @@ TArray<AItemBase*> FShopRules::SpawnItemsInFront(UWorld* World, const FTransform
 
 	for (int32 Index = 0; Index < Items.Num(); ++Index)
 	{
-		if (!Items[Index]) continue;
+		AItemBase* Item = Items[Index];
+		if (!IsValid(Item)) continue;
 		// 시작 위치 앞에 줄을 지어 놓고, 한 줄이 차면 더 앞쪽에 다음 줄을 놓습니다.
 		const int32 Row = Index / PerRow;
 		const int32 InRow = FMath::Min(PerRow, Items.Num() - Row * PerRow);
 		const float Side = (Index % PerRow - (InRow - 1) * 0.5f) * Settings->ItemLayoutSpacing;
 		const FVector Spot = Start.GetLocation() + Forward * (Settings->ItemLayoutDistance + Row * Settings->ItemLayoutSpacing) + Right * Side;
-
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AItemBase* Item = World->SpawnActor<AItemBase>(Items[Index], Spot, Start.Rotator(), Params);
-		if (!Item) continue;
+		Item->SetActorLocationAndRotation(Spot, Start.Rotator());
 
 		// 아이템은 물리가 없으므로 바닥을 찾아 메시 밑면이 바닥에 닿게 둡니다. 바닥이 없으면 그 높이에 둡니다.
 		FHitResult Floor;
@@ -139,9 +174,7 @@ TArray<AItemBase*> FShopRules::SpawnItemsInFront(UWorld* World, const FTransform
 			const FVector Center = Floor.ImpactPoint + FVector(0, 0, Bounds.BoxExtent.Z + 3.0f);
 			Item->SetActorLocationAndRotation(Center - Bounds.Origin, FRotator::ZeroRotator);
 		}
-		Spawned.Add(Item);
 	}
-	return Spawned;
 }
 
 TArray<TSubclassOf<AItemBase>> FShopRules::ExpandCounts(const FItemCounts& Counts)

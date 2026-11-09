@@ -19,6 +19,8 @@ AGeneratorActor::AGeneratorActor()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickInterval = 0.05f;
 	bReplicates = true;
+	// 생성 맵은 발전기끼리 수백 m 떨어져 있어서, 멀리 있는 플레이어도 켜짐 상태를 바로 받도록 항상 보냅니다(맵에 몇 개뿐이라 부담이 없습니다)
+	bAlwaysRelevant = true;
 	SetReplicateMovement(false);
 	GeneratorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GeneratorMesh"));
 	SetRootComponent(GeneratorMesh);

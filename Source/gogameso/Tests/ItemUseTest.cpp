@@ -15,6 +15,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -180,12 +181,30 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	AAmmoItem* FirstAmmo = World->SpawnActor<AAmmoItem>(FVector(0, 1500, 0), FRotator::ZeroRotator, Spawn);
 	AAmmoItem* SecondAmmo = World->SpawnActor<AAmmoItem>(FVector(0, 1600, 0), FRotator::ZeroRotator, Spawn);
 	TestEqual(TEXT("Without a shotgun shells take slot 1"), Inventory->TryAddItem(FirstAmmo), 0);
-	TestEqual(TEXT("Without a shotgun shells take slot 2"), Inventory->TryAddItem(SecondAmmo), 1);
+	// 총이 없을 때 또 주운 총알은 새 칸을 쓰지 않고 이미 있는 총알 칸에 수가 누적됩니다
+	TestEqual(TEXT("More shells stack in the same slot"), Inventory->TryAddItem(SecondAmmo), 0);
+	TestEqual(TEXT("Stacked slot holds both boxes"), FirstAmmo->GetShellCount(), 2);
+	TestTrue(TEXT("Stacked box is removed and slot 2 stays free"), SecondAmmo->IsActorBeingDestroyed() && !Inventory->GetSlotItem(1));
 	TestEqual(TEXT("Shells in slots are not spare shells"), Inventory->GetReserveShells(), ReserveBefore + 1);
-	TestEqual(TEXT("Shotgun fits even with every slot full of shells"), Inventory->TryAddItem(Shotgun), 0);
+	TestEqual(TEXT("Shotgun takes the slot the shells leave"), Inventory->TryAddItem(Shotgun), 0);
 	TestEqual(TEXT("Picking up a shotgun loads the carried shells"), Inventory->GetReserveShells(), ReserveBefore + 3);
 	TestTrue(TEXT("Loaded shells leave their slots"), !Inventory->GetSlotItem(1) && FirstAmmo->IsActorBeingDestroyed() && SecondAmmo->IsActorBeingDestroyed());
 	TestTrue(TEXT("Selected shotgun is equipped"), Inventory->GetEquippedItem() == Shotgun);
+
+	// 샷건을 들고 G를 길게 눌러 고른 수만큼만 예비탄을 탄약 상자로 버립니다
+	AStaticMeshActor* DropFloor = World->SpawnActor<AStaticMeshActor>(Character->GetActorLocation() - FVector(0, 0, Character->GetSimpleCollisionHalfHeight() + 5.0f), FRotator::ZeroRotator, Spawn);
+	DropFloor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+	DropFloor->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	DropFloor->SetActorScale3D(FVector(6.0f, 6.0f, 0.1f));
+	const int32 ReserveForDrop = Inventory->GetReserveShells();
+	TestEqual(TEXT("Shotgun in hand offers its spare shells to drop"), Inventory->GetDroppableShells(), ReserveForDrop);
+	Inventory->ServerDropShells_Implementation(2);
+	TestEqual(TEXT("Dropping 2 shells takes 2 spare shells"), Inventory->GetReserveShells(), ReserveForDrop - 2);
+	AAmmoItem* DroppedBox = nullptr;
+	for (TActorIterator<AAmmoItem> It(World); It; ++It)
+		if (!It->IsActorBeingDestroyed() && !It->GetHolder()) DroppedBox = *It;
+	TestTrue(TEXT("Dropped shells lie on the floor as one box of 2"), DroppedBox && DroppedBox->GetShellCount() == 2);
+	TestTrue(TEXT("Shotgun stays in hand"), Inventory->GetEquippedItem() == Shotgun);
 
     auto* EscapeMusic = World->SpawnActor<AMusicBoxItem>();
     TestEqual(TEXT("Escape music pickup"), Inventory->TryAddItem(EscapeMusic), 1);

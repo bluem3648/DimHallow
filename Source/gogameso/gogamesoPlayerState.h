@@ -38,7 +38,7 @@ class GOGAMESO_API AgogamesoPlayerState : public APlayerState
 
 public:
 
-	/** Called on the server and the owning client when the bought items change */
+	/** Called on the server and on every client when the bought items change */
 	FPurchasesChangedDelegate OnPurchasesChanged;
 
 protected:

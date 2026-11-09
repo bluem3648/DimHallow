@@ -11,6 +11,8 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/GameStateBase.h"
+#include "Engine/World.h"
 
 TSharedRef<SWidget> UShopStatusWidget::RebuildWidget()
 {
@@ -58,16 +60,43 @@ void UShopStatusWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	const auto* State = Owner ? Owner->GetPlayerState<AgogamesoPlayerState>() : nullptr;
 
 	const FString Money = FText::Format(NSLOCTEXT("Shop", "StatusMoney", "${0}"), FText::AsNumber(Wallet ? Wallet->GetMoney() : 0)).ToString();
-	FString Items;
-	if (State)
-		for (const FPurchasedItem& Entry : State->GetPurchases())
+	// 내 구매와 팀 전체(나 포함) 구매를 아이템 종류별로 셉니다. 순서는 처음 나온 순서를 유지합니다
+	TArray<TSubclassOf<AItemBase>> Kinds;
+	TMap<TSubclassOf<AItemBase>, int32> Mine, Team;
+	auto Count = [&Kinds](TMap<TSubclassOf<AItemBase>, int32>& Into, const AgogamesoPlayerState* From)
+	{
+		if (!From) return;
+		for (const FPurchasedItem& Entry : From->GetPurchases())
 		{
-			const AItemBase* Item = Entry.ItemClass ? GetDefault<AItemBase>(Entry.ItemClass) : nullptr;
-			if (!Item || Entry.Count <= 0) continue;
-			if (!Items.IsEmpty()) Items += TEXT("\n");
-			Items += FString::Printf(TEXT("%s ×%d"), *Item->GetDisplayName().ToString(), Entry.Count);
+			if (!Entry.ItemClass || Entry.Count <= 0) continue;
+			Kinds.AddUnique(Entry.ItemClass);
+			Into.FindOrAdd(Entry.ItemClass) += Entry.Count;
 		}
-	if (Items.IsEmpty()) Items = NSLOCTEXT("Shop", "StatusNoItems", "구매한 아이템 없음").ToString();
+	};
+	Count(Mine, State);
+	if (const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr)
+	{
+		for (const APlayerState* Other : GameState->PlayerArray) Count(Team, Cast<AgogamesoPlayerState>(Other));
+	}
+	else
+	{
+		Count(Team, State);
+	}
+
+	auto List = [&Kinds](const TMap<TSubclassOf<AItemBase>, int32>& Counts)
+	{
+		FString Lines;
+		for (const TSubclassOf<AItemBase>& Kind : Kinds)
+		{
+			const int32 Amount = Counts.FindRef(Kind);
+			if (Amount <= 0) continue;
+			if (!Lines.IsEmpty()) Lines += TEXT("\n");
+			Lines += FString::Printf(TEXT("%s ×%d"), *GetDefault<AItemBase>(Kind)->GetDisplayName().ToString(), Amount);
+		}
+		return Lines.IsEmpty() ? NSLOCTEXT("Shop", "StatusNone", "없음").ToString() : Lines;
+	};
+	const FString Items = NSLOCTEXT("Shop", "StatusMine", "[내 구매]").ToString() + TEXT("\n") + List(Mine)
+		+ TEXT("\n\n") + NSLOCTEXT("Shop", "StatusTeam", "[팀 전체]").ToString() + TEXT("\n") + List(Team);
 
 	const FString Text = Money + TEXT("|") + Items;
 	if (Text == LastText) return;

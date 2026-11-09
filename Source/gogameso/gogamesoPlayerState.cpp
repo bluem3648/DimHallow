@@ -9,7 +9,8 @@ void AgogamesoPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	// 개인 구매 목록이므로 본인에게만 보냅니다.
-	DOREPLIFETIME_CONDITION(AgogamesoPlayerState, Purchases, COND_OwnerOnly);
+	// 상점 창에 팀 전체 구매 수량을 보여 주려고 모든 플레이어에게 보냅니다
+	DOREPLIFETIME(AgogamesoPlayerState, Purchases);
 }
 
 int32 AgogamesoPlayerState::GetPurchaseCount(TSubclassOf<AItemBase> ItemClass) const

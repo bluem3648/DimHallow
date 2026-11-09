@@ -29,6 +29,8 @@
 #include "Engine/GameViewportClient.h"
 #include "Components/InputComponent.h"
 #include "GameFramework/PlayerState.h"
+#include "gogamesoPlayerState.h"
+#include "Interaction/GeneratorActor.h"
 
 AgogamesoPlayerController::AgogamesoPlayerController()
 {
@@ -340,6 +342,57 @@ void AgogamesoPlayerController::TestOpenSettings()
 	OpenSettings();
 #endif
 }
+void AgogamesoPlayerController::TestInteract()
+{
+#if !UE_BUILD_SHIPPING
+	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->InteractInput();
+#endif
+}
+
+void AgogamesoPlayerController::TestBuy(const FString& ItemName, int32 Count)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestBuy(ItemName, Count);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestBuy_Implementation(const FString& ItemName, int32 Count)
+{
+#if !UE_BUILD_SHIPPING
+	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
+	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path);
+	auto* State = GetPlayerState<AgogamesoPlayerState>();
+	if (!ItemClass || !State)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestBuy: %s not found"), *Path);
+		return;
+	}
+	State->AddPurchase(ItemClass, FMath::Max(1, Count));
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestBuy: %s x%d"), *ItemName, FMath::Max(1, Count));
+#endif
+}
+
+void AgogamesoPlayerController::TestPowerGenerators()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestPowerGenerators();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestPowerGenerators_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	// 수리 미니게임의 "아주 좋음" 결과를 발전기가 다 켜질 때까지 넣습니다
+	int32 Count = 0;
+	for (TActorIterator<AGeneratorActor> It(GetWorld()); It; ++It)
+	{
+		for (int32 Guard = 0; Guard < 100 && !It->IsPowered(); ++Guard) It->ApplySkillResult(2);
+		++Count;
+	}
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestPowerGenerators: %d generators"), Count);
+#endif
+}
+
 void AgogamesoPlayerController::ServerTestDown_Implementation()
 {
 #if !UE_BUILD_SHIPPING

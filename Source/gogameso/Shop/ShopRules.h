@@ -60,6 +60,15 @@ struct GOGAMESO_API FShopRules
 	 */
 	static TArray<AItemBase*> SpawnItemsInFront(UWorld* World, const FTransform& Start, const TArray<TSubclassOf<AItemBase>>& Items);
 
+	/** Server: moves already spawned items onto the floor in rows in front of a transform, the same way as SpawnItemsInFront */
+	static void LayOutItemsInFront(UWorld* World, const FTransform& Start, const TArray<AItemBase*>& Items);
+
+	/**
+	 *  Server: spawns items, but all shotgun shells as one box holding every shell, so a big ammo order takes one spot.
+	 *  Items are spawned at Where and still need to be laid out
+	 */
+	static TArray<AItemBase*> SpawnMergingAmmo(UWorld* World, const FTransform& Where, const TArray<TSubclassOf<AItemBase>>& Items);
+
 	/** Expands item counts into one entry per item, such as for SpawnItemsInFront */
 	static TArray<TSubclassOf<AItemBase>> ExpandCounts(const FItemCounts& Counts);
 };

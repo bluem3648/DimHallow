@@ -5,6 +5,12 @@
 #include "Items/ItemBase.h"
 #include "Match/RoundState.h"
 #include "Shop/ShopRules.h"
+#include "MapGen/MapGenDirector.h"
+#include "MapGen/MapGenItemArea.h"
+#include "MapGen/BoughtItemTable.h"
+#include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
@@ -88,6 +94,8 @@ void AgogamesoGameMode::HandleSeamlessTravelPlayer(AController*& C)
 void AgogamesoGameMode::RestartPlayer(AController* NewPlayer)
 {
 	Super::RestartPlayer(NewPlayer);
+	// 생성 맵에서는 디렉터가 시작 모듈로 옮긴 뒤에 놓습니다. 여기서 놓으면 옮기기 전 자리에 남습니다
+	if (TActorIterator<AMapGenDirector>(GetWorld())) return;
 	GrantRoundItems(NewPlayer);
 }
 
@@ -103,14 +111,60 @@ void AgogamesoGameMode::GrantRoundItems(AController* Player)
 	FItemCounts Items;
 	for (const FPurchasedItem& Entry : State->GetPurchases()) Items.FindOrAdd(Entry.ItemClass) += Entry.Count;
 	TArray<TSubclassOf<AItemBase>> Spawn;
-	if (!bTeamItemsGranted)
+	// 생성 맵은 디렉터가 기본 세트를 보급 상자 위에 놓으므로 여기서는 구매 아이템만 놓습니다
+	if (!bTeamItemsGranted && !TActorIterator<AMapGenDirector>(GetWorld()))
 	{
 		bTeamItemsGranted = true;
 		Spawn = FShopRules::ExpandCounts(FShopRules::GetTeamStartingItems());
 	}
 	Spawn.Append(FShopRules::ExpandCounts(Items));
-	const TArray<AItemBase*> Placed = FShopRules::SpawnItemsInFront(GetWorld(), Pawn->GetActorTransform(), Spawn);
-	UE_LOG(LogTemp, Log, TEXT("[Shop][Server] Laid out %d items for %s"), Placed.Num(), *State->GetPlayerName());
+
+	// 탄약은 한 상자로 합칩니다. 시작 지점에 구매 테이블이 있으면 플레이어마다 자기 테이블 위 빈 자리에 올리고,
+	// 자리가 모자라거나 테이블이 없는 맵이면 남은 것을 앞 바닥에 놓습니다
+	const TArray<AItemBase*> Laid = FShopRules::SpawnMergingAmmo(GetWorld(), Pawn->GetActorTransform(), Spawn);
+	TArray<AItemBase*> Left = Laid;
+	int32 OnTable = 0;
+	if (const AMapGenItemArea* Table = TakeBoughtItemTable(State->GetPlayerName()))
+	{
+		const FRandomStream Rng(FMath::Rand());
+		Left.Reset();
+		for (AItemBase* Item : Laid)
+		{
+			if (Table->PlaceItem(Item, Rng)) ++OnTable;
+			else Left.Add(Item);
+		}
+	}
+	FShopRules::LayOutItemsInFront(GetWorld(), Pawn->GetActorTransform(), Left);
+	UE_LOG(LogTemp, Log, TEXT("[Shop][Server] Laid out %d items for %s (%d on the table)"), Laid.Num(), *State->GetPlayerName(), OnTable);
+}
+
+AMapGenItemArea* AgogamesoGameMode::TakeBoughtItemTable(const FString& OwnerName)
+{
+	AMapGenItemArea* Next = nullptr;
+	for (TActorIterator<AMapGenItemArea> It(GetWorld()); It; ++It)
+		if (It->bBoughtItems && !UsedTables.Contains(*It) && (!Next || It->TableOrder < Next->TableOrder)) Next = *It;
+	if (!Next) return nullptr;
+	UsedTables.Add(Next);
+
+	// 테이블은 플레이어 수만큼만 생기도록 이때 서버에서 만들고 모두에게 복제합니다. 영역 아래 땅을 찾아 그 위에 세웁니다
+	if (Next->TableMesh)
+	{
+		const FVector Top = Next->GetActorLocation();
+		FHitResult Ground;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(BoughtTableGround), false);
+		const float GroundZ = GetWorld()->LineTraceSingleByChannel(Ground, Top + FVector(0, 0, 50), Top - FVector(0, 0, 400), ECC_Visibility, Query)
+			? Ground.ImpactPoint.Z : Top.Z - 100.0f;
+		const FBoxSphereBounds Bounds = Next->TableMesh->GetBounds();
+		const FVector Location(Top.X, Top.Y, GroundZ + (Bounds.BoxExtent.Z - Bounds.Origin.Z) * Next->TableScale.Z);
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ABoughtItemTable* Table = GetWorld()->SpawnActor<ABoughtItemTable>(Location, Next->GetActorRotation(), Params))
+		{
+			// 앞쪽 가장자리에 주인 이름이 붙습니다
+			Table->Setup(Next->TableMesh, Next->TableScale, OwnerName);
+		}
+	}
+	return Next;
 }
 
 void AgogamesoGameMode::StartPlay()

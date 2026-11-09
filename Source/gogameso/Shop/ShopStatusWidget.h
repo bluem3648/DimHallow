@@ -8,7 +8,7 @@ class UTextBlock;
 
 /**
  *  Temporary lobby panel at the top center of the screen.
- *  Shows the local player's own money and the items they bought, such as "구급상자 ×2"
+ *  Shows the local player's own money, the items they bought, such as "구급상자 ×2", and what the whole team bought
  */
 UCLASS()
 class GOGAMESO_API UShopStatusWidget : public UUserWidget

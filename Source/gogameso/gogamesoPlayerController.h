@@ -34,6 +34,14 @@ public:
 	UFUNCTION(Exec) void TestReload();
 	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional number sets the distance in cm. */
 	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f);
+	/** Development only: interacts with whatever you are looking at, like pressing E. */
+	UFUNCTION(Exec) void TestInteract();
+	/** Development only: adds an item to your bought items, such as Radio for BP_Item_Radio, as if bought at the shop. It appears from the next start of a game map */
+	UFUNCTION(Exec) void TestBuy(const FString& ItemName, int32 Count = 1);
+	UFUNCTION(Server, Reliable) void ServerTestBuy(const FString& ItemName, int32 Count);
+	/** Development only: powers up every generator on the map. */
+	UFUNCTION(Exec) void TestPowerGenerators();
+	UFUNCTION(Server, Reliable) void ServerTestPowerGenerators();
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();

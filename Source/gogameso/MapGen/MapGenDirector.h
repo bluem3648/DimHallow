@@ -227,6 +227,9 @@ protected:
 	/** Server: moves one player pawn onto the next start point. Returns false if there is no start point */
 	bool MovePlayerToStart(APawn* Pawn);
 
+	/** Server: has the game mode lay out the player's bought items in front of their pawn, once it stands at its start */
+	void GrantBoughtItems(APawn* Pawn) const;
+
 	/** Server: catches player pawns that spawn after the map is ready */
 	void HandleActorSpawned(AActor* Actor);
 };
