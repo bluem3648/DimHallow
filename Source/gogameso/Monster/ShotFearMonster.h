@@ -88,7 +88,7 @@ protected:
 
 	/** How far the head swings to each side while shaking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 150, Units = "deg"))
-	float ShakeAngle = 100.0f;
+	float ShakeAngle = 70.0f;
 
 	/** How hard each swing whips across the middle. 0 swings like a plain pendulum; towards 1 the head crosses the middle faster and eases to a stop at each side */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 1))
@@ -104,7 +104,7 @@ protected:
 
 	/** How many times a second the head swings back and forth while shaking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.1))
-	float ShakeRate = 1.0f;
+	float ShakeRate = 0.6f;
 
 	/** How much each swing's side angle varies at random, as a share of ShakeAngle (0.25 = anywhere from 75% to 125%) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 0.9))
