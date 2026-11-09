@@ -43,10 +43,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 1))
 	float GoreFlash = 0.6f;
 
-	/** How far the run-through player's view rolls with each shake of the head */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
-	float ShakeViewRoll = 32.0f;
-
 	/**
 	 *  How much of the lift goes to the bottom of the neck rather than being shared evenly along it. 0 shares it evenly, so the neck
 	 *  curves up while staying forward of the chest; 1 puts most of it at the shoulders, which stands the neck up but can fold the head back into the body
@@ -74,6 +70,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.05, Units = "s"))
 	float CarryBlendTime = 0.25f;
 
+	/** How far behind the head the hanging player's first person view turns, as the time it takes to catch up most of the way. On their screen the head swings first and drags the view after it. The body itself stays stuck to the head, so others see them move together. 0 keeps the view stuck too */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 0.5, Units = "s"))
+	float VictimSwingLag = 0.3f;
+
 	/** How long the head takes to lift the player up on the antlers */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.05, Units = "s"))
 	float LiftTime = 0.6f;
@@ -82,21 +82,45 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
 	float LiftAngle = 60.0f;
 
-	/** How long the head shakes the player from side to side */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "s"))
-	float ShakeTime = 1.0f;
+	/** How many times the head swings from one side to the other, after first swinging out from the middle. The shake lasts as long as these take */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 1, ClampMax = 10))
+	int32 ShakeCount = 3;
 
 	/** How far the head swings to each side while shaking */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
-	float ShakeAngle = 40.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 150, Units = "deg"))
+	float ShakeAngle = 100.0f;
 
-	/** How sharply each shake snaps to the side. 0 swings smoothly back and forth; towards 1 the head whips across and holds at each side */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 0.95))
-	float ShakeSharpness = 0.6f;
+	/** How hard each swing whips across the middle. 0 swings like a plain pendulum; towards 1 the head crosses the middle faster and eases to a stop at each side */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 1))
+	float ShakeSharpness = 0.75f;
+
+	/** How slowly each swing gets going before it speeds up. 1 starts and stops the same way; higher starts slower and whips faster later on */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 1, ClampMax = 3))
+	float ShakeWindUp = 1.6f;
+
+	/** Share of each swing the head spends stopped at the side before swinging back. The swing itself gets faster to fit */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 0.8))
+	float ShakeHold = 0.4f;
 
 	/** How many times a second the head swings back and forth while shaking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.1))
-	float ShakeRate = 2.5f;
+	float ShakeRate = 1.0f;
+
+	/** How much each swing's side angle varies at random, as a share of ShakeAngle (0.25 = anywhere from 75% to 125%) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 0.9))
+	float ShakeAngleJitter = 0.45f;
+
+	/** How much the time each swing takes to cross varies at random, so some swings whip faster than others (0.35 = anywhere from 65% to 135%) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 0.9))
+	float ShakeSpeedJitter = 0.35f;
+
+	/** How much the stop at each side varies at random (0.6 = anywhere from 40% to 160% of the usual stop) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 1))
+	float ShakeHoldJitter = 0.6f;
+
+	/** Largest up or down tilt added to each swing at random, so the head whips diagonally instead of straight across */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
+	float ShakeNodAngle = 25.0f;
 
 	/** How long the head takes to fling the player off to the side */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.05, Units = "s"))
@@ -310,7 +334,19 @@ public:
 		return Settings;
 	}
 
-	/** The view rolls with the head as it shakes and flings */
+	/** From the gore until the fling, the player's view is stuck to the head so it holds still in the middle of their screen */
+	virtual bool LocksVictimView() const override;
+
+	/** The head bone's rotation */
+	virtual FQuat GetVictimViewAnchor() const override;
+
+	/** The middle of the head */
+	virtual FVector GetVictimViewCentre() const override;
+
+	/** Settled once the player has folded over the antlers after the gore */
+	virtual bool IsVictimViewSettled() const override;
+
+	/** While the view is stuck to the head: as far as the neck actually leans left or right from the player's point of view */
 	virtual float GetExecuteViewRoll() const override;
 
 	/** A red flash as the antlers go in, and a weaker one with each shake */
@@ -337,7 +373,25 @@ protected:
 	float GetShakeStartTime() const { return GoreTime + LiftTime; }
 
 	/** Time into the execution when the player comes off the antlers */
-	float GetReleaseTime() const { return GetShakeStartTime() + ShakeTime + TossTime * 0.6f; }
+	float GetReleaseTime() const { return GetShakeStartTime() + GetShakeTime() + TossTime * 0.6f; }
+
+	/** How long one swing from side to side takes before the random variation */
+	float GetSwingTime() const { return 0.5f / FMath::Max(ShakeRate, 0.1f); }
+
+	/** One stop of the shake: where the head ends up (side to side and up or down, in degrees) and how long it takes to get there */
+	struct FShakeStop
+	{
+		float Yaw = 0.0f;
+		float Pitch = 0.0f;
+		float MoveTime = 0.0f;
+		float HoldTime = 0.0f;
+	};
+
+	/** The shake's stops in order: out from the middle, then ShakeCount swings. Drawn from ShakeSeed so every machine gets the same */
+	void GetShakeStops(TArray<FShakeStop, TInlineAllocator<12>>& OutStops) const;
+
+	/** How long the whole shake lasts */
+	float GetShakeTime() const;
 
 	/** Time into the execution when the flung player hits the ground */
 	float GetLandTime() const { return GetReleaseTime() + TossFlightTime; }
@@ -348,11 +402,24 @@ protected:
 	/** How far the neck tips up (Pitch, negative is down) and turns to the deer's right (Yaw) at this time into the execution, in degrees */
 	void GetNeckTurn(float Time, float& OutPitch, float& OutYaw) const;
 
-	/** Side to side swing of the shake at this time, -1 to 1 */
-	float GetShakeSwing(float Time) const;
+	/** Side to side (Yaw) and up or down (Pitch) turn of the shake at this time, in degrees */
+	void GetShakeTurn(float Time, float& OutPitch, float& OutYaw) const;
+
+	/** Random seed for this execution's shake, picked by the server when the player is grabbed */
+	UPROPERTY(Replicated)
+	int32 ShakeSeed = 0;
+
+	/** Replicated properties */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** Which way the grabbed player faced when grabbed */
 	float GrabYaw = 0.0f;
+
+	/** Head bone rotation when the antlers went in. The player's body turns by however far the head has turned since */
+	FQuat HeadAtGore = FQuat::Identity;
+
+	/** Which way the player's body faced last while on the antlers, kept while they fly off */
+	float HangYaw = 0.0f;
 
 	/** Where the hanging player's actor goes this frame, kept clear of the deer's head and body */
 	FVector GetHangLocation(const class AgogamesoCharacter* Victim) const;
@@ -361,6 +428,15 @@ protected:
 	FVector GrabLocation = FVector::ZeroVector;
 
 	/** Where the player came off the antlers and where they land, worked out once at the release */
+	/** The player's body transform relative to the head bone, taken once they settle on the antlers. The body then moves rigidly with the head */
+	FTransform VictimInHead = FTransform::Identity;
+
+	/** True once VictimInHead has been taken for this execution */
+	bool bVictimInHeadTaken = false;
+
+	/** Head rotation the hanging player's view follows, trailing the real head by VictimSwingLag */
+	FQuat LaggedHead = FQuat::Identity;
+
 	FVector TossFrom = FVector::ZeroVector;
 	FVector TossTo = FVector::ZeroVector;
 	bool bTossPlanned = false;

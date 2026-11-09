@@ -503,6 +503,14 @@ void AMonsterBase::ApplyFacePose()
 	if (ExecuteVictim)
 	{
 		ApplyExecutionPose(Pose);
+
+		// 매달린 플레이어는 이번 프레임에 끝난 자세에 맞춰 다시 놓고 시선도 다시 맞춥니다.
+		// 틱에서만 하면 한 프레임 전 자세를 따라가서, 빠르게 흔들 때 머리가 화면 가운데에서 밀립니다
+		if (HangsVictim())
+		{
+			UpdateExecutionHold();
+			if (AgogamesoCharacter* Hung = Cast<AgogamesoCharacter>(ExecuteVictim)) Hung->RefreshExecutionView();
+		}
 	}
 
 	// ease out of the last pose before the switch into the new one, adjustments and all, so posture changes fade in too

@@ -137,6 +137,23 @@ public:
 	/** True while the screen is tinted red from being run through, so the tint is cleared once it fades */
 	bool bHurtFlashing = false;
 
+	/** True while the view is stuck to the executing monster's head (see AMonsterBase::LocksVictimView) */
+	bool bViewLockedToMonster = false;
+
+	/** True once the view rotation relative to the monster's head has been taken (see AMonsterBase::IsVictimViewSettled) */
+	bool bViewHeadAxisTaken = false;
+
+	/** View rotation in the head bone's own space. The view turns with the head so the head looks frozen on screen */
+	FQuat ViewInHead = FQuat::Identity;
+
+	/**
+	 *  Local: while the executing monster holds the view (AMonsterBase::LocksVictimView), turns the view straight at its head and
+	 *  tips it as far as its neck leans. The monster calls this again once its pose for the frame is done, so the head stays dead centre
+	 */
+	void RefreshExecutionView();
+
+
+
 	/** How fast the victim's view turns to the monster's head during an execution */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0))
 	float ExecutionLookSpeed = 14.0f;

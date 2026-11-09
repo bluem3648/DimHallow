@@ -14,6 +14,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Components/MaterialBillboardComponent.h"
+#include "Net/UnrealNetwork.h"
 
 AShotFearMonster::AShotFearMonster()
 {
@@ -555,6 +556,7 @@ void AShotFearMonster::UpdateExecutionHold()
 		GrabLocation.Z = Victim->GetActorLocation().Z;
 		GrabYaw = (-Facing).Rotation().Yaw;
 		bTossPlanned = false;
+		bVictimInHeadTaken = false;
 	}
 
 	FVector Location;
@@ -595,10 +597,50 @@ void AShotFearMonster::UpdateExecutionHold()
 		Location = FMath::Lerp(TossFrom, TossTo, Flight) + FVector(0.0f, 0.0f, TossArcHeight * 4.0f * Flight * (1.0f - Flight));
 	}
 
-	// 몸은 뿔에 박힌 채 머리가 도는 만큼 같이 돕니다(위에서 볼 때 사슴 오른쪽으로 돌면 액터 기준으로도 오른쪽)
-	float Pitch = 0.0f, Yaw = 0.0f;
-	GetNeckTurn(FMath::Min(Time, GetReleaseTime()), Pitch, Yaw);
-	Victim->SetActorLocationAndRotation(Location, FRotator(0.0f, GrabYaw + Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+	// 몸은 뿔에 박힌 채, 찔린 뒤로 사슴 머리가 실제로 돈 만큼 같이 돕니다(1인칭 시점도 머리에 붙어 있어 방향이 맞습니다).
+	// 던져진 뒤에는 마지막 방향을 유지합니다
+	const FQuat HeadNow = GetMesh() ? GetMesh()->GetSocketQuaternion(HeadBone) : GetActorQuat();
+	if (Time < GoreTime)
+	{
+		HeadAtGore = HeadNow;
+		HangYaw = GrabYaw;
+	}
+	else if (Time < GetReleaseTime())
+	{
+		// 찔린 순간 사슴 정면이던 방향을 머리 회전에 붙여 두고, 지금 그 방향이 수평으로 얼마나 돌았는지 잽니다.
+		// 회전값에서 바로 좌우 각도를 뽑으면 고개를 많이 들었을 때 각도가 튈 수 있습니다
+		const FVector GoreForward = GetActorForwardVector().GetSafeNormal2D();
+		const FVector NowForward = (HeadNow * HeadAtGore.Inverse()).RotateVector(GoreForward).GetSafeNormal2D();
+		if (!NowForward.IsNearlyZero())
+		{
+			HangYaw = GrabYaw + FMath::RadiansToDegrees(FMath::Atan2(
+				FVector::CrossProduct(GoreForward, NowForward).Z, FVector::DotProduct(GoreForward, NowForward)));
+		}
+	}
+
+	// 뿔 위에 완전히 걸친 뒤부터는 그 순간 머리뼈 기준 몸 위치·방향을 기억해 두고, 몸 전체를 머리에 통째로 붙여 같이 움직입니다.
+	// 머리를 휘두르고 비틀면 몸도 그만큼 같이 휘둘리고, 1인칭 화면에서는 머리 정수리가 처음 모양 그대로 보입니다.
+	// 몸은 머리에 바로 붙어 다른 사람이 보기에는 함께 움직입니다. 1인칭 시야 각도만 머리 회전을 VictimSwingLag만큼 늦게
+	// 부드럽게 따라가서(GetVictimViewAnchor), 본인 화면에서는 머리가 먼저 휘둘리고 시야가 뒤늦게 끌려갑니다
+	if (IsVictimViewSettled())
+	{
+		if (!bVictimInHeadTaken)
+		{
+			LaggedHead = HeadNow;
+			VictimInHead = FTransform(FRotator(0.0f, HangYaw, 0.0f), Location).GetRelativeTransform(FTransform(HeadNow, GetVictimViewCentre()));
+			bVictimInHeadTaken = true;
+		}
+		else
+		{
+			const float Follow = VictimSwingLag > KINDA_SMALL_NUMBER ? 1.0f - FMath::Exp(-GetWorld()->GetDeltaSeconds() / VictimSwingLag) : 1.0f;
+			LaggedHead = FQuat::Slerp(LaggedHead, HeadNow, Follow).GetNormalized();
+		}
+		const FTransform OnHead = VictimInHead * FTransform(HeadNow, GetVictimViewCentre());
+		HangYaw = OnHead.Rotator().Yaw;
+		Victim->SetActorLocationAndRotation(OnHead.GetLocation(), OnHead.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+		return;
+	}
+	Victim->SetActorLocationAndRotation(Location, FRotator(0.0f, HangYaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void AShotFearMonster::ApplyExecutionPose(TArray<FTransform>& Pose)
@@ -728,6 +770,15 @@ void AShotFearMonster::OnExecutionGrab(AgogamesoCharacter* Victim)
 	// 처형 동안에는 각 컴퓨터가 같은 시간표로 플레이어를 직접 놓습니다. 서버 위치를 받거나 바로잡으면 뿔에서 떨려 보입니다
 	Victim->SetReplicateMovement(false);
 	Victim->GetCharacterMovement()->bIgnoreClientMovementErrorChecksAndCorrection = true;
+
+	// 이번 처형의 흔들기 무작위 값을 정합니다. 잡힌 플레이어와 같이 복제되어 모든 컴퓨터가 똑같이 흔듭니다
+	ShakeSeed = FMath::Rand();
+}
+
+void AShotFearMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AShotFearMonster, ShakeSeed);
 }
 
 void AShotFearMonster::OnExecutionRelease(AgogamesoCharacter* Victim)
@@ -742,14 +793,85 @@ float AShotFearMonster::GetExecuteFreezeTime() const
 	return GoreHoldTime;
 }
 
-float AShotFearMonster::GetShakeSwing(float Time) const
+void AShotFearMonster::GetShakeStops(TArray<FShakeStop, TInlineAllocator<12>>& OutStops) const
 {
-	const float ShakeIn = FMath::SmoothStep(GetShakeStartTime(), GetShakeStartTime() + 0.15f, Time);
-	const float ShakeOut = 1.0f - FMath::SmoothStep(GetShakeStartTime() + ShakeTime - 0.1f, GetShakeStartTime() + ShakeTime, Time);
-	// 사인파의 크기를 1보다 작은 지수로 키워, 가운데는 빨리 지나가고 양쪽 끝에서 잠깐 버티는 확확 휘두르는 흔들기로 만듭니다
-	const float Wave = FMath::Sin((Time - GetShakeStartTime()) * ShakeRate * 2.0f * PI);
-	const float Snap = FMath::Sign(Wave) * FMath::Pow(FMath::Abs(Wave), 1.0f - ShakeSharpness);
-	return Snap * ShakeIn * ShakeOut;
+	// 가운데에서 첫 끝까지 반 번, 그 뒤로 끝에서 끝까지 ShakeCount번 넘어갑니다. 마지막은 늘 던지는 반대쪽(왼쪽) 끝에서 끝나서,
+	// 던질 때 그 끝에서 반대쪽으로 크게 휘둘러 던집니다.
+	// 매번 좌우 각도·걸리는 시간·위아래 기울기를 정해진 범위 안에서 무작위로 바꿔 너무 규칙적이지 않게 합니다.
+	// 서버가 정한 ShakeSeed로 뽑아서 모든 컴퓨터에서 똑같이 흔듭니다
+	FRandomStream Random(ShakeSeed);
+	const int32 Swings = FMath::Clamp(ShakeCount, 1, 10);
+	const float FirstSide = (Swings % 2 == 0) ? -1.0f : 1.0f;
+	OutStops.Reset();
+	for (int32 Index = 0; Index <= Swings; ++Index)
+	{
+		FShakeStop Stop;
+		const float Side = (Index % 2 == 0) ? FirstSide : -FirstSide;
+		Stop.Yaw = Side * ShakeAngle * (1.0f + ShakeAngleJitter * Random.FRandRange(-1.0f, 1.0f));
+		Stop.Pitch = ShakeNodAngle * Random.FRandRange(-1.0f, 1.0f);
+		// 한 번 넘어가는 시간 중 휘두르는 부분과 끝에서 멈추는 부분(ShakeHold)을 따로 무작위로 늘이고 줄입니다
+		const float Slot = GetSwingTime() * (Index == 0 ? 0.5f : 1.0f);
+		const float Hold = FMath::Clamp(ShakeHold, 0.0f, 0.8f);
+		Stop.MoveTime = Slot * (1.0f - Hold) * (1.0f + ShakeSpeedJitter * Random.FRandRange(-1.0f, 1.0f));
+		Stop.HoldTime = Slot * Hold * (1.0f + ShakeHoldJitter * Random.FRandRange(-1.0f, 1.0f));
+		OutStops.Add(Stop);
+	}
+}
+
+float AShotFearMonster::GetShakeTime() const
+{
+	TArray<FShakeStop, TInlineAllocator<12>> Stops;
+	GetShakeStops(Stops);
+	float Total = 0.0f;
+	for (const FShakeStop& Stop : Stops)
+	{
+		Total += Stop.MoveTime + Stop.HoldTime;
+	}
+	return Total;
+}
+
+void AShotFearMonster::GetShakeTurn(float Time, float& OutPitch, float& OutYaw) const
+{
+	OutPitch = 0.0f;
+	OutYaw = 0.0f;
+	float Elapsed = Time - GetShakeStartTime();
+	if (Elapsed <= 0.0f)
+	{
+		return;
+	}
+
+	// 한 번 넘어가는 동안 tanh 곡선을 따라갑니다. 가운데는 확 빠르게 지나가고, 끝에 가까워질수록 서서히 감속해 멈춥니다.
+	// 날카로울수록 가운데가 빠르고 감속이 끝에 몰립니다
+	const float Steep = FMath::Lerp(1.0f, 6.0f, FMath::Clamp(ShakeSharpness, 0.0f, 1.0f));
+	// 출발할 때는 천천히 움직이다가 점점 빨라지게 시간을 휘어 둡니다(ShakeWindUp)
+	const float WindUp = FMath::Max(ShakeWindUp, 1.0f);
+	auto Ease = [Steep, WindUp](float Alpha)
+	{
+		Alpha = FMath::Pow(FMath::Clamp(Alpha, 0.0f, 1.0f), WindUp);
+		return 0.5f + 0.5f * FMath::Tanh(Steep * (Alpha - 0.5f)) / FMath::Tanh(Steep * 0.5f);
+	};
+
+	// 좌우와 위아래가 같은 곡선으로 함께 움직여서 대각선으로 휘두릅니다
+	TArray<FShakeStop, TInlineAllocator<12>> Stops;
+	GetShakeStops(Stops);
+	float FromPitch = 0.0f, FromYaw = 0.0f;
+	for (const FShakeStop& Stop : Stops)
+	{
+		// 휘두른 뒤 끝에서 HoldTime만큼 멈춰 있다가 다음으로 넘어갑니다
+		if (Elapsed < Stop.MoveTime + Stop.HoldTime)
+		{
+			const float Alpha = Ease(Elapsed / FMath::Max(Stop.MoveTime, KINDA_SMALL_NUMBER));
+			OutPitch = FMath::Lerp(FromPitch, Stop.Pitch, Alpha);
+			OutYaw = FMath::Lerp(FromYaw, Stop.Yaw, Alpha);
+			return;
+		}
+		Elapsed -= Stop.MoveTime + Stop.HoldTime;
+		FromPitch = Stop.Pitch;
+		FromYaw = Stop.Yaw;
+	}
+	// 다 흔든 뒤에는 마지막 끝에 머물다가 던집니다
+	OutPitch = FromPitch;
+	OutYaw = FromYaw;
 }
 
 void AShotFearMonster::GetNeckTurn(float Time, float& OutPitch, float& OutYaw) const
@@ -758,17 +880,36 @@ void AShotFearMonster::GetNeckTurn(float Time, float& OutPitch, float& OutYaw) c
 	// 몸은 +Y를 보고 +X가 왼쪽이라 X축으로 돌리면 고개가 위아래로, Z축으로 돌리면 좌우로 움직입니다
 	const float Lift = FMath::SmoothStep(GoreTime, GetShakeStartTime(), Time) * (1.0f - FMath::SmoothStep(GetReleaseTime(), GetLandTime(), Time));
 	const float Dip = FMath::SmoothStep(0.0f, GoreTime * 0.8f, Time) * (1.0f - FMath::SmoothStep(GoreTime, GoreTime + LiftTime * 0.6f, Time));
-	const float TossStart = GetShakeStartTime() + ShakeTime;
-	const float Toss = FMath::SmoothStep(TossStart, TossStart + TossTime, Time) * (1.0f - FMath::SmoothStep(GetLandTime(), GetLandTime() + LandHoldTime, Time));
-	OutPitch = LiftAngle * Lift - GoreDipAngle * Dip;
-	// Z축 양수 회전은 +Y(앞)를 -X(사슴의 오른쪽)로 돌립니다. 플레이어를 던지는 오른쪽으로 머리를 휘두릅니다
-	OutYaw = ShakeAngle * GetShakeSwing(Time) + TossAngle * Toss;
+	const float TossStart = GetShakeStartTime() + GetShakeTime();
+	const float Toss = FMath::SmoothStep(TossStart, TossStart + TossTime, Time);
+	const float Settle = 1.0f - FMath::SmoothStep(GetLandTime(), GetLandTime() + LandHoldTime, Time);
+	float ShakePitch = 0.0f, ShakeYaw = 0.0f;
+	GetShakeTurn(Time, ShakePitch, ShakeYaw);
+	// 흔들 때의 위아래 기울기는 던지면서 풀립니다
+	OutPitch = LiftAngle * Lift - GoreDipAngle * Dip + ShakePitch * (1.0f - Toss);
+	// Z축 양수 회전은 +Y(앞)를 -X(사슴의 오른쪽)로 돌립니다. 흔들기가 왼쪽 끝에서 끝나면 거기서 오른쪽으로 크게 휘둘러 던집니다
+	OutYaw = FMath::Lerp(ShakeYaw, TossAngle, Toss) * Settle;
 }
 
-float AShotFearMonster::GetExecuteViewRoll() const
+bool AShotFearMonster::LocksVictimView() const
 {
 	const float Time = GetExecuteTime();
-	return Time < 0.0f || Time >= GetReleaseTime() ? 0.0f : ShakeViewRoll * GetShakeSwing(Time);
+	return Time >= GoreTime && Time < GetReleaseTime();
+}
+
+FQuat AShotFearMonster::GetVictimViewAnchor() const
+{
+	// 뿔 위에 걸친 뒤에는 늦게 따라오는 머리 회전을 써서, 1인칭 시야 각도만 뒤늦게 끌려갑니다
+	if (bVictimInHeadTaken && IsVictimViewSettled())
+	{
+		return LaggedHead;
+	}
+	return GetMesh() ? GetMesh()->GetSocketQuaternion(HeadBone) : GetActorQuat();
+}
+
+FVector AShotFearMonster::GetVictimViewCentre() const
+{
+	return GetMesh() ? GetMesh()->GetSocketLocation(HeadBone) : GetActorLocation();
 }
 
 float AShotFearMonster::GetVictimHurtFlash() const
@@ -780,6 +921,36 @@ float AShotFearMonster::GetVictimHurtFlash() const
 	}
 	// 뿔이 들어가는 순간 크게, 흔들 때마다 약하게 번쩍입니다
 	const float Gore = FMath::SmoothStep(GoreTime * 0.6f, GoreTime, Time) * (1.0f - FMath::SmoothStep(GoreTime, GoreTime + 0.5f, Time));
-	const float Shake = FMath::Abs(GetShakeSwing(Time)) * 0.3f;
+	float ShakePitch = 0.0f, ShakeYaw = 0.0f;
+	GetShakeTurn(Time, ShakePitch, ShakeYaw);
+	const float Shake = Time < GetShakeStartTime() + GetShakeTime() ? FMath::Clamp(FMath::Abs(ShakeYaw) / FMath::Max(ShakeAngle, 1.0f), 0.0f, 1.0f) * 0.3f : 0.0f;
 	return GoreFlash * FMath::Max(Gore, Shake);
+}
+
+float AShotFearMonster::GetExecuteViewRoll() const
+{
+	// 사슴 목(목 뿌리 → 머리)이 플레이어 기준 좌우로 실제로 기운 각도입니다. 양수 롤은 화면 위쪽이 오른쪽으로 기웁니다
+	const APawn* Victim = ExecuteVictim;
+	const USkeletalMeshComponent* Body = GetMesh();
+	if (!LocksVictimView() || !Victim || !Body || HuntNeckBones.Num() == 0)
+	{
+		return 0.0f;
+	}
+	FVector Neck = Body->GetSocketLocation(HeadBone) - Body->GetSocketLocation(HuntNeckBones[0]);
+	const FVector Forward = Victim->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right = Victim->GetActorRightVector().GetSafeNormal2D();
+	Neck -= Forward * FVector::DotProduct(Neck, Forward);
+	// 목이 시선 방향으로 거의 누워 있으면 좌우 기울기를 정할 수 없고, 아래를 향하면 각도가 180° 튀므로 위아래 크기만 쓰고 범위를 제한합니다
+	if (Neck.Size() < 5.0f)
+	{
+		return 0.0f;
+	}
+	const float Lean = FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(Neck, Right), FMath::Abs(Neck.Z)));
+	return FMath::Clamp(Lean, -75.0f, 75.0f);
+}
+
+bool AShotFearMonster::IsVictimViewSettled() const
+{
+	const float Time = GetExecuteTime();
+	return Time >= GoreTime + CarryBlendTime && Time < GetReleaseTime();
 }

@@ -820,6 +820,18 @@ public:
 	/** How far the grabbed player's view tips sideways right now, in degrees, such as while being shaken */
 	virtual float GetExecuteViewRoll() const { return 0.0f; }
 
+	/** True while the grabbed player's view is stuck to the monster's head, so the head holds still in the middle of their screen */
+	virtual bool LocksVictimView() const { return false; }
+
+	/** World rotation the grabbed player's view is stuck to while LocksVictimView is true, such as the head bone */
+	virtual FQuat GetVictimViewAnchor() const { return GetActorQuat(); }
+
+	/** True once the grabbed player has settled onto the monster, from when their view also turns with the head so it always looks the same on screen */
+	virtual bool IsVictimViewSettled() const { return LocksVictimView(); }
+
+	/** World location the grabbed player's view centres on when it gets stuck, such as the middle of the head */
+	virtual FVector GetVictimViewCentre() const { return GetActorLocation(); }
+
 	/** How strongly the grabbed player's screen flashes red right now, 0 to 1, such as when they are run through */
 	virtual float GetVictimHurtFlash() const { return 0.0f; }
 

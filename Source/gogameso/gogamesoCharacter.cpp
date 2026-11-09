@@ -359,13 +359,23 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 			const FVector Target = Monster ? Monster->GetExecuteLookTarget() : Executor->GetActorLocation();
 			if (!bExecutionBlackout)
 			{
-				// 잡히는 순간 바로 괴물 쪽을 봅니다. 그 뒤에는 입을 따라 부드럽게 움직입니다.
-				FRotator Wanted = (Target - Eyes).Rotation();
-				// 뿔에 걸려 휘둘릴 때는 시선이 늦게 따라가면 흔들림이 무뎌지므로 바로 따라갑니다
-				const bool bWhipped = Monster && Monster->HangsVictim();
-				FRotator Now = bExecutionLookSnapped && !bWhipped ? FMath::RInterpTo(PC->GetControlRotation(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
-				// 흔들릴 때는 시야가 옆으로 기울어집니다. 기울기는 바로 따라가야 흔들림이 느껴집니다
-				Now.Roll = Monster ? Monster->GetExecuteViewRoll() : 0.0f;
+				FRotator Now;
+				if (Monster && Monster->LocksVictimView())
+				{
+					// 머리에 붙은 시선은 괴물 자세가 끝난 뒤 RefreshExecutionView에서 다시 맞춥니다. 여기서도 한 번 맞춰 둡니다
+					bViewLockedToMonster = true;
+					RefreshExecutionView();
+					Now = PC->GetControlRotation();
+				}
+				else
+				{
+					// 잡히는 순간 바로 괴물 쪽을 봅니다. 그 뒤에는 대상을 따라 부드럽게 움직입니다(던져진 뒤에도 튀지 않게).
+					bViewLockedToMonster = false;
+					bViewHeadAxisTaken = false;
+					FRotator Wanted = (Target - Eyes).Rotation();
+					Wanted.Roll = Monster ? Monster->GetExecuteViewRoll() : 0.0f;
+					Now = bExecutionLookSnapped ? FMath::RInterpTo(PC->GetControlRotation(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
+				}
 				PC->SetControlRotation(Now);
 				bExecutionLookSnapped = true;
 				// 뿔이 박히는 순간과 흔들릴 때 화면이 붉게 번쩍입니다
@@ -1483,6 +1493,33 @@ void AgogamesoCharacter::EndExecutionOnServer()
 	ForceNetUpdate();
 }
 
+void AgogamesoCharacter::RefreshExecutionView()
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	const AMonsterBase* Monster = Cast<AMonsterBase>(Executor);
+	if (!PC || !PC->IsLocalController() || !Monster || !Monster->LocksVictimView() || bExecutionBlackout) return;
+	// 뿔에 찔린 순간부터 시선은 괴물 머리 한가운데를 똑바로 봐서 화면 가운데에 머리가 멈춰 있게 합니다.
+	// 화면 기울기는 괴물 목이 내 기준 좌우로 실제로 기운 각도만 씁니다. 고개를 드는 앞뒤 회전까지 쓰면 화면이 뒤집힙니다
+	const FVector Forward = Monster->GetVictimViewCentre() - FirstPersonCameraComponent->GetComponentLocation();
+	if (Forward.IsNearlyZero()) return;
+	FRotator Now = Forward.Rotation();
+	Now.Roll = Monster->GetExecuteViewRoll();
+
+	// 뿔 위에 완전히 걸친 뒤부터는 몸이 괴물 머리에 통째로 붙어 같이 움직이므로(괴물 쪽에서 놓음), 시야도 그 순간
+	// 머리 기준 방향을 기억해 두고 머리와 똑같이 돌립니다. 머리를 휘둘러도 내 화면에서는 정수리가 처음 모양 그대로 보입니다
+	if (Monster->IsVictimViewSettled())
+	{
+		const FQuat Head = Monster->GetVictimViewAnchor();
+		if (!bViewHeadAxisTaken)
+		{
+			ViewInHead = Head.Inverse() * PC->GetControlRotation().Quaternion();
+			bViewHeadAxisTaken = true;
+		}
+		Now = (Head * ViewInHead).Rotator();
+	}
+	PC->SetControlRotation(Now);
+}
+
 void AgogamesoCharacter::OnRep_Executor()
 {
 	RefreshLocalHeldItem();
@@ -1505,6 +1542,8 @@ void AgogamesoCharacter::OnRep_Executor()
 			}
 		}
 		bHurtFlashing = false;
+		bViewLockedToMonster = false;
+		bViewHeadAxisTaken = false;
 	}
 	bExecutionLookSnapped = false;
 	// 놓여나면 까만 화면이 걷히면서 기절한 시점으로 돌아옵니다.
