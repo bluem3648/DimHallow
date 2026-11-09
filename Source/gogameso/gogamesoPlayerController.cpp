@@ -25,6 +25,7 @@
 #include "Voice/MicrophoneIndicatorWidget.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Multiplayer/GameSettingsWidget.h"
+#include "Multiplayer/EscapeMenuWidget.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Components/InputComponent.h"
@@ -77,7 +78,7 @@ void AgogamesoPlayerController::BeginPlay()
 		{
 			LobbyHUD = CreateWidget<ULobbyHUDWidget>(this, ULobbyHUDWidget::StaticClass());
 			if (LobbyHUD) LobbyHUD->AddToPlayerScreen(10);
-			// 화면 위쪽 가운데에 내 돈과 구매 목록을 보여 주는 임시 위젯입니다.
+			// 화면 위쪽 띠에 방 이름·팀원 수·내 돈·구매 요약을 보여 줍니다. TAB 메뉴는 같은 자리에서 아래로 펼쳐집니다.
 			ShopStatus = CreateWidget<UShopStatusWidget>(this, UShopStatusWidget::StaticClass());
 			if (ShopStatus) ShopStatus->AddToPlayerScreen(10);
 			// 게임 맵과 같은 자리(화면 가운데 아래)에 마이크 표시를 둡니다. 방에 들어가 있을 때만 보입니다.
@@ -143,6 +144,7 @@ void AgogamesoPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ThisClass::ToggleMultiplayerMenu);
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ThisClass::HandleEscapePressed);
 
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
@@ -170,7 +172,7 @@ void AgogamesoPlayerController::SetupInputComponent()
 
 void AgogamesoPlayerController::OpenSettings()
 {
-	if (!IsLocalPlayerController() || !bMultiplayerMenuOpen) return;
+	if (!IsLocalPlayerController() || !(bMultiplayerMenuOpen || bEscapeMenuOpen)) return;
 	if (!SettingsPopup)
 	{
 		SettingsPopup = CreateWidget<UGameSettingsWidget>(this, UGameSettingsWidget::StaticClass());
@@ -191,14 +193,61 @@ void AgogamesoPlayerController::CloseSettings()
 {
 	if (!SettingsPopup || !SettingsPopup->IsInViewport()) return;
 	SettingsPopup->RemoveFromParent();
-	if (bMultiplayerMenuOpen && MultiplayerMenu)
+	UUserWidget* Menu = bMultiplayerMenuOpen ? static_cast<UUserWidget*>(MultiplayerMenu) : bEscapeMenuOpen ? static_cast<UUserWidget*>(EscapeMenu) : nullptr;
+	if (Menu)
 	{
 		FInputModeGameAndUI Mode;
-		Mode.SetWidgetToFocus(MultiplayerMenu->TakeWidget());
+		Mode.SetWidgetToFocus(Menu->TakeWidget());
 		Mode.SetHideCursorDuringCapture(false);
 		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		SetInputMode(Mode);
 	}
+}
+
+void AgogamesoPlayerController::HandleEscapePressed()
+{
+	// Tab 메뉴가 열려 있으면 Esc는 그 메뉴를 닫기만 합니다. 설정 창은 Esc를 스스로 받아 닫습니다.
+	if (bMultiplayerMenuOpen) { ToggleMultiplayerMenu(); return; }
+	ToggleEscapeMenu();
+}
+
+void AgogamesoPlayerController::ToggleEscapeMenu()
+{
+	if (!IsLocalPlayerController()) return;
+	if (!EscapeMenu)
+	{
+		EscapeMenu = CreateWidget<UEscapeMenuWidget>(this, UEscapeMenuWidget::StaticClass());
+		if (!EscapeMenu) return;
+		// Tab 메뉴(100) 위, 설정 창(110) 아래에 둡니다.
+		EscapeMenu->AddToPlayerScreen(105);
+		EscapeMenu->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	bEscapeMenuOpen = !bEscapeMenuOpen;
+	if (!bEscapeMenuOpen) CloseSettings();
+	else if (AgogamesoCharacter* PawnCharacter = Cast<AgogamesoCharacter>(GetPawn())) PawnCharacter->CancelRepair();
+	EscapeMenu->SetVisibility(bEscapeMenuOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (bEscapeMenuOpen) EscapeMenu->RefreshMenu();
+	ApplyMenuInput(bEscapeMenuOpen ? EscapeMenu.Get() : nullptr);
+	// 서버도 메뉴가 열린 동안 수리·아이템 사용을 멈춥니다. 여러 플레이어가 하는 게임이라 시간은 멈추지 않습니다.
+	ServerSetMenuOpen(bMultiplayerMenuOpen || bEscapeMenuOpen);
+}
+
+void AgogamesoPlayerController::ApplyMenuInput(UUserWidget* Focus)
+{
+	bShowMouseCursor = Focus != nullptr;
+	// UI를 조작하는 동안 뒤에서 캐릭터가 움직이거나 회전하지 않게 합니다. 엔진이 횟수로 세므로 열고 닫을 때 한 번씩만 부릅니다.
+	SetIgnoreMoveInput(Focus != nullptr);
+	SetIgnoreLookInput(Focus != nullptr);
+	if (!Focus)
+	{
+		SetInputMode(FInputModeGameOnly());
+		return;
+	}
+	FInputModeGameAndUI Mode;
+	Mode.SetWidgetToFocus(Focus->TakeWidget());
+	Mode.SetHideCursorDuringCapture(false);
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(Mode);
 }
 
 void AgogamesoPlayerController::ProcessPlayerInput(const float DeltaTime, const bool bGamePaused)
@@ -223,11 +272,15 @@ bool AgogamesoPlayerController::ShouldUseTouchControls() const
 void AgogamesoPlayerController::ToggleMultiplayerMenu()
 {
 	if (!IsLocalPlayerController() || !MultiplayerMenu) return;
+	// Esc 메뉴가 열려 있으면 Tab은 그 메뉴를 닫기만 합니다.
+	if (bEscapeMenuOpen) { ToggleEscapeMenu(); return; }
 	bMultiplayerMenuOpen = !bMultiplayerMenuOpen;
 	if (!bMultiplayerMenuOpen) CloseSettings();
 	if (bMultiplayerMenuOpen)
 		if (AgogamesoCharacter* PawnCharacter = Cast<AgogamesoCharacter>(GetPawn())) PawnCharacter->CancelRepair();
 	MultiplayerMenu->SetVisibility(bMultiplayerMenuOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	// 펼쳐진 메뉴 판이 위쪽 띠 자리를 덮으므로, 열려 있는 동안 띠는 숨깁니다.
+	if (ShopStatus) ShopStatus->SetVisibility(bMultiplayerMenuOpen ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	bShowMouseCursor = bMultiplayerMenuOpen;
 	// UI를 조작하는 동안 뒤에서 캐릭터가 움직이거나 회전하지 않게 합니다.
 	SetIgnoreMoveInput(bMultiplayerMenuOpen);
@@ -249,6 +302,9 @@ void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 {
 	// 레벨 이동 시 이전 월드의 메뉴와 콜백이 남지 않게 제거합니다.
 	if (MultiplayerMenu) MultiplayerMenu->RemoveFromParent();
+	if (EscapeMenu) EscapeMenu->RemoveFromParent();
+	EscapeMenu = nullptr;
+	bEscapeMenuOpen = false;
 	if (SettingsPopup) SettingsPopup->RemoveFromParent();
 	SettingsPopup = nullptr;
 	if (GeneratorRepairUI) GeneratorRepairUI->RemoveFromParent();
@@ -340,6 +396,12 @@ void AgogamesoPlayerController::TestOpenSettings()
 #if !UE_BUILD_SHIPPING
 	if (!bMultiplayerMenuOpen) ToggleMultiplayerMenu();
 	OpenSettings();
+#endif
+}
+void AgogamesoPlayerController::TestEscapeMenu()
+{
+#if !UE_BUILD_SHIPPING
+	HandleEscapePressed();
 #endif
 }
 void AgogamesoPlayerController::TestInteract()

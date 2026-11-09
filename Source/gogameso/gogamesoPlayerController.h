@@ -27,6 +27,8 @@ public:
     UFUNCTION(Server, Reliable) void ServerTestDown();
 	/** Development only: opens the Tab menu and the settings popup, for checking the layout. */
 	UFUNCTION(Exec) void TestOpenSettings();
+	/** Development only: opens or closes the Esc menu, since Esc ends play in the editor. */
+	UFUNCTION(Exec) void TestEscapeMenu();
 	/** Development only: puts an item, such as Shotgun for BP_Item_Shotgun, in the player's hands. */
 	UFUNCTION(Exec) void TestGiveItem(const FString& ItemName);
 	UFUNCTION(Server, Reliable) void ServerTestGiveItem(const FString& ItemName);
@@ -47,9 +49,12 @@ public:
 	void ToggleMultiplayerMenu();
 	UFUNCTION(Server, Reliable) void ServerSetMenuOpen(bool bOpen);
 
-	/** Opens the screen and graphics settings over the Tab menu. */
+	/** Opens or closes the Esc menu (resume, settings, leave). Esc closes the Tab menu instead while it is open */
+	void ToggleEscapeMenu();
+
+	/** Opens the screen and graphics settings over the Tab or Esc menu. */
 	void OpenSettings();
-	/** Closes the settings popup and gives focus back to the Tab menu if it is open. */
+	/** Closes the settings popup and gives focus back to the Tab or Esc menu if one is open. */
 	void CloseSettings();
 
 	/** Tells the server once that this player finished loading the current map. */
@@ -98,7 +103,15 @@ protected:
 	/** Local health, stamina and microphone presentation in gameplay maps. */
 	UPROPERTY(Transient) TObjectPtr<class USurvivalHUDWidget> SurvivalHUD;
 	bool bMultiplayerMenuOpen = false;
-	/** Settings popup opened from the Tab menu. */
+	/** Menu opened with Esc, created the first time it opens. */
+	UPROPERTY(Transient) TObjectPtr<class UEscapeMenuWidget> EscapeMenu;
+	/** Whether the Esc menu is open. */
+	bool bEscapeMenuOpen = false;
+	/** Shows the mouse, stops the character from moving or turning, and focuses Focus while a menu is open; gives control back otherwise. */
+	void ApplyMenuInput(class UUserWidget* Focus);
+	/** Pressing Esc: closes the Tab menu if it is open, otherwise toggles the Esc menu. */
+	void HandleEscapePressed();
+	/** Settings popup opened from the Tab or Esc menu. */
 	UPROPERTY(Transient) TObjectPtr<class UGameSettingsWidget> SettingsPopup;
 	/** Server: set when the owning player reports that loading finished. */
 	bool bLoadingReady = false;
