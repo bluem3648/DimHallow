@@ -45,6 +45,13 @@ class GOGAMESO_API AMonsterBase : public ACharacter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	USkeletalMeshComponent* SwingPoseMesh;
 
+	/**
+	 *  Builds the navmesh around the monster while the game runs (the generated map is too big to build all of it,
+	 *  and its modules only arrive at runtime). Tile radii are set on the component
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	class UNavigationInvokerComponent* NavInvoker;
+
 protected:
 
 	/** Walk speed while wandering */

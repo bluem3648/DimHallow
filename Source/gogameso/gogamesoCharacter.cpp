@@ -38,12 +38,16 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "UObject/ConstructorHelpers.h"
+#include "NavigationInvokerComponent.h"
 
 AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	// 슬롯 변경은 서버의 인벤토리 컴포넌트만 수행합니다.
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
+	// 플레이어 주변 40m는 실행 중에 내비메시를 만들어, 괴물이 근처에 나타나고 다가올 수 있게 합니다
+	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
+	NavInvoker->SetGenerationRadii(4000.0f, 6000.0f);
 	// Tick에서 바라보는 대상을 계속 갱신할 수 있도록 합니다.
 	PrimaryActorTick.bCanEverTick = true;
 

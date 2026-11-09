@@ -23,7 +23,8 @@ public class gogameso : ModuleRules
 			"UMG",
 			"Slate",
 			"SlateCore",
-			"PCG"
+			"PCG",
+			"Landscape" // 괴물을 지형 위에만 놓을 때 땅이 랜드스케이프인지 확인
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

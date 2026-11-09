@@ -277,6 +277,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
 	TObjectPtr<UInventoryComponent> Inventory;
 
+	/** Builds the navmesh around the player while the game runs, so monsters can be placed and move near players. Tile radii are set on the component */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Navigation")
+	TObjectPtr<class UNavigationInvokerComponent> NavInvoker;
+
 	// 인벤토리가 바뀌면 손에 든 아이템 외형을 바로 맞춥니다.
 	UFUNCTION()
 	void HandleInventoryChanged();

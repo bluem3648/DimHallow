@@ -620,7 +620,9 @@
 - 시작 위치와 장비: 시작 모듈과 보급 상자(5장 "시작 모듈" 참고). `BP_MultiplayerTestCharacter`의 `StartingItemClass`(플레이어마다 손전등 1개)는 아직 그대로 켜져 있다.
 - 발전기·탈출문 연결: `Lv_Generator_M01`에 `BP_Generator`(`Generator_Interact`), `Lv_Exit_L01`의 제어함에 `BP_ExitGate`(`ExitGate_Interact`)를 넣었다. 둘 다 그레이박스 모형을 감싸는 크기로 키우고 상자 모양만 숨겨서(충돌은 그대로) 모형을 보고 상호작용하면 작동한다. 탈출문은 0.25초마다 발전기 수를 다시 세므로 모듈이 스트리밍된 뒤 자동으로 `0 / 3`이 된다.
 - 상점 구매 아이템: 생성 맵에서는 게임 모드가 처음 스폰 자리에 놓지 않고, 디렉터가 플레이어를 시작 모듈로 옮긴 직후 놓는다. 시작 모듈의 보급 상자 뒤에 구매 테이블 자리 `ItemArea_BoughtTable_0~3`(`bBoughtItems`, `TableOrder` 순서)이 한 줄로 있고, 플레이어가 아이템을 받을 때마다 다음 자리를 하나 맡아 그 아래 땅에 나무 보급 테이블 `SM_Prop_SupplyTable`(Meshy 생성, `TableScale`로 1.6×0.8m, 원본 `SourceArt/MapGen/Props/SupplyTable`)을 서버에서 만들어(`ABoughtItemTable`) 모두에게 복제한다. 그래서 테이블은 사람 수만큼만 생긴다. 테이블 앞 가로대에는 크림색 판(`MI_Lib_PaintCream`)을 덧대고 주인의 스팀 이름을 한글 UI 글꼴로 적는다(긴 이름은 판에 맞게 줄어듦). 산 아이템은 자기 테이블 위 빈 자리에 놓이고, 탄약은 산 개수만큼의 탄을 담은 상자 하나로 합쳐진다. 자리가 모자라면 남은 것만 플레이어 앞 바닥에 놓는다. 이 자리들은 랜덤 아이템 추첨에서 빠진다. 시작 조명 `Start_Light`는 시작 지점·보급 상자·테이블 줄까지만 비춘다.
-- 아직 연결하지 않은 것: 리프트 올라오는 연출, 괴물 배치, 내비메시
+- 내비메시: 메인 맵 전체(1km)를 `NavMeshBounds_Map`이 덮고, 내비메시는 실행 중에 만든다(`RuntimeGeneration=Dynamic`). 1km를 다 굽지 않도록 괴물(반경 60m, 80m 밖에서 지움)과 플레이어(반경 40m) 주변만 만든다(`bGenerateNavigationOnlyAroundNavigationInvokers`, 각자의 `NavInvoker` 컴포넌트). 모듈이 스트리밍된 뒤 붙은 건물·소품도 그대로 반영된다.
+- 괴물 배치: 맵이 준비되면 서버의 디렉터가 괴물 `MonsterCount`(12)마리를 4종(`MonsterClasses`)이 각각 최소 한 마리씩 나오게 하고 나머지는 무작위(중복 허용)로 골라 놓고, 판이 끝날 때까지 그대로 둔다(항상 활성). `ModuleMonsterCount`(8)마리는 시작 모듈을 뺀 모듈을 섞어 한 곳에 한 마리씩, 모듈 가장자리 밖 `ModuleMonsterGap`(5~30m) 둘레에 두고, 나머지는 맵 안쪽(`MonsterAreaHalfSize` 460m) 아무 데나 둔다. 시작 지점에서 `MonsterMinStartDistance`(150m) 안, 다른 괴물과 `MonsterMinSpacing`(30m) 안은 피하고, 지형(랜드스케이프) 위의 평평한 땅이면서 몸이 들어가고, 둘레 8방향 중 6방향 이상으로 `MonsterClearance`(2m)만큼 움직일 수 있는 자리만 쓴다(건물 지붕·소품 위, 나무·벽 사이 틈 제외). 시드에서 뽑아서 같은 시드면 같은 배치다.
+- 아직 연결하지 않은 것: 리프트 올라오는 연출
 
 ---
 
