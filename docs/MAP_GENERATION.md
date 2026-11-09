@@ -494,12 +494,13 @@
 | `SM_Prop_Crate_A` | 80×60×62cm | 틀을 짠 나무 운송 상자. 틈이 있는 가로 판자, 바깥쪽 테두리 각재와 면마다 대각선 보강재, 못 머리, 바닥에 받침목 2개. 뚜껑 판자가 평평해서(62cm) 아이템을 올리거나 다른 상자를 쌓을 수 있다 |
 | `SM_Prop_Crate_B` | 60×45×46cm | 작은 상자. 앞면(−Y) 판자 하나가 부서져 안이 보인다 |
 | `SM_Prop_SupplyChest` | 110×55×48cm | 칠한 강철 장비함(시작 모듈 보급 상자). 앞면(−Y)에 걸쇠 2개와 열린 자물쇠, 양옆 손잡이, 뒤 경첩, 바닥 받침 2개. 뚜껑 윗면이 평평해서(48cm) 아이템을 올린다. 머티리얼 `MI_Prop_SupplyPaint`(올리브색), 철물은 `MI_Junk_Rust`. 생성 스크립트 `build_supply.py`(Blender 백그라운드 실행 가능). 충돌은 UCX 박스 1개 |
+| `SM_Prop_SellHopper` | 126×157×228cm (뚜껑을 연 높이, 테두리는 120cm) | 판매용 깔대기(장식만, 판매 기능은 `ASellMachineActor`). 다리 4개로 선 아연도금 사각 호퍼, 뒤(+Y) 가장자리에 경첩으로 열린 뚜껑, 앞면(−Y)에 노란 표지판 자리. 아래 사각 목이 녹슨 관으로 이어져 바닥 플랜지 속으로 들어간다. 슬롯 `M_Galv`→`MI_Lib_Galv`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Hazard`→`MI_Exit_PaintYellow`, `M_Black`→`MI_Lib_Rubber`. 생성 스크립트 `build_hopper.py`. 충돌은 UCX 박스 2개(몸체, 열린 뚜껑) |
 
 - 피벗은 바닥 중앙. 모서리는 모두 0.35cm 베벨. 충돌은 UCX 박스 4개(상판, 서랍장, 다리 2).
 - 머티리얼: `MI_Prop_DeskWood`, `MI_Prop_DeskWoodInner`(서랍 안쪽, 조금 어둡게), `MI_Prop_Brass`. 모두 `M_MapGen_Horror` 기반이라 금속도가 없어 황동이 칠처럼 보인다.
 - 생성 스크립트: `SourceArt/MapGen/Props/build_desk.py` (`build_desk_textures()`, `build_desk()`). 나무 텍스처는 한 장이 1m.
 - 상자: 생성 스크립트 `SourceArt/MapGen/Props/build_crate.py` (`build_crate_textures()`, `build_crate(name, W, D, H, seed, broken)`). 텍스처는 거칠게 켠 바랜 소나무(`T_Prop_CratePine_*`, 한 장이 1m). 머티리얼 `MI_Prop_CratePine`, `MI_Prop_CratePineInner`, 못은 `MI_Junk_Rust`. 충돌은 상자 전체를 덮는 UCX 박스 1개
-- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개, `Lv_Well_S01`에 3개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개
+- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개, `Lv_Well_S01`에 3개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개, 판매 호퍼(`PropShow_SellHopper`)
 
 ### 소품 재질 라이브러리 `MI_Lib_*`
 모듈 안 소품(트랙터, 비석, 건초 등)이 함께 쓰는 타일 재질. 소품마다 텍스처를 따로 만들지 않고 이 인스턴스를 슬롯에 연결한다.
