@@ -25,6 +25,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "UObject/UObjectIterator.h"
+#include "NavigationSystem.h"
 
 namespace
 {
@@ -190,7 +191,8 @@ void ULoadingScreenSubsystem::HandlePostLoadMap(UWorld* World)
 		Progress->SetTarget(ReadyStart);
 	}
 	AsyncLoadingMap.Empty();
-	ShaderWorkPeak = TextureWorkPeak = 0;
+	ShaderWorkPeak = TextureWorkPeak = NavigationWorkPeak = 0;
+	NavigationIdleSince = -1.0;
 	EffectsCompiling.Reset();
 	EffectsSkipped.Reset();
 	StopRehearsal();
@@ -281,8 +283,8 @@ bool ULoadingScreenSubsystem::IsWorldReady(double Waited, float& OutFraction)
 	const ULoadingScreenSettings* Settings = GetDefault<ULoadingScreenSettings>();
 	UWorld* World = GetGameInstance()->GetWorld();
 	if (!World || !World->HasBegunPlay() || World->IsInSeamlessTravel()) return false;
-	// 월드 시작 + 아래 다섯 단계를 똑같은 비중으로 진행률에 넣습니다.
-	constexpr float StepCount = 6.0f;
+	// 월드 시작 + 아래 여섯 단계를 똑같은 비중으로 진행률에 넣습니다.
+	constexpr float StepCount = 7.0f;
 	float Done = 1.0f;
 	bool bReady = true;
 
@@ -330,6 +332,23 @@ bool ULoadingScreenSubsystem::IsWorldReady(double Waited, float& OutFraction)
 		+ FAssetCompilingManager::Get().GetNumRemainingAssets() + EffectsPending, ShaderWorkPeak, Settings->MaxShaderWait);
 	const bool bTexturesPending = WorkStep(IStreamingManager::Get().GetNumWantingResources(), TextureWorkPeak, Settings->MaxTextureWait);
 
+	// 서버(호스트)는 맵이 준비된 뒤 괴물·플레이어 주변 내비메시를 실행 중에 만듭니다. 몇 초 동안 게임 스레드를 크게 잡아먹어서
+	// 로딩 화면이 걷힌 직후 프레임이 떨어지므로, 다 만들 때까지 로딩 화면 뒤에서 기다립니다. 클라이언트는 내비메시가 없어 바로 넘어갑니다.
+	// 괴물이 생긴 뒤 몇 프레임에 걸쳐 만들 영역을 등록하므로, 할 일이 없는 상태가 잠시 이어져야 끝난 것으로 봅니다.
+	int64 NavigationRemaining = 0;
+	if (UNavigationSystemV1* Navigation = bStreamed ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr)
+	{
+		NavigationRemaining = Navigation->GetNumRemainingBuildTasks() + (Navigation->IsNavigationBuildInProgress() ? 1 : 0);
+		if (NavigationRemaining > 0) NavigationIdleSince = -1.0;
+		else if (NavigationIdleSince < 0.0) NavigationIdleSince = Waited;
+		if (NavigationRemaining == 0 && Waited - NavigationIdleSince < Settings->NavigationSettleTime) NavigationRemaining = 1;
+	}
+	else if (!bStreamed)
+	{
+		NavigationRemaining = 1;
+	}
+	const bool bNavigationPending = WorkStep(NavigationRemaining, NavigationWorkPeak, Settings->MaxNavigationWait);
+
 	// 컴파일이 끝난 이펙트도 처음 그릴 때는 렌더 쪽 자원을 만드느라 한 프레임 멈춥니다(샷건 첫 발 30ms).
 	// 나머지가 다 준비되면 로딩 화면 뒤 카메라 앞에서 모든 이펙트를 잠깐 한 번씩 틀어 미리 만들어 둡니다.
 	if (bReady) bReady &= RehearseEffects(World, PC);
@@ -339,8 +358,8 @@ bool ULoadingScreenSubsystem::IsWorldReady(double Waited, float& OutFraction)
 	{
 		GamePC->ReportLoadingReady();
 		bReportedReady = true;
-		UE_LOG(LogTemp, Display, TEXT("[Loading] Local player ready after %.1f s (gave up on shaders: %s, textures: %s)"),
-			Waited, bShadersPending ? TEXT("yes") : TEXT("no"), bTexturesPending ? TEXT("yes") : TEXT("no"));
+		UE_LOG(LogTemp, Display, TEXT("[Loading] Local player ready after %.1f s (gave up on shaders: %s, textures: %s, navigation: %s)"),
+			Waited, bShadersPending ? TEXT("yes") : TEXT("no"), bTexturesPending ? TEXT("yes") : TEXT("no"), bNavigationPending ? TEXT("yes") : TEXT("no"));
 	}
 	const FString MapShortName = UGameplayStatics::GetCurrentLevelName(World, true);
 	const bool bGameMap = MapShortName != FPackageName::GetShortName(UMultiplayerSessionSubsystem::LobbyMap)
