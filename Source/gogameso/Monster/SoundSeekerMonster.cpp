@@ -1,6 +1,72 @@
 #include "Monster/SoundSeekerMonster.h"
 #include "Monster/SoundSourceComponent.h"
 #include "Engine/World.h"
+#include "Animation/AnimSequence.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "UObject/ConstructorHelpers.h"
+
+ASoundSeekerMonster::ASoundSeekerMonster()
+{
+	// the spider is low and wide. BodyScale grows both the mesh and this capsule, so at 2.5 it stands about 113 cm tall.
+	// The capsule stays narrower than the legs reach, or paths hug walls it can't fit past
+	SetBaseCapsuleSize(20.0f, 22.6f);
+	BodyScale = 2.5f;
+
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/SoundSeeker/SoundSeeker/SkeletalMeshes/SoundSeeker.SoundSeeker"));
+
+	if (BodyMesh.Succeeded())
+	{
+		// feet on the bottom of the capsule; the mesh faces -Y, so turn it to face forward
+		GetMesh()->SetSkeletalMeshAsset(BodyMesh.Object);
+		GetMesh()->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), FRotator(0.0f, 90.0f, 0.0f));
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkAnim(TEXT("/Game/Monster/SoundSeeker/SoundSeeker/SkeletalMeshes/SoundSeekerwalk.SoundSeekerwalk"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Monster/SoundSeeker/SoundSeeker/SkeletalMeshes/SoundSeekeridle.SoundSeekeridle"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnim(TEXT("/Game/Monster/SoundSeeker/SoundSeeker/SkeletalMeshes/SoundSeekerattack_1.SoundSeekerattack_1"));
+
+	// one walk for both wandering and chasing; chasing just plays it faster, so the legs scurry
+	if (WalkAnim.Succeeded())
+	{
+		MoveAnimation = WalkAnim.Object;
+		WalkAnimation = WalkAnim.Object;
+	}
+
+	if (IdleAnim.Succeeded())
+	{
+		IdleAnimation = IdleAnim.Object;
+	}
+
+	// a lunge with the whole body, the front arms furthest forward 0.44 s in
+	if (AttackAnim.Succeeded())
+	{
+		AttackAnimation = AttackAnim.Object;
+	}
+
+	AttackAnimationHitTime = 0.44f;
+	AttackAnimationRate = 1.0f;
+	AttackUpperBodyBone = TEXT("body_018");
+	AttackBodyLean = 0.0f;
+	AttackExtraHunch = 0.0f;
+
+	// the legs reach well past the capsule
+	TouchAttackMargin = 50.0f;
+
+	// no spine, head or jaw to work on: the body is one bone with eight legs
+	SpineBones.Reset();
+	HeadBone = NAME_None;
+	JawBone = NAME_None;
+
+	// the walk covers about 70 cm per second at a play rate of 1 at this size. The run is the same walk sped up,
+	// but not all the way to the chase speed, or the legs blur
+	WalkAnimationSpeed = 70.0f;
+	MoveAnimationSpeed = 220.0f;
+
+	// a scurrying walk, paused mid step, looks frozen; stand idle when blocked while hunting
+	bIdleWhenStoppedHunting = true;
+}
 
 void ASoundSeekerMonster::BeginPlay()
 {

@@ -19,6 +19,11 @@ class GOGAMESO_API ASoundSeekerMonster : public AMonsterBase
 {
 	GENERATED_BODY()
 
+public:
+
+	/** The spider body: a lump of flesh studded with ears on eight human arms, with its walk, idle and lunge */
+	ASoundSeekerMonster();
+
 protected:
 
 	/** Multiplier on how far every noise carries for this monster. 2 hears twice as far, 0 is deaf */
