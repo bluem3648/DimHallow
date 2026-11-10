@@ -34,11 +34,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Radio")
 	USoundBase* TransmitEndSound;
 
+	/** Sound played over and over to players carrying a radio for as long as the holder keeps transmitting */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Radio")
+	USoundBase* TransmitLoopSound;
+
+	/** Volume of the loop sound, kept low so the voice coming through stays clear */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Radio", meta = (ClampMin = 0, ClampMax = 1))
+	float TransmitLoopVolume = 0.38f;
+
 protected:
 
 	/** If true, the holder is transmitting on this radio */
 	UPROPERTY(ReplicatedUsing = OnRep_Transmitting)
 	bool bTransmitting = false;
+
+	/** Plays the loop sound on this machine, made the first time it is needed */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> TransmitLoopAudio;
 
 	/** Timer for the next noise reported at the receiving radios */
 	FTimerHandle ReceiverNoiseTimer;
@@ -81,8 +93,12 @@ protected:
 	UFUNCTION()
 	void OnRep_Transmitting();
 
-	/** Plays the start or end sound if this machine's player carries a radio */
-	void PlayTransmitSound() const;
+	/** Plays the start or end sound and starts or stops the loop sound, if this machine's player carries a radio */
+	void PlayTransmitSound();
+
+	/** Plays the loop sound again from the start while the holder keeps transmitting, so the sound need not be a looping asset */
+	UFUNCTION()
+	void OnTransmitLoopFinished();
 
 	/** Server: lets monsters hear the voice at the other players' radios while the holder is talking */
 	void ReportReceiverNoise();

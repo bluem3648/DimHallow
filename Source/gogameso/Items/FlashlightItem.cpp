@@ -30,9 +30,9 @@ AFlashlightItem::AFlashlightItem()
 	InteractionText = NSLOCTEXT("Item", "PickupFlashlight", "손전등 줍기");
 	DisplayName = NSLOCTEXT("Item", "Flashlight", "손전등");
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOn(TEXT("/Game/Audio/Items/SW_FlashlightOn.SW_FlashlightOn"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOn(TEXT("/Game/Audio/Interaction/Flashlight_On.Flashlight_On"));
 	if (DefaultOn.Succeeded()) SwitchOnSound = DefaultOn.Object;
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOff(TEXT("/Game/Audio/Items/SW_FlashlightOff.SW_FlashlightOff"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOff(TEXT("/Game/Audio/Interaction/Flashlight_On.Flashlight_On"));
 	if (DefaultOff.Succeeded()) SwitchOffSound = DefaultOff.Object;
 }
 

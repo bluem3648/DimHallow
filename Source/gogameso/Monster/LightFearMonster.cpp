@@ -37,7 +37,7 @@ ALightFearMonster::ALightFearMonster()
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Idle.A_LightSeeker_Idle"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Attack.A_LightSeeker_Attack"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> ExecuteAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Execute.A_LightSeeker_Execute"));
-	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/SW_LightSeekerRoar.SW_LightSeekerRoar"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/ghost.ghost"));
 
 	if (RunAnim.Succeeded()) MoveAnimation = RunAnim.Object;
 	if (WalkAnim.Succeeded()) WalkAnimation = WalkAnim.Object;

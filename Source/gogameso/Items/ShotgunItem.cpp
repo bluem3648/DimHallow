@@ -35,11 +35,11 @@ AShotgunItem::AShotgunItem()
 	// 바닥에 놓인 샷건의 충돌과 줍기 판정은 몸통이 맡습니다. 총열까지 막으면 버릴 때 발밑에서 캐릭터를 밀어 올립니다.
 	BarrelMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	BarrelMesh->SetGenerateOverlapEvents(false);
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultFire(TEXT("/Game/Audio/Items/SW_ShotgunFire.SW_ShotgunFire"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultFire(TEXT("/Game/Audio/Weapon/shoot.shoot"));
 	if (DefaultFire.Succeeded()) FireSound = DefaultFire.Object;
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDryFire(TEXT("/Game/Audio/Items/SW_ShotgunDryFire.SW_ShotgunDryFire"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDryFire(TEXT("/Game/Audio/Weapon/DryFire.DryFire"));
 	if (DefaultDryFire.Succeeded()) DryFireSound = DefaultDryFire.Object;
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReload(TEXT("/Game/Audio/Items/SW_ShotgunReload.SW_ShotgunReload"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReload(TEXT("/Game/Audio/Weapon/RELOAD.RELOAD"));
 	if (DefaultReload.Succeeded()) ReloadSound = DefaultReload.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultFlash(TEXT("/Game/NiagaraExamples/FX_Weapons/MuzzleFlashes/NS_MuzzleFlash.NS_MuzzleFlash"));
 	if (DefaultFlash.Succeeded()) MuzzleFlashEffect = DefaultFlash.Object;
@@ -207,7 +207,15 @@ void AShotgunItem::Reload()
 	const AGameStateBase* State = GetWorld()->GetGameState();
 	ReloadStartTime = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 	GetWorldTimerManager().SetTimer(ReloadTimer, this, &AShotgunItem::FinishReload, ReloadDuration, false);
+	// 총열을 닫는 소리가 탄이 들어가는 순간보다 살짝 먼저 납니다.
+	GetWorldTimerManager().SetTimer(ReloadSoundTimer, this, &AShotgunItem::PlayReloadSound,
+		FMath::Max(ReloadDuration - ReloadSoundLeadTime, KINDA_SMALL_NUMBER), false);
 	ForceNetUpdate();
+}
+
+void AShotgunItem::PlayReloadSound()
+{
+	PlayItemSound(ReloadSound);
 }
 
 void AShotgunItem::FinishReload()
@@ -220,7 +228,6 @@ void AShotgunItem::FinishReload()
 	ReloadingShells = 0;
 	EjectedShells = 0;
 	ForceNetUpdate();
-	PlayItemSound(ReloadSound);
 	UE_LOG(Loggogameso, Log, TEXT("[Shotgun][Server] %s reloaded %d / loaded: %d / reserve: %d"),
 		*GetNameSafe(Holder), Taken, LoadedShells, Inventory ? Inventory->GetReserveShells() : 0);
 }
@@ -229,6 +236,7 @@ void AShotgunItem::CancelReload()
 {
 	if (ReloadStartTime < 0.0) return;
 	GetWorldTimerManager().ClearTimer(ReloadTimer);
+	GetWorldTimerManager().ClearTimer(ReloadSoundTimer);
 	ReloadStartTime = -1.0;
 	ReloadingShells = 0;
 	EjectedShells = 0;

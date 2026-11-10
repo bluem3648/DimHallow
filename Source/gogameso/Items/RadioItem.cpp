@@ -8,12 +8,18 @@
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundBase.h"
+#include "Components/AudioComponent.h"
+#include "UObject/ConstructorHelpers.h"
 #include "TimerManager.h"
 
 ARadioItem::ARadioItem()
 {
 	InteractionText = NSLOCTEXT("Item", "PickupRadio", "무전기 줍기");
 	DisplayName = NSLOCTEXT("Item", "Radio", "무전기");
+
+	// 송신하는 동안 잡음이 끊기지 않고 반복됩니다.
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultStatic(TEXT("/Game/Audio/Environment/Radio_Static.Radio_Static"));
+	if (DefaultStatic.Succeeded()) TransmitLoopSound = DefaultStatic.Object;
 }
 
 void ARadioItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -59,6 +65,13 @@ void ARadioItem::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(ReceiverNoiseTimer);
 
+	// 정리 중에 멈춘 잡음이 다시 재생되지 않게 합니다.
+	if (TransmitLoopAudio)
+	{
+		TransmitLoopAudio->OnAudioFinished.RemoveAll(this);
+		TransmitLoopAudio->Stop();
+	}
+
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -98,17 +111,36 @@ void ARadioItem::OnRep_Transmitting()
 	PlayTransmitSound();
 }
 
-void ARadioItem::PlayTransmitSound() const
+void ARadioItem::PlayTransmitSound()
 {
-	USoundBase* Sound = bTransmitting ? TransmitStartSound : TransmitEndSound;
-	if (!Sound || GetNetMode() == NM_DedicatedServer) return;
+	if (GetNetMode() == NM_DedicatedServer) return;
 
 	// 무전기를 가진 플레이어에게만 들립니다. 송신하는 본인도 자기 무전기에서 듣습니다.
 	const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
-	if (DoesPawnCarryRadio(PlayerController ? PlayerController->GetPawn() : nullptr))
+	const bool bCarriesRadio = DoesPawnCarryRadio(PlayerController ? PlayerController->GetPawn() : nullptr);
+
+	USoundBase* Sound = bTransmitting ? TransmitStartSound : TransmitEndSound;
+	if (Sound && bCarriesRadio) UGameplayStatics::PlaySound2D(this, Sound);
+
+	if (bTransmitting && bCarriesRadio && TransmitLoopSound)
 	{
-		UGameplayStatics::PlaySound2D(this, Sound);
+		if (!TransmitLoopAudio)
+		{
+			TransmitLoopAudio = UGameplayStatics::CreateSound2D(this, TransmitLoopSound, TransmitLoopVolume, 1.0f, 0.0f, nullptr, false, false);
+			if (!TransmitLoopAudio) return;
+			TransmitLoopAudio->OnAudioFinished.AddDynamic(this, &ARadioItem::OnTransmitLoopFinished);
+		}
+		TransmitLoopAudio->Play();
 	}
+	else if (TransmitLoopAudio)
+	{
+		TransmitLoopAudio->Stop();
+	}
+}
+
+void ARadioItem::OnTransmitLoopFinished()
+{
+	if (bTransmitting && TransmitLoopAudio) TransmitLoopAudio->Play();
 }
 
 void ARadioItem::ReportReceiverNoise()

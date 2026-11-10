@@ -23,6 +23,9 @@ AShotFearMonster::AShotFearMonster()
 	// The touch margin below reaches out to the head and the rump instead
 	SetBaseCapsuleSize(35.0f, 100.0f);
 
+	// it creeps up without a sound; the only warning is seeing it
+	MoveSound = nullptr;
+
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/ShotFear/SK_ShotFear.SK_ShotFear"));
 
 	if (BodyMesh.Succeeded())

@@ -186,6 +186,26 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 1, Units = "cm"))
 	float AlertSoundRadius = 3500.0f;
 
+	/** Footsteps looped while the monster moves. Left empty for a monster that moves without a sound */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> MoveSound;
+
+	/** Radius at which players stop hearing the footsteps */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))
+	float MoveSoundRadius = 2000.0f;
+
+	/** Volume of the footsteps */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, ClampMax = 1))
+	float MoveSoundVolume = 0.39f;
+
+	/** Slowest movement that makes footsteps */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "cm/s"))
+	float MoveSoundMinSpeed = 50.0f;
+
+	/** Plays the footsteps on this machine, made the first time the monster moves */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> MoveAudio;
+
 	/** If true, the body's material has an EyeGlow parameter that lights the eyes up while hunting */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert")
 	bool bGlowingEyes = false;
@@ -619,6 +639,13 @@ private:
 
 	/** Matches the move animation's play rate to the current speed */
 	void UpdateMoveAnimation();
+
+	/** Starts the footsteps when the monster moves and fades them out when it stops */
+	void UpdateMoveSound();
+
+	/** Plays the footsteps again from the start while the monster keeps moving, so the sound need not be a looping asset */
+	UFUNCTION()
+	void OnMoveAudioFinished();
 
 	/** Runs ApplyBodyPose, ApplyHeadPose and ApplyMouthPose on the animated pose, in that order */
 	void ApplyFacePose();

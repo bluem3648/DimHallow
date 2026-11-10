@@ -56,6 +56,20 @@ protected:
 	/** Peak work-light intensity and audible/AI noise radius. */
 	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects", meta=(ClampMin="0", Units="cd")) float RepairLightIntensity = 3500.f;
 	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects", meta=(ClampMin="1", Units="cm")) float RepairNoiseRadius = 1800.f;
+	/** Engine running from the moment the repair finishes until the round ends. Only players hear it. */
+	UPROPERTY(VisibleAnywhere, Category="Generator|Effects") TObjectPtr<class UAudioComponent> PoweredAudio;
+	/** Engine catching, played once when the repair finishes and running straight into RunningSound. */
+	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects") TObjectPtr<class USoundBase> StartSound;
+	/** Steady engine. Use a looping asset so it repeats without a gap and keeps its place while players are out of range. */
+	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects") TObjectPtr<class USoundBase> RunningSound;
+	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects", meta=(ClampMin="1", Units="cm")) float PoweredSoundRadius = 1500.f;
+	/** Starts RunningSound the moment StartSound ends. */
+	FTimerHandle RunningSoundTimer;
+	/** Starts the engine sound once the generator is powered. */
+	void RefreshPoweredAudio();
+	void StartRunningSound();
+	/** Plays RunningSound again if it was given a non-looping asset. */
+	UFUNCTION() void OnPoweredAudioFinished();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Generator")
 	TObjectPtr<UStaticMeshComponent> GeneratorMesh;

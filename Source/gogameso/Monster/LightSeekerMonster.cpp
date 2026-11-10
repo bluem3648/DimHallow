@@ -43,7 +43,7 @@ ALightSeekerMonster::ALightSeekerMonster()
 		IdleAnimation = IdleAnim.Object;
 	}
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/SW_LightSeekerRoar.SW_LightSeekerRoar"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/ghost.ghost"));
 
 	if (Roar.Succeeded())
 	{

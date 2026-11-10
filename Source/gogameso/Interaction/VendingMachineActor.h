@@ -38,6 +38,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (ClampMin = 0))
 	int32 Price = 50;
 
+	/** Coins dropping when the local player pays. Only the buyer hears it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop")
+	TObjectPtr<class USoundBase> PurchaseSound;
+
 	/** Longest side of the item shown in the window. The item's mesh is scaled to fit it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Display", meta = (ClampMin = 1, Units = "cm"))
 	float DisplaySize = 40.0f;
