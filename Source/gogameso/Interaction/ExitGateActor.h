@@ -34,5 +34,10 @@ protected:
     UPROPERTY(Replicated) int32 EscapedPlayers = 0;
     UPROPERTY(Replicated) int32 TotalPlayers = 0;
     UPROPERTY(Replicated) int32 DownedPlayers = 0;
+    /** Played at the gate when the last generator unlocks it, loud enough to carry across much of the map. */
+    UPROPERTY(EditDefaultsOnly, Category="Escape|Sound") TObjectPtr<class USoundBase> OpenSound;
+    UPROPERTY(EditDefaultsOnly, Category="Escape|Sound", meta=(ClampMin="1", Units="cm")) float OpenSoundRadius = 6000.f;
+    /** Unlock state this machine last showed, so the sound plays once per unlock and not for players joining later. */
+    bool bShownUnlocked = false;
     UFUNCTION() void OnRep_Objectives();
 };

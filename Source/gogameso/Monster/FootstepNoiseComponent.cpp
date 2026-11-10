@@ -13,13 +13,13 @@ UFootstepNoiseComponent::UFootstepNoiseComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultSound(TEXT("/Game/Audio/Monster/SW_Footstep.SW_Footstep"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultSound(TEXT("/Game/Audio/Footstep/Footstep_Grass.Footstep_Grass"));
 	if (DefaultSound.Succeeded())
 	{
 		FootstepSound = DefaultSound.Object;
 	}
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultWalkSound(TEXT("/Game/Audio/Monster/SW_FootstepWalk.SW_FootstepWalk"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultWalkSound(TEXT("/Game/Audio/Footstep/Footstep_Grass.Footstep_Grass"));
 	if (DefaultWalkSound.Succeeded())
 	{
 		WalkSound = DefaultWalkSound.Object;

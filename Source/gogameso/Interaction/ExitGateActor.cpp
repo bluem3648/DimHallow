@@ -9,6 +9,10 @@
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Kismet/GameplayStatics.h"
+#include "Monster/SoundSourceSubsystem.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 
 AExitGateActor::AExitGateActor()
 {
@@ -27,6 +31,8 @@ AExitGateActor::AExitGateActor()
     Sign->SetRelativeRotation(FRotator(0, 180, 0));
     Sign->SetHorizontalAlignment(EHTA_Center);
     Sign->SetWorldSize(24);
+    static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOpen(TEXT("/Game/Audio/Interaction/Door_Open.Door_Open"));
+    if (DefaultOpen.Succeeded()) OpenSound = DefaultOpen.Object;
     OnRep_Objectives();
 }
 
@@ -98,6 +104,15 @@ void AExitGateActor::OnRep_Objectives()
     // 엔진 기본 폰트로도 보이도록 월드 표지판은 영문, HUD 안내는 한국어입니다.
     Sign->SetText(FText::FromString(bUnlocked ? TEXT("EXIT - OPEN\n[E] ESCAPE") : FString::Printf(TEXT("EXIT - LOCKED\n%d / %d"), PoweredCount, RequiredCount)));
     Sign->SetTextRenderColor(bUnlocked ? FColor::Green : FColor::Red);
+    // 시작 전에 받은 상태(나중에 들어온 플레이어)는 소리 없이 기록만 합니다.
+    const bool bJustOpened = bUnlocked && !bShownUnlocked;
+    bShownUnlocked = bUnlocked;
+    if (bJustOpened && OpenSound && HasActorBegunPlay() && GetNetMode() != NM_DedicatedServer)
+    {
+        USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+        Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(OpenSoundRadius);
+        UGameplayStatics::SpawnSoundAtLocation(this, OpenSound, GetActorLocation(), FRotator::ZeroRotator, 1.f, 1.f, 0.f, Attenuation);
+    }
 }
 void AExitGateActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {

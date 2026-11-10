@@ -1,6 +1,10 @@
 #include "GeneratorActor.h"
 #include "Interaction/RepairLoopSound.h"
 #include "Components/AudioComponent.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
 #include "Monster/SoundSourceComponent.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Monster/LightSourceComponent.h"
@@ -49,6 +53,14 @@ AGeneratorActor::AGeneratorActor()
 	RepairAudio->SetupAttachment(GeneratorMesh);
 	RepairAudio->bAutoActivate = false;
 	RepairAudio->bOverrideAttenuation = true;
+	PoweredAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("PoweredAudio"));
+	PoweredAudio->SetupAttachment(GeneratorMesh);
+	PoweredAudio->bAutoActivate = false;
+	PoweredAudio->bOverrideAttenuation = true;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultStart(TEXT("/Game/Audio/Environment/Generator_Ignition.Generator_Ignition"));
+	if (DefaultStart.Succeeded()) StartSound = DefaultStart.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultRunning(TEXT("/Game/Audio/Environment/Generator_Running.Generator_Running"));
+	if (DefaultRunning.Succeeded()) RunningSound = DefaultRunning.Object;
 	RepairNoise = CreateDefaultSubobject<USoundSourceComponent>(TEXT("RepairNoise"));
 	RepairLightSource = CreateDefaultSubobject<ULightSourceComponent>(TEXT("RepairLightSource"));
 	RepairLightSource->TargetLightName = TEXT("RepairLight");
@@ -63,6 +75,40 @@ void AGeneratorActor::BeginPlay()
 	if (GetNetMode() != NM_DedicatedServer)
 		RepairAudio->SetSound(RepairSound ? RepairSound.Get() : NewObject<URepairLoopSound>(this));
 	OnRep_Repairing();
+	PoweredAudio->AttenuationOverrides = USoundSourceSubsystem::MakeAttenuation(PoweredSoundRadius);
+	PoweredAudio->OnAudioFinished.AddDynamic(this, &AGeneratorActor::OnPoweredAudioFinished);
+	if (GetNetMode() != NM_DedicatedServer) PoweredAudio->SetSound(RunningSound);
+	RefreshPoweredAudio();
+}
+
+void AGeneratorActor::RefreshPoweredAudio()
+{
+	// 시작 전에 받은 상태는 BeginPlay에서 소리를 정한 뒤 다시 처리합니다.
+	if (!PoweredAudio->Sound || !IsPowered() || PoweredAudio->IsPlaying() || GetWorldTimerManager().IsTimerActive(RunningSoundTimer)) return;
+	// 눈앞에서 켜질 때만 시동 소리부터 냅니다. 이미 켜진 발전기(나중에 들어온 플레이어)는 돌아가는 소리만 냅니다.
+	const float StartLength = StartSound ? StartSound->GetDuration() : 0.0f;
+	if (StartLength > 0.0f && StartLength < INDEFINITELY_LOOPING_DURATION && HasActorBegunPlay())
+	{
+		// 시동 소리는 따로 내고, 끝나는 순간에 돌아가는 소리를 시작해 끊김 없이 이어 붙입니다.
+		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+		Attenuation->Attenuation = PoweredAudio->AttenuationOverrides;
+		UGameplayStatics::SpawnSoundAttached(StartSound, PoweredAudio, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset,
+			true, 1.f, 1.f, 0.f, Attenuation);
+		GetWorldTimerManager().SetTimer(RunningSoundTimer, this, &AGeneratorActor::StartRunningSound, StartLength, false);
+		return;
+	}
+	StartRunningSound();
+}
+
+void AGeneratorActor::StartRunningSound()
+{
+	if (IsPowered() && PoweredAudio->Sound && !PoweredAudio->IsPlaying()) PoweredAudio->Play();
+}
+
+void AGeneratorActor::OnPoweredAudioFinished()
+{
+	// 반복 재생 에셋이면 여기 오지 않습니다. 반복이 꺼진 에셋으로 바꿔도 계속 돌아가게 합니다.
+	if (IsPowered() && PoweredAudio->Sound) PoweredAudio->Play();
 }
 
 void AGeneratorActor::RefreshRepairEffects()
@@ -164,6 +210,7 @@ void AGeneratorActor::OnRep_Progress()
 {
 	StatusLight->SetLightColor(IsPowered() ? FLinearColor::Green : FLinearColor::Red);
 	OnRep_Repairing();
+	RefreshPoweredAudio();
 }
 
 void AGeneratorActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -175,6 +222,9 @@ void AGeneratorActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 
 void AGeneratorActor::EndPlay(const EEndPlayReason::Type Reason)
 {
+	// 정리 중에 멈춘 소리가 다시 재생되지 않게 합니다.
+	PoweredAudio->OnAudioFinished.RemoveAll(this);
+	GetWorldTimerManager().ClearTimer(RunningSoundTimer);
 	if (HasAuthority())
 	{
 		const auto Current = Repairers;

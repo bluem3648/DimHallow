@@ -13,6 +13,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 AVendingMachineActor::AVendingMachineActor()
 {
@@ -23,6 +25,9 @@ AVendingMachineActor::AVendingMachineActor()
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPurchase(TEXT("/Game/Audio/Interaction/Item_Buy.Item_Buy"));
+	if (DefaultPurchase.Succeeded()) PurchaseSound = DefaultPurchase.Object;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -158,6 +163,7 @@ bool AVendingMachineActor::TryPayLocally() const
 		return false;
 	}
 	UE_LOG(Loggogameso, Log, TEXT("[Shop] Paid %d for %s / Money left: %d"), Price, *GetNameSafe(ItemClass), Wallet->GetMoney());
+	if (PurchaseSound && GetNetMode() != NM_DedicatedServer) UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation());
 	return true;
 }
 

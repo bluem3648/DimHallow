@@ -35,7 +35,7 @@ namespace SilentFog
 	inline void ApplyButtonSounds(FButtonStyle& Style, bool bHoverTick = true)
 	{
 		// 스타일이 사운드를 잡고 있으므로 매번 찾아도 처음 한 번만 실제로 불러옵니다.
-		if (USoundBase* Click = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/UI/SW_UIClick.SW_UIClick")))
+		if (USoundBase* Click = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/UI/UI_Click.UI_Click")))
 			Style.PressedSlateSound.SetResourceObject(Click);
 		if (bHoverTick)
 			if (USoundBase* Hover = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/UI/SW_UIHover.SW_UIHover")))

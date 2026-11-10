@@ -33,7 +33,7 @@ AItemBase::AItemBase()
 	InteractionText = NSLOCTEXT("Interaction", "PickupPrompt", "줍기");
 	DisplayName = NSLOCTEXT("Inventory", "TestItem", "테스트 아이템");
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPickup(TEXT("/Game/Audio/Items/SW_ItemPickup.SW_ItemPickup"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPickup(TEXT("/Game/Audio/Interaction/Item_Pickup.Item_Pickup"));
 	if (DefaultPickup.Succeeded()) PickupSound = DefaultPickup.Object;
 }
 

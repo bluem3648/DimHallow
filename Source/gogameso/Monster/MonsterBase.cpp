@@ -28,6 +28,7 @@
 #include "TimerManager.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Sound/SoundAttenuation.h"
+#include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "EngineUtils.h"
@@ -122,6 +123,12 @@ AMonsterBase::AMonsterBase()
 		const float HalfHeight = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
 		PlaceholderMesh->SetRelativeScale3D(FVector(Radius / 50.0f, Radius / 50.0f, HalfHeight / 50.0f));
 	}
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> Footsteps(TEXT("/Game/Audio/Monster/Monster_Footstep.Monster_Footstep"));
+	if (Footsteps.Succeeded())
+	{
+		MoveSound = Footsteps.Object;
+	}
 }
 
 void AMonsterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -215,6 +222,12 @@ void AMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	GetMesh()->UnregisterOnBoneTransformsFinalizedDelegate(MouthPoseHandle);
 
+	// a sound stopped while the monster is torn down must not start again
+	if (MoveAudio)
+	{
+		MoveAudio->OnAudioFinished.RemoveAll(this);
+	}
+
 	GetWorld()->GetTimerManager().ClearTimer(PerceptionTimer);
 	GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
 }
@@ -224,6 +237,7 @@ void AMonsterBase::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	UpdateMoveAnimation();
+	UpdateMoveSound();
 	UpdateEyes(DeltaTime);
 	UpdateExecutionHold();
 	CheckTouchAttack();
@@ -334,6 +348,55 @@ void AMonsterBase::SetState(EMonsterState NewState)
 bool AMonsterBase::HasAnimatedBody() const
 {
 	return MoveAnimation && GetMesh()->GetSkeletalMeshAsset();
+}
+
+void AMonsterBase::UpdateMoveSound()
+{
+	if (!MoveSound || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// every machine hears it from the replicated movement, so the sound needs no networking
+	const bool bMoving = GetVelocity().SizeSquared2D() >= FMath::Square(MoveSoundMinSpeed);
+
+	if (!MoveAudio)
+	{
+		if (!bMoving)
+		{
+			return;
+		}
+
+		MoveAudio = USoundSourceSubsystem::CreateAudioComponent(this, MoveSound, MoveSoundRadius);
+
+		if (!MoveAudio)
+		{
+			return;
+		}
+
+		MoveAudio->OnAudioFinished.AddDynamic(this, &AMonsterBase::OnMoveAudioFinished);
+		MoveAudio->SetVolumeMultiplier(MoveSoundVolume);
+	}
+
+	// a fading sound still counts as playing, so a monster that moves again right away keeps the steps it has
+	if (bMoving && !MoveAudio->IsPlaying())
+	{
+		// start somewhere in the recording so monsters nearby don't step in time with each other
+		const float Duration = MoveSound->GetDuration();
+		MoveAudio->Play(Duration > 0.0f && Duration < INDEFINITELY_LOOPING_DURATION ? FMath::FRandRange(0.0f, Duration * 0.8f) : 0.0f);
+	}
+	else if (!bMoving && MoveAudio->IsPlaying())
+	{
+		MoveAudio->FadeOut(0.3f, 0.0f);
+	}
+}
+
+void AMonsterBase::OnMoveAudioFinished()
+{
+	if (MoveAudio && GetVelocity().SizeSquared2D() >= FMath::Square(MoveSoundMinSpeed))
+	{
+		MoveAudio->Play();
+	}
 }
 
 void AMonsterBase::UpdateMoveAnimation()
