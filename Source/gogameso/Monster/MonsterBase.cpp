@@ -415,9 +415,12 @@ void AMonsterBase::UpdateMoveAnimation()
 	const bool bWalk = WalkAnimation && bCalm && Speed <= WalkMaxSpeed;
 	// a flinch takes over the whole body for a moment
 	const bool bHitReact = IsHitReacting();
-	bWalking = (bIdle || bWalk) && !bHitReact;
-	bIdling = bIdle && !bHitReact;
-	UAnimSequence* Wanted = bHitReact ? HitReactAnimation.Get() : bIdle ? IdleAnimation.Get() : bWalk ? WalkAnimation.Get() : MoveAnimation.Get();
+	// a posture such as climbing takes over from everything that follows the speed
+	float PostureRate = 1.0f;
+	UAnimSequence* Posture = bHitReact ? nullptr : GetPostureAnimation(PostureRate);
+	bWalking = (bIdle || bWalk) && !bHitReact && !Posture;
+	bIdling = bIdle && !bHitReact && !Posture;
+	UAnimSequence* Wanted = bHitReact ? HitReactAnimation.Get() : Posture ? Posture : bIdle ? IdleAnimation.Get() : bWalk ? WalkAnimation.Get() : MoveAnimation.Get();
 
 	// the swing plays out on its own while attacking; walking and running take over again once the attack is done
 	// the attack count can arrive a moment before the state does, so a freshly started swing counts even before the state catches up
@@ -503,6 +506,10 @@ void AMonsterBase::UpdateMoveAnimation()
 	else if (bHitReact)
 	{
 		GetMesh()->SetPlayRate(HitReactRate);
+	}
+	else if (Posture)
+	{
+		GetMesh()->SetPlayRate(PostureRate);
 	}
 	else if (bIdle)
 	{
@@ -1614,7 +1621,7 @@ void AMonsterBase::ApplyAlertHead(TArray<FTransform>& Pose)
 void AMonsterBase::CheckTouchAttack()
 {
 	// a monster mid-execution is busy; one without an execution waits for its attack to finish
-	if (!HasAuthority() || ExecuteVictim || !ARoundState::IsPlaying(GetWorld()) || (bAttacking && !ExecuteAnimation))
+	if (!HasAuthority() || ExecuteVictim || !ARoundState::IsPlaying(GetWorld()) || (bAttacking && !ExecuteAnimation) || !CanTouchAttack())
 	{
 		return;
 	}

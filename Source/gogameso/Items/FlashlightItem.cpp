@@ -11,15 +11,16 @@ AFlashlightItem::AFlashlightItem()
 	SpotLight = CreateDefaultSubobject<USpotLightComponent>(TEXT("SpotLight"));
 	SpotLight->SetupAttachment(ItemMesh);
 
-	// 기존 캐릭터 손전등과 같은 값입니다. 보이는 빛과 괴물이 인식하는 원뿔이 일치하도록 경계를 좁게 둡니다.
+	// 보이는 빛과 괴물이 인식하는 원뿔(바깥 원뿔)이 일치하도록 경계를 좁게 둡니다.
 	// 새하얀 빛은 가까운 곳을 하얗게 날려 버려서, 오래된 전구처럼 따뜻한 색에 밝기를 낮추고 가장자리를 부드럽게 퍼지게 합니다.
+	// 안쪽 원뿔을 좁게 둬서 가운데에 하얀 원이 뭉치지 않고 중심부터 바깥으로 서서히 어두워집니다.
 	SpotLight->SetIntensityUnits(ELightUnits::Candelas);
-	SpotLight->Intensity = 1500.0f;
+	SpotLight->Intensity = 800.0f;
 	SpotLight->SetUseTemperature(true);
-	SpotLight->SetTemperature(3800.0f);
+	SpotLight->SetTemperature(3500.0f);
 	SpotLight->AttenuationRadius = 1800.0f;
-	SpotLight->InnerConeAngle = 14.0f;
-	SpotLight->OuterConeAngle = 30.0f;
+	SpotLight->InnerConeAngle = 3.0f;
+	SpotLight->OuterConeAngle = 32.0f;
 	SpotLight->SetVisibility(false);
 
 	LightSource = CreateDefaultSubobject<ULightSourceComponent>(TEXT("LightSource"));

@@ -106,9 +106,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "cm"))
 	float SightRange = 2000.0f;
 
-	/** Half angle of the sight cone */
+	/** Half angle of the sight cone. 90 sees everything in front, 180 degrees across */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, ClampMax = 180, Units = "deg"))
-	float SightHalfAngle = 60.0f;
+	float SightHalfAngle = 90.0f;
 
 	/** Time interval between sight, light and state updates */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
@@ -581,11 +581,11 @@ protected:
 
 	/** If true, draws the current state, the sight cone, a line to the current target and the damage arc of each attack */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Debug")
-	bool bShowDebug = true;
+	bool bShowDebug = false;
 
 	/** If true, draws the monster type above the head even while the rest of the debug info is hidden. Not drawn in shipping builds */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Debug")
-	bool bShowName = true;
+	bool bShowName = false;
 
 	/** Current behavior state */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category="Monster")
@@ -818,6 +818,12 @@ protected:
 
 	/** Multiplies the move animation's play rate, such as to freeze it for a stutter. 1 leaves it as the speed sets it */
 	virtual float GetMoveAnimationRateScale() const { return 1.0f; }
+
+	/** Animation that takes over from idling, walking and running while it returns one, such as climbing. Runs on every machine */
+	virtual UAnimSequence* GetPostureAnimation(float& OutPlayRate) const { return nullptr; }
+
+	/** Returns false while players touching the body shouldn't be attacked, such as while the body is somewhere the capsule isn't */
+	virtual bool CanTouchAttack() const { return true; }
 
 	/** Moves every bone below Bone the same way Bone moved, from Before to where it is now in a component-space pose */
 	static void CarryPoseChildren(const FReferenceSkeleton& Skeleton, TArray<FTransform>& Pose, int32 Bone, const FTransform& Before);
