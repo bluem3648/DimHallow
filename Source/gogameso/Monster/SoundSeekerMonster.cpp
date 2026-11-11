@@ -9,6 +9,13 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Net/UnrealNetwork.h"
 #include "CollisionQueryParams.h"
+#include "NavigationSystem.h"
+#include "NavigationPath.h"
+#include "gogamesoCharacter.h"
+#include "Camera/CameraComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 
 ASoundSeekerMonster::ASoundSeekerMonster()
 {
@@ -75,10 +82,22 @@ ASoundSeekerMonster::ASoundSeekerMonster()
 	HeadBone = NAME_None;
 	JawBone = NAME_None;
 
-	// the walk covers about 70 cm per second at a play rate of 1 at this size. The run is the same walk sped up,
-	// but not all the way to the chase speed, or the legs blur
-	WalkAnimationSpeed = 70.0f;
-	MoveAnimationSpeed = 220.0f;
+	// played slower than the ground it covers, with the swing widened by StrideScale, so each step is a long sweep
+	// rather than a scurry. The run is the same walk sped up, but not all the way to the chase speed, or the legs blur
+	WalkAnimationSpeed = 120.0f;
+	MoveAnimationSpeed = 240.0f;
+
+	// a small wet, sticky press as each hand takes hold, its pitch varied a little each time
+	static ConstructorHelpers::FObjectFinder<USoundBase> Squelch(TEXT("/Game/Audio/Monster/SW_SpiderSquelch_01.SW_SpiderSquelch_01"));
+	if (Squelch.Succeeded())
+	{
+		GrabSounds.Add(Squelch.Object);
+	}
+
+	// catching a player wraps them up rather than just hurting them. The idle holds the legs while the arms work
+	ExecuteAnimation = IdleAnimation;
+	ExecuteAnimationRate = 1.0f;
+	ExecuteHoldDistance = 150.0f;
 
 	// a scurrying walk, paused mid step, looks frozen; stand idle when blocked while hunting
 	bIdleWhenStoppedHunting = true;
@@ -88,6 +107,77 @@ ASoundSeekerMonster::ASoundSeekerMonster()
 		TEXT("3_L_033"), TEXT("7_L_036"), TEXT("11_L_039"), TEXT("15_L_042") };
 }
 
+void ASoundSeekerMonster::ApplyStride(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const float DeltaTime = GetWorld()->GetDeltaSeconds();
+	const float Follow = 1.0f - FMath::Exp(-DeltaTime / FMath::Max(StrideMeanTime, 0.05f));
+	const bool bFirst = StrideMeans.Num() != HandBones.Num() * 2;
+	StrideMeans.SetNum(HandBones.Num() * 2);
+
+	// only on the ground and on the move; standing still or clinging keeps the motion as it is
+	const float Speed = GetVelocity().Size2D();
+	const float Amount = Perch == ESoundSeekerPerch::None ? FMath::Clamp(Speed / FMath::Max(WalkAnimationSpeed, 1.0f), 0.0f, 1.0f) : 0.0f;
+	const float Scale = 1.0f + (FMath::Lerp(StrideScale, ChaseStrideScale, ChaseAlpha) - 1.0f) * Amount;
+
+	for (int32 Index = 0; Index < HandBones.Num(); ++Index)
+	{
+		const int32 Wrist = Body->GetBoneIndex(HandBones[Index]);
+		const int32 Elbow = Wrist != INDEX_NONE ? Skeleton.GetParentIndex(Wrist) : INDEX_NONE;
+		const int32 Shoulder = Elbow != INDEX_NONE ? Skeleton.GetParentIndex(Elbow) : INDEX_NONE;
+		const int32 Joints[2] = { Shoulder, Elbow };
+
+		for (int32 Slot = 0; Slot < 2; ++Slot)
+		{
+			const int32 Bone = Joints[Slot];
+			const int32 Parent = Bone != INDEX_NONE ? Skeleton.GetParentIndex(Bone) : INDEX_NONE;
+			if (!Pose.IsValidIndex(Bone) || !Pose.IsValidIndex(Parent))
+			{
+				continue;
+			}
+
+			// the joint's turn against its parent, and the middle it swings about
+			const FQuat Local = Pose[Parent].GetRotation().Inverse() * Pose[Bone].GetRotation();
+			FQuat& Mean = StrideMeans[Index * 2 + Slot];
+			Mean = bFirst || Mean.IsIdentity() ? Local : FQuat::Slerp(Mean, Local, Follow).GetNormalized();
+
+			if (Scale <= 1.0f + KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+
+			// push the turn further from the middle the same way it is already going
+			FVector Axis;
+			float Angle;
+			(Mean.Inverse() * Local).GetNormalized().ToAxisAndAngle(Axis, Angle);
+			if (Angle > UE_PI)
+			{
+				Angle -= UE_TWO_PI;
+			}
+			const FQuat Wide = Mean * FQuat(Axis, Angle * Scale);
+
+			// turn the joint about its own root and carry the rest of the leg with it
+			const FTransform Before = Pose[Bone];
+			const FQuat Turn = (Pose[Parent].GetRotation() * Wide) * Before.GetRotation().Inverse();
+			const FVector Pivot = Before.GetLocation();
+			for (int32 Child = Bone; Child < Pose.Num(); ++Child)
+			{
+				bool bBelow = Child == Bone;
+				for (int32 Up = Skeleton.GetParentIndex(Child); !bBelow && Up != INDEX_NONE; Up = Skeleton.GetParentIndex(Up))
+				{
+					bBelow = Up == Bone;
+				}
+				if (bBelow)
+				{
+					Pose[Child].SetLocation(Pivot + Turn.RotateVector(Pose[Child].GetLocation() - Pivot));
+					Pose[Child].SetRotation((Turn * Pose[Child].GetRotation()).GetNormalized());
+				}
+			}
+		}
+	}
+}
+
 void ASoundSeekerMonster::ApplyChasePose(TArray<FTransform>& Pose)
 {
 	USkeletalMeshComponent* Body = GetMesh();
@@ -95,6 +185,11 @@ void ASoundSeekerMonster::ApplyChasePose(TArray<FTransform>& Pose)
 	{
 		return;
 	}
+
+	// the chase look comes in on every machine; State is replicated
+	ChaseAlpha = FMath::FInterpTo(ChaseAlpha, GetState() == EMonsterState::Chase && Perch == ESoundSeekerPerch::None ? 1.0f : 0.0f, GetWorld()->GetDeltaSeconds(), ChaseBlendSpeed);
+
+	ApplyStride(Pose);
 
 	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
 	const FTransform Component = Body->GetComponentTransform();
@@ -273,6 +368,122 @@ void ASoundSeekerMonster::ApplyChasePose(TArray<FTransform>& Pose)
 
 		TurnPoseBone(Skeleton, Pose, Wrist, FQuat::FindBetweenNormals(Hand / Length, Direction));
 	}
+
+	// after the hands are on the ground: the clawing arms come up off it, and the body wrenches round on the rest
+	ApplyClaws(Pose);
+	ApplyBodyTwist(Pose);
+}
+
+void ASoundSeekerMonster::ReachArm(TArray<FTransform>& Pose, FName Hand, const FVector& Target, float Alpha)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const int32 Wrist = Body->GetBoneIndex(Hand);
+	const int32 Elbow = Wrist != INDEX_NONE ? Skeleton.GetParentIndex(Wrist) : INDEX_NONE;
+	const int32 Shoulder = Elbow != INDEX_NONE ? Skeleton.GetParentIndex(Elbow) : INDEX_NONE;
+	if (Alpha <= KINDA_SMALL_NUMBER || !Pose.IsValidIndex(Wrist) || !Pose.IsValidIndex(Elbow) || !Pose.IsValidIndex(Shoulder))
+	{
+		return;
+	}
+
+	const FVector A = Pose[Shoulder].GetLocation();
+	const FVector B = Pose[Elbow].GetLocation();
+	const FVector C = Pose[Wrist].GetLocation();
+	const float Upper = FVector::Dist(A, B);
+	const float Lower = FVector::Dist(B, C);
+	if (Upper < KINDA_SMALL_NUMBER || Lower < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	// two bone reach, the elbow kept up and out to its own side like a spider's
+	const FVector ToTarget = FMath::Lerp(C, Target, FMath::Clamp(Alpha, 0.0f, 1.0f)) - A;
+	const float Distance = FMath::Clamp(ToTarget.Size(), FMath::Abs(Upper - Lower) + 0.1f, (Upper + Lower) * 0.999f);
+	const FVector Along = ToTarget.GetSafeNormal();
+	if (Along.IsNearlyZero())
+	{
+		return;
+	}
+	const FVector Out(A.X >= 0.0f ? 1.0f : -1.0f, 0.0f, 1.0f);
+	const FVector Pole = (Out - Along * FVector::DotProduct(Out, Along)).GetSafeNormal(UE_SMALL_NUMBER, FVector::ZAxisVector);
+	const float CosA = FMath::Clamp((FMath::Square(Upper) + FMath::Square(Distance) - FMath::Square(Lower)) / (2.0f * Upper * Distance), -1.0f, 1.0f);
+	const FVector NewElbow = A + Along * (Upper * CosA) + Pole * (Upper * FMath::Sqrt(1.0f - CosA * CosA));
+	const FVector NewWrist = A + Along * Distance;
+
+	TurnPoseBone(Skeleton, Pose, Shoulder, FQuat::FindBetweenNormals((B - A).GetSafeNormal(), (NewElbow - A).GetSafeNormal()));
+	const FVector WristNow = Pose[Wrist].GetLocation();
+	TurnPoseBone(Skeleton, Pose, Elbow, FQuat::FindBetweenNormals((WristNow - NewElbow).GetSafeNormal(), (NewWrist - NewElbow).GetSafeNormal()));
+}
+
+void ASoundSeekerMonster::ApplyClaws(TArray<FTransform>& Pose)
+{
+	if (ChaseAlpha <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* Body = GetMesh();
+	// the pose is in the mesh's own units; the settings are in world centimetres. The body faces -Y with +Z up
+	const float Scale = FMath::Max(Body->GetComponentScale().Z, KINDA_SMALL_NUMBER);
+	const float Time = GetWorld()->GetTimeSeconds();
+
+	for (int32 Index = 0; Index < ClawHands.Num(); ++Index)
+	{
+		const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+		const int32 Wrist = Body->GetBoneIndex(ClawHands[Index]);
+		const int32 Elbow = Wrist != INDEX_NONE ? Skeleton.GetParentIndex(Wrist) : INDEX_NONE;
+		const int32 Shoulder = Elbow != INDEX_NONE ? Skeleton.GetParentIndex(Elbow) : INDEX_NONE;
+		if (!Pose.IsValidIndex(Shoulder))
+		{
+			continue;
+		}
+
+		// each grab reaches up and out ahead, then rakes down and back towards the body, the two arms taking turns
+		const FVector A = Pose[Shoulder].GetLocation();
+		const float Side = A.X >= 0.0f ? 1.0f : -1.0f;
+		const float Phase = Time * ClawRate * UE_TWO_PI + Index * UE_PI;
+		const float Forward = ClawReach.Y + ClawSweep.X * FMath::Sin(Phase);
+		const float Up = ClawReach.Z + ClawSweep.Y * FMath::Cos(Phase);
+		ReachArm(Pose, ClawHands[Index], A + FVector(Side * ClawReach.X, -Forward, Up) / Scale, ChaseAlpha);
+	}
+}
+
+void ASoundSeekerMonster::ApplyBodyTwist(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const int32 Root = Body->GetBoneIndex(TEXT("body_018"));
+	if (!Pose.IsValidIndex(Root))
+	{
+		return;
+	}
+
+	// pick a new angle to snap to every so often, now and then straight again
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (ChaseAlpha <= KINDA_SMALL_NUMBER)
+	{
+		TwistTarget = FRotator::ZeroRotator;
+	}
+	else if (Now >= NextTwistTime)
+	{
+		TwistTarget = FMath::FRand() < TwistReturnChance ? FRotator::ZeroRotator : FRotator(
+			FMath::FRandRange(-TwistAngles.Y, TwistAngles.Y), FMath::FRandRange(-TwistAngles.X, TwistAngles.X), FMath::FRandRange(-TwistAngles.Z, TwistAngles.Z));
+		NextTwistTime = Now + FMath::FRandRange(TwistInterval.X, TwistInterval.Y);
+	}
+
+	const float DeltaTime = GetWorld()->GetDeltaSeconds();
+	const float Snap = 1.0f - FMath::Exp(-DeltaTime / FMath::Max(TwistSnapTime, 0.01f));
+	TwistNow = FMath::Lerp(TwistNow, TwistTarget * ChaseAlpha, Snap);
+	if (TwistNow.IsNearlyZero(0.01f))
+	{
+		return;
+	}
+
+	// the body turns about its own bone; the legs keep their places, so the flesh wrenches round on them.
+	// The body faces -Y with +X to its side: yaw turns about Z, pitch tips the front about X, roll rolls it about Y
+	const FQuat Turn = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(TwistNow.Yaw))
+		* FQuat(FVector::XAxisVector, FMath::DegreesToRadians(TwistNow.Pitch))
+		* FQuat(FVector::YAxisVector, FMath::DegreesToRadians(TwistNow.Roll));
+	Pose[Root].SetRotation((Turn * Pose[Root].GetRotation()).GetNormalized());
 }
 
 void ASoundSeekerMonster::BeginPlay()
@@ -308,6 +519,12 @@ void ASoundSeekerMonster::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ASoundSeekerMonster::UpdateState()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
+
+	// crawling over walls and roofs, or up on a roof listening, plays out on its own
+	if (TickSurface(Now))
+	{
+		return;
+	}
 
 	// is a calming sound playing around us? drop everything, even in the middle of an attack
 	if (IsCalmed())
@@ -373,6 +590,40 @@ void ASoundSeekerMonster::UpdateState()
 	{
 		SetState(EMonsterState::Chase);
 		SetDebugTarget(GoalLocation);
+
+		// a noise from inside a building is gone after over its roof; a wall in the way is climbed over rather than gone a long way round
+		if (Now >= NextClimbCheckTime)
+		{
+			NextClimbCheckTime = Now + ClimbCheckInterval;
+
+			const bool bIndoors = IsUnderRoof(GoalLocation);
+			TArray<FSoundSeekerSurfaceStep> Path;
+			int32 WayUp = 0;
+
+			if (bIndoors)
+			{
+				// look straight at it first, then to either side, so an open door doesn't hide the walls
+				for (const float Yaw : { 0.0f, 25.0f, -25.0f, 50.0f, -50.0f })
+				{
+					if (BuildClimbPath(GoalLocation, true, Yaw, Path, WayUp))
+					{
+						// remember the way up, to come back down it
+						RoofWayUp.Reset();
+						for (int32 Index = 0; Index < FMath::Min(WayUp, Path.Num()); ++Index)
+						{
+							RoofWayUp.Add(Path[Index]);
+						}
+						StartSurfacePath(Path, true);
+						return;
+					}
+				}
+			}
+			else if (BuildClimbPath(GoalLocation, false, 0.0f, Path, WayUp) && NeedsToClimb(GoalLocation))
+			{
+				StartSurfacePath(Path, false);
+				return;
+			}
+		}
 
 		const bool bArrived = FVector::Dist2D(GetActorLocation(), GoalLocation) <= SoundArrivalRadius;
 
@@ -440,6 +691,7 @@ void ASoundSeekerMonster::HearSound(const FMonsterSound& Sound)
 
 	bHasGoal = true;
 	GoalInstigator = Sound.Instigator;
+	LastHeardTime = GetWorld()->GetTimeSeconds();
 
 	GoalLocation = Sound.Location;
 	ProjectToNav(GoalLocation);
@@ -459,11 +711,15 @@ void ASoundSeekerMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(ASoundSeekerMonster, Perch);
 	DOREPLIFETIME(ASoundSeekerMonster, PerchPoint);
 	DOREPLIFETIME(ASoundSeekerMonster, PerchNormal);
+	DOREPLIFETIME(ASoundSeekerMonster, SurfacePath);
+	DOREPLIFETIME(ASoundSeekerMonster, SurfacePathId);
 }
 
 void ASoundSeekerMonster::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	UpdateGrabSounds();
 
 	// every machine eases the body onto and off the surface by itself, from the replicated phase
 	const bool bUp = Perch == ESoundSeekerPerch::Climbing || Perch == ESoundSeekerPerch::Perched;
@@ -475,7 +731,15 @@ void ASoundSeekerMonster::Tick(float DeltaTime)
 		ShownPerch = Perch;
 	}
 
-	UpdatePerchPose();
+	// over walls and roofs the body follows the replicated path; everything else is the perch's
+	if (Perch == ESoundSeekerPerch::Crossing || Perch == ESoundSeekerPerch::Roof)
+	{
+		UpdateSurfacePose();
+	}
+	else
+	{
+		UpdatePerchPose();
+	}
 }
 
 void ASoundSeekerMonster::UpdatePerchPose()
@@ -572,6 +836,12 @@ UAnimSequence* ASoundSeekerMonster::GetPostureAnimation(float& OutPlayRate) cons
 	case ESoundSeekerPerch::Dropping:
 		OutPlayRate = DropAnimationRate;
 		return MoveAnimation;
+	case ESoundSeekerPerch::Crossing:
+		OutPlayRate = CrossAnimationRate;
+		return WalkAnimation;
+	case ESoundSeekerPerch::Roof:
+		OutPlayRate = 1.0f;
+		return IdleAnimation;
 	default:
 		return nullptr;
 	}
@@ -708,6 +978,11 @@ bool ASoundSeekerMonster::TickPerch(float Now, bool bHold)
 		// landed: off after the noise at once
 		SetPerch(ESoundSeekerPerch::None, 0.0f);
 		NextPerchCheckTime = Now + PerchCooldown;
+		return false;
+
+	case ESoundSeekerPerch::Crossing:
+	case ESoundSeekerPerch::Roof:
+		// TickSurface looks after these
 		return false;
 	}
 
@@ -850,4 +1125,609 @@ bool ASoundSeekerMonster::FindPerchSpot(FVector& OutPoint, FVector& OutNormal, F
 	}
 
 	return bFound;
+}
+
+void ASoundSeekerMonster::OnRep_SurfacePathId()
+{
+	SurfaceStartTime = GetWorld()->GetTimeSeconds();
+}
+
+void ASoundSeekerMonster::StartSurfacePath(const TArray<FSoundSeekerSurfaceStep>& Path, bool bToRoof)
+{
+	StopMove();
+	SurfacePath = Path;
+	bSurfaceToRoof = bToRoof;
+	++SurfacePathId;
+	OnRep_SurfacePathId();
+	SetPerch(ESoundSeekerPerch::Crossing, 0.0f);
+}
+
+float ASoundSeekerMonster::GetSurfaceLength() const
+{
+	float Length = 0.0f;
+	for (int32 Index = 1; Index < SurfacePath.Num(); ++Index)
+	{
+		Length += FVector::Dist(SurfacePath[Index - 1].Point, SurfacePath[Index].Point);
+	}
+	return Length;
+}
+
+float ASoundSeekerMonster::GetSurfaceDistance() const
+{
+	if (Perch == ESoundSeekerPerch::Roof)
+	{
+		return GetSurfaceLength();
+	}
+	return FMath::Min((GetWorld()->GetTimeSeconds() - SurfaceStartTime) * ClimbSpeed, GetSurfaceLength());
+}
+
+void ASoundSeekerMonster::GetSurfaceAt(float Distance, FVector& OutPoint, FVector& OutNormal, FVector& OutForward) const
+{
+	OutPoint = SurfacePath.Num() > 0 ? FVector(SurfacePath[0].Point) : GetActorLocation();
+	OutNormal = FVector::UpVector;
+	OutForward = GetActorForwardVector();
+	if (SurfacePath.Num() < 2)
+	{
+		return;
+	}
+
+	// the point and normal: along the segment the distance falls on, the normal turning from one end's to the other's
+	auto At = [&](float D, FVector& Point, FVector& Normal)
+	{
+		D = FMath::Clamp(D, 0.0f, TNumericLimits<float>::Max());
+		for (int32 Index = 1; Index < SurfacePath.Num(); ++Index)
+		{
+			const FVector A = SurfacePath[Index - 1].Point;
+			const FVector B = SurfacePath[Index].Point;
+			const float Length = FVector::Dist(A, B);
+			if (D <= Length || Index == SurfacePath.Num() - 1)
+			{
+				const float T = Length > KINDA_SMALL_NUMBER ? FMath::Clamp(D / Length, 0.0f, 1.0f) : 1.0f;
+				Point = FMath::Lerp(A, B, T);
+				Normal = FMath::Lerp(FVector(SurfacePath[Index - 1].Normal), FVector(SurfacePath[Index].Normal), FMath::SmoothStep(0.0f, 1.0f, T)).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+				return;
+			}
+			D -= Length;
+		}
+	};
+
+	At(Distance, OutPoint, OutNormal);
+
+	// the heading from a little behind to a little ahead, so corners are rounded rather than snapped round
+	FVector Behind, Ahead, Unused;
+	At(Distance - 30.0f, Behind, Unused);
+	At(Distance + 30.0f, Ahead, Unused);
+	const FVector Heading = Ahead - Behind;
+	const FVector Along = (Heading - OutNormal * FVector::DotProduct(Heading, OutNormal)).GetSafeNormal();
+	if (!Along.IsNearlyZero())
+	{
+		OutForward = Along;
+	}
+}
+
+void ASoundSeekerMonster::UpdateSurfacePose()
+{
+	if (SurfacePath.Num() < 2)
+	{
+		return;
+	}
+
+	FVector Point, Normal, Forward;
+	GetSurfaceAt(GetSurfaceDistance(), Point, Normal, Forward);
+
+	// belly on the surface, front (-Y) along the way it goes
+	const FTransform MeshRelative(GetBaseRotationOffset(), GetBaseTranslationOffset(), GetMesh()->GetRelativeScale3D());
+	const FQuat Rotation = FRotationMatrix::MakeFromYZ(-Forward, Normal).ToQuat();
+	const FTransform MeshWorld(Rotation, Point, (MeshRelative * GetCapsuleComponent()->GetComponentTransform()).GetScale3D());
+	PerchPivot->SetWorldTransform(MeshRelative.Inverse() * MeshWorld);
+}
+
+bool ASoundSeekerMonster::TickSurface(float Now)
+{
+	if (Perch == ESoundSeekerPerch::Crossing)
+	{
+		if (GetSurfaceDistance() < GetSurfaceLength() - KINDA_SMALL_NUMBER)
+		{
+			return true;
+		}
+
+		// up on the roof now, listening
+		if (bSurfaceToRoof)
+		{
+			SetPerch(ESoundSeekerPerch::Roof, 0.0f);
+			NextRoofMoveTime = Now + FMath::FRandRange(1.0f, 2.0f);
+			return true;
+		}
+
+		// back on the ground where the path ends: the capsule goes there, facing the way we came down
+		FVector Point, Normal, Forward;
+		GetSurfaceAt(GetSurfaceLength(), Point, Normal, Forward);
+		SetActorLocation(Point + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), false, nullptr, ETeleportType::TeleportPhysics);
+		const FVector Flat = Forward.GetSafeNormal2D();
+		if (!Flat.IsNearlyZero())
+		{
+			SetActorRotation(FRotator(0.0f, Flat.Rotation().Yaw, 0.0f));
+		}
+		SetPerch(ESoundSeekerPerch::None, 0.0f);
+		NextClimbCheckTime = Now + 1.5f;
+		return false;
+	}
+
+	if (Perch != ESoundSeekerPerch::Roof || SurfacePath.Num() == 0)
+	{
+		return false;
+	}
+
+	const FVector Here = SurfacePath.Last().Point;
+	const bool bQuiet = Now - LastHeardTime > RoofGiveUpTime;
+	const bool bOutside = bHasGoal && !IsUnderRoof(GoalLocation);
+
+	// nothing heard from inside for too long, or the noise is outside now: back down the way we came
+	if (!bHasGoal || bQuiet || bOutside)
+	{
+		if (bQuiet)
+		{
+			bHasGoal = false;
+			ClearDebugTarget();
+			SetState(EMonsterState::Wander);
+		}
+
+		TArray<FSoundSeekerSurfaceStep> Down;
+		if (RoofWayUp.Num() > 0)
+		{
+			BuildRoofPath(Here, RoofWayUp.Last().Point, Down);
+			for (int32 Index = RoofWayUp.Num() - 1; Index >= 0; --Index)
+			{
+				Down.Add(RoofWayUp[Index]);
+			}
+		}
+		if (Down.Num() < 2)
+		{
+			Down = { SurfacePath.Last(), SurfacePath[0] };
+		}
+		StartSurfacePath(Down, false);
+		return true;
+	}
+
+	SetState(EMonsterState::Chase);
+
+	// prowl about above the noise, going straight over to it when it moves
+	if (Now >= NextRoofMoveTime)
+	{
+		FVector Target = GoalLocation;
+		if (FVector::Dist2D(Here, GoalLocation) < 150.0f)
+		{
+			const float Angle = FMath::FRandRange(0.0f, UE_TWO_PI);
+			Target += FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * FMath::FRandRange(RoofProwlRadius * 0.4f, RoofProwlRadius);
+		}
+		NextRoofMoveTime = Now + FMath::FRandRange(1.2f, 2.5f);
+
+		TArray<FSoundSeekerSurfaceStep> Path;
+		if (BuildRoofPath(Here, Target, Path) && Path.Num() > 1)
+		{
+			StartSurfacePath(Path, true);
+		}
+	}
+	return true;
+}
+
+bool ASoundSeekerMonster::IsUnderRoof(const FVector& Point) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SoundSeekerRoof), true, this);
+	const FVector From = Point + FVector(0.0f, 0.0f, 60.0f);
+	FHitResult Hit;
+	return GetWorld()->LineTraceSingleByObjectType(Hit, From, From + FVector(0.0f, 0.0f, IndoorCheckHeight), FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+}
+
+bool ASoundSeekerMonster::NeedsToClimb(const FVector& Goal) const
+{
+	const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), GetActorLocation(), Goal, const_cast<ASoundSeekerMonster*>(this));
+	if (!Path || !Path->IsValid() || Path->IsPartial())
+	{
+		return true;
+	}
+	return Path->GetPathLength() > FVector::Dist2D(GetActorLocation(), Goal) * ClimbDetourRatio + 200.0f;
+}
+
+bool ASoundSeekerMonster::BuildRoofPath(const FVector& From, const FVector& To, TArray<FSoundSeekerSurfaceStep>& OutPath) const
+{
+	OutPath.Reset();
+	UWorld* World = GetWorld();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SoundSeekerRoofPath), true, this);
+	const FCollisionObjectQueryParams Objects(ECC_WorldStatic);
+	const float FloorZ = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+
+	FSoundSeekerSurfaceStep Start;
+	Start.Point = From;
+	Start.Normal = FVector::UpVector;
+	OutPath.Add(Start);
+
+	// straight across in steps, each dropped onto the roof from above. It stops where the roof ends
+	const FVector Flat(To.X - From.X, To.Y - From.Y, 0.0f);
+	const int32 Steps = FMath::FloorToInt(Flat.Size() / ClimbStep);
+	for (int32 Step = 1; Step <= Steps; ++Step)
+	{
+		const FVector At = From + Flat * (float(Step) / Steps);
+		FHitResult Hit;
+		if (!World->LineTraceSingleByObjectType(Hit, FVector(At.X, At.Y, From.Z + 250.0f), FVector(At.X, At.Y, FloorZ - 50.0f), Objects, Params)
+			|| Hit.ImpactPoint.Z < FloorZ + 100.0f)
+		{
+			break;
+		}
+		FSoundSeekerSurfaceStep Point;
+		Point.Normal = Hit.ImpactNormal;
+		Point.Point = Hit.ImpactPoint + Hit.ImpactNormal * PerchSurfaceGap;
+		OutPath.Add(Point);
+	}
+	return OutPath.Num() > 1;
+}
+
+bool ASoundSeekerMonster::BuildClimbPath(const FVector& Goal, bool bStopAboveGoal, float YawOffset, TArray<FSoundSeekerSurfaceStep>& OutPath, int32& OutWayUp) const
+{
+	OutPath.Reset();
+	OutWayUp = 0;
+	UWorld* World = GetWorld();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SoundSeekerClimb), true, this);
+	const FCollisionObjectQueryParams Objects(ECC_WorldStatic);
+	const FVector Origin = GetActorLocation();
+	const float FloorZ = Origin.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+
+	const FVector Look = (Goal - Origin).GetSafeNormal2D().RotateAngleAxis(YawOffset, FVector::UpVector);
+	if (Look.IsNearlyZero())
+	{
+		return false;
+	}
+
+	auto Add = [&](const FVector& Point, const FVector& Normal)
+	{
+		FSoundSeekerSurfaceStep Step;
+		Step.Normal = Normal;
+		Step.Point = Point + Normal * PerchSurfaceGap;
+		OutPath.Add(Step);
+	};
+
+	// a steep face close ahead, low down
+	FHitResult Hit;
+	const FVector Low(Origin.X, Origin.Y, FloorZ + 60.0f);
+	if (!World->LineTraceSingleByObjectType(Hit, Low, Low + Look * ClimbCheckDistance, Objects, Params) || FMath::Abs(Hit.ImpactNormal.Z) > 0.5f)
+	{
+		return false;
+	}
+	const FVector Out = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.0f).GetSafeNormal();
+	const FVector Wall = Hit.ImpactPoint;
+	if (Out.IsNearlyZero())
+	{
+		return false;
+	}
+
+	// wide, not a tree trunk: the face carries on to both sides
+	const FVector Side(-Out.Y, Out.X, 0.0f);
+	for (const float Sign : { -1.0f, 1.0f })
+	{
+		const FVector Beside = Wall + Side * (Sign * ClimbMinWidth * 0.5f);
+		FHitResult Edge;
+		if (!World->LineTraceSingleByObjectType(Edge, Beside + Out * 80.0f, Beside - Out * 80.0f, Objects, Params)
+			|| FMath::Abs(FVector::DotProduct(Edge.ImpactPoint - Wall, Out)) > 60.0f)
+		{
+			return false;
+		}
+	}
+
+	// over the top, square to the face: each step dropped onto it from above anything we'd climb
+	const FVector Across = -Out;
+	const float Above = FloorZ + ClimbOverMaxHeight + 150.0f;
+	TArray<FHitResult> Top;
+	FVector FarGround = FVector::ZeroVector;
+	bool bFarSide = false;
+	for (float Along = 15.0f; Along <= ClimbMaxAcross; Along += ClimbStep)
+	{
+		const FVector At = Wall + Across * Along;
+		FHitResult Down;
+		if (!World->LineTraceSingleByObjectType(Down, FVector(At.X, At.Y, Above), FVector(At.X, At.Y, FloorZ - 100.0f), Objects, Params))
+		{
+			return false;
+		}
+		if (Down.ImpactPoint.Z > FloorZ + ClimbOverMaxHeight)
+		{
+			// too tall to climb
+			return false;
+		}
+		if (Down.ImpactPoint.Z <= FloorZ + 100.0f)
+		{
+			FarGround = Down.ImpactPoint;
+			bFarSide = true;
+			break;
+		}
+		Top.Add(Down);
+
+		// up on a roof above the noise: far enough
+		if (bStopAboveGoal && FVector::DotProduct(At - Goal, Across) >= 0.0f)
+		{
+			break;
+		}
+	}
+	if (Top.Num() == 0 || (!bStopAboveGoal && !bFarSide))
+	{
+		return false;
+	}
+
+	// from where we stand to the foot of the face, up it, and onto the top
+	Add(FVector(Origin.X, Origin.Y, FloorZ), FVector::UpVector);
+	Add(FVector(Wall.X, Wall.Y, FloorZ) + Out * 40.0f, FVector::UpVector);
+	Add(FVector(Wall.X, Wall.Y, FloorZ + 15.0f), Out);
+	Add(FVector(Wall.X, Wall.Y, Top[0].ImpactPoint.Z - 25.0f), Out);
+	// the way up ends at the first point on top
+	OutWayUp = OutPath.Num() + 1;
+	for (const FHitResult& Step : Top)
+	{
+		Add(Step.ImpactPoint, Step.ImpactNormal);
+	}
+
+	if (bStopAboveGoal)
+	{
+		return true;
+	}
+
+	// down the far face, found by looking back at it from the ground beyond, and on to somewhere to stand
+	const FVector LastTop = Top.Last().ImpactPoint;
+	FVector FarWall = FVector(LastTop.X, LastTop.Y, FarGround.Z) + Across * 10.0f;
+	FVector FarOut = Across;
+	FHitResult Back;
+	const FVector Beyond(FarGround.X, FarGround.Y, FarGround.Z + 60.0f);
+	if (World->LineTraceSingleByObjectType(Back, Beyond, Beyond - Across * (ClimbStep * 2.0f), Objects, Params) && FMath::Abs(Back.ImpactNormal.Z) < 0.5f)
+	{
+		FarWall = Back.ImpactPoint;
+		FarOut = FVector(Back.ImpactNormal.X, Back.ImpactNormal.Y, 0.0f).GetSafeNormal(UE_SMALL_NUMBER, Across);
+	}
+	FVector Landing = FVector(FarWall.X, FarWall.Y, FarGround.Z) + FarOut * 60.0f;
+	FVector OnNav = Landing;
+	if (!ProjectToNav(OnNav, FVector(150.0f, 150.0f, 200.0f)) || FVector::Dist2D(OnNav, Landing) > 150.0f)
+	{
+		return false;
+	}
+
+	Add(FVector(FarWall.X, FarWall.Y, LastTop.Z - 25.0f), FarOut);
+	Add(FVector(FarWall.X, FarWall.Y, FarGround.Z + 15.0f), FarOut);
+	Add(FVector(OnNav.X, OnNav.Y, FarGround.Z), FVector::UpVector);
+	return true;
+}
+
+FVector ASoundSeekerMonster::GetExecuteLookTarget() const
+{
+	// the caught player stares into the flesh and the ears, then, pressed against it, straight ahead into the hands crowding over the face
+	const FVector Flesh = GetMesh()->GetSocketLocation(TEXT("body_018")) + FVector(0.0f, 0.0f, 40.0f);
+	const APawn* Victim = ExecuteVictim;
+	if (!Victim)
+	{
+		return Flesh;
+	}
+	const float Down = FMath::DegreesToRadians(FaceLookDown);
+	const FVector Ahead = Victim->GetPawnViewLocation()
+		+ (Victim->GetActorForwardVector().GetSafeNormal2D() * FMath::Cos(Down) - FVector::UpVector * FMath::Sin(Down)) * 150.0f;
+	return FMath::Lerp(Flesh, Ahead, FMath::SmoothStep(float(WrapPullTime.X), FaceCoverStart, GetExecuteTime()));
+}
+
+bool ASoundSeekerMonster::ShouldBlackOutVictim(const FVector& Eyes) const
+{
+	// dark the moment the last hand closes over the face
+	return GetExecuteTime() >= GetFaceCoveredTime();
+}
+
+float ASoundSeekerMonster::GetVictimHurtFlash() const
+{
+	// each hand digging in floods the edges with blood, easing off to a little more than before
+	const float Time = GetExecuteTime();
+	float Blood = 0.0f;
+	int32 Held = 0;
+	for (int32 Index = 0; Index < WrapTimes.Num(); ++Index)
+	{
+		const float Grip = WrapTimes[Index] + WrapReachTime * 0.8f;
+		if (Time < Grip)
+		{
+			continue;
+		}
+		++Held;
+		Blood = FMath::Max(Blood, GrabBloodPulse * FMath::Exp(-(Time - Grip) / FMath::Max(GrabBloodEase, 0.01f)));
+	}
+	return FMath::Clamp(Blood + GrabBloodPerHand * Held, 0.0f, 1.0f);
+}
+
+float ASoundSeekerMonster::GetFaceCoveredTime() const
+{
+	return FaceCoverStart + FaceCoverStagger * FMath::Max(WrapHands.Num() - 1, 0) + FaceCoverTime * 0.8f;
+}
+
+void ASoundSeekerMonster::UpdateExecutionHold()
+{
+	AgogamesoCharacter* Victim = Cast<AgogamesoCharacter>(ExecuteVictim);
+	if (!Victim)
+	{
+		return;
+	}
+
+	// every machine places the player by the same timetable, from where the spider stands and faces
+	if (WrapPlannedStart != ExecuteStartTime)
+	{
+		WrapPlannedStart = ExecuteStartTime;
+		const FVector Facing = GetActorForwardVector().GetSafeNormal2D();
+		WrapGrabLocation = GetActorLocation() + Facing * ExecuteHoldDistance;
+		WrapGrabLocation.Z = Victim->GetActorLocation().Z;
+		WrapGrabYaw = (-Facing).Rotation().Yaw;
+	}
+
+	// pulled in against the flesh and lifted a little off the ground
+	const float Time = GetExecuteTime();
+	const float Pull = FMath::SmoothStep(float(WrapPullTime.X), float(WrapPullTime.Y), Time);
+	const FVector Facing = GetActorForwardVector().GetSafeNormal2D();
+	FVector Held = GetActorLocation() + Facing * WrapHoldDistance;
+	Held.Z = WrapGrabLocation.Z + WrapLift;
+	Victim->SetActorLocationAndRotation(FMath::Lerp(WrapGrabLocation, Held, Pull), FRotator(0.0f, WrapGrabYaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void ASoundSeekerMonster::ApplyExecutionPose(TArray<FTransform>& Pose)
+{
+	const AgogamesoCharacter* Victim = Cast<AgogamesoCharacter>(ExecuteVictim);
+	USkeletalMeshComponent* Body = GetMesh();
+	const int32 Root = Body->GetBoneIndex(TEXT("body_018"));
+	if (!Victim || !Pose.IsValidIndex(Root))
+	{
+		return;
+	}
+
+	const float Time = GetExecuteTime();
+	const FTransform Component = Body->GetComponentTransform();
+
+	// the front of the body rears up as it pounces, then leans in over the player once they are pulled close.
+	// Only the body turns; the legs stay where they are. The body faces -Y, so turning about +X lowers the front and lifts the back
+	const float Rear = FMath::SmoothStep(0.0f, WrapRearTime, Time) * (1.0f - FMath::SmoothStep(float(WrapPullTime.X), float(WrapPullTime.Y), Time));
+	const float Lean = FMath::SmoothStep(float(WrapPullTime.X), float(WrapPullTime.Y), Time);
+	const float Pitch = -WrapRearAngle * Rear + WrapLeanAngle * Lean;
+	Pose[Root].SetRotation((FQuat(FVector::XAxisVector, FMath::DegreesToRadians(Pitch)) * Pose[Root].GetRotation()).GetNormalized());
+
+	// as the hands go for the face the body rises up on its back legs, front tipped up, carrying the other arms with it.
+	// The back legs stay planted. The body faces -Y, so turning about -X lifts the front
+	const float Rise = FMath::SmoothStep(FaceCoverStart - 0.3f, FaceCoverStart + 0.3f, Time);
+	if (Rise > KINDA_SMALL_NUMBER)
+	{
+		const FReferenceSkeleton& RiseSkeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+		const float Scale = FMath::Max(Body->GetComponentScale().Z, KINDA_SMALL_NUMBER);
+		const FVector Pivot = Pose[Root].GetLocation();
+		const FQuat Tip(FVector::XAxisVector, -FMath::DegreesToRadians(FaceRisePitch * Rise));
+		const FVector Lift(0.0f, 0.0f, FaceRiseHeight * Rise / Scale);
+		TArray<int32> Anchors;
+		for (const FName& Name : FaceRiseAnchors)
+		{
+			Anchors.Add(Body->GetBoneIndex(Name));
+		}
+		for (int32 Bone = Root; Bone < Pose.Num(); ++Bone)
+		{
+			// the body and everything on it, apart from the anchored legs
+			bool bOnBody = Bone == Root;
+			bool bAnchored = false;
+			for (int32 Up = Bone; Up != INDEX_NONE && !bOnBody; Up = RiseSkeleton.GetParentIndex(Up))
+			{
+				bAnchored |= Anchors.Contains(Up);
+				bOnBody |= RiseSkeleton.GetParentIndex(Up) == Root;
+			}
+			if (!bOnBody || bAnchored)
+			{
+				continue;
+			}
+			Pose[Bone].SetLocation(Pivot + Lift + Tip.RotateVector(Pose[Bone].GetLocation() - Pivot));
+			Pose[Bone].SetRotation((Tip * Pose[Bone].GetRotation()).GetNormalized());
+		}
+	}
+
+	// the hands take hold one after another, each resting on the outside of the bone it grabs. Then one after another
+	// they let go and crowd in front of the face, round the edges first and closing in on the middle, nearer each time
+	const USkeletalMeshComponent* VictimBody = Victim->GetMesh();
+	const FVector Middle = Component.GetLocation();
+	// the hands gather in front of where the player actually sees from: the first person camera on their own machine
+	const UCameraComponent* Camera = Victim->GetFirstPersonCameraComponent();
+	const FVector Eyes = Camera ? Camera->GetComponentLocation() : Victim->GetPawnViewLocation();
+	const FVector Ahead = Victim->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Ahead).GetSafeNormal();
+	const int32 Count = FMath::Min3(WrapHands.Num(), WrapTargets.Num(), WrapTimes.Num());
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const float Grab = FMath::SmoothStep(WrapTimes[Index], WrapTimes[Index] + WrapReachTime, Time);
+		const float FaceStart = FaceCoverStart + FaceCoverStagger * Index;
+		const float Face = FMath::SmoothStep(FaceStart, FaceStart + FaceCoverTime, Time);
+		if (Grab <= KINDA_SMALL_NUMBER && Face <= KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+
+		const int32 Wrist = Body->GetBoneIndex(WrapHands[Index]);
+		const float Side = Pose.IsValidIndex(Wrist) && Pose[Wrist].GetLocation().X < 0.0f ? -1.0f : 1.0f;
+
+		// the hold: each arm keeps to its own side, an arm on the body's +X side grabbing the side of the bone towards there
+		const FVector Bone = VictimBody && VictimBody->GetBoneIndex(WrapTargets[Index]) != INDEX_NONE
+			? VictimBody->GetSocketLocation(WrapTargets[Index]) : Victim->GetActorLocation();
+		const FVector SideWay = Component.TransformVectorNoScale(FVector(Side, 0.0f, 0.0f));
+		const FVector Hold = Bone + (Middle - Bone).GetSafeNormal2D() * WrapHandOffset + SideWay * WrapSideOffset;
+
+		// the place over the face: its own patch of the screen, the corners first, each hand nearer the eyes than the one before.
+		// The view looks a little down, so the patches are laid out across and up the view itself
+		const float Order = Count > 1 ? float(Index) / float(Count - 1) : 1.0f;
+		// each arm takes a patch on the side of the screen it comes in from, so no two arms cross over in front of the eyes
+		FVector2D Slot = FaceCoverSlots.IsValidIndex(Index) ? FaceCoverSlots[Index] : FVector2D::ZeroVector;
+		Slot.X = FMath::Abs(Slot.X) * (FVector::DotProduct(SideWay, Right) >= 0.0f ? 1.0f : -1.0f);
+		const float Down = FMath::DegreesToRadians(FaceLookDown);
+		const FVector ViewAhead = Ahead * FMath::Cos(Down) - FVector::UpVector * FMath::Sin(Down);
+		const FVector ViewUp = Ahead * FMath::Sin(Down) + FVector::UpVector * FMath::Cos(Down);
+		const float Reach = FaceCoverDepths.IsValidIndex(Index) ? FaceCoverDepths[Index] : FMath::Lerp(float(FaceCoverDistance.X), float(FaceCoverDistance.Y), Order);
+		// at a 90 degree view a point this far ahead sees this far to either side, and a little over half that up and down
+		const FVector Over = Eyes + ViewAhead * Reach + Right * (Slot.X * Reach) + ViewUp * (Slot.Y * Reach * 0.56f);
+
+		ReachArm(Pose, WrapHands[Index], Component.InverseTransformPosition(FMath::Lerp(Hold, Over, Face)), FMath::Max(Grab, Face));
+
+		// over the face the hand spreads flat across it, fingers up and out from the middle
+		int32 Tip = INDEX_NONE;
+		for (int32 Bone2 = Wrist + 1; Wrist != INDEX_NONE && Bone2 < Skeleton.GetNum(); ++Bone2)
+		{
+			if (Skeleton.GetParentIndex(Bone2) == Wrist)
+			{
+				Tip = Bone2;
+				break;
+			}
+		}
+		if (Face > KINDA_SMALL_NUMBER && Pose.IsValidIndex(Wrist) && Pose.IsValidIndex(Tip) && WrapPalmNormals.IsValidIndex(Index))
+		{
+			// the hand as it is now: fingers along wrist to tip, palm from its measured normal
+			const FQuat WristNow = Pose[Wrist].GetRotation();
+			const FVector Finger = (Pose[Tip].GetLocation() - Pose[Wrist].GetLocation()).GetSafeNormal();
+			FVector Palm = WristNow.RotateVector(WrapPalmNormals[Index]);
+			Palm = (Palm - Finger * FVector::DotProduct(Palm, Finger)).GetSafeNormal();
+
+			// as wanted: fingers up and out from the middle of the view, the palm (or the back of the hand, whichever is nearer) flat to the eyes
+			const FVector Out = Right * Slot.X + ViewUp * Slot.Y;
+			// fingers up, leaned over by the hand's own tilt towards its side of the screen, so no two hands stand the same way
+			const float SideSign = Slot.X > KINDA_SMALL_NUMBER ? 1.0f : Slot.X < -KINDA_SMALL_NUMBER ? -1.0f : (Index % 2 == 0 ? 1.0f : -1.0f);
+			const float Tilt = FaceCoverTilts.IsValidIndex(Index) ? FaceCoverTilts[Index] : 0.0f;
+			const FVector Leaned = FQuat(ViewAhead, FMath::DegreesToRadians(Tilt * SideSign)).RotateVector((ViewUp + Out * 0.3f).GetSafeNormal());
+			const FVector WantedFinger = Component.InverseTransformVectorNoScale(Leaned);
+			FVector WantedPalm = Component.InverseTransformVectorNoScale(-ViewAhead);
+			WantedPalm = (WantedPalm - WantedFinger * FVector::DotProduct(WantedPalm, WantedFinger)).GetSafeNormal();
+			if (FVector::DotProduct(Palm, WantedPalm) < 0.0f)
+			{
+				WantedPalm = -WantedPalm;
+			}
+
+			if (!Finger.IsNearlyZero() && !Palm.IsNearlyZero() && !WantedPalm.IsNearlyZero())
+			{
+				const FQuat From = FRotationMatrix::MakeFromXY(Finger, Palm).ToQuat();
+				const FQuat To = FRotationMatrix::MakeFromXY(WantedFinger, WantedPalm).ToQuat();
+				TurnPoseBone(Skeleton, Pose, Wrist, FQuat::Slerp(FQuat::Identity, (To * From.Inverse()).GetNormalized(), Face));
+			}
+		}
+	}
+}
+
+void ASoundSeekerMonster::UpdateGrabSounds()
+{
+	if (!ExecuteVictim || GrabSounds.Num() == 0 || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// a new execution starts the hands over
+	if (GrabSoundsExecuteStart != ExecuteStartTime)
+	{
+		GrabSoundsExecuteStart = ExecuteStartTime;
+		GrabSoundsPlayed = 0;
+	}
+
+	// each hand squelches where it lands, the moment it takes hold, the same time as its flash of blood
+	const float Time = GetExecuteTime();
+	while (GrabSoundsPlayed < FMath::Min(WrapTimes.Num(), WrapHands.Num()) && Time >= WrapTimes[GrabSoundsPlayed] + WrapReachTime * 0.8f)
+	{
+		USoundBase* Sound = GrabSounds[FMath::RandRange(0, GrabSounds.Num() - 1)];
+		const FVector Where = GetMesh()->GetSocketLocation(WrapHands[GrabSoundsPlayed]);
+		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GrabSoundRadius);
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, FRotator::ZeroRotator, GrabSoundVolume, FMath::FRandRange(0.85f, 1.15f), 0.0f, Attenuation);
+		++GrabSoundsPlayed;
+	}
 }

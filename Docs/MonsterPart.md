@@ -66,7 +66,14 @@
 
 모델은 Meshy 거미(귀가 박힌 살덩이 + 사람 팔 다리 8개), 뼈대와 모션은 Mixall 거미(`Content/Monster/SoundSeeker/`)입니다. 크기 2.5배(키 약 113 cm, 다리 폭 약 235 cm). 가져온 피부가 너무 창백해 손전등에 하얗게 날아가서, 텍스처를 `SkinTint`(0.15)로 어둡게 하는 `M_SoundSeekerSkin`을 생성자에서 입힙니다.
 
-- **모션:** 배회·추격 모두 걷기(`SoundSeekerwalk`), 추격은 빨리 재생. 공격은 몸 전체로 덮치기(`SoundSeekerattack_1`, 0.44초에 피해). 머리·턱·척추 뼈가 없어서 그 연출은 쓰지 않습니다. 처형은 아직 없어 맞으면 피해만 받습니다.
+- **모션:** 배회·추격 모두 걷기(`SoundSeekerwalk`). 걷기는 느리게 재생하고 어깨·팔꿈치 스윙을 `StrideScale`(1.8배)만큼 넓혀 큰 보폭으로 걷습니다. 머리·턱·척추 뼈가 없어 몸통 뼈(`body_018`) 하나와 다리만 다룹니다.
+- **추격 (`Monster|Animation|Chase`):** 보폭이 `ChaseStrideScale`(2.4배)로 커지고 걸음도 빨라집니다. 맨 앞 두 팔(`ClawHands`)은 걷기에서 빠져 앞쪽 허공을 번갈아 움켜쥐고(`ClawReach`, `ClawSweep`, `ClawRate`), 몸통이 0.3~1초마다 다리는 그대로 둔 채 홱 비틀립니다(`TwistAngles` 좌우 50°·앞뒤 20°·옆 35°).
+- **벽 넘기·지붕 (`Monster|Climb`):** 추격 중 4 m 안에 폭 2 m 이상, 높이 4.5 m 이하의 벽이 있고 반대편에 내려설 곳이 있으며 길찾기로 돌아가는 길이 직선의 1.4배를 넘으면, 서버가 트레이스로 벽→위→반대편 표면 경로를 만들어 복제하고 모든 컴퓨터가 몸을 면에 붙여 기어 넘습니다(`ClimbSpeed` 380 cm/s). 나무처럼 좁은 것은 돌아갑니다. 소리가 지붕 아래(실내)에서 나면 벽을 타고 지붕으로 올라가 소리 위를 돌아다니고, 밖에서 소리가 나면 내려가 쫓으며, `RoofGiveUpTime`(8초) 동안 소리가 없으면 올라온 길로 내려와 추격을 끝냅니다.
+- **처형 (`Monster|Execution`):** 닿거나 덮친 플레이어를 붙잡아 약 3초 동안:
+  1. 몸통 앞을 들며 덮치고, 팔 6개(`WrapHands`)가 차례로 허벅지→위팔→옆머리를 자기 쪽에서 움켜쥡니다. 뼈 이름의 L/R은 실제와 반대라 "_L_" 팔이 거미 오른쪽입니다.
+  2. 플레이어를 몸 쪽으로 끌어당겨 들어 올리고 몸통을 숙입니다.
+  3. 1.5초부터 팔들이 뒷다리로 몸을 일으키며(`FaceRiseHeight` 70 cm) 차례로 얼굴 앞으로 와서, 잡힌 사람 화면을 손바닥으로 덮습니다. 손마다 화면 칸(`FaceCoverSlots`), 거리(`FaceCoverDepths`), 기울기(`FaceCoverTilts`)가 달라 불규칙하게 겹치고, 손바닥 방향(`WrapPalmNormals`)은 메시에서 잰 값입니다. 시선은 아래로 `FaceLookDown`(25°) 숙여 몸통이 보입니다. 마지막 손이 덮으면 화면이 까매지고 기절합니다.
+  - 손이 하나 붙을 때마다 질척한 소리(`SW_SpiderSquelch_01`, 합성음, 음높이 ±15%)가 나고 잡힌 사람 화면에 핏자국이 번집니다(`GetVictimHurtFlash`).
 - **손목·팔:** 손마다 아래쪽(매달렸을 때는 몸 쪽도)으로 트레이스해서 실제 표면을 찾고, 어깨·팔꿈치 2관절 IK로 손목을 그 표면 위에 놓습니다. 둥근 줄기에서는 옆 다리가 줄기를 감싸고, 경사·바위에서도 손이 붙습니다(`bHandsOnSurface`, 화면에 보일 때만, 데디케이티드 서버 제외). 짚은 손은 손바닥이 그 표면에 평평하게 붙고, 든 손은 팔뚝에서 땅 쪽으로 `HandHangAngle`(55°) 처집니다. `Monster|Animation|Hand`.
 - **매달리기 (`Monster|Perch`):** 배회하다 멈춰 있을 때 `PerchCheckInterval`(4초)마다 `PerchChance`(30%) 확률로 `PerchSearchRadius`(15 m) 안의 나무 줄기나 벽을 찾습니다. `PerchMinHeight`(2 m) 높이에서 수평 트레이스(삼각형 충돌까지)를 쏴서 거의 수직인 면을 찾고, 바닥부터 50 cm 간격으로 면이 끊김 없이 이어지는 높이를 잽니다. 붙는 높이는 매번 `PerchHeightRange`(345~690 cm) 안에서 무작위로 정하되, 면이 그보다 낮으면 면 꼭대기에서 `PerchSurfaceAbove`(60 cm) 아래에 붙습니다(최소 2 m). 붙을 지점 양옆으로 `PerchMinWidth`(80 cm) 폭만큼 면이 이어져야 해서 얇은 벽 끝면이나 가는 나무에는 붙지 않습니다. 나무와 벽을 구분하지 않아 어떤 맵에서든 동작합니다.
   1. 면 앞(`PerchStandOff` 70 cm)까지 걸어가서 면을 보고, 줄기를 타고 올라가 끝에 반 바퀴 돌아 머리를 아래로 매달립니다(`ClimbUpTime` 1.4초, `ClimbReferenceHeight` 345 cm 기준이고 높을수록 비례해서 길어짐).
@@ -99,6 +106,11 @@
 - **눈·입 연기:** 사냥 중에는 눈 6개와 입(`WispSources`)에서 초록 연기 조각(`M_ShotFearWisp`, 카메라를 향하는 스프라이트)이 피어올라 커지면서 흩어집니다. 머리의 이동과 회전을 `WispFollow`(0.95)만큼 그대로 따라가서 눈·입 주변에 머물고, 생기자마자 보인 뒤 천천히(`WispRiseSpeed` 10 cm/s) 올라갑니다. 연기 모양은 `T_SmokePuffLight_EOO_Loop` 플립북입니다. 수치는 `Monster|Aura`의 `WispRate`(초당 30), `WispLifetime`(1.3초), `WispStartSize`/`WispEndSize`(5→18 cm), `WispRiseSpeed`, `WispDriftSpeed`, `WispMaxCount`(64). 그리는 컴퓨터에서만 만들고 서버에는 없습니다.
 - **사냥 자세:** 사냥 중에는 고개를 `HuntHeadDip`(18°)만큼 숙입니다. 절반은 목뼈(`HuntNeckBones`)가, 절반은 머리가 숙입니다.
 - 턱은 `JawHingeAxis`(이 몸은 뼈의 Z축)를 중심으로 열립니다.
+
+### 처형 화면 효과 (공용)
+
+- **핏자국:** 괴물의 `GetVictimHurtFlash`(사슴은 뿔이 박힐 때·흔들 때, 거미는 손이 붙을 때) 세기만큼 잡힌 사람 화면 가장자리에 반투명 핏자국(`UBloodOverlayWidget`, `Content/UI/Textures/T_BloodVignette`)이 번지고, 새로 다칠 때마다 화면 전체가 같은 검붉은 색으로 잠깐 물듭니다(`BloodWashOpacity`, `BloodWashFadeSpeed`). 세질수록 안쪽까지 번지고 천천히 마릅니다(`BloodFadeSpeed`).
+- **깨어나기:** 처형이 끝나 까만 화면이 걷히면 약 4초 동안 색이 빠지고 어둡고 흐릿한 화면이 심장 박동처럼 맥박치며 돌아옵니다(`ExecutionWake*`). 괴물이 준 피해에는 빨간 피격 테두리(`HitEffectComponent`)를 띄우지 않습니다.
 
 ## 2. 감지 시스템
 

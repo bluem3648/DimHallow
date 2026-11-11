@@ -10,6 +10,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
+#include "Variant_Horror/UI/BloodOverlayWidget.h"
 #include "Components/CapsuleComponent.h"
 #include "PlayerBodyPose.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -346,9 +347,94 @@ void AgogamesoCharacter::DoJumpEnd()
 	StopJumping();
 }
 
+void AgogamesoCharacter::UpdateExecutionWake()
+{
+	if (ExecutionWakeStartTime < 0.0f || !FirstPersonCameraComponent)
+	{
+		return;
+	}
+
+	FPostProcessSettings& Settings = FirstPersonCameraComponent->PostProcessSettings;
+	const float Time = (GetWorld()->GetTimeSeconds() - ExecutionWakeStartTime) / FMath::Max(ExecutionWakeTime, 0.1f);
+	if (Time >= 1.0f || IsBeingExecuted())
+	{
+		// clear: hand the view back as it was
+		ExecutionWakeStartTime = -1.0f;
+		Settings.bOverride_ColorSaturation = false;
+		Settings.bOverride_ColorGain = false;
+		Settings.bOverride_VignetteIntensity = false;
+		Settings.bOverride_DepthOfFieldFocalDistance = false;
+		Settings.bOverride_DepthOfFieldDepthBlurRadius = false;
+		Settings.bOverride_DepthOfFieldDepthBlurAmount = false;
+		Settings.bOverride_DepthOfFieldFstop = false;
+		return;
+	}
+
+	// strongest at first, easing off. Each heartbeat pulses the dark edges in and the colour out a little
+	const float Left = 1.0f - FMath::SmoothStep(0.0f, 1.0f, Time);
+	const float Beat = ExecutionWakeHeartbeats > 0 ? FMath::Pow(FMath::Max(FMath::Sin(Time * ExecutionWakeHeartbeats * UE_PI), 0.0f), 6.0f) : 0.0f;
+	const float Strength = FMath::Clamp(Left + Beat * 0.35f * Left, 0.0f, 1.0f);
+
+	const float Saturation = FMath::Lerp(1.0f, ExecutionWakeSaturation, Strength);
+	const float Gain = FMath::Lerp(1.0f, ExecutionWakeBrightness, Strength);
+	Settings.bOverride_ColorSaturation = true;
+	Settings.ColorSaturation = FVector4(Saturation, Saturation, Saturation, 1.0f);
+	Settings.bOverride_ColorGain = true;
+	Settings.ColorGain = FVector4(Gain, Gain, Gain, 1.0f);
+	Settings.bOverride_VignetteIntensity = true;
+	Settings.VignetteIntensity = FMath::Lerp(0.4f, ExecutionWakeVignette, Strength);
+
+	// out of focus: everything past a hand's length is blurred, sharpening as it clears
+	Settings.bOverride_DepthOfFieldFocalDistance = true;
+	Settings.DepthOfFieldFocalDistance = FMath::Lerp(10000.0f, 30.0f, Strength);
+	Settings.bOverride_DepthOfFieldFstop = true;
+	Settings.DepthOfFieldFstop = FMath::Lerp(32.0f, 1.2f, Strength);
+	Settings.bOverride_DepthOfFieldDepthBlurRadius = true;
+	Settings.DepthOfFieldDepthBlurRadius = ExecutionWakeBlur * Strength;
+	Settings.bOverride_DepthOfFieldDepthBlurAmount = true;
+	Settings.DepthOfFieldDepthBlurAmount = 1.0f;
+	FirstPersonCameraComponent->PostProcessBlendWeight = 1.0f;
+}
+
+void AgogamesoCharacter::UpdateBlood(float DeltaSeconds)
+{
+	const float Target = BloodTarget;
+	BloodTarget = 0.0f;
+
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !PC->IsLocalController())
+	{
+		return;
+	}
+
+	// a new wound shows at once; the blood then dries away slowly
+	const bool bNewWound = Target > BloodAmount + 0.05f;
+	BloodAmount = Target >= BloodAmount ? Target : FMath::Max(Target, BloodAmount - BloodFadeSpeed * DeltaSeconds);
+
+	// a new wound washes the whole view red, which clears quickly, easing off as it goes, while the blood stays on the edges
+	BloodWash = bNewWound ? FMath::Max(BloodWash, Target) : FMath::Max(0.0f, BloodWash - BloodWashFadeSpeed * DeltaSeconds * FMath::Max(BloodWash, 0.25f));
+
+	if (!BloodOverlay && (BloodAmount > KINDA_SMALL_NUMBER || BloodWash > KINDA_SMALL_NUMBER))
+	{
+		BloodOverlay = CreateWidget<UBloodOverlayWidget>(PC, UBloodOverlayWidget::StaticClass());
+		if (BloodOverlay)
+		{
+			BloodOverlay->SetVisibility(ESlateVisibility::HitTestInvisible);
+			BloodOverlay->AddToPlayerScreen(90);
+		}
+	}
+	if (BloodOverlay)
+	{
+		BloodOverlay->SetAmount(BloodAmount);
+		BloodOverlay->SetWash(BloodWash * BloodWashOpacity);
+	}
+}
+
 void AgogamesoCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+	UpdateExecutionWake();
+	UpdateBlood(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
@@ -400,13 +486,8 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 				}
 				PC->SetControlRotation(Now);
 				bExecutionLookSnapped = true;
-				// 뿔이 박히는 순간과 흔들릴 때 화면이 붉게 번쩍입니다
-				const float Flash = Monster ? Monster->GetVictimHurtFlash() : 0.0f;
-				if (PC->PlayerCameraManager && (Flash > KINDA_SMALL_NUMBER || bHurtFlashing))
-				{
-					PC->PlayerCameraManager->SetManualCameraFade(Flash, FLinearColor(0.45f, 0.0f, 0.0f), false);
-					bHurtFlashing = Flash > KINDA_SMALL_NUMBER;
-				}
+				// 뿔이 박히는 순간과 흔들릴 때, 거미 손이 붙잡을 때 화면 가장자리에 피가 번집니다
+				BloodTarget = FMath::Max(BloodTarget, Monster ? Monster->GetVictimHurtFlash() : 0.0f);
 			}
 			// 괴물마다 정한 순간에 화면을 까맣게 바꿉니다(빛 괴물은 입이 머리를 덮기 직전, 사슴은 바닥에 떨어지는 순간).
 			// 괴물 몸속이 보이기 전에 가립니다.
@@ -1616,7 +1697,12 @@ void AgogamesoCharacter::OnRep_Executor()
 	{
 		bExecutionBlackout = false;
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
-			if (PC->IsLocalController() && PC->PlayerCameraManager) PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, ExecutionRecoverFadeTime, FLinearColor::Black, false, false);
+			if (PC->IsLocalController() && PC->PlayerCameraManager)
+			{
+				PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, ExecutionRecoverFadeTime, FLinearColor::Black, false, false);
+				// out of the dark into a grey, dim, blurred view that clears slowly, like coming round
+				ExecutionWakeStartTime = GetWorld()->GetTimeSeconds();
+			}
 	}
 	// 잡힌 사람 화면에서만 괴물 얼굴을 비춥니다. 다른 플레이어 화면에는 이 빛이 없습니다.
 	if (IsLocallyControlled())

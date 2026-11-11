@@ -131,6 +131,60 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "s"))
 	float ExecutionRecoverFadeTime = 0.8f;
 
+	/** How long it takes to come round after an execution: the view starts drained of colour, dark at the edges and blurred, and clears */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0.1, Units = "s"))
+	float ExecutionWakeTime = 4.0f;
+
+	/** How much colour is left in the view at the start of coming round. 0 is grey */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, ClampMax = 1))
+	float ExecutionWakeSaturation = 0.15f;
+
+	/** How dark the edges of the view are at the start of coming round */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, ClampMax = 2))
+	float ExecutionWakeVignette = 1.4f;
+
+	/** How dim the whole view is at the start of coming round. 1 is not dimmed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, ClampMax = 1))
+	float ExecutionWakeBrightness = 0.45f;
+
+	/** How blurred the view is at the start of coming round, as a depth of field blur size */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "Percent"))
+	float ExecutionWakeBlur = 2.0f;
+
+	/** Heartbeats felt while coming round: each one pulses the dark edges in */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0))
+	int32 ExecutionWakeHeartbeats = 3;
+
+	/** How fast blood over the view fades once the monster stops hurting, in full strength per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0))
+	float BloodFadeSpeed = 0.9f;
+
+	/** Blood over the edges of this machine's own view, made the first time it's needed */
+	UPROPERTY(Transient)
+	TObjectPtr<class UBloodOverlayWidget> BloodOverlay;
+
+	/** How strongly the whole view is washed red at a new wound, at full blood */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, ClampMax = 1))
+	float BloodWashOpacity = 0.45f;
+
+	/** How fast the red wash clears, in full strength per second. Faster than the blood itself, so the view clears first */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0))
+	float BloodWashFadeSpeed = 2.2f;
+
+	/** How strong the monster wants the blood this frame, how strong it is on screen, and how red the whole view is */
+	float BloodTarget = 0.0f;
+	float BloodAmount = 0.0f;
+	float BloodWash = 0.0f;
+
+	/** Moves the blood on screen towards what the monster wants: up at once, down slowly. Local player only */
+	void UpdateBlood(float DeltaSeconds);
+
+	/** World time at which this machine's player started coming round, or a negative number when they aren't */
+	float ExecutionWakeStartTime = -1.0f;
+
+	/** Drains, darkens and blurs the view while coming round after an execution, clearing as it goes. Local player only */
+	void UpdateExecutionWake();
+
 	/** If true, this player's screen is blacked out by an execution */
 	bool bExecutionBlackout = false;
 

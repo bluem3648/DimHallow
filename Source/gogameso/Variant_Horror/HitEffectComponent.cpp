@@ -2,6 +2,7 @@
 #include "Variant_Horror/UI/HitEffectWidget.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Monster/MonsterBase.h"
 
 UHitEffectComponent::UHitEffectComponent()
 {
@@ -35,7 +36,8 @@ void UHitEffectComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void UHitEffectComponent::OnOwnerTakeAnyDamage(AActor* DamagedActor, float Damage, const UDamageType* DamageType, AController* InstigatedBy, AActor* DamageCauser)
 {
-	if (Damage > 0.0f)
+	// a monster only ever downs a player at the end of an execution, which has its own waking up instead
+	if (Damage > 0.0f && !Cast<AMonsterBase>(DamageCauser))
 	{
 		ClientPlayHitEffect();
 	}
