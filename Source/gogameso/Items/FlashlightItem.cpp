@@ -14,10 +14,16 @@ AFlashlightItem::AFlashlightItem()
 	// 보이는 빛과 괴물이 인식하는 원뿔(바깥 원뿔)이 일치하도록 경계를 좁게 둡니다.
 	// 새하얀 빛은 가까운 곳을 하얗게 날려 버려서, 오래된 전구처럼 따뜻한 색에 밝기를 낮추고 가장자리를 부드럽게 퍼지게 합니다.
 	// 안쪽 원뿔을 좁게 둬서 가운데에 하얀 원이 뭉치지 않고 중심부터 바깥으로 서서히 어두워집니다.
-	SpotLight->SetIntensityUnits(ELightUnits::Candelas);
-	SpotLight->Intensity = 800.0f;
-	SpotLight->SetUseTemperature(true);
-	SpotLight->SetTemperature(3500.0f);
+	// 색을 입히지 않은 맑은 빛으로, 빛을 더한다기보다 어둠을 걷어 내 비춘 물건이 제 색 그대로 보이게 합니다.
+	// 실제 빛처럼 거리 제곱으로 줄어들면 발밑이나 눈앞의 물건이 몇 미터 앞보다 몇 배 밝아져 하얗게 날아가므로,
+	// 거리에 따라 거의 일정하게 비추다가 끝에서만 부드럽게 사라지게 합니다. 번들거리는 반사도 줄여 하얀 얼룩이 생기지 않게 합니다.
+	SpotLight->SetUseInverseSquaredFalloff(false);
+	SpotLight->LightFalloffExponent = 2.0f;
+	SpotLight->SetIntensityUnits(ELightUnits::Unitless);
+	SpotLight->Intensity = 14.0f;
+	SpotLight->SpecularScale = 0.4f;
+	SpotLight->SetUseTemperature(false);
+	SpotLight->SetLightColor(FLinearColor::White);
 	SpotLight->AttenuationRadius = 1800.0f;
 	SpotLight->InnerConeAngle = 3.0f;
 	SpotLight->OuterConeAngle = 32.0f;
