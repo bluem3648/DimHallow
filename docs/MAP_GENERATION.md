@@ -572,7 +572,7 @@
 | `Lift_Panel`, `Lift_ControlBox` | `LobbyLiftPanel` | 출발 버튼(상호작용) 자리 |
 | `VM_*` 자판기 7대 | `LobbyShop` | 상점(자판기에 가서 상호작용으로 구매) |
 
-- 나중에 `L_Lobby`를 이 레벨로 바꿀 때 옮겨야 할 것: `L_Lobby`의 레벨 블루프린트(H/F/J 단축키), 월드 세팅의 GameMode 오버라이드, 프로젝트 설정의 로비 맵 경로
+- 2026-11-12부터 실제 로비로 쓴다(`UMultiplayerSessionSubsystem::LobbyMap`). `L_Lobby`의 H/F/J 테스트 단축키는 로비 메뉴 위젯이 대신해서 옮기지 않았고, GameMode는 프로젝트 기본값과 같아 오버라이드가 필요 없다
 - 바닥 데칼이 없는 레벨이라 소품의 `Receives Decals`는 기본값 그대로다.
 
 ---

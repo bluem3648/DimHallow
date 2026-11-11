@@ -16,9 +16,14 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 
-const TCHAR* UMultiplayerSessionSubsystem::LobbyMap = TEXT("/Game/Maps/L_Lobby");
+const TCHAR* UMultiplayerSessionSubsystem::LobbyMap = TEXT("/Game/MapGen/Level/Lv_Lobby");
 const TCHAR* UMultiplayerSessionSubsystem::GameMap = TEXT("/Game/Maps/MultiplayerTest/L_MultiplayerTest");
 const TCHAR* UMultiplayerSessionSubsystem::TitleMap = TEXT("/Game/Maps/L_Title");
+
+FString UMultiplayerSessionSubsystem::GetLobbyMapName()
+{
+    return FPackageName::GetShortName(LobbyMap);
+}
 
 FString UMultiplayerSessionSubsystem::GetGameMapPath()
 {
@@ -129,7 +134,7 @@ FString UMultiplayerSessionSubsystem::GetHostPlayerId() const
 }
 bool UMultiplayerSessionSubsystem::IsLobbyWorld() const
 {
-    return GetWorld() && UGameplayStatics::GetCurrentLevelName(this, true) == TEXT("L_Lobby");
+    return GetWorld() && UGameplayStatics::GetCurrentLevelName(this, true) == GetLobbyMapName();
 }
 bool UMultiplayerSessionSubsystem::CanStartGame() const
 {
@@ -215,7 +220,7 @@ void UMultiplayerSessionSubsystem::OnCreateSessionComplete(FName Name, bool bSuc
     if (!bSuccess) { BeginCleanup(TEXT("방 생성에 실패했습니다. 다시 시도해 주세요.")); return; }
     bGameStarted = false;
     BeginOperation(EOperation::Travel, 60);
-    ExpectedMap = TEXT("L_Lobby");
+    ExpectedMap = GetLobbyMapName();
     SetStatus(TEXT("방을 만들었습니다. 로비를 여는 중입니다…"));
     ExpectedNetMode = NM_ListenServer;
     UGameplayStatics::OpenLevel(this, FName(LobbyMap), true, TEXT("listen"));
@@ -320,7 +325,7 @@ void UMultiplayerSessionSubsystem::OnJoinSessionComplete(FName Name, EOnJoinSess
     if (!PC || !SessionInterface->GetResolvedConnectString(Name, Address) || Address.IsEmpty())
     { BeginCleanup(TEXT("방장 주소를 확인할 수 없습니다. 다시 검색해 주세요.")); return; }
     BeginOperation(EOperation::Travel, 60);
-    ExpectedMap = TEXT("L_Lobby");
+    ExpectedMap = GetLobbyMapName();
     SetStatus(TEXT("방장 서버에 연결하는 중입니다…"));
     ExpectedNetMode = NM_Client;
     PC->ClientTravel(Address, TRAVEL_Absolute);
@@ -597,7 +602,7 @@ void UMultiplayerSessionSubsystem::OnEndSessionComplete(FName Name, bool bSucces
     // 게임 중 나간 인원이 있을 수 있으므로 로비에 도착하면 인원을 다시 게시합니다.
     PublishedPlayerCount = -1;
     BeginOperation(EOperation::Travel, 60);
-    ExpectedMap = TEXT("L_Lobby");
+    ExpectedMap = GetLobbyMapName();
     ExpectedNetMode = GetWorld()->GetNetMode();
     // 세션과 연결을 유지한 채 새 월드를 생성합니다. 다음 게임 시작 시에도 새 폰/목표를 생성합니다.
     if (!GetWorld()->ServerTravel(FString(LobbyMap) + (ExpectedNetMode == NM_ListenServer ? TEXT("?listen") : TEXT("")), true))

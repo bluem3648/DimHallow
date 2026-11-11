@@ -104,7 +104,7 @@ void AgogamesoGameMode::GrantRoundItems(AController* Player)
 	// 로비에서는 지급하지 않습니다. 게임 맵에서 판마다 한 번만 지급합니다.
 	const APawn* Pawn = Player ? Player->GetPawn() : nullptr;
 	auto* State = Player ? Player->GetPlayerState<AgogamesoPlayerState>() : nullptr;
-	if (!Pawn || !State || UGameplayStatics::GetCurrentLevelName(this, true) == TEXT("L_Lobby") || ItemsGranted.Contains(State)) return;
+	if (!Pawn || !State || UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName() || ItemsGranted.Contains(State)) return;
 	ItemsGranted.Add(State);
 
 	// 팀 기본 세트는 처음 시작하는 플레이어 앞에 한 번만, 구매 아이템은 각자 자기 시작 위치 앞에 놓습니다.
@@ -170,6 +170,6 @@ AMapGenItemArea* AgogamesoGameMode::TakeBoughtItemTable(const FString& OwnerName
 void AgogamesoGameMode::StartPlay()
 {
     Super::StartPlay();
-    if (UGameplayStatics::GetCurrentLevelName(this, true) != TEXT("L_Lobby") && !ARoundState::Find(GetWorld()))
+    if (UGameplayStatics::GetCurrentLevelName(this, true) != UMultiplayerSessionSubsystem::GetLobbyMapName() && !ARoundState::Find(GetWorld()))
         GetWorld()->SpawnActor<ARoundState>();
 }

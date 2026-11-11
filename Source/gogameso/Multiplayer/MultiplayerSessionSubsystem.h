@@ -75,6 +75,8 @@ public:
     static constexpr int32 MinRoomPlayers = 2;
     static constexpr int32 MaxRoomPlayers = 4;
     static const TCHAR* LobbyMap;
+    /** Short name of the lobby level, as GetCurrentLevelName returns it */
+    static FString GetLobbyMapName();
     static const TCHAR* GameMap;
     static const TCHAR* TitleMap;
     // 게임 시작 시 이동할 맵의 패키지 경로. 프로젝트 설정(Multiplayer Maps)이 비어 있으면 GameMap을 씁니다.
