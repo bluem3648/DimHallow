@@ -36,6 +36,7 @@ class GOGAMESO_API AMonsterBase : public ACharacter
 	GENERATED_BODY()
 	friend class FMonsterCombatSafetyTest;
 	friend class FDeerExecutionTest;
+	friend class FSpiderExecutionTest;
 
 	/** Temporary body shape until a real mesh is available */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))

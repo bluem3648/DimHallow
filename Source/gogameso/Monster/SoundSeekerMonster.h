@@ -53,6 +53,7 @@ UCLASS()
 class GOGAMESO_API ASoundSeekerMonster : public AMonsterBase
 {
 	GENERATED_BODY()
+	friend class FSpiderExecutionTest;
 
 public:
 
