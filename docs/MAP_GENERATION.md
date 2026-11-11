@@ -494,18 +494,27 @@
 | `SM_Prop_Crate_A` | 80×60×62cm | 틀을 짠 나무 운송 상자. 틈이 있는 가로 판자, 바깥쪽 테두리 각재와 면마다 대각선 보강재, 못 머리, 바닥에 받침목 2개. 뚜껑 판자가 평평해서(62cm) 아이템을 올리거나 다른 상자를 쌓을 수 있다 |
 | `SM_Prop_Crate_B` | 60×45×46cm | 작은 상자. 앞면(−Y) 판자 하나가 부서져 안이 보인다 |
 | `SM_Prop_SupplyChest` | 110×55×48cm | 칠한 강철 장비함(시작 모듈 보급 상자). 앞면(−Y)에 걸쇠 2개와 열린 자물쇠, 양옆 손잡이, 뒤 경첩, 바닥 받침 2개. 뚜껑 윗면이 평평해서(48cm) 아이템을 올린다. 머티리얼 `MI_Prop_SupplyPaint`(올리브색), 철물은 `MI_Junk_Rust`. 생성 스크립트 `build_supply.py`(Blender 백그라운드 실행 가능). 충돌은 UCX 박스 1개 |
+| `SM_Prop_SellHopper` | 126×157×228cm (뚜껑을 연 높이, 테두리는 120cm) | 판매용 깔대기(장식만, 판매 기능은 `ASellMachineActor`). 다리 4개로 선 아연도금 사각 호퍼, 뒤(+Y) 가장자리에 경첩으로 열린 뚜껑, 앞면(−Y)에 노란 표지판 자리. 아래 사각 목이 녹슨 관으로 이어져 바닥 플랜지 속으로 들어간다. 슬롯 `M_Galv`→`MI_Lib_Galv`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Hazard`→`MI_Exit_PaintYellow`, `M_Black`→`MI_Lib_Rubber`. 생성 스크립트 `build_hopper.py`. 충돌은 UCX 박스 2개(몸체, 열린 뚜껑) |
+| `SM_Prop_LampPole_Wood` | 202×180×745cm | 나무 전봇대 갓등. 살짝 기운 타르칠 전봇대, 애자 4개가 달린 가로대와 끊어진 전선, 발판, 분전함. 꺾인 철관 팔 끝에 녹색 법랑 갓과 전구가 +X 쪽으로 매달린다. 슬롯 `M_Wood`→`MI_Lib_WoodDark`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Paint`→`MI_Lib_PaintGreen`, `M_Glass`→`MI_Lib_PaintCream`, `M_Black`→`MI_Lib_Rubber`, `M_Bulb`→`MI_Lamp_BulbWarm`. 전구 위치(로컬) (150, 0, 560). 충돌은 기둥 UCX 1개 |
+| `SM_Prop_LampPost_Iron` | 230×48×512cm | 철제 가로등. 홈이 파인 받침, 가늘어지는 기둥, 휘어진 팔 끝의 코브라형 갓과 아래쪽 유리 덮개. 슬롯 `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Black`→`MI_Lib_Rubber`, `M_Bulb`→`MI_Lamp_Sodium`. 전구 위치(로컬) (175, 0, 488). 충돌은 UCX 2개(받침, 기둥) |
 
 - 피벗은 바닥 중앙. 모서리는 모두 0.35cm 베벨. 충돌은 UCX 박스 4개(상판, 서랍장, 다리 2).
 - 머티리얼: `MI_Prop_DeskWood`, `MI_Prop_DeskWoodInner`(서랍 안쪽, 조금 어둡게), `MI_Prop_Brass`. 모두 `M_MapGen_Horror` 기반이라 금속도가 없어 황동이 칠처럼 보인다.
 - 생성 스크립트: `SourceArt/MapGen/Props/build_desk.py` (`build_desk_textures()`, `build_desk()`). 나무 텍스처는 한 장이 1m.
 - 상자: 생성 스크립트 `SourceArt/MapGen/Props/build_crate.py` (`build_crate_textures()`, `build_crate(name, W, D, H, seed, broken)`). 텍스처는 거칠게 켠 바랜 소나무(`T_Prop_CratePine_*`, 한 장이 1m). 머티리얼 `MI_Prop_CratePine`, `MI_Prop_CratePineInner`, 못은 `MI_Junk_Rust`. 충돌은 상자 전체를 덮는 UCX 박스 1개
-- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개, `Lv_Well_S01`에 3개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개
+- 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개, `Lv_Well_S01`에 3개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개, 판매 호퍼(`PropShow_SellHopper`), 가로등 2개(`PropShow_LampPole_Wood`, `PropShow_LampPost_Iron`)와 각 전구 아래 스포트라이트(`PropShow_SL_*`)
 
 ### 소품 재질 라이브러리 `MI_Lib_*`
 모듈 안 소품(트랙터, 비석, 건초 등)이 함께 쓰는 타일 재질. 소품마다 텍스처를 따로 만들지 않고 이 인스턴스를 슬롯에 연결한다.
 
 - 텍스처: `SourceArt/MapGen/Props/build_matlib.py` (numpy만 사용, `python build_matlib.py [이름...]`) → `/Game/MapGen/Props/Library/Textures/T_Lib_<이름>_{BC,N,R}`. 한 장이 1m(2048px). 결이 있는 재질(나무, 짚)은 이미지 X 방향으로 결이 나 있고, Blender 빌더가 U를 부품의 긴 방향으로 펴므로 결이 부품을 따라간다.
 - 인스턴스: `/Game/MapGen/Materials/Instances/MI_Lib_*`, 모두 `M_MapGen_Horror` 기반, `Tiling` 1. UE 쪽 생성은 비슷한 기존 인스턴스(`MI_Junk_*`, `MI_Barn_Hay` 등)를 복제해 습기·이끼 설정을 이어받고 텍스처와 Tint만 바꿨다.
+
+#### 가로등 (빛 내는 소품)
+- 생성 스크립트: `SourceArt/MapGen/Props/build_lamps.py` (`SM_Prop_LampPole_Wood`, `SM_Prop_LampPost_Iron`). 피벗은 기둥 바닥 중심이고 등은 +X 쪽에 달린다. 전구 위치는 스크립트의 `LAMP_AT`
+- 메시는 빛을 내지 않는다. 실제 조명은 따로 둔 라이트 액터다. 전구 위치(로컬 좌표를 액터 위치·Yaw로 변환)에서 6cm 아래에 SpotLight를 아래로 향하게(Pitch −90) 둔다. Movable, Lumens, 색은 `bUseTemperature`+`Temperature`(`LightColor`는 MCP로 바뀌지 않음). 진열대 값: 나무 2700K 1800lm, 철제 2000K 2200lm, 감쇠 반경 1600, 원뿔 25°/62°
+- 괴물 빛 감지(`LightSourceComponent`)는 붙이지 않았다. 순수 조명용
+- 발광 머티리얼 `/Game/MapGen/Materials/M_MapGen_Emissive`: 벡터 파라미터 `Color` × 스칼라 `Intensity` → Emissive, BaseColor는 거의 검정. 인스턴스 `MI_Lamp_BulbWarm`(따뜻한 전구, 1/0.72/0.4, 25), `MI_Lamp_Sodium`(나트륨등 주황, 1/0.5/0.16, 25)
 
 | 인스턴스 | 텍스처 | 용도 |
 |---|---|---|
@@ -535,6 +544,36 @@
 - `GenerationTrigger`는 `GenerateOnDemand`다. 에디터에서 만든 결과가 레벨에 저장되고 게임 중에는 다시 생성하지 않는다(서버·클라이언트가 같은 숲). 다시 만들려면 볼륨 선택 → 디테일의 Generate
 - 밀도는 `TreeSampler`/`RockSampler`의 `Points Per Squared Meter`, 빈터 비율은 `Clearings`의 Lower Bound, 전환 구간 폭은 `SlotFalloff`의 Maximum Distance로 조절한다.
 - 슬롯 안은 PCG가 비워 두므로, 그 자리는 숲 모듈·공터 모듈이 채운다(`EmptySlotRatio` 0이라 빈 슬롯이 생기지 않는다). 비율을 다시 올리면 빈 슬롯은 빈터로 남는다.
+
+### 로비 `Lv_Lobby` (지하 대피소)
+숲 오두막 로비는 폐기하고, 리프트 아래의 지하 대피소로 정했다. 멀티플레이 쪽이 쓰는 `/Game/Maps/L_Lobby`는 건드리지 않고 `/Game/MapGen/Level/Lv_Lobby`에 따로 만들었다.
+
+- 메시 생성: `SourceArt/MapGen/Lobby/build_lobby.py` → `/Game/MapGen/Lobby/Meshes/SM_Lobby_*` (Shell, Pipes, Rubble, Door, ShopCounter, Cot, Table, Stove, Locker, MapBoard, Lamp, FluoLamp, Shelf). 쉘은 world UV 상자이고 상자마다 UCX 1개라서 계단·구덩이도 그대로 걸어 다닌다. 배관(`SM_Lobby_Pipes`)은 UCX가 없어 UE가 홀 전체를 덮는 볼록 충돌체를 자동으로 만들므로 충돌을 지웠다(지우지 않으면 플레이어가 끼어 움직이지 못한다). 다시 가져오면 충돌을 다시 지울 것.
+- 재질은 기존 인스턴스를 쓴다: 벽 `MI_Wall_CMU`, 바닥 `MI_Floor_Concrete`, 천장 `MI_Exit_Concrete`, 경고 띠 `MI_Exit_PaintYellow`, 철물 `MI_Lib_Iron`, 간이침대 `MI_Lib_Canvas`/`MI_Lib_Cloth`(이번에 추가)
+- 배치 (원점 = 리프트 중심, 단위 cm)
+
+| 구역 | 범위 | 내용 |
+|---|---|---|
+| 리프트 홀 | X −450~450, Y −450~450, 천장 4.2m | 바닥에 2.2m 리프트 구덩이(깊이 6.2m, 경고 띠). 위로 18m 수직갱, 맨 위는 닫힌 해치와 3cm 틈(`RL_ShaftCrack`). 벽에 사다리 발판. `SM_Lobby_LiftPlatform`이 바닥 높이에 있다. 탈출 모듈의 리프트와 같은 모델인데 열린 쪽의 체인만 뺐다(`build_lift_platform(chain=False)`) |
+| 대기실 | X 480~1580, Y −550~550, 천장 3.4m | 간이침대 4, 테이블과 무전기, 난로, 사물함, 지도 게시판. PlayerStart 4개(X 650~1250, Y 200, 리프트 쪽을 봄) |
+| 보급실(상점) | X 650~1350, Y −1130~−580 | 상점. 대기실 남쪽 벽의 출입구(문 없이 열어 둠)로 들어간다. `AVendingMachineActor` 7대를 `L_Lobby`와 같은 설정(아이템·가격·색)으로 놓았다: 안쪽 벽에 조명탄 30·무전기 60·구급상자 80·탄약 10, 동쪽 벽에 손전등 40·오르골 50·산탄총 150. 대기실에서는 철망 창구(폭 3m, 높이 0.95~2.15m) 너머로 자판기가 보인다 |
+| 무너진 계단 | X 1610~2050, Y −160~160 | 지상으로 가는 계단 14단을 흙더미가 막고, 입구는 판자로 막았다. 리프트 말고는 나갈 길이 없다는 설정 |
+
+- 조명: 로비는 안전한 곳이라 밝고 따뜻하게 했다. 리프트 홀 벽등 2(3000K, 2000lm), 대기실 형광등 2(3800K, 3200/2800lm), 난로(1700K), 보급실 전구(2800K)와 형광등(3800K, 3000lm), 수직갱 틈만 차가운 햇빛(9000K). 모두 Movable, Lumens 단위
+  - 색은 `Temperature`로 정한다. MCP `set_properties`로는 `LightColor`가 바뀌지 않는다.
+- 노출: `PPV_Lobby`(Unbound)가 EV100 3.5로 고정. 0으로 두면 하얗게 날아가고 Lumen 경고가 뜬다.
+- 리프트 연출은 아직 없다. 자리만 표시해 두었다(태그로 찾으면 된다). 상점은 자판기를 놓아 동작한다.
+
+| 액터 | 태그 | 용도 |
+|---|---|---|
+| `Lift_Anchor` (0,0,0) | `LobbyLift` | 리프트 기준점. 플랫폼을 이 점에서 위로 올리면 된다 |
+| `Lift_Spot_1..4` (±80, ±80) | `LobbyLiftSpot` | 리프트에 탄 플레이어가 설 자리 |
+| `Lift_Platform` | `LobbyLiftPlatform` | 움직일 플랫폼 메시 |
+| `Lift_Panel`, `Lift_ControlBox` | `LobbyLiftPanel` | 출발 버튼(상호작용) 자리 |
+| `VM_*` 자판기 7대 | `LobbyShop` | 상점(자판기에 가서 상호작용으로 구매) |
+
+- 나중에 `L_Lobby`를 이 레벨로 바꿀 때 옮겨야 할 것: `L_Lobby`의 레벨 블루프린트(H/F/J 단축키), 월드 세팅의 GameMode 오버라이드, 프로젝트 설정의 로비 맵 경로
+- 바닥 데칼이 없는 레벨이라 소품의 `Receives Decals`는 기본값 그대로다.
 
 ---
 
