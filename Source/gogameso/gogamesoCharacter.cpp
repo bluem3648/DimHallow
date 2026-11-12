@@ -41,6 +41,7 @@
 #include "GameFramework/PlayerState.h"
 #include "UObject/ConstructorHelpers.h"
 #include "NavigationInvokerComponent.h"
+#include "Components/PointLightComponent.h"
 
 AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -83,6 +84,20 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	DebugOrbitCamera->SetupAttachment(GetCapsuleComponent());
 	DebugOrbitCamera->bUsePawnControlRotation = false;
 	DebugOrbitCamera->SetAutoActivate(false);
+
+	// 어둠 속에서 발밑과 주변 몇 m만 보이게 하는 약한 보조광입니다. 내 컴퓨터의 내 캐릭터에서만 켭니다(UpdateNearSightLight).
+	// 그림자·반사광·안개 산란이 없어 광원으로 드러나지 않고, LightSourceComponent가 없어 빛 괴물도 감지하지 않습니다.
+	NearSightLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("NearSightLight"));
+	NearSightLight->SetupAttachment(GetCapsuleComponent());
+	NearSightLight->SetMobility(EComponentMobility::Movable);
+	NearSightLight->SetUseInverseSquaredFalloff(false);
+	NearSightLight->SetIntensityUnits(ELightUnits::Unitless);
+	NearSightLight->SetCastShadows(false);
+	NearSightLight->SpecularScale = 0.0f;
+	NearSightLight->VolumetricScatteringIntensity = 0.0f;
+	NearSightLight->SetUseTemperature(false);
+	NearSightLight->SetLightColor(FLinearColor::White);
+	NearSightLight->SetVisibility(false);
 
 	// 표현 전용 컴포넌트입니다. 월드 아이템을 재생성하거나 네트워크에 복제하지 않습니다.
 	LocalHeldMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LocalHeldMesh"));
@@ -205,6 +220,7 @@ void AgogamesoCharacter::BeginPlay()
 	// 캐릭터 블루프린트에 모서리 걸어 내려가기가 꺼져 있어, 올라간 물체에서 점프해야만 내려올 수 있었습니다.
 	GetCharacterMovement()->bCanWalkOffLedges = true;
 	GetCharacterMovement()->bCanWalkOffLedgesWhenCrouching = true;
+	UpdateNearSightLight();
 	// 애니메이션이 끝난 뒤 아이템을 든 오른팔 자세를 덧씌웁니다. 1인칭 팔(내 화면)과 몸(다른 사람 화면) 각각에 적용합니다.
 	if (GetNetMode() != NM_DedicatedServer)
 	{
@@ -230,6 +246,23 @@ void AgogamesoCharacter::BeginPlay()
 		return;
 	}
 	UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Starting item granted: %s -> %s"), *GetNameSafe(Item), *GetName());
+}
+
+void AgogamesoCharacter::NotifyControllerChanged()
+{
+	Super::NotifyControllerChanged();
+	UpdateNearSightLight();
+}
+
+void AgogamesoCharacter::UpdateNearSightLight()
+{
+	if (!NearSightLight) return;
+	NearSightLight->SetRelativeLocation(FVector(0.0f, 0.0f, NearSightHeight));
+	NearSightLight->SetAttenuationRadius(NearSightRadius);
+	NearSightLight->SetIntensity(NearSightIntensity);
+	NearSightLight->SetLightFalloffExponent(NearSightFalloffExponent);
+	// 다른 사람 캐릭터의 보조광까지 켜면 주변이 사람 수만큼 밝아지므로 내 캐릭터 것만 켭니다
+	NearSightLight->SetVisibility(IsLocallyControlled() && GetNetMode() != NM_DedicatedServer);
 }
 
 void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

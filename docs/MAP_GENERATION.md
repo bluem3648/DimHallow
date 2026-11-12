@@ -585,6 +585,7 @@
 - 태양, Sky Light, Sky Atmosphere를 두지 않는다.
 - **달빛은 들판에만 내린다.** Directional Light `Moonlight`에 위치 마스크(Light Function)를 걸어, 숲 안쪽은 달빛이 차단돼 어둡고 가장자리 들판만 푸르게 밝다. 숲 안에서는 손전등과 국소 광원만 빛이 된다.
 - 하늘에 달은 두지 않는다(검은 하늘 유지). 달빛만 들판에 내린다.
+- **가까운 곳은 손전등 없이도 보인다.** 플레이어 캐릭터에 그림자 없는 약한 보조광 `NearSightLight`(PointLight)가 있어 주변 약 7m가 희미하게 보이고, 그보다 멀리는 손전등이 있어야 보인다. 각자 자기 컴퓨터의 자기 캐릭터에서만 켜지고, `LightSourceComponent`가 없어 빛 괴물은 감지하지 않는다. 값은 캐릭터 블루프린트의 `Visibility|Near Sight`(`NearSightRadius` 700cm, `NearSightIntensity` 0.5, `NearSightFalloffExponent` 2, `NearSightHeight` 80cm). 세기가 너무 낮으면 로우파이 필터의 `BlackCut`에 걸려 다시 검게 보인다.
 - 모든 설정은 맵에 둔다. 플레이어 카메라의 포스트 프로세스는 건드리지 않는다.
 
 ### 맵에 넣을 액터

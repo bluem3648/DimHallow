@@ -54,7 +54,33 @@ class AgogamesoCharacter : public ACharacter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* DebugOrbitCamera;
 
+	/** Faint shadowless light around the head so the nearby ground stays readable in the dark. Turned on only on the computer that controls this character, so each player sees only their own */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	class UPointLightComponent* NearSightLight;
+
 protected:
+
+	/** How far the near sight light reaches. Past this the dark takes over and a flashlight is needed */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visibility|Near Sight", meta = (ClampMin = 0, Units = "cm"))
+	float NearSightRadius = 700.0f;
+
+	/** Brightness of the near sight light (unitless, 1 = full light color at the center). Too low and the lo-fi filter's black cut crushes it back to black */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visibility|Near Sight", meta = (ClampMin = 0))
+	float NearSightIntensity = 0.5f;
+
+	/** Falloff exponent of the near sight light. Higher keeps the center bright and drops off sharply near the edge */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visibility|Near Sight", meta = (ClampMin = 0.1))
+	float NearSightFalloffExponent = 2.0f;
+
+	/** Height of the near sight light above the capsule center */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visibility|Near Sight", meta = (Units = "cm"))
+	float NearSightHeight = 80.0f;
+
+	/** Turns the near sight light on only for the locally controlled character and applies the tuning values */
+	void UpdateNearSightLight();
+
+	/** Re-checks the near sight light when this pawn is possessed or released, since the controller may arrive after BeginPlay on clients */
+	virtual void NotifyControllerChanged() override;
 
 	/** Optional item granted once by the server when this pawn begins play. */
 	UPROPERTY(EditDefaultsOnly, Category="Inventory|Starting Equipment")
