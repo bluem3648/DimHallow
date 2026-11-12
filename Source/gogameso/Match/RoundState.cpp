@@ -122,7 +122,12 @@ void ARoundState::OnRep_Outcome()
     // 소리까지 함께 줄이며 까맣게 두고, 로비로 넘어갈 때 로딩 화면이 이어받습니다.
     for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
         if (APlayerController* PC = It->Get(); PC && PC->IsLocalController() && PC->PlayerCameraManager)
-            PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, ReturnFadeTime, FLinearColor::Black, true, true);
+        {
+            // 이미 까매진 화면(리프트를 타고 떠난 사람)은 지금 어두운 정도에서 이어 가야 합니다. 0부터 다시 시작하면
+            // 잠깐 화면이 밝아져 내려가는 리프트가 보였다가 다시 까매집니다.
+            const float From = FMath::Clamp(PC->PlayerCameraManager->FadeAmount, 0.f, 1.f);
+            PC->PlayerCameraManager->StartCameraFade(From, 1.f, ReturnFadeTime * (1.f - From), FLinearColor::Black, true, true);
+        }
 }
 
 void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

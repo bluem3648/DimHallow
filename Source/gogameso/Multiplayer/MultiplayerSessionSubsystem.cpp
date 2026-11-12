@@ -15,6 +15,28 @@
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
+#if defined(GOGAMESO_WITH_STEAMWORKS) && GOGAMESO_WITH_STEAMWORKS
+THIRD_PARTY_INCLUDES_START
+#include "steam/steam_api.h"
+#include "steam/isteamnetworkingutils.h"
+THIRD_PARTY_INCLUDES_END
+#endif
+
+// 첫 P2P 연결 때 Steam 중계망 준비(가까운 중계 서버 핑, 네트워크 어댑터 검사)가 처음 돌면서 방장 게임을 몇 초 붙잡습니다.
+// Steam이 권하는 대로 게임 시작 때 미리 준비해 둡니다. 여러 번 불러도 됩니다.
+static void WarmUpSteamRelayNetwork()
+{
+#if defined(GOGAMESO_WITH_STEAMWORKS) && GOGAMESO_WITH_STEAMWORKS
+    static bool bRequested = false;
+    if (bRequested) return;
+    if (ISteamNetworkingUtils* Utils = SteamNetworkingUtils())
+    {
+        Utils->InitRelayNetworkAccess();
+        bRequested = true;
+        UE_LOG(LogTemp, Display, TEXT("[Multiplayer] Steam relay network warming up"));
+    }
+#endif
+}
 
 const TCHAR* UMultiplayerSessionSubsystem::LobbyMap = TEXT("/Game/MapGen/Level/Lv_Lobby");
 const TCHAR* UMultiplayerSessionSubsystem::GameMap = TEXT("/Game/Maps/MultiplayerTest/L_MultiplayerTest");
@@ -99,6 +121,7 @@ bool UMultiplayerSessionSubsystem::EnsureOnline(bool bReportError)
         if (bReportError) SetStatus(TEXT("Steam 세션 서비스를 사용할 수 없습니다."));
         return false;
     }
+    WarmUpSteamRelayNetwork();
     // 검색하지 않은 상태에서도 Steam 오버레이의 초대 수락을 받을 수 있습니다.
     InviteHandle = SessionInterface->AddOnSessionUserInviteAcceptedDelegate_Handle(
         FOnSessionUserInviteAcceptedDelegate::CreateUObject(this, &ThisClass::OnInviteAccepted));

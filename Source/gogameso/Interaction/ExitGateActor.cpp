@@ -83,6 +83,9 @@ void AExitGateActor::FindLift()
                 else if (Name == TEXT("SM_Exit_Pad")) Pad = Mesh;
             }
     if (!LiftActor) return;
+    // 리프트가 있는 탈출구는 리프트 위 버튼으로 떠납니다. 제어함 자리에 남은 보이지 않는 상자는 조준에 걸려
+    // "발전기를 모두 켜야 합니다" 안내가 뜨므로 충돌을 끕니다. 상호작용은 버튼(LiftButton)만 받습니다.
+    ExitMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     // 발전기 현황 표지판은 제어함 옆이 아니라 해치 위 공중에 띄웁니다. 방향은 보는 사람을 따라 돕니다(UpdateLift).
     Sign->SetUsingAbsoluteLocation(true);
     Sign->SetUsingAbsoluteRotation(true);

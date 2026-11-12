@@ -292,6 +292,10 @@ public:
 
 protected:
 	UPROPERTY(ReplicatedUsing=OnRep_Escaped) bool bEscaped = false;
+	/** After escaping on the lift, how long the screen stays black before it opens on the teammates still playing. If the round ends
+	 *  meanwhile it stays black into the loading screen */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape", meta=(ClampMin="0", Units="s"))
+	float EscapeRevealDelay = 1.5f;
 	UFUNCTION() void OnRep_Escaped();
 	void EscapeOnServer();
 

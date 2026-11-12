@@ -72,7 +72,10 @@ public class gogameso : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			PublicSystemLibraries.Add("dsound.lib"); // 설정의 마이크 장치 목록
+			PublicSystemLibraries.Add("dsound.lib");
+			// Steam 중계망을 게임 시작 때 미리 준비해, 첫 손님이 들어올 때 방장 화면이 몇 초 멈추지 않게 합니다
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "Steamworks");
+			PublicDefinitions.Add("GOGAMESO_WITH_STEAMWORKS=1"); // 설정의 마이크 장치 목록
 		}
 
 		// Uncomment if you are using Slate UI

@@ -1805,6 +1805,18 @@ void AgogamesoCharacter::OnRep_Escaped()
     SetActorEnableCollision(false);
     SetActorHiddenInGame(true);
     FocusedInteractable.Reset();
+    // 리프트를 타고 까매진 화면은, 남은 동료가 있어 판이 이어지면 잠시 뒤 밝혀서 관전하게 합니다.
+    // 판이 바로 끝나면(전원 탈출) 까만 채로 로딩으로 넘어가야 하므로, 그 사이 끝났는지 보고 나서 밝힙니다.
+    if (IsLocallyControlled())
+    {
+        FTimerHandle Reveal;
+        GetWorldTimerManager().SetTimer(Reveal, FTimerDelegate::CreateWeakLambda(this, [this]()
+        {
+            const APlayerController* PC = Cast<APlayerController>(GetController());
+            if (PC && PC->PlayerCameraManager && ARoundState::IsPlaying(GetWorld()))
+                PC->PlayerCameraManager->StartCameraFade(PC->PlayerCameraManager->FadeAmount, 0.f, 1.0f, FLinearColor::Black, false, false);
+        }), EscapeRevealDelay, false);
+    }
 }
 
 void AgogamesoCharacter::HandleHealthDepleted()
@@ -1879,7 +1891,10 @@ void AgogamesoCharacter::OnRep_Executor()
 	const bool bHung = Hanger && Hanger->HangsVictim();
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, bHung ? ECR_Ignore : ECR_Block);
 	// 걸려 있는 동안 내 화면의 1인칭 팔은 숨깁니다. 대기 자세 그대로 화면 아래에 떠 있으면 찔린 느낌이 깨집니다.
-	FirstPersonMesh->SetHiddenInGame(bHung && IsLocallyControlled());
+	// 놓여날 때는 평소 규칙(ApplyDebugOrbitVisibility)으로 되돌립니다. 처형 뒤에는 기절해 기어가므로 1인칭 몸을 계속 숨겨야
+	// 낮아진 카메라 앞에 내 얼굴과 상체가 보이지 않습니다.
+	ApplyDebugOrbitVisibility();
+	if (bHung && IsLocallyControlled()) FirstPersonMesh->SetHiddenInGame(true);
 	if (!Executor)
 	{
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
