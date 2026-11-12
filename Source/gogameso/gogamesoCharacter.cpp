@@ -788,6 +788,9 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 		return false;
 	}
 
+	// 리프트가 있는 탈출구는 리프트 위 버튼을 직접 검사합니다(출구 액터의 위치는 제어함이라 아래 검사가 맞지 않습니다).
+	if (Exit && Exit->UsesLift()) return Exit->TryEscape(this);
+
 	// 클라이언트가 보내준 좌표를 사용하지 않습니다.
 	// 서버에 있는 캐릭터의 눈 위치와 대상 위치로 검사합니다.
 	const FVector Start = GetPawnViewLocation();
@@ -1177,9 +1180,11 @@ void AgogamesoCharacter::ApplyRepairArms(USkeletalMeshComponent* PoseMesh, const
 		FVector Hand = FromEyes(bFirstPersonArms ? ToFirstPersonSpace(Inside) : Inside);
 		// 붙잡은 손은 조금씩 고쳐 잡고, 일하는 손은 비틀 때마다 살짝 밀었다 당깁니다.
 		const float Phase = Time * RepairRubRate * UE_TWO_PI + (bLeft ? PI : 0.0f);
-		const float Twist = FMath::Sin(Time * RepairTwistRate * UE_TWO_PI) * RepairTwistAngle * Work;
 		Hand += FVector(FMath::Sin(Phase) * RepairHandRub * (1.0f - Work), 0.0f, FMath::Max(0.0f, FMath::Cos(Phase)) * RepairHandRub * 0.6f * (1.0f - Work));
-		Hand += FVector(FMath::Sin(Time * RepairTwistRate * UE_TWO_PI * 2.0f) * 1.5f, 0.0f, 0.0f) * Work;
+		// 팔이 앞뒤로도 조금씩 오갑니다.
+		Hand += FVector(FMath::Sin(Time * RepairPushPullRate * UE_TWO_PI + (bLeft ? 2.1f : 0.0f)) * RepairPushPull, 0.0f, 0.0f);
+		// 1인칭에서는 손을 몸 쪽으로 조금 당겨 팔꿈치가 살짝 굽게 합니다.
+		if (bFirstPersonArms) Hand.X -= RepairArmPullBack;
 		Hand += FVector(-RepairFlinchPull, 0.0f, RepairFlinchPull * 0.35f) * Flinch;
 		PlayerBodyPose::FArmSettings Arm;
 		Arm.bLeft = bLeft;
@@ -1190,11 +1195,15 @@ void AgogamesoCharacter::ApplyRepairArms(USkeletalMeshComponent* PoseMesh, const
 		const FVector Shoulder(RepairShoulderOffset.X, bLeft ? -RepairShoulderOffset.Y : RepairShoulderOffset.Y, RepairShoulderOffset.Z);
 		const FVector Reach = Hand - Shoulder;
 		const FRotator Along(FMath::RadiansToDegrees(FMath::Atan2(Reach.Z, Reach.Size2D())) - RepairWristDrop,
-			FMath::RadiansToDegrees(FMath::Atan2(Reach.Y, Reach.X)), Twist);
+			FMath::RadiansToDegrees(FMath::Atan2(Reach.Y, Reach.X)), 0.0f);
 		Arm.HandRotation = Along.Quaternion() * (bLeft ? RepairHandRotationLeft : RepairHandRotationRight).Quaternion();
-		Arm.FingerCurl = RepairFingerCurl;
-		Arm.ThumbCurl = RepairFingerCurl * 0.5f;
-		Arm.MaxStretch = bFirstPersonArms ? 1.4f : 1.25f;
+		// 일하는 손은 폈다 주먹을 쥐었다 하고, 붙잡은 손은 꽉 쥐었다 살짝 풀었다 합니다.
+		const float Grip = 0.5f + 0.5f * FMath::Sin(Time * RepairGripRate * UE_TWO_PI + (bLeft ? 1.3f : 0.0f));
+		const float HoldGrip = FMath::Lerp(0.55f, 0.85f, Grip);
+		const float Curl = FMath::Lerp(RepairFingerOpen, RepairFingerClosed, FMath::Lerp(HoldGrip, Grip, Work));
+		Arm.FingerCurl = Curl;
+		Arm.ThumbCurl = Curl * 0.5f;
+		Arm.MaxStretch = bFirstPersonArms ? 1.15f : 1.25f;
 		PlayerBodyPose::ApplyArm(PoseMesh, Look, Arm, Alpha);
 	}
 }
@@ -1558,6 +1567,8 @@ void AgogamesoCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshCompon
 	{
 		FTransform Placed;
 		Placed.Blend(FTransform(ItemOffset.GetRotation(), ItemOffset.GetLocation()), Defaults->GetHandInItem().Inverse(), HoldPoseAlpha);
+		// 위치와 방향만 맞추고, 아이템 메시의 크기(지도 종이 등)는 그대로 둡니다.
+		Placed.SetScale3D(HeldMeshComponent->GetRelativeScale3D());
 		HeldMeshComponent->SetRelativeTransform(Placed);
 		return;
 	}

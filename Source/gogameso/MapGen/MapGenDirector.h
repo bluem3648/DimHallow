@@ -111,6 +111,9 @@ public:
 	/** Name of a placed module on the field map, or empty if it is left off (forest, clearing). See FMapGenModuleEntry::MapLabel */
 	FText GetModuleMapLabel(const FMapGenSlotAssignment& Assignment) const;
 
+	/** Kind of a placed module, the name of the folder its level is in (Cabin, Clearing, Forest...), or None */
+	FName GetModuleKind(const FMapGenSlotAssignment& Assignment) const;
+
 	/** If true, the server generates on BeginPlay and clients follow the replicated seed */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
 	bool bGenerateOnBeginPlay = true;

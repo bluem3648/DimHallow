@@ -772,3 +772,11 @@ FText AMapGenDirector::GetModuleMapLabel(const FMapGenSlotAssignment& Assignment
 	if (const FText* Name = Names.Find(Folder)) return *Name;
 	return FText::GetEmpty();
 }
+
+FName AMapGenDirector::GetModuleKind(const FMapGenSlotAssignment& Assignment) const
+{
+	if (!ModuleSet || !ModuleSet->Modules.IsValidIndex(Assignment.ModuleIndex)) return NAME_None;
+	// 레벨이 들어 있는 폴더 이름(/Game/MapGen/Modules/Cabin/...)이 모듈 종류입니다.
+	const FString Path = ModuleSet->Modules[Assignment.ModuleIndex].Level.ToSoftObjectPath().GetLongPackageName();
+	return FName(*FPaths::GetPathLeaf(FPaths::GetPath(Path)));
+}

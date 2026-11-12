@@ -3,6 +3,10 @@
 #include "Interaction/GeneratorActor.h"
 #include "Interaction/ExitGateActor.h"
 #include "Monster/MonsterBase.h"
+#include "Monster/LightSeekerMonster.h"
+#include "Monster/LightFearMonster.h"
+#include "Monster/SoundSeekerMonster.h"
+#include "Monster/ShotFearMonster.h"
 #include "gogamesoCharacter.h"
 #include "gogamesoPlayerState.h"
 #include "EngineUtils.h"
@@ -73,12 +77,16 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 			if (Slot.Role == EMapGenModuleRole::Start || Slot.Role == EMapGenModuleRole::Normal)
 			{
 				const FText Label = Slot.Role == EMapGenModuleRole::Start ? FText::GetEmpty() : Director->GetModuleMapLabel(Slot);
-				if (Slot.Role == EMapGenModuleRole::Normal && Label.IsEmpty()) continue;
+				const FName ModuleKind = Director->GetModuleKind(Slot);
+				// 공터는 이름 없이 모닥불 그림만 그립니다. 숲 모듈은 숲 자체라 표시하지 않습니다.
+				const bool bClearing = ModuleKind == TEXT("Clearing");
+				if (Slot.Role == EMapGenModuleRole::Normal && Label.IsEmpty() && !bClearing) continue;
 				FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
 				Marker.Kind = Slot.Role == EMapGenModuleRole::Start ? EFieldMapMarkerKind::Start : EFieldMapMarkerKind::Area;
 				Marker.Location = Slot.Transform.GetLocation();
 				Marker.Label = Label;
 				Marker.Size = AMapGenAnchorSlot::GetHalfExtentCm(Slot.Size) * 2.0f;
+				Marker.IconKey = Slot.Role == EMapGenModuleRole::Start ? FName(TEXT("Start")) : ModuleKind;
 			}
 		}
 	}
@@ -130,6 +138,11 @@ void UFieldMapSubsystem::GatherDebugMonsters(TArray<FFieldMapMarker>& OutMarkers
 		Marker.Kind = EFieldMapMarkerKind::Monster;
 		Marker.Location = It->GetActorLocation();
 		Marker.Yaw = It->GetActorRotation().Yaw;
+		// 종류별 그림. 모르는 괴물은 기본 표시로 그립니다.
+		if (It->IsA<ALightSeekerMonster>()) Marker.IconKey = TEXT("MonsterLightSeeker");
+		else if (It->IsA<ALightFearMonster>()) Marker.IconKey = TEXT("MonsterLightFear");
+		else if (It->IsA<ASoundSeekerMonster>()) Marker.IconKey = TEXT("MonsterSoundSeeker");
+		else if (It->IsA<AShotFearMonster>()) Marker.IconKey = TEXT("MonsterShotFear");
 	}
 #endif
 }

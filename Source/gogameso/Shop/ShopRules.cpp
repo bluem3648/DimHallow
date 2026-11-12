@@ -10,6 +10,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "gogamesoPlayerController.h"
+#include "Match/RoundSummary.h"
+#include "Interaction/GeneratorActor.h"
+#include "EngineUtils.h"
 
 TArray<FItemCounts> FShopRules::ComputeNextPurchases(ERoundOutcome Outcome, const TArray<FRoundCarry>& Players, const FItemCounts& TeamStartingItems)
 {
@@ -81,6 +85,7 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	if (!World || World->GetNetMode() == NM_Client || Outcome == ERoundOutcome::Playing) return;
 
 	TArray<AgogamesoPlayerState*> States;
+	TArray<AgogamesoPlayerController*> Controllers;
 	TArray<FRoundCarry> Players;
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -93,17 +98,46 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 		for (const FPurchasedItem& Entry : State->GetPurchases()) Carry.Purchased.Add(Entry.ItemClass, Entry.Count);
 		if (Carry.bEscaped) Carry.Carried = CountCarriedItems(Character);
 		States.Add(State);
+		Controllers.Add(Cast<AgogamesoPlayerController>(It->Get()));
 	}
 
 	const TArray<FItemCounts> Next = ComputeNextPurchases(Outcome, Players, GetTeamStartingItems());
 	// 판매기에 판 상품 값은 누가 팔았든 팀 전체 몫입니다. 클리어하면 살아서 탈출한 사람마다 그 합을 받습니다.
 	const ARoundState* Round = ARoundState::Find(World);
 	const int32 Sold = Round ? Round->SoldValue : 0;
-	const int32 Reward = UShopSettings::Get()->VictoryReward + Sold;
+	const int32 Bonus = UShopSettings::Get()->VictoryReward;
+	const int32 Reward = Bonus + Sold;
+
+	// 로비로 돌아가서 보여 줄 결산 내용. 팀원별 결과와 판 기록은 모두 같고, 받은 돈만 사람마다 다릅니다.
+	FRoundSummary Summary;
+	Summary.bVictory = Outcome == ERoundOutcome::Victory;
+	Summary.SoldValue = Sold;
+	Summary.ItemsSold = Round ? Round->SoldCount : 0;
+	if (Round) Summary.DurationSeconds = FMath::Max(0, FMath::RoundToInt32(World->GetTimeSeconds() - Round->RoundStartTime));
+	for (TActorIterator<AGeneratorActor> It(World); It; ++It)
+	{
+		++Summary.GeneratorsTotal;
+		if (It->IsPowered()) ++Summary.GeneratorsPowered;
+	}
+	for (int32 Index = 0; Index < States.Num(); ++Index)
+	{
+		FRoundSummaryPlayer& Row = Summary.Players.AddDefaulted_GetRef();
+		Row.Name = States[Index]->GetPlayerName();
+		Row.bEscaped = Players[Index].bEscaped;
+	}
 	for (int32 Index = 0; Index < States.Num(); ++Index)
 	{
 		States[Index]->SetPurchases(Next[Index]);
-		if (Outcome == ERoundOutcome::Victory && Players[Index].bEscaped) States[Index]->GiveMoneyOnServer(Reward);
+		const bool bPaid = Outcome == ERoundOutcome::Victory && Players[Index].bEscaped;
+		if (bPaid) States[Index]->GiveMoneyOnServer(Reward);
+		if (AgogamesoPlayerController* PC = Controllers[Index])
+		{
+			FRoundSummary Mine = Summary;
+			Mine.Players[Index].bSelf = true;
+			Mine.VictoryReward = bPaid ? Bonus : 0;
+			Mine.SaleReward = bPaid ? Sold : 0;
+			PC->ClientReceiveRoundSummary(Mine);
+		}
 		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Round settled for %s: escaped=%d, kinds kept=%d, sold value=%d"),
 			*States[Index]->GetPlayerName(), Players[Index].bEscaped ? 1 : 0, Next[Index].Num(), Sold);
 	}

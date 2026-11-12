@@ -72,7 +72,7 @@ protected:
 
 	/** How far monsters hear the shot */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shotgun", meta = (ClampMin = 0, Units = "cm"))
-	float NoiseRadius = 3000.0f;
+	float NoiseRadius = 7000.0f;
 
 	/** Audible shot asset, replaceable in the shotgun Blueprint. */
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class USoundBase> FireSound;
@@ -81,7 +81,7 @@ protected:
 	/** Shell going in and the pump being worked. */
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects") TObjectPtr<class USoundBase> ReloadSound;
 	/** Radius at which players stop hearing the gun. */
-	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="1", Units="cm")) float FireSoundRadius = 3000.f;
+	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(ClampMin="1", Units="cm")) float FireSoundRadius = 7000.f;
 	/** Tip of the barrels, between the two bores, in the barrel part's space. Flash and tracers start here; hits are still traced from the eyes */
 	UPROPERTY(EditAnywhere, Category="Shotgun|Effects", meta=(Units="cm")) FVector MuzzleOffset = FVector(23.3f, 0.0f, 4.35f);
 	/** Fire and smoke burst at the muzzle */

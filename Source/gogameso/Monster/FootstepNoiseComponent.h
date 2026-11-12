@@ -25,7 +25,7 @@ public:
 
 	/** How far the running footsteps carry, for monsters and players alike */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise", meta = (ClampMin = 0, Units = "cm"))
-	float NoiseRadius = 1500.0f;
+	float NoiseRadius = 3000.0f;
 
 	/** Time interval between footsteps while running */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise", meta = (ClampMin = 0.05, Units = "s"))

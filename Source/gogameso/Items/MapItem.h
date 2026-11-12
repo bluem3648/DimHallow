@@ -38,6 +38,38 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UFieldMapWidget> MapWidget;
 
+	/** Material of the sheet in hand and on the ground. Its texture parameter "Sheet" gets the live map on the holder's computer */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map|Sheet")
+	TObjectPtr<class UMaterialInterface> SheetMaterial;
+
+	/** Width in pixels of the live map drawn on the sheet in hand; the height follows the sheet's shape */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map|Sheet", meta = (ClampMin = 128, ClampMax = 2048))
+	int32 SheetResolution = 1024;
+
+	/** How much the sheet glows on its own, so the map can be read in the dark without a light. 0 shows it only where light falls */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map|Sheet", meta = (ClampMin = 0, ClampMax = 2))
+	float SheetGlow = 0.08f;
+
+	/** How often the live map on the sheet in hand is redrawn */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map|Sheet", meta = (ClampMin = 0.02, Units = "s"))
+	float SheetRefreshInterval = 0.2f;
+
+	/** Sheet material with the live map, the picture it shows, the widget that draws it and what draws the widget into the picture.
+	 *  Only made on the holder's computer; everyone else sees blank paper in the holder's hand */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> SheetMaterialInstance;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UTextureRenderTarget2D> SheetTarget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UFieldMapWidget> SheetWidget;
+
+	TSharedPtr<class FWidgetRenderer> SheetRenderer;
+
+	/** Time until the sheet in hand is redrawn */
+	float SheetRefreshTimer = 0.0f;
+
 public:
 
 	/** Constructor */
@@ -76,4 +108,10 @@ protected:
 
 	/** Shows the map screen on the holder's own computer while open, removes it otherwise */
 	void UpdateSheet();
+
+	/** Holder's computer: draws the live map onto the sheet in hand. Other computers keep the blank paper */
+	void UpdateSheetInHand(float DeltaSeconds);
+
+	/** Applies the sheet material to the mesh */
+	virtual void BeginPlay() override;
 };

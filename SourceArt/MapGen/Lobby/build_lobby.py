@@ -163,10 +163,11 @@ def build_shell(rnd):
     # floor under the door openings, so there is no slot in the floor where the walls are cut
     s.box(hx1, wx0, -DOOR_W, DOOR_W, -F, 0, "M_Floor")
     s.box(SDOOR[0], SDOOR[1], wy0 - T, wy0, -F, 0, "M_Floor")
-    # steel frames round the doorway and the shop window
-    for y in (-DOOR_W - 6, DOOR_W):
-        s.box(hx1 - 4, wx0 + 4, y, y + 6, 0, DOOR_H, "M_Steel", col=False)
-    s.box(hx1 - 4, wx0 + 4, -DOOR_W - 6, DOOR_W + 6, DOOR_H, DOOR_H + 6, "M_Steel", col=False)
+    # steel frames round the doorway and the shop window. They stand 3 cm proud of the opening's faces so the
+    # two never share a plane (that flickers)
+    for y in (-DOOR_W - 6, DOOR_W - 3):
+        s.box(hx1 - 4, wx0 + 4, y, y + 9, 0, DOOR_H - 3, "M_Steel", col=False)
+    s.box(hx1 - 4, wx0 + 4, -DOOR_W - 6, DOOR_W + 6, DOOR_H - 3, DOOR_H + 6, "M_Steel", col=False)
     return s.finish()
 
 

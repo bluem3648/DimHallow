@@ -32,6 +32,8 @@
 #include "GameFramework/PlayerState.h"
 #include "gogamesoPlayerState.h"
 #include "Interaction/GeneratorActor.h"
+#include "Interaction/ExitGateActor.h"
+#include "Match/RoundResultsWidget.h"
 
 AgogamesoPlayerController::AgogamesoPlayerController()
 {
@@ -117,6 +119,10 @@ void AgogamesoPlayerController::BeginPlay()
 			bShowMouseCursor = false;
 			SetInputMode(FInputModeGameOnly());
 		}
+		// 방금 끝난 판의 결산을 받아 두었으면 로비에 도착한 뒤 한 번 보여 줍니다.
+		FRoundSummary Summary;
+		auto* Results = GetGameInstance()->GetSubsystem<URoundSummarySubsystem>();
+		if (Sessions->IsLobbyWorld() && Results && Results->TakePending(Summary)) ShowRoundResults(Summary);
 	}
 
 	
@@ -204,8 +210,64 @@ void AgogamesoPlayerController::CloseSettings()
 	}
 }
 
+void AgogamesoPlayerController::ClientReceiveRoundSummary_Implementation(const FRoundSummary& Summary)
+{
+	if (auto* Results = GetGameInstance() ? GetGameInstance()->GetSubsystem<URoundSummarySubsystem>() : nullptr) Results->SetPending(Summary);
+	UE_LOG(LogTemp, Log, TEXT("[Round] Received summary: victory=%d players=%d reward=%d+%d"), Summary.bVictory ? 1 : 0, Summary.Players.Num(), Summary.VictoryReward, Summary.SaleReward);
+}
+
+void AgogamesoPlayerController::ShowRoundResults(const FRoundSummary& Summary)
+{
+	if (!IsLocalPlayerController()) return;
+	if (bMultiplayerMenuOpen) ToggleMultiplayerMenu();
+	if (bEscapeMenuOpen) ToggleEscapeMenu();
+	if (!RoundResults)
+	{
+		RoundResults = CreateWidget<URoundResultsWidget>(this, URoundResultsWidget::StaticClass());
+		if (!RoundResults) return;
+		// Tab 메뉴(100)와 Esc 메뉴(105) 위에 둡니다.
+		RoundResults->AddToPlayerScreen(107);
+	}
+	RoundResults->SetSummary(Summary);
+	RoundResults->SetVisibility(ESlateVisibility::Visible);
+	if (!bRoundResultsOpen) ApplyMenuInput(RoundResults);
+	bRoundResultsOpen = true;
+	UE_LOG(LogTemp, Log, TEXT("[Round] Showing results: victory=%d players=%d"), Summary.bVictory ? 1 : 0, Summary.Players.Num());
+}
+
+void AgogamesoPlayerController::CloseRoundResults()
+{
+	if (!bRoundResultsOpen) return;
+	bRoundResultsOpen = false;
+	if (RoundResults) RoundResults->SetVisibility(ESlateVisibility::Collapsed);
+	ApplyMenuInput(nullptr);
+}
+
+void AgogamesoPlayerController::TestShowResults(bool bVictory)
+{
+	FRoundSummary Summary;
+	Summary.bVictory = bVictory;
+	const TCHAR* Names[] = { TEXT("나"), TEXT("동료 하나"), TEXT("동료 둘"), TEXT("동료 셋") };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		FRoundSummaryPlayer& Row = Summary.Players.AddDefaulted_GetRef();
+		Row.Name = Names[i];
+		Row.bEscaped = bVictory && i != 2;
+		Row.bSelf = i == 0;
+	}
+	Summary.DurationSeconds = 754;
+	Summary.GeneratorsPowered = bVictory ? 3 : 1;
+	Summary.GeneratorsTotal = 3;
+	Summary.ItemsSold = 4;
+	Summary.SoldValue = 260;
+	Summary.VictoryReward = bVictory ? 500 : 0;
+	Summary.SaleReward = bVictory ? 260 : 0;
+	ShowRoundResults(Summary);
+}
+
 void AgogamesoPlayerController::HandleEscapePressed()
 {
+	if (bRoundResultsOpen) { CloseRoundResults(); return; }
 	// Tab 메뉴가 열려 있으면 Esc는 그 메뉴를 닫기만 합니다. 설정 창은 Esc를 스스로 받아 닫습니다.
 	if (bMultiplayerMenuOpen) { ToggleMultiplayerMenu(); return; }
 	ToggleEscapeMenu();
@@ -272,6 +334,8 @@ bool AgogamesoPlayerController::ShouldUseTouchControls() const
 void AgogamesoPlayerController::ToggleMultiplayerMenu()
 {
 	if (!IsLocalPlayerController() || !MultiplayerMenu) return;
+	// 결산 화면이 떠 있으면 Tab은 그 화면을 닫기만 합니다.
+	if (bRoundResultsOpen) { CloseRoundResults(); return; }
 	// Esc 메뉴가 열려 있으면 Tab은 그 메뉴를 닫기만 합니다.
 	if (bEscapeMenuOpen) { ToggleEscapeMenu(); return; }
 	bMultiplayerMenuOpen = !bMultiplayerMenuOpen;
@@ -510,6 +574,38 @@ void AgogamesoPlayerController::ServerTestFailGenerator_Implementation()
 	const auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
 	if (AGeneratorActor* Generator = PlayerPawn ? PlayerPawn->GetRepairGenerator() : nullptr) Generator->DebugFailCheck();
 	else UE_LOG(Loggogameso, Warning, TEXT("[Test] TestFailGenerator: not repairing a generator"));
+#endif
+}
+
+void AgogamesoPlayerController::TestGoToExit()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestGoToExit();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestGoToExit_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	// 탈출구 앞(리프트가 올라와 있으면 리프트 위 버튼 앞)으로 옮기고 그쪽을 바라보게 합니다
+	auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	if (!PlayerPawn) return;
+	AExitGateActor* Gate = nullptr;
+	for (TActorIterator<AExitGateActor> It(GetWorld()); It; ++It)
+		if (!Gate || FVector::DistSquared(It->GetActorLocation(), PlayerPawn->GetActorLocation())
+			< FVector::DistSquared(Gate->GetActorLocation(), PlayerPawn->GetActorLocation())) Gate = *It;
+	FVector Floor;
+	FRotator View;
+	if (!Gate || !Gate->GetTestStandSpot(Floor, View))
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestGoToExit: no exit found"));
+		return;
+	}
+	const bool bMoved = PlayerPawn->TeleportTo(Floor + FVector(0, 0, PlayerPawn->GetSimpleCollisionHalfHeight() + 5.0f), FRotator(0, View.Yaw, 0));
+	SetControlRotation(View);
+	ClientSetRotation(View);
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestGoToExit: %s %s, unlocked %d, on lift %d"), *Gate->GetName(), bMoved ? TEXT("moved") : TEXT("blocked"),
+		Gate->IsUnlocked(), Gate->IsOnLift(PlayerPawn));
 #endif
 }
 

@@ -1,12 +1,15 @@
 """Builds the exit module meshes (L grade, 60 m slot): a hatch-type lift buried in a concrete pad.
 
-The lift is closed in the map: two steel hatch leaves lie flush over a 4.2 m shaft. The lift platform is
-built too and sits hidden in the shaft, so the opening sequence (hatch leaves swing up, platform rises)
-can be added later without new art. Separate meshes:
+The lift is closed in the map: two steel hatch leaves lie flush over a 4.2 m shaft. The lift platform sits hidden in
+the shaft. When every generator runs, AExitGateActor swings the leaves up and raises the platform; players ride it
+down by pressing the button on it.
+The pad is a raised concrete plinth (PAD_TOP above the ground) with stairs on both Y sides: the generated map's
+landscape has no hole under the exit, so the whole shaft has to sit above the ground. Separate meshes:
     SM_Exit_Pad            concrete pad, shaft, frame, hazard paint, bollards, cable
     SM_Exit_HatchDoor      one hatch leaf. Pivot on the hinge line, leaf extends along -X. Use two, the
                            second turned 180 degrees. Open by pitching about the hinge (local Y axis)
-    SM_Exit_LiftPlatform   cage platform. Origin = top of the deck
+    SM_Exit_LiftPlatform   cage platform with a button post on the far railing. Origin = top of the deck
+    SM_Exit_LiftButton     the red button on that post, pressed in along -X. Origin = button base
     SM_Exit_ControlBox     post with a cabinet, 3 indicator lamps (one per generator) and a lever. Front = +X
     SM_Exit_BeaconPole     pole with an amber warning beacon (off)
     SM_Exit_Barrier        2 m concrete jersey barrier
@@ -23,15 +26,18 @@ import random
 OUT = r"D:\Unreal_Project\project-temp\SourceArt\MapGen\Exit"
 O = 210          # half size of the shaft opening (4.2 m, room for four players)
 P = 450          # half size of the concrete pad
-PAD_TOP = 15
+PAD_TOP = 165       # the plinth stands this high above the ground
 PAD_BOTTOM = -40
-SHAFT_DEPTH = -900
+SHAFT_DEPTH = 10    # shaft floor, just above the ground. The lift deck rests at SHAFT_DEPTH + 20 when lowered
+STEPS = 8           # stairs up the plinth on both Y sides
+STEP_TREAD = 36
+STAIR_W = 300
 WALL = 30        # shaft wall thickness
 FRAME = 15       # steel frame around the opening
 LEAF_T = 8       # hatch leaf thickness
 BAND = 40        # hazard paint band around the frame
 NAMES = ["SM_Exit_Pad", "SM_Exit_HatchDoor", "SM_Exit_LiftPlatform", "SM_Exit_ControlBox",
-         "SM_Exit_BeaconPole", "SM_Exit_Barrier"]
+         "SM_Exit_BeaconPole", "SM_Exit_Barrier", "SM_Exit_LiftButton"]
 
 
 def hazard_band(b, rnd, inner, width, z, seg=40, wear=0.15):
@@ -60,7 +66,7 @@ def hazard_band(b, rnd, inner, width, z, seg=40, wear=0.15):
 
 
 def build_pad(rnd):
-    b = Builder("SM_Exit_Pad", ["M_Concrete", "M_Rust", "M_PaintYellow", "M_PaintBlack", "M_Void"])
+    b = Builder("SM_Exit_Pad", ["M_Concrete", "M_Rust", "M_PaintYellow", "M_PaintBlack", "M_Void", "M_Lamp"])
     h = PAD_TOP - PAD_BOTTOM
     zc = (PAD_TOP + PAD_BOTTOM) / 2
     w = P - O
@@ -71,13 +77,30 @@ def build_pad(rnd):
     # broken corner: a chunk is missing at one corner and lies tilted on the ground next to it
     b.box((P + 40, P - 70, 10), (70, 50, 22), "M_Concrete", rot=(8, 23, -12))
     b.box((-P - 30, -P + 150, 6), (45, 35, 14), "M_Concrete", rot=(-5, 61, 9))
-    # shaft walls: concrete near the top, black below so the shaft reads as deep
+    # shaft walls: concrete near the top, black below so the shaft reads as deep.
+    # Their inner faces stand INSET cm inside the slabs' faces (the slabs are slightly tilted), so the two never flicker against each other
+    mid = PAD_TOP - 45
+    INSET = 3
     for s in (-1, 1):
-        for z0, z1, mat in ((-150, PAD_TOP - 1, "M_Concrete"), (SHAFT_DEPTH, -150, "M_Void")):
+        for z0, z1, mat in ((mid, PAD_TOP - 1, "M_Concrete"), (SHAFT_DEPTH, mid, "M_Void")):
             hz = z1 - z0
-            b.box((0, s * (O + WALL / 2), z0 + hz / 2), (2 * O + 2 * WALL, WALL, hz), mat)
-            b.box((s * (O + WALL / 2), 0, z0 + hz / 2), (WALL, 2 * O, hz), mat)
-    b.box((0, 0, SHAFT_DEPTH), (2 * O, 2 * O, 10), "M_Void")
+            b.box((0, s * (O - INSET + WALL / 2), z0 + hz / 2), (2 * O + 2 * WALL, WALL, hz), mat)
+            b.box((s * (O - INSET + WALL / 2), 0, z0 + hz / 2), (WALL, 2 * (O - INSET), hz), mat)
+    b.box((0, 0, SHAFT_DEPTH - 5), (2 * O, 2 * O, 10), "M_Void")
+    # stairs up the plinth on both Y sides, each step a solid block down to the ground
+    rise = PAD_TOP / STEPS
+    for s in (-1, 1):
+        for i in range(STEPS):
+            top = PAD_TOP - (i + 1) * rise
+            y0 = P + i * STEP_TREAD
+            b.box((0, s * (y0 + STEP_TREAD / 2), (top + PAD_BOTTOM) / 2), (STAIR_W, STEP_TREAD, top - PAD_BOTTOM), "M_Concrete")
+            b.box((0, s * (y0 + 2), top + 0.3), (STAIR_W, 4, 0.6), "M_PaintYellow")
+    # warning lamps at the four corners of the frame, dark until the exit opens
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            x, y = sx * (O + FRAME + 18), sy * (O + FRAME + 18)
+            b.box((x, y, PAD_TOP + 4), (16, 16, 8), "M_Rust")
+            b.cyl((x, y, PAD_TOP + 12), 6, 8, "Z", "M_Lamp", seg=12, jitter=0.0)
     # guide rails in the shaft corners
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -103,13 +126,16 @@ def build_pad(rnd):
     for i, s in enumerate((-1, 1)):
         ucx("SM_Exit_Pad", i * 2, (0, s * (O + w / 2), zc), (2 * P, w, h))
         ucx("SM_Exit_Pad", i * 2 + 1, (s * (O + w / 2), 0, zc), (w, 2 * O, h))
-    # shaft walls below the pad, so nothing falls through the ground once the hatch is open
+    # shaft floor, and the stairs as one box per step
     k = 4
+    ucx("SM_Exit_Pad", k, (0, 0, SHAFT_DEPTH - 5), (2 * O, 2 * O, 10))
+    k += 1
     for s in (-1, 1):
-        ucx("SM_Exit_Pad", k, (0, s * (O + WALL / 2), (SHAFT_DEPTH + PAD_BOTTOM) / 2), (2 * O + 2 * WALL, WALL, PAD_BOTTOM - SHAFT_DEPTH))
-        ucx("SM_Exit_Pad", k + 1, (s * (O + WALL / 2), 0, (SHAFT_DEPTH + PAD_BOTTOM) / 2), (WALL, 2 * O, PAD_BOTTOM - SHAFT_DEPTH))
-        k += 2
-    ucx("SM_Exit_Pad", k, (0, 0, SHAFT_DEPTH), (2 * O, 2 * O, 10))
+        for i in range(STEPS):
+            top = PAD_TOP - (i + 1) * rise
+            y0 = P + i * STEP_TREAD
+            ucx("SM_Exit_Pad", k, (0, s * (y0 + STEP_TREAD / 2), (top + PAD_BOTTOM) / 2), (STAIR_W, STEP_TREAD, top - PAD_BOTTOM))
+            k += 1
     return o
 
 
@@ -139,8 +165,9 @@ def build_hatch_door(rnd):
     return o
 
 
-def build_lift_platform(rnd, name="SM_Exit_LiftPlatform", chain=True):
-    """Cage platform, deck top at z = 0, railings on three sides, open towards +X (a chain across it unless chain=False)."""
+def build_lift_platform(rnd, name="SM_Exit_LiftPlatform", chain=True, button=False):
+    """Cage platform, deck top at z = 0, railings on three sides, open towards +X (a chain across it unless chain=False).
+    button: a post on the far (-X) railing carrying the call box for SM_Exit_LiftButton, which sits at BUTTON_AT."""
     b = Builder(name, ["M_Rust", "M_PaintYellow", "M_PaintBlack"])
     D = O - 12
     b.box((0, 0, -10), (2 * D, 2 * D, 20), "M_Rust")
@@ -165,6 +192,11 @@ def build_lift_platform(rnd, name="SM_Exit_LiftPlatform", chain=True):
     # chain across the open side
     if chain:
         b.tube([(D - 4, -D + 4, 90), (D - 2, -D / 2, 72), (D, 0, 66), (D - 2, D / 2, 72), (D - 4, D - 4, 90)], [1.5] * 5, "M_Rust", seg=4)
+    # button post on the far railing, its box facing the open side
+    if button:
+        b.box((-D + 14, 0, 55), (8, 8, 110), "M_PaintBlack")
+        b.box((-D + 14, 0, 110), (14, 20, 16), "M_PaintYellow")
+        b.box((-D + 21.5, 0, 110), (1, 16, 12), "M_PaintBlack")
     # frame under the deck and the lifting ram
     for s in (-1, 1):
         b.box((0, s * (D - 30), -30), (2 * D, 16, 22), "M_Rust")
@@ -177,6 +209,17 @@ def build_lift_platform(rnd, name="SM_Exit_LiftPlatform", chain=True):
     ucx(name, 2, (0, D - 4, rail_h / 2), (2 * D, 8, rail_h))
     ucx(name, 3, (-D + 4, 0, rail_h / 2), (8, 2 * D, rail_h))
     return o
+
+
+BUTTON_AT = (-(O - 12) + 22, 0, 110)   # where the button's base sits on the lift platform
+
+
+def build_lift_button(rnd):
+    """Big red mushroom button, base at the origin, pressed in along -X"""
+    b = Builder("SM_Exit_LiftButton", ["M_PaintRed", "M_Rust"])
+    b.cyl((1, 0, 0), 4.5, 2, "X", "M_Rust", seg=14, jitter=0.0)
+    b.lathe([(0, 0), (3.2, 0), (3.2, 2.5), (5.5, 3.0), (5.5, 4.6), (4.2, 5.6), (0, 5.9)], "M_PaintRed", c=(2, 0, 0), seg=18, rot=(-90, 0, 0))
+    return b.finish(smooth=40)
 
 
 def build_control_box(rnd):
@@ -249,13 +292,13 @@ def build_all():
         bpy.data.objects.remove(o, do_unlink=True)
     rnd = random.Random(51)
     random.seed(51)
-    made = [build_pad(rnd), build_hatch_door(rnd), build_lift_platform(rnd), build_control_box(rnd),
-            build_beacon_pole(rnd), build_barrier(rnd)]
+    made = [build_pad(rnd), build_hatch_door(rnd), build_lift_platform(rnd, button=True), build_control_box(rnd),
+            build_beacon_pole(rnd), build_barrier(rnd), build_lift_button(rnd)]
     # assembled preview: hatch closed over the shaft, platform hidden below
     made[1].location = (O / 100, 0, PAD_TOP / 100)
-    made[2].location = (0, 0, (PAD_TOP - LEAF_T - 250) / 100)
+    made[2].location = (0, 0, (SHAFT_DEPTH + 20) / 100)
     x = 12.0
-    for o in made[3:]:
+    for o in made[3:6]:
         o.location = (x, 0, 0)
         x += o.dimensions.x + 1.5
     for o in bpy.data.objects:

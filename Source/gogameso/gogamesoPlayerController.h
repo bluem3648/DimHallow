@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "Match/RoundSummary.h"
 #include "gogamesoPlayerController.generated.h"
 
 class UInputMappingContext;
@@ -52,6 +53,10 @@ public:
 	/** Development only: fails a skill check on the generator you are repairing, to see the sparks and the flinch. */
 	UFUNCTION(Exec) void TestFailGenerator();
 	UFUNCTION(Server, Reliable) void ServerTestFailGenerator();
+	/** Development only: moves you to the exit. Onto the lift facing its button once the lift is up (then TestInteract sends it down),
+	 *  otherwise beside the closed hatch. */
+	UFUNCTION(Exec) void TestGoToExit();
+	UFUNCTION(Server, Reliable) void ServerTestGoToExit();
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();
@@ -64,6 +69,18 @@ public:
 	void OpenSettings();
 	/** Closes the settings popup and gives focus back to the Tab or Esc menu if one is open. */
 	void CloseSettings();
+
+	/** Development only: shows the results screen with made-up numbers, to check its layout. */
+	UFUNCTION(Exec) void TestShowResults(bool bVictory = true);
+
+	/** Server to owner: the summary of the round that just ended, kept until the lobby shows it. */
+	UFUNCTION(Client, Reliable) void ClientReceiveRoundSummary(const FRoundSummary& Summary);
+	/** Shows the results screen over the lobby and gives it the mouse. */
+	void ShowRoundResults(const FRoundSummary& Summary);
+	/** Closes the results screen and gives control back. */
+	void CloseRoundResults();
+	/** Whether the results screen is up. */
+	bool IsShowingRoundResults() const { return bRoundResultsOpen; }
 
 	/** Tells the server once that this player finished loading the current map. */
 	void ReportLoadingReady();
@@ -115,6 +132,10 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UEscapeMenuWidget> EscapeMenu;
 	/** Whether the Esc menu is open. */
 	bool bEscapeMenuOpen = false;
+	/** Results of the last round, shown once after returning to the lobby. */
+	UPROPERTY(Transient) TObjectPtr<class URoundResultsWidget> RoundResults;
+	/** Whether the results screen is up. */
+	bool bRoundResultsOpen = false;
 	/** Shows the mouse, stops the character from moving or turning, and focuses Focus while a menu is open; gives control back otherwise. */
 	void ApplyMenuInput(class UUserWidget* Focus);
 	/** Pressing Esc: closes the Tab menu if it is open, otherwise toggles the Esc menu. */

@@ -24,6 +24,13 @@ public:
     UFUNCTION(BlueprintPure, Category="Escape") int32 GetEscapedPlayers() const { return EscapedPlayers; }
     UFUNCTION(BlueprintPure, Category="Escape") int32 GetTotalPlayers() const { return TotalPlayers; }
     UFUNCTION(BlueprintPure, Category="Escape") int32 GetDownedPlayers() const { return DownedPlayers; }
+    /** Whether this exit sits in a module with a hatch and a lift. Without one (test maps) pressing E at the gate escapes at once */
+    bool UsesLift() const { return LiftActor != nullptr; }
+    /** Whether a character stands on the lift deck */
+    bool IsOnLift(const class AgogamesoCharacter* Character) const;
+    /** Development only: where a test command puts a player. On the lift facing its button once the lift is all the way up,
+     *  otherwise beside the hatch. Returns the floor point under that spot and the view looking at the button or the hatch */
+    bool GetTestStandSpot(FVector& OutFloor, FRotator& OutView) const;
     // 아무도 탈출하지 못한 채 남은 플레이어가 전부 기절하면 패배입니다. 한 명이라도 탈출했으면 승리로 봅니다.
     UFUNCTION(BlueprintPure, Category="Escape") bool IsTeamWiped() const { return TotalPlayers > 0 && EscapedPlayers == 0 && DownedPlayers == TotalPlayers; }
 protected:
@@ -38,6 +45,54 @@ protected:
     /** Played at the gate when the last generator unlocks it, loud enough to carry across much of the map. */
     UPROPERTY(EditDefaultsOnly, Category="Escape|Sound") TObjectPtr<class USoundBase> OpenSound;
     UPROPERTY(EditDefaultsOnly, Category="Escape|Sound", meta=(ClampMin="1", Units="cm")) float OpenSoundRadius = 6000.f;
+    /** Server time the hatch started opening and the lift started down, or negative while they haven't. Every machine runs the
+     *  doors and the lift from these, so they move the same everywhere */
+    UPROPERTY(Replicated) double OpenStartTime = -1.0;
+    UPROPERTY(Replicated) double DepartTime = -1.0;
+    /** The module's hatch leaves and lift, moved by this gate, and where they started */
+    UPROPERTY(Transient) TArray<TObjectPtr<AActor>> HatchDoors;
+    TArray<FTransform> HatchDoorStarts;
+    UPROPERTY(Transient) TObjectPtr<AActor> LiftActor;
+    FTransform LiftStart;
+    /** Button on the lift's post. Pressing it with every living player aboard sends the lift down */
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escape|Lift") TObjectPtr<class UStaticMeshComponent> LiftButton;
+    /** Warning lamps on the hatch frame and the light shining up out of the shaft, lit while the exit is open */
+    UPROPERTY(Transient) TArray<TObjectPtr<class UStaticMeshComponent>> FrameLamps;
+    UPROPERTY(Transient) TArray<TObjectPtr<class UPointLightComponent>> FrameLights;
+    UPROPERTY(Transient) TObjectPtr<class USpotLightComponent> ShaftLight;
+    UPROPERTY(Transient) TArray<TObjectPtr<class UMaterialInstanceDynamic>> FrameLampMaterials;
+    /** How long the hatch takes to swing open (slowly, like a machine), the wait before it starts, how long the lift takes to come
+     *  up once the hatch is mostly open, and how long it takes to go down */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lift", meta=(ClampMin="0.5", Units="s")) float HatchOpenTime = 8.0f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lift", meta=(ClampMin="0", Units="s")) float HatchDelay = 1.0f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lift", meta=(ClampMin="0.5", Units="s")) float LiftRiseTime = 5.0f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lift", meta=(ClampMin="0.5", Units="s")) float LiftDescendTime = 6.0f;
+    /** How high the lift rises from the shaft floor to stand flush with the pad */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lift", meta=(ClampMin="0", Units="cm")) float LiftTravel = 135.0f;
+    /** How long the riders' screens take to fade to black once the lift starts down; they escape when it is black */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lift", meta=(ClampMin="0.1", Units="s")) float DepartFadeTime = 3.0f;
+    /** Colour and brightness of the frame lamps */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lift") FLinearColor FrameLampColor = FLinearColor(1.0f, 0.45f, 0.05f);
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lift", meta=(ClampMin="0", Units="cd")) float FrameLightIntensity = 25.0f;
+    /** Server time a press of the button showed last, so it pops back out */
+    double ButtonPressedAt = -1.0;
+    float RefreshTimer = 0.0f;
+    bool bFadedOut = false;
+    /** Riders the lift is taking down, chosen when the button was pressed */
+    UPROPERTY(Transient) TArray<TObjectPtr<class AgogamesoCharacter>> Riders;
+    FTimerHandle DepartTimer;
+    /** Finds the hatch and the lift in this module and the lamps' places on the pad */
+    void FindLift();
+    /** Moves the hatch and the lift and lights the lamps for this moment of the sequence */
+    void UpdateLift();
+    double GetServerTime() const;
+    /** Hatch opening 0..1 and lift height above its start, for this moment */
+    float GetHatchOpen(double Now) const;
+    float GetLiftHeight(double Now) const;
+    /** Server: the riders go down with the lift */
+    void FinishDeparture();
+    /** Living players on the lift and in total */
+    void CountRiders(int32& OutAboard, int32& OutAlive) const;
     /** Indicator lamps on the exit's control box, one per generator. Each turns green as a generator comes on.
      *  Placed over the three lamps of the module's SM_Exit_ControlBox; nothing shows if the module has none */
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escape|Lamps") TArray<TObjectPtr<class UStaticMeshComponent>> IndicatorLamps;
