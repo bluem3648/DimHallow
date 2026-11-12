@@ -456,7 +456,7 @@
 | `SM_Forest_Broken_B` | 29m | 7.7k | 27m에서 부러진 꼭대기, 쪼개진 나무 조각. 8m부터 가지 |
 | `SM_Forest_Pine_C` | 40m | 4.6k | 아래 27m는 맨줄기, 위쪽만 가지(소나무형) |
 | `SM_Forest_Snag_D` | 22m | 2.1k | 아주 굵은 고사목(밑동 지름 약 2.2m), 가지 없이 그루터기만 |
-| `SM_Forest_Stump_E` | 3m | 0.2k | 부러진 그루터기 |
+| `SM_Forest_Stump_E` | 3m | 0.2k (V3 4.2k) | 부러진 그루터기. V3는 2026-11-12에 `build_stumps.py`의 썩은 그루터기로 바꿈(아래 "그루터기") |
 
 - 가지를 높이 달아서, 눈높이에서 올려다보면 가지와 꼭대기가 어둠과 안개에 묻혀 끝이 보이지 않는다. 손전등 범위(약 10m) 안에는 줄기와 마른 가지 그루터기만 들어온다.
 - 생성 스크립트: `SourceArt/MapGen/Forest/build_trees.py`. `TREES` 목록의 높이(H), 밑동 반지름(R0), 가지 시작 높이(br_from), 가지 길이(lmax)를 바꾸고 Blender에서 다시 실행하면 같은 모양으로 다시 만들어진다.
@@ -473,6 +473,14 @@
 - 껍질: `build_bark_v2()` → `T_Forest_BarkV2_BC/N/R`, `MI_Forest_BarkV2`(Tiling 0.55, 한 장 약 1.8m). 위로 길쭉한 비늘판이 붉은 갈색 틈으로 갈라진 침엽수 껍질
 - V3: V2 메시를 UE에서 복제한 `SM_Forest_*_V3`에 더 어두운 껍질 `MI_Forest_BarkV3`를 씌운 것. 노멀·러프니스는 V2와 같고 색만 `T_Forest_BarkV3_BC`(`build_bark_v2("BarkV3", 0.50, (0.30, 0.28, 0.26))`, 전체 밝기 0.72→0.50, 판 윗면의 바랜 회색도 어둡게)
 - 비교: `Lv_Modules`의 `Showcase/TreeCompare` (V1 Y=24000, V2 Y=26500, V3 Y=29000). `PCG_Forest`는 V3를 쓴다.
+
+#### 그루터기 (2026-11-12 다시 만듦)
+- 공용 생성기 `SourceArt/MapGen/Forest/build_stumps.py`의 `make_stump(name, seed, R, h, kind, bark, wood, flare, fungus)`. 숲 그루터기와 벌목장 그루터기가 함께 쓴다. 피벗은 지면 중심이고 줄기는 지면 아래 25cm부터 시작한다. 재질 슬롯은 껍질, 나무 2개뿐이라 UE 재질은 그대로다.
+- 공통: 뿌리 쪽으로 퍼지는 판근(4~6갈래), 판으로 갈라진 깊은 껍질 골, 껍질이 벗겨져 나무가 드러난 상처 1곳(가장자리가 뜯겨 위로 좁아짐), 단면보다 살짝 솟은 껍질 테, 판근에서 나와 땅을 기다 파고드는 뿌리(일부는 갈라짐), 선반 버섯(`fungus` 개수)
+- 잘린 모양(`kind`): `flat` 전기톱 벌목(받침 베기와 뒤 베기 사이 3~6cm 턱, 턱을 따라 찢긴 섬유), `slant` 비스듬히 잘림, `snap` 쓰러지며 부러짐(가운데로 낮아지는 거친 단면, 한쪽에 몰린 긴 가시, 테두리의 껍질 조각), `rotten` 오래 썩은 부러진 그루터기(톱니 같은 테두리, 속이 썩어 깊이 40~60cm 빈 구멍, 가시)
+- `SM_Log_StumpA/B/C`: `build_logging.py`의 `stump()`가 `make_stump`를 부른다(A flat R80 h60 버섯 1, B snap R100 h90, C slant R65 h70). 크기와 피벗은 예전 그대로라 배치는 바꾸지 않았다. 예전 함수 `stump_v1`도 먼저 돌리고 버리는데, 다른 벌목장 메시의 난수 순서를 예전과 똑같이 유지하기 위해서다. 삼각형 약 3.6~4k
+- `SM_Forest_Stump_E_V3`: `build_trees.py`의 `stump_v2()`(rotten, R75 h105, 버섯 2). FBX는 `SM_Forest_Stump_E_V2.fbx`이고 UE에서는 `_V3` 에셋에 넣는다(V1과 UE의 `_V2` 에셋은 예전 모양 그대로). Nanite, 삼각형 약 4.2k. 충돌은 몸통 UCX 1개(예전에는 4.8m 높이 박스였다)
+- 다시 넣는 법: UE에서 에셋을 지우고 같은 이름으로 가져온 뒤 재질·LightMapResolution·Nanite를 되돌린다. 참조하는 레벨과 `PCG_Forest`는 경로로 찾으므로 그대로 새 메시를 쓴다(그 패키지들이 열려 있지 않을 때 지울 것)
 
 ### 숲 바위 에셋
 - 숲에 흩뿌릴 화강암 바위 5종. Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Rocks.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
