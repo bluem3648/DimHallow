@@ -15,46 +15,74 @@
 #include "gogameso.h"
 #include "Net/UnrealNetwork.h"
 #include "Components/PointLightComponent.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "Materials/MaterialInterface.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 
 AGeneratorActor::AGeneratorActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickInterval = 0.05f;
 	bReplicates = true;
 	// 생성 맵은 발전기끼리 수백 m 떨어져 있어서, 멀리 있는 플레이어도 켜짐 상태를 바로 받도록 항상 보냅니다(맵에 몇 개뿐이라 부담이 없습니다)
 	bAlwaysRelevant = true;
 	SetReplicateMovement(false);
-	GeneratorMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GeneratorMesh"));
+
+	// 받침틀이 바닥에 놓인 뿌리이고, 엔진 본체는 고무 받침 위에서 따로 떨립니다. 플라이휠·로커암·배기 덮개는 본체에 붙어 함께 떨리며 각자 움직입니다.
+	// 길이 방향이 X(엔진이 -X, 발전부가 +X), 수리하는 쪽이 -Y입니다.
+	auto Part = [this](const TCHAR* Name, const TCHAR* Mesh, USceneComponent* Parent, const FVector& Where)
+	{
+		UStaticMeshComponent* C = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		if (Parent) C->SetupAttachment(Parent);
+		C->SetRelativeLocation(Where);
+		C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Mesh));
+		C->SetCollisionProfileName(TEXT("NoCollision"));
+		C->SetCanEverAffectNavigation(false);
+		return C;
+	};
+	GeneratorMesh = Part(TEXT("GeneratorMesh"), TEXT("/Game/Generator/Meshes/SM_Gen_Skid.SM_Gen_Skid"), nullptr, FVector::ZeroVector);
 	SetRootComponent(GeneratorMesh);
-	// 바로 배치해서 테스트할 수 있는 임시 모양입니다. BP_Generator에서 교체할 수 있습니다.
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (Cube.Succeeded()) GeneratorMesh->SetStaticMesh(Cube.Object);
-	GeneratorMesh->SetRelativeScale3D(FVector(0.8f, 0.6f, 1.2f));
 	GeneratorMesh->SetCollisionProfileName(TEXT("BlockAll"));
-	GeneratorMesh->SetSimulatePhysics(false);
+	GeneratorMesh->SetCanEverAffectNavigation(true);
+	BodyMesh = Part(TEXT("BodyMesh"), TEXT("/Game/Generator/Meshes/SM_Gen_Body.SM_Gen_Body"), GeneratorMesh, FVector::ZeroVector);
+	BodyMesh->SetCollisionProfileName(TEXT("BlockAll"));
+	BodyMesh->SetCanEverAffectNavigation(true);
+	FlywheelMesh = Part(TEXT("FlywheelMesh"), TEXT("/Game/Generator/Meshes/SM_Gen_Flywheel.SM_Gen_Flywheel"), BodyMesh, FVector(-100, 0, 58));
+	const float RockerX[] = { -70.0f, -50.0f, -30.0f, -10.0f };
+	for (int32 Index = 0; Index < 4; ++Index)
+		RockerMeshes.Add(Part(*FString::Printf(TEXT("RockerMesh%d"), Index), TEXT("/Game/Generator/Meshes/SM_Gen_Rocker.SM_Gen_Rocker"), BodyMesh, FVector(RockerX[Index], 0, 108)));
+	ExhaustCapMesh = Part(TEXT("ExhaustCapMesh"), TEXT("/Game/Generator/Meshes/SM_Gen_ExhaustCap.SM_Gen_ExhaustCap"), BodyMesh, FVector(-45, 38, 190));
+	BulbMesh = Part(TEXT("BulbMesh"), TEXT("/Game/Generator/Meshes/SM_Gen_Bulb.SM_Gen_Bulb"), GeneratorMesh, FVector(74, 28, 226));
+	BulbMesh->SetCastShadow(false);
+	BulbLitMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/MapGen/Materials/Instances/MI_Lamp_BulbWarm.MI_Lamp_BulbWarm"));
+	BulbOffMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/MapGen/Materials/Instances/MI_Exit_LampOff.MI_Exit_LampOff"));
+
+	// 제어함 위 표시등: 고장은 빨강, 가동은 초록
 	StatusLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("StatusLight"));
-	StatusLight->SetupAttachment(GeneratorMesh);
-	StatusLight->SetRelativeLocation(FVector(0, 0, 70));
-	StatusLight->SetIntensity(1500);
-	StatusLight->SetAttenuationRadius(250);
+	StatusLight->SetupAttachment(BodyMesh);
+	StatusLight->SetRelativeLocation(FVector(62, 0, 118));
+	StatusLight->SetIntensity(300);
+	StatusLight->SetAttenuationRadius(120);
 	StatusLight->SetLightColor(FLinearColor::Red);
 	StatusLight->SetCastShadows(false);
+	// 작업등 불빛. 빛 괴물이 보는 빛이 이것이라, 켜져 있는 동안(수리 중, 가동 후) 괴물이 반응합니다.
 	RepairLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("RepairLight"));
-	RepairLight->SetupAttachment(GeneratorMesh);
-	RepairLight->SetRelativeLocation(FVector(0, 0, 95));
+	RepairLight->SetupAttachment(BulbMesh);
+	RepairLight->SetRelativeLocation(FVector(0, 0, -7));
 	RepairLight->SetIntensityUnits(ELightUnits::Candelas);
 	RepairLight->SetIntensity(RepairLightIntensity);
-	RepairLight->SetAttenuationRadius(850.f);
-	RepairLight->SetLightColor(FLinearColor(1.f, 0.55f, 0.15f));
+	RepairLight->SetAttenuationRadius(900.f);
+	RepairLight->SetLightColor(FLinearColor(1.f, 0.62f, 0.25f));
 	RepairLight->SetVisibility(false);
 	RepairAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("RepairAudio"));
-	RepairAudio->SetupAttachment(GeneratorMesh);
+	RepairAudio->SetupAttachment(BodyMesh);
+	RepairAudio->SetRelativeLocation(FVector(-40, 0, 100));
 	RepairAudio->bAutoActivate = false;
 	RepairAudio->bOverrideAttenuation = true;
 	PoweredAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("PoweredAudio"));
-	PoweredAudio->SetupAttachment(GeneratorMesh);
+	PoweredAudio->SetupAttachment(BodyMesh);
+	PoweredAudio->SetRelativeLocation(FVector(-40, 0, 100));
 	PoweredAudio->bAutoActivate = false;
 	PoweredAudio->bOverrideAttenuation = true;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultStart(TEXT("/Game/Audio/Environment/Generator_Ignition.Generator_Ignition"));
@@ -65,6 +93,39 @@ AGeneratorActor::AGeneratorActor()
 	RepairLightSource = CreateDefaultSubobject<ULightSourceComponent>(TEXT("RepairLightSource"));
 	RepairLightSource->TargetLightName = TEXT("RepairLight");
 	RepairLightSource->bIgnoreAfterAttack = false;
+
+	// 연기와 불꽃. 연기는 위로 피어오르게 회전을 따라가지 않습니다.
+	ExhaustSmoke = CreateDefaultSubobject<UNiagaraComponent>(TEXT("ExhaustSmoke"));
+	ExhaustSmoke->SetupAttachment(BodyMesh);
+	ExhaustSmoke->SetRelativeLocation(FVector(-38, 38, 192));
+	ExhaustSmoke->SetAutoActivate(false);
+	ExhaustSmoke->SetUsingAbsoluteRotation(true);
+	ExhaustSmoke->SetAsset(LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/NiagaraExamples/FX_Smoke/NS_Chimney_Smoke.NS_Chimney_Smoke")));
+	FailSparks = CreateDefaultSubobject<UNiagaraComponent>(TEXT("FailSparks"));
+	FailSparks->SetupAttachment(BodyMesh);
+	FailSparks->SetRelativeLocation(FVector(-40, 0, 112));
+	FailSparks->SetAutoActivate(false);
+	FailSparks->SetUsingAbsoluteRotation(true);
+	FailSparks->SetAsset(LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/NiagaraExamples/FX_Sparks/NS_Spark_Burst.NS_Spark_Burst")));
+	FailSmoke = CreateDefaultSubobject<UNiagaraComponent>(TEXT("FailSmoke"));
+	FailSmoke->SetupAttachment(BodyMesh);
+	FailSmoke->SetRelativeLocation(FVector(-40, 0, 110));
+	FailSmoke->SetAutoActivate(false);
+	FailSmoke->SetUsingAbsoluteRotation(true);
+	FailSmoke->SetAsset(ExhaustSmoke->GetAsset());
+
+	// 수리하는 자리: 열린 헤드 앞(-Y)에서 헤드를 바라보고, 두 손은 헤드 테두리 위에 올립니다.
+	RepairSpot = CreateDefaultSubobject<USceneComponent>(TEXT("RepairSpot"));
+	RepairSpot->SetupAttachment(GeneratorMesh);
+	RepairSpot->SetRelativeLocation(FVector(-40, -95, 0));
+	RepairSpot->SetRelativeRotation(FRotator(0, 90, 0));
+	RepairHandLeft = CreateDefaultSubobject<USceneComponent>(TEXT("RepairHandLeft"));
+	RepairHandLeft->SetupAttachment(BodyMesh);
+	// 헤드(+Y)를 바라보면 -X가 오른쪽입니다.
+	RepairHandLeft->SetRelativeLocation(FVector(-20, -28, 114));
+	RepairHandRight = CreateDefaultSubobject<USceneComponent>(TEXT("RepairHandRight"));
+	RepairHandRight->SetupAttachment(BodyMesh);
+	RepairHandRight->SetRelativeLocation(FVector(-60, -28, 114));
 }
 
 void AGeneratorActor::BeginPlay()
@@ -125,7 +186,8 @@ void AGeneratorActor::RefreshRepairEffects()
 void AGeneratorActor::OnRep_Repairing()
 {
 	const bool bActive = bRepairing && !IsPowered();
-	RepairLight->SetVisibility(bActive);
+	// 작업등은 수리 중에 깜빡이며 켜지고, 가동되면 계속 켜져 있습니다. 빛 괴물은 이 빛이 켜져 있는 동안 반응합니다.
+	RepairLight->SetVisibility(bActive || IsPowered());
 	if (GetNetMode() == NM_DedicatedServer) return;
 	if (bActive && !RepairAudio->IsPlaying()) RepairAudio->Play();
 	else if (!bActive) RepairAudio->Stop();
@@ -171,8 +233,7 @@ void AGeneratorActor::StopRepair(AgogamesoCharacter* Character)
 void AGeneratorActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (bRepairing && GetNetMode() != NM_DedicatedServer)
-		RepairLight->SetIntensity(RepairLightIntensity * (0.8f + 0.2f * FMath::Sin(GetWorld()->GetTimeSeconds() * 18.f)));
+	if (GetNetMode() != NM_DedicatedServer) UpdateMotion(DeltaSeconds);
 	if (!HasAuthority() || IsPowered()) return;
 	// 복사본을 순회하므로 중단/완료로 원본 배열이 바뀌어도 안전합니다.
 	const auto Current = Repairers;
@@ -202,13 +263,128 @@ void AGeneratorActor::ApplySkillResult(int32 Result)
 {
 	if (!HasAuthority() || IsPowered()) return;
 	if (Result == 2) SetProgress(RepairProgress + GreatBonus);
-	else if (Result == 3) SetProgress(RepairProgress - FailurePenalty);
+	else if (Result == 3)
+	{
+		SetProgress(RepairProgress - FailurePenalty);
+		++FailCount;
+		OnRep_FailCount();
+	}
 	ForceNetUpdate();
+}
+
+void AGeneratorActor::OnRep_FailCount()
+{
+	// 펑: 헤드에서 불꽃과 연기가 튀고, 본체가 크게 움찔하며, 작업등이 확 밝아졌다가 잠깐 꺼집니다.
+	LastFailTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (GetNetMode() == NM_DedicatedServer || !HasActorBegunPlay()) return;
+	Jolt = FMath::Max(Jolt, FailShake);
+	if (FailSparks->GetAsset()) FailSparks->Activate(true);
+	if (FailSmoke->GetAsset())
+	{
+		FailSmoke->Activate(true);
+		FTimerHandle Off;
+		GetWorldTimerManager().SetTimer(Off, FTimerDelegate::CreateWeakLambda(this, [this]() { FailSmoke->Deactivate(); }), 0.6f, false);
+	}
+}
+
+FTransform AGeneratorActor::GetRepairSpot() const
+{
+	return RepairSpot->GetComponentTransform();
+}
+
+void AGeneratorActor::GetRepairHandTargets(FVector& OutLeft, FVector& OutRight) const
+{
+	OutLeft = RepairHandLeft->GetComponentLocation();
+	OutRight = RepairHandRight->GetComponentLocation();
+}
+
+void AGeneratorActor::SetBulbLit(bool bLit)
+{
+	if (bBulbLit == bLit) return;
+	bBulbLit = bLit;
+	if (UMaterialInterface* Material = bLit ? BulbLitMaterial.Get() : BulbOffMaterial.Get()) BulbMesh->SetMaterial(0, Material);
+}
+
+void AGeneratorActor::Cough(float Strength)
+{
+	Jolt = FMath::Max(Jolt, CoughShake * Strength);
+	EngineSpeed = FMath::Max(EngineSpeed, CoughSpin * Strength);
+	if (ExhaustSmoke->GetAsset())
+	{
+		ExhaustSmoke->Activate(!ExhaustSmoke->IsActive());
+		SmokeOffTime = GetWorld()->GetTimeSeconds() + 0.35f;
+	}
+}
+
+void AGeneratorActor::UpdateMotion(float DeltaSeconds)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const bool bPowered = IsPowered();
+	const bool bBeingRepaired = bRepairing && !bPowered;
+
+	// 가동 중이면 회전이 서서히 올라가고, 아니면 관성으로 서서히 멈춥니다.
+	const float Target = bPowered ? 1.0f : 0.0f;
+	EngineSpeed = EngineSpeed < Target ? FMath::Min(Target, EngineSpeed + SpinUpRate * DeltaSeconds)
+		: FMath::Max(Target, EngineSpeed - SpinDownRate * DeltaSeconds);
+
+	// 수리 중에는 시동이 걸릴 듯 말 듯 쿨럭입니다. 진행될수록 자주, 세게 쿨럭입니다.
+	if (bBeingRepaired)
+	{
+		if (NextCoughTime <= 0.0f) NextCoughTime = Now + FMath::FRandRange(0.5f, 1.5f);
+		if (Now >= NextCoughTime)
+		{
+			Cough(0.6f + 0.4f * RepairProgress);
+			const float Interval = FMath::Lerp(CoughIntervalStart, CoughIntervalEnd, RepairProgress);
+			NextCoughTime = Now + Interval * FMath::FRandRange(0.7f, 1.3f);
+		}
+	}
+	else NextCoughTime = 0.0f;
+
+	// 막 켜진 순간 크게 덜컹합니다.
+	if (bPowered && EngineSpeed < 0.05f && Jolt < CoughShake) Cough(1.5f);
+
+	Jolt = FMath::Max(0.0f, Jolt - Jolt * 6.0f * DeltaSeconds - 0.2f * DeltaSeconds);
+	FlywheelAngle = FMath::Fmod(FlywheelAngle + EngineSpeed * RunSpinSpeed * DeltaSeconds, 360.0f);
+	EnginePhase += EngineSpeed * RockerRate * UE_TWO_PI * DeltaSeconds;
+
+	// 본체는 고무 받침 위에서 잘게 떨리고, 쿨럭이거나 실패하면 크게 움찔합니다.
+	const float Shake = EngineSpeed * RunShake + Jolt;
+	const FVector Offset(FMath::FRandRange(-1.0f, 1.0f) * Shake, FMath::FRandRange(-1.0f, 1.0f) * Shake, FMath::FRandRange(-0.5f, 1.0f) * Shake * 0.6f);
+	const FRotator Tilt(FMath::FRandRange(-1.0f, 1.0f) * Shake * 0.25f, 0.0f, FMath::FRandRange(-1.0f, 1.0f) * Shake * 0.35f);
+	BodyMesh->SetRelativeLocationAndRotation(Offset, Tilt);
+	FlywheelMesh->SetRelativeRotation(FRotator(0.0f, 0.0f, FlywheelAngle));
+
+	// 로커암은 서로 엇박으로 까딱입니다.
+	const float Nod = RockerAngle * FMath::Min(1.0f, EngineSpeed * 1.5f + Jolt * 0.3f);
+	for (int32 Index = 0; Index < RockerMeshes.Num(); ++Index)
+		RockerMeshes[Index]->SetRelativeRotation(FRotator(0.0f, 0.0f, FMath::Sin(EnginePhase + Index * 2.3f) * Nod));
+
+	// 배기 덮개는 배기에 밀려 들썩이고, 쿨럭이면 확 열립니다.
+	const float Lift = FMath::Abs(FMath::Sin(EnginePhase * 0.9f)) * CapLift * EngineSpeed + FMath::Min(1.0f, Jolt / FMath::Max(CoughShake, 0.01f)) * CapCoughLift;
+	ExhaustCapMesh->SetRelativeRotation(FRotator(Lift, 0.0f, 0.0f));
+
+	// 연기: 가동 중에는 계속, 수리 중에는 쿨럭일 때만 잠깐
+	if (ExhaustSmoke->GetAsset())
+	{
+		if (bPowered && EngineSpeed > 0.2f && !ExhaustSmoke->IsActive()) ExhaustSmoke->Activate();
+		else if (!bPowered && SmokeOffTime > 0.0f && Now >= SmokeOffTime) { ExhaustSmoke->Deactivate(); SmokeOffTime = -1.0f; }
+	}
+
+	// 작업등: 수리 중에는 쿨럭임에 맞춰 깜빡이고, 가동되면 일정하게 켜집니다. 실패하면 확 밝아졌다가 잠깐 꺼집니다.
+	const float SinceFail = LastFailTime >= 0.0 ? static_cast<float>(Now - LastFailTime) : 100.0f;
+	float Brightness = 0.0f;
+	if (bPowered) Brightness = 1.0f;
+	else if (bBeingRepaired)
+		Brightness = (1.0f - RepairFlicker) + RepairFlicker * FMath::FRand() - FMath::Min(0.6f, Jolt / FMath::Max(CoughShake, 0.01f) * 0.6f);
+	if (bBeingRepaired && SinceFail < 0.5f) Brightness = SinceFail < 0.08f ? 2.2f : 0.05f;
+	RepairLight->SetIntensity(RepairLightIntensity * FMath::Max(Brightness, 0.02f));
+	SetBulbLit(RepairLight->IsVisible() && Brightness > 0.25f);
 }
 
 void AGeneratorActor::OnRep_Progress()
 {
 	StatusLight->SetLightColor(IsPowered() ? FLinearColor::Green : FLinearColor::Red);
+	RepairLight->SetVisibility((bRepairing && !IsPowered()) || IsPowered());
 	OnRep_Repairing();
 	RefreshPoweredAudio();
 }
@@ -218,6 +394,7 @@ void AGeneratorActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AGeneratorActor, RepairProgress);
 	DOREPLIFETIME(AGeneratorActor, bRepairing);
+	DOREPLIFETIME(AGeneratorActor, FailCount);
 }
 
 void AGeneratorActor::EndPlay(const EEndPlayReason::Type Reason)

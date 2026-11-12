@@ -30,6 +30,10 @@ bool FGeneratorInteractionTest::RunTest(const FString& Parameters)
 	AGeneratorActor* Generator = World->SpawnActor<AGeneratorActor>(AGeneratorActor::StaticClass(), Eye + FVector(140, 0, 0), FRotator::ZeroRotator, Spawn);
 	TestFalse(TEXT("Invalid target rejected"), Character->ProcessInteractionRequest(nullptr));
 	TestTrue(TEXT("Nearby generator accepted"), Character->ProcessInteractionRequest(Generator));
+	// 수리를 시작하면 비어 있는 수리 자리로 붙습니다. 이후 검사는 원래 자리에서 다시 합니다.
+	TestTrue(TEXT("Repair puts the player at the repair spot"),
+		FVector::Dist2D(Character->GetActorLocation(), Generator->GetRepairSpot().GetLocation()) < 5.0f);
+	Character->SetActorLocation(FVector(0, 0, 100));
 	TestTrue(TEXT("Generator remains in world"), IsValid(Generator) && !Generator->IsActorBeingDestroyed());
 	TestTrue(TEXT("Generator does not occupy inventory"), !Character->Inventory->Slots[0] && !Character->Inventory->Slots[1]);
 	AInteractionTestActor* FillerA = World->SpawnActor<AInteractionTestActor>(ItemClass, FVector(0, 3000, 0), FRotator::ZeroRotator, Spawn);
@@ -37,6 +41,7 @@ bool FGeneratorInteractionTest::RunTest(const FString& Parameters)
 	Character->Inventory->Slots[0] = FillerA;
 	Character->Inventory->Slots[1] = FillerB;
 	TestTrue(TEXT("Full inventory still permits generator"), Character->ProcessInteractionRequest(Generator));
+	Character->SetActorLocation(FVector(0, 0, 100));
 	Character->Inventory->Slots[0] = nullptr;
 	Character->Inventory->Slots[1] = nullptr;
 	PC->SetIgnoreLookInput(true);
@@ -52,6 +57,8 @@ bool FGeneratorInteractionTest::RunTest(const FString& Parameters)
 	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	Box->SetCollisionResponseToAllChannels(ECR_Block);
 	Box->RegisterComponent();
+	// 발전기 받침틀 충돌이 앞으로 120cm 나와 있어서, 벽이 그 앞을 가리도록 발전기를 조금 뒤에 둡니다.
+	Generator->SetActorLocation(Eye + FVector(230, 0, 0));
 	Wall->SetActorLocation(Eye + FVector(60, 0, 0));
 	TestFalse(TEXT("Generator through wall rejected"), Character->ProcessInteractionRequest(Generator));
 	Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);

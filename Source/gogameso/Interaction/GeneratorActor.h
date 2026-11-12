@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -6,6 +6,8 @@
 #include "GeneratorActor.generated.h"
 
 class UStaticMeshComponent;
+class UNiagaraComponent;
+class UMaterialInterface;
 class AgogamesoCharacter;
 
 // 서버 수리 진행도와 스킬 체크 결과를 관리하고 가동 상태를 복제합니다.
@@ -27,6 +29,19 @@ public:
 
 	// RPC가 아닙니다. 캐릭터의 서버 RPC가 거리/장애물 검사를 통과한 뒤 호출합니다.
 	bool HandleInteractionRequest(AgogamesoCharacter* RequestingCharacter);
+
+	/** Where a repairing player stands and which way they face, in world space */
+	FTransform GetRepairSpot() const;
+
+	/** Where a repairing player puts their hands, in world space. Follows the shaking engine */
+	void GetRepairHandTargets(FVector& OutLeft, FVector& OutRight) const;
+
+	/** Server, for tests: fails a skill check as if a repairer missed it, or sets the repair progress (1 powers it) */
+	UFUNCTION(BlueprintCallable, Category="Generator|Debug") void DebugFailCheck() { ApplySkillResult(3); }
+	UFUNCTION(BlueprintCallable, Category="Generator|Debug") void DebugSetProgress(float Value) { SetProgress(Value); }
+
+	/** World time of the last failed skill check seen on this machine, or a negative number. Repairing players flinch at it */
+	double GetLastFailTime() const { return LastFailTime; }
 
 protected:
 	friend class FGeneratorRepairTest;
@@ -54,7 +69,7 @@ protected:
 	/** Optional replacement for the synthesized mechanical loop; use a looping sound. */
 	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects") TObjectPtr<class USoundBase> RepairSound;
 	/** Peak work-light intensity and audible/AI noise radius. */
-	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects", meta=(ClampMin="0", Units="cd")) float RepairLightIntensity = 3500.f;
+	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects", meta=(ClampMin="0", Units="cd")) float RepairLightIntensity = 350.f;
 	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects", meta=(ClampMin="1", Units="cm")) float RepairNoiseRadius = 1800.f;
 	/** Engine running from the moment the repair finishes until the round ends. Only players hear it. */
 	UPROPERTY(VisibleAnywhere, Category="Generator|Effects") TObjectPtr<class UAudioComponent> PoweredAudio;
@@ -71,6 +86,132 @@ protected:
 	/** Plays RunningSound again if it was given a non-looping asset. */
 	UFUNCTION() void OnPoweredAudioFinished();
 
+	/** The steel skid on the floor, with the lamp pole. The root: it never moves */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Generator")
 	TObjectPtr<UStaticMeshComponent> GeneratorMesh;
+
+	/** Engine, alternator and exhaust. Shakes on its rubber mounts while the engine turns */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TObjectPtr<UStaticMeshComponent> BodyMesh;
+
+	/** Spoked flywheel at the engine's end, spinning around the crankshaft */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TObjectPtr<UStaticMeshComponent> FlywheelMesh;
+
+	/** Rocker arms in the open cylinder head, nodding out of step with each other */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TArray<TObjectPtr<UStaticMeshComponent>> RockerMeshes;
+
+	/** Rain cap on the exhaust stack, puffed open by the exhaust */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TObjectPtr<UStaticMeshComponent> ExhaustCapMesh;
+
+	/** Work lamp bulb on the pole. Its light is RepairLight, which light monsters see */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TObjectPtr<UStaticMeshComponent> BulbMesh;
+
+	/** Smoke out of the exhaust: steady while running, a puff on each cough */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TObjectPtr<UNiagaraComponent> ExhaustSmoke;
+
+	/** Sparks and smoke out of the open head when a skill check fails */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TObjectPtr<UNiagaraComponent> FailSparks;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TObjectPtr<UNiagaraComponent> FailSmoke;
+
+	/** Where a repairing player stands, facing the open cylinder head */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Repair")
+	TObjectPtr<USceneComponent> RepairSpot;
+
+	/** Where the repairing player's hands rest, on the rim of the open head */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Repair")
+	TObjectPtr<USceneComponent> RepairHandLeft;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Repair")
+	TObjectPtr<USceneComponent> RepairHandRight;
+
+	/** Bulb glass while lit and while dark */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp")
+	TObjectPtr<UMaterialInterface> BulbLitMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp")
+	TObjectPtr<UMaterialInterface> BulbOffMaterial;
+
+	/** How fast the flywheel spins at full speed */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0", Units="DegreesPerSecond"))
+	float RunSpinSpeed = 600.0f;
+
+	/** How fast the engine comes up to speed and runs down, in full speeds per second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0.01"))
+	float SpinUpRate = 0.7f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0.01"))
+	float SpinDownRate = 0.35f;
+
+	/** How far the body shakes on its mounts at full speed, and how hard it jolts on a cough or a failure */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0", Units="cm"))
+	float RunShake = 0.25f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0", Units="cm"))
+	float CoughShake = 1.4f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0", Units="cm"))
+	float FailShake = 2.5f;
+
+	/** How far each rocker arm nods, and how many nods a second at full speed */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0", Units="Degrees"))
+	float RockerAngle = 9.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0"))
+	float RockerRate = 7.0f;
+
+	/** How far the exhaust cap lifts at full speed and on a cough */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0", Units="Degrees"))
+	float CapLift = 22.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0", Units="Degrees"))
+	float CapCoughLift = 55.0f;
+
+	/** While being repaired the engine coughs and nearly catches: this often when the repair starts, and this often near the end */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0.1", Units="s"))
+	float CoughIntervalStart = 3.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0.1", Units="s"))
+	float CoughIntervalEnd = 0.9f;
+
+	/** How far each cough turns the engine over, as a share of full speed */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0", ClampMax="1"))
+	float CoughSpin = 0.4f;
+
+	/** Steady lamp brightness while running, and how much it flickers while being repaired */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp", meta=(ClampMin="0", ClampMax="1"))
+	float RepairFlicker = 0.35f;
+
+	/** Failed skill checks so far. Each one makes every machine spark, smoke, jolt and flash the lamp */
+	UPROPERTY(ReplicatedUsing=OnRep_FailCount)
+	uint8 FailCount = 0;
+
+	UFUNCTION()
+	void OnRep_FailCount();
+
+	/** Engine speed from 0 (stopped) to 1 (running), the cough or jolt still shaking it, and where the moving parts are */
+	float EngineSpeed = 0.0f;
+	float Jolt = 0.0f;
+	float FlywheelAngle = 0.0f;
+	float EnginePhase = 0.0f;
+	float NextCoughTime = 0.0f;
+	float SmokeOffTime = -1.0f;
+	double LastFailTime = -1.0;
+	bool bBulbLit = false;
+
+	/** Turns, shakes and lights the parts from the replicated state. Runs on every machine that draws */
+	void UpdateMotion(float DeltaSeconds);
+
+	/** Coughs the engine once: a jolt, a part turn of the flywheel and a puff of smoke */
+	void Cough(float Strength);
+
+	/** Lights or darkens the bulb glass */
+	void SetBulbLit(bool bLit);
 };

@@ -110,6 +110,12 @@ public:
 	void ClearRepairOnServer();
 	void StopRepairOnServer();
 
+	/** Generator this player is seen repairing, on every machine, so others see them lean in with their hands on it */
+	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetRepairPoseGenerator() const { return RepairPoseGenerator; }
+
+	/** Server, for tests: starts repairing the generator as if the player pressed E at it. Returns false if it can't be repaired from here */
+	UFUNCTION(BlueprintCallable, Category="Generator|Debug") bool DebugStartRepair(AGeneratorActor* Generator);
+
 	/** Server: a monster grabs this player. Input is locked and the view turns to the monster's head until EndExecutionOnServer */
 	void BeginExecutionOnServer(AActor* Monster);
 
@@ -317,7 +323,11 @@ protected:
 	void CycleSpectateTarget(int32 Step);
 
 	UPROPERTY(Replicated) TObjectPtr<AGeneratorActor> RepairGenerator;
+	/** RepairGenerator for everyone: the pose is drawn on every machine, the skill checks stay the owner's */
+	UPROPERTY(Replicated) TObjectPtr<AGeneratorActor> RepairPoseGenerator;
 	UPROPERTY(Replicated) FRepairSkillCheck SkillCheck;
+	/** Puts the owner's view at the repair spot, facing the generator, so the server's move doesn't snap it back */
+	UFUNCTION(Client, Reliable) void ClientFaceRepairSpot(FVector Location, FRotator Facing);
 	double NextSkillCheckTime = 0;
 	int32 LastSubmittedSkillId = INDEX_NONE;
 	UFUNCTION(Server, Reliable) void ServerStopRepair();
@@ -568,6 +578,68 @@ protected:
 
 	/** How far the hold pose is applied right now, 0 (arm swings freely) to 1 (holding forward). */
 	float HoldPoseAlpha = 0.0f;
+
+	/** How fast the repair pose blends in and out, in full blends per second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0.1))
+	float RepairPoseBlendSpeed = 4.0f;
+
+	/** How far other players see the repairer lean over the engine */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, ClampMax = 60, Units = "Degrees"))
+	float RepairLean = 22.0f;
+
+	/** How far the hands work back and forth on the engine while repairing, and how many times a second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairHandRub = 1.8f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0))
+	float RepairRubRate = 1.3f;
+
+	/** On a failed skill check the hands snap back off the engine this far, for this long, and the view jolts up this much */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairFlinchPull = 22.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0.05, Units = "s"))
+	float RepairFlinchTime = 0.45f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "Degrees"))
+	float RepairFlinchKick = 2.0f;
+
+	/** Each hand's turn for an arm pointing straight ahead with a straight wrist. The hand is then turned along the forearm, so the wrist stays straight */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
+	FRotator RepairHandRotationRight = FRotator(0.0f, 180.0f, 90.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
+	FRotator RepairHandRotationLeft = FRotator(0.0f, 0.0f, -90.0f);
+
+	/** Where each shoulder sits from the eyes (X forward, Y right, Z up); the hand is turned along the line from it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
+	FVector RepairShoulderOffset = FVector(-8.0f, 18.0f, -22.0f);
+
+	/** How far the wrists bend the hands down onto the engine */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = -60, ClampMax = 60, Units = "Degrees"))
+	float RepairWristDrop = 12.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
+	FVector RepairElbowHintRight = FVector(-6.0f, 45.0f, -67.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
+	FVector RepairElbowHintLeft = FVector(-6.0f, -45.0f, -67.0f);
+
+	/** How far the fingers bend over the edge they hold */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "Degrees"))
+	float RepairFingerCurl = 30.0f;
+
+	/** Blend of the repair pose, the held item being hidden for it, and the view jolt of a failure already applied */
+	float RepairPoseAlpha = 0.0f;
+	bool bRepairHidesItem = false;
+	double RepairFlinchSeen = -1.0;
+	float RepairKickApplied = 0.0f;
+
+	/** Puts both hands on the generator. Called from ApplyBodyPose */
+	void ApplyRepairArms(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha);
+
+	/** Blends the repair pose and jolts the owner's view on a failure */
+	void UpdateRepairPose(float DeltaSeconds);
 	/** How far the left hand supports a two-handed item right now, 0 to 1. */
 	float TwoHandAlpha = 0.0f;
 	/** Bone-finalized callbacks on the body and first-person meshes that apply the code poses. */
