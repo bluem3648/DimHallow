@@ -14,7 +14,7 @@ Layout (top view, +X right):
     Stair alcove x 1610..2050, y -160..160: stairs up to the surface, caved in and boarded over.
 
 Material slots (UE instances, see ue_lobby.py):
-    M_Wall MI_Wall_CMU, M_Floor MI_Floor_Concrete, M_Ceiling MI_Exit_Concrete, M_Hazard MI_Exit_PaintYellow,
+    M_Wall MI_Wall_CMU, M_Floor MI_Floor_Concrete, M_Ceiling MI_Lobby_Ceiling (MI_Exit_Concrete with Wetness 0), M_Hazard MI_Exit_PaintYellow,
     M_Black MI_Lib_Rubber, M_Steel MI_Lib_Iron, M_Rust MI_Lib_Rust, M_Galv MI_Lib_Galv, M_Paint MI_Lib_PaintGreen,
     M_Wood MI_Lib_WoodDark, M_Canvas MI_Lib_Canvas, M_Cloth MI_Lib_Cloth, M_Paper MI_Lib_PaintCream,
     M_Red MI_Lib_PaintRed, M_Glass MI_Lib_PaintCream, M_Stone MI_Exit_Concrete
@@ -127,10 +127,12 @@ def build_shell(rnd):
     s.box(hx0, hx1, hy0, -SHAFT, hh, hh + F, "M_Ceiling")
     s.box(hx0, -SHAFT, -SHAFT, SHAFT, hh, hh + F, "M_Ceiling")
     s.box(SHAFT, hx1, -SHAFT, SHAFT, hh, hh + F, "M_Ceiling")
-    s.box(-SHAFT - T, SHAFT + T, SHAFT, SHAFT + T, hh, SHAFT_TOP + 40, "M_Wall")
-    s.box(-SHAFT - T, SHAFT + T, -SHAFT - T, -SHAFT, hh, SHAFT_TOP + 40, "M_Wall")
-    s.box(-SHAFT - T, -SHAFT, -SHAFT, SHAFT, hh, SHAFT_TOP + 40, "M_Wall")
-    s.box(SHAFT, SHAFT + T, -SHAFT, SHAFT, hh, SHAFT_TOP + 40, "M_Wall")
+    # shaft walls start on top of the ceiling slab. Starting them at the ceiling's underside made them overlap the
+    # slab, so the slab's underside and inner edge shared a plane with the walls there (that flickers)
+    s.box(-SHAFT - T, SHAFT + T, SHAFT, SHAFT + T, hh + F, SHAFT_TOP + 40, "M_Wall")
+    s.box(-SHAFT - T, SHAFT + T, -SHAFT - T, -SHAFT, hh + F, SHAFT_TOP + 40, "M_Wall")
+    s.box(-SHAFT - T, -SHAFT, -SHAFT, SHAFT, hh + F, SHAFT_TOP + 40, "M_Wall")
+    s.box(SHAFT, SHAFT + T, -SHAFT, SHAFT, hh + F, SHAFT_TOP + 40, "M_Wall")
     for sx in (-1, 1):
         for sy in (-1, 1):
             s.box(sx * 228 - 6, sx * 228 + 6, sy * 228 - 6, sy * 228 + 6, -PIT_D, SHAFT_TOP, "M_Steel", col=False)

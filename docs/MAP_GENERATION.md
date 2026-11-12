@@ -552,6 +552,8 @@
 숲 오두막 로비는 폐기하고, 리프트 아래의 지하 대피소로 정했다. 멀티플레이 쪽이 쓰는 `/Game/Maps/L_Lobby`는 건드리지 않고 `/Game/MapGen/Level/Lv_Lobby`에 따로 만들었다.
 
 - 메시 생성: `SourceArt/MapGen/Lobby/build_lobby.py` → `/Game/MapGen/Lobby/Meshes/SM_Lobby_*` (Shell, Pipes, Rubble, Door, ShopCounter, Cot, Table, Stove, Locker, MapBoard, Lamp, FluoLamp, Shelf). 쉘은 world UV 상자이고 상자마다 UCX 1개라서 계단·구덩이도 그대로 걸어 다닌다. 배관(`SM_Lobby_Pipes`)은 UCX가 없어 UE가 홀 전체를 덮는 볼록 충돌체를 자동으로 만들므로 충돌을 지웠다(지우지 않으면 플레이어가 끼어 움직이지 못한다). 다시 가져오면 충돌을 다시 지울 것.
+- 천장 머티리얼은 `MI_Lobby_Ceiling`(`MI_Exit_Concrete`에서 Wetness만 0). 젖은 천장(0.7)은 반들거려서, 가까운 전등과 수직갱 빛이 반짝이는 물결처럼 비쳤다.
+- 수직갱 벽은 천장판 위(4.4m)부터 시작한다. 천장판 밑면(4.2m)부터 세우면 판과 겹친 면이 깜빡인다.
 - 재질은 기존 인스턴스를 쓴다: 벽 `MI_Wall_CMU`, 바닥 `MI_Floor_Concrete`, 천장 `MI_Exit_Concrete`, 경고 띠 `MI_Exit_PaintYellow`, 철물 `MI_Lib_Iron`, 간이침대 `MI_Lib_Canvas`/`MI_Lib_Cloth`(이번에 추가)
 - 배치 (원점 = 리프트 중심, 단위 cm)
 
