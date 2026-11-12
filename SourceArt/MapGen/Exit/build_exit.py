@@ -66,23 +66,27 @@ def hazard_band(b, rnd, inner, width, z, seg=40, wear=0.15):
 
 
 def build_pad(rnd):
-    b = Builder("SM_Exit_Pad", ["M_Concrete", "M_Rust", "M_PaintYellow", "M_PaintBlack", "M_Void", "M_Lamp"])
+    # M_Concrete (floor material, projected from above) only on top faces; every vertical face gets the UV-mapped
+    # M_ConcreteSide, or the floor texture streaks down the plinth and stair sides. Appended last so slot indices
+    # (Start_Pad overrides slot 2) stay the same.
+    b = Builder("SM_Exit_Pad", ["M_Concrete", "M_Rust", "M_PaintYellow", "M_PaintBlack", "M_Void", "M_Lamp", "M_ConcreteSide"])
+    CS = "M_ConcreteSide"
     h = PAD_TOP - PAD_BOTTOM
     zc = (PAD_TOP + PAD_BOTTOM) / 2
     w = P - O
     # four slabs around the opening, each a little out of level like settled concrete
     for s in (-1, 1):
-        b.box((0, s * (O + w / 2), zc + rnd.uniform(-1, 1)), (2 * P, w, h), "M_Concrete", rot=(rnd.uniform(-0.3, 0.3), 0, 0))
-        b.box((s * (O + w / 2), 0, zc + rnd.uniform(-1, 1)), (w, 2 * O, h), "M_Concrete", rot=(0, 0, rnd.uniform(-0.3, 0.3)))
+        b.box((0, s * (O + w / 2), zc + rnd.uniform(-1, 1)), (2 * P, w, h), "M_Concrete", rot=(rnd.uniform(-0.3, 0.3), 0, 0), world_uv=True, side_mat=CS)
+        b.box((s * (O + w / 2), 0, zc + rnd.uniform(-1, 1)), (w, 2 * O, h), "M_Concrete", rot=(0, 0, rnd.uniform(-0.3, 0.3)), world_uv=True, side_mat=CS)
     # broken corner: a chunk is missing at one corner and lies tilted on the ground next to it
-    b.box((P + 40, P - 70, 10), (70, 50, 22), "M_Concrete", rot=(8, 23, -12))
-    b.box((-P - 30, -P + 150, 6), (45, 35, 14), "M_Concrete", rot=(-5, 61, 9))
+    b.box((P + 40, P - 70, 10), (70, 50, 22), CS, rot=(8, 23, -12))
+    b.box((-P - 30, -P + 150, 6), (45, 35, 14), CS, rot=(-5, 61, 9))
     # shaft walls: concrete near the top, black below so the shaft reads as deep.
     # Their inner faces stand INSET cm inside the slabs' faces (the slabs are slightly tilted), so the two never flicker against each other
     mid = PAD_TOP - 45
     INSET = 3
     for s in (-1, 1):
-        for z0, z1, mat in ((mid, PAD_TOP - 1, "M_Concrete"), (SHAFT_DEPTH, mid, "M_Void")):
+        for z0, z1, mat in ((mid, PAD_TOP - 1, CS), (SHAFT_DEPTH, mid, "M_Void")):
             hz = z1 - z0
             b.box((0, s * (O - INSET + WALL / 2), z0 + hz / 2), (2 * O + 2 * WALL, WALL, hz), mat)
             b.box((s * (O - INSET + WALL / 2), 0, z0 + hz / 2), (WALL, 2 * (O - INSET), hz), mat)
@@ -93,7 +97,8 @@ def build_pad(rnd):
         for i in range(STEPS):
             top = PAD_TOP - (i + 1) * rise
             y0 = P + i * STEP_TREAD
-            b.box((0, s * (y0 + STEP_TREAD / 2), (top + PAD_BOTTOM) / 2), (STAIR_W, STEP_TREAD, top - PAD_BOTTOM), "M_Concrete")
+            b.box((0, s * (y0 + STEP_TREAD / 2), (top + PAD_BOTTOM) / 2), (STAIR_W, STEP_TREAD, top - PAD_BOTTOM), "M_Concrete",
+                  world_uv=True, side_mat=CS)
             b.box((0, s * (y0 + 2), top + 0.3), (STAIR_W, 4, 0.6), "M_PaintYellow")
     # warning lamps at the four corners of the frame, dark until the exit opens
     for sx in (-1, 1):

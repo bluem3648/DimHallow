@@ -248,7 +248,7 @@
 | `SM_Exit_BeaconPole` | 경광등 기둥(꺼짐) |
 | `SM_Exit_Barrier` | 2m 콘크리트 방호벽. 반지름 약 9m에 12개를 끊어진 고리로 둘렀고 하나는 넘어져 있다 |
 
-- 새 머티리얼: `MI_Exit_PaintYellow`, `MI_Exit_LampOff`, `MI_Exit_Concrete`(방호벽, UV 기반). 기단 윗면은 `MI_Floor_Concrete`
+- 새 머티리얼: `MI_Exit_PaintYellow`, `MI_Exit_LampOff`, `MI_Exit_Concrete`(방호벽, UV 기반). 기단·계단 윗면은 `MI_Floor_Concrete`(`M_Concrete` 슬롯), 옆면·갱도 위쪽 벽·깨진 조각은 `MI_Exit_Concrete`(`M_ConcreteSide` 슬롯, 맨 끝에 추가해서 `Start_Pad`의 슬롯 2번 재정의가 그대로 맞는다). `MI_Floor_Concrete`는 위에서 내려 비추는 투영이라 세로 면에 쓰면 텍스처가 세로 줄무늬로 늘어난다(2026-11-12 수정). Blender 빌더 `box()`의 `side_mat`으로 윗면과 옆면 재질을 나눈다
 - 바닥 데칼: 기단 둘레 자갈 `GroundDecal_Apron`, +X 쪽에서 들어오는 진흙 길 `GroundDecal_Track`, 제어함 앞 `GroundDecal_Box`. 출구 메시들은 `bReceivesDecals = false`로 데칼이 묻지 않게 했다.
 - 고물상 소품 재사용: 드럼통 2, 팔레트 1, 타이어 1
 - 2026-11-12 변경: Landscape가 z=0에서 갱도를 막고 출구 위치는 매번 무작위라 지형 구멍을 미리 뚫을 수 없어서, 기단을 지면 위 165cm 단으로 올리고 ±Y 양쪽에 폭 3m 계단(8칸)을 붙였다. 갱도 바닥은 z=10, 리프트는 바닥판 윗면 z=30에 내려가 있다가 단 높이까지 135cm 올라온다. 리프트는 yaw 90으로 놓여 입구가 +Y(계단 쪽)를 본다. 해치 문은 z=165.
