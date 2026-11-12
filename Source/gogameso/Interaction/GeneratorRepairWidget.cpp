@@ -60,14 +60,16 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 	for (TActorIterator<AExitGateActor> It(GetWorld()); It; ++It) { Exit = *It; break; }
 
 	// 탈출: 가운데 판에 팀원 상태를 보여 주고, 몇 초 뒤 위쪽 띠로 줄여 관전 화면을 가리지 않게 합니다.
-	if (Character->HasEscaped())
+	// 기절한 채 시간이 다 되어 죽은 사람도 남은 동료를 관전하므로, 처음부터 위쪽 띠로 같은 안내를 받습니다.
+	const bool bDead = Character->IsDead() && !Character->HasEscaped();
+	if (Character->HasEscaped() || bDead)
 	{
 		const double Now = GetWorld()->GetTimeSeconds();
 		if (EscapedSeenTime < 0.0) EscapedSeenTime = Now;
-		const bool bEveryone = Exit && Exit->IsEveryoneEscaped();
-		View = bEveryone || Now - EscapedSeenTime < EscapeCardSeconds ? EView::EscapeCard : EView::EscapeBand;
-		Heading = bEveryone ? TEXT("전원 탈출") : TEXT("탈출 성공");
-		Caption = bEveryone ? TEXT("Everyone escaped") : TEXT("Escaped");
+		const bool bEveryone = !bDead && Exit && Exit->IsEveryoneEscaped();
+		View = bDead ? EView::EscapeBand : bEveryone || Now - EscapedSeenTime < EscapeCardSeconds ? EView::EscapeCard : EView::EscapeBand;
+		Heading = bDead ? TEXT("사망") : bEveryone ? TEXT("전원 탈출") : TEXT("탈출 성공");
+		Caption = bDead ? TEXT("Dead") : bEveryone ? TEXT("Everyone escaped") : TEXT("Escaped");
 		Team.Reset();
 		int32 Escaped = 0;
 		if (const AGameStateBase* State = GetWorld()->GetGameState())
@@ -83,7 +85,7 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 				Escaped += Status == EFieldMapPlayerStatus::Escaped ? 1 : 0;
 			}
 			// 내 상태는 복제를 기다리지 않고 바로 탈출로 칩니다.
-			if (const auto* Mine = Character->GetPlayerState<AgogamesoPlayerState>())
+			if (const auto* Mine = bDead ? nullptr : Character->GetPlayerState<AgogamesoPlayerState>())
 			{
 				const int32 Index = Players.IndexOfByKey(Mine);
 				if (Team.IsValidIndex(Index) && Team[Index] != 1) { Team[Index] = 1; ++Escaped; }
@@ -99,7 +101,8 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 		const AgogamesoCharacter* Target = Character->GetSpectateTarget();
 		const auto* TargetState = Target ? Target->GetPlayerState<AgogamesoPlayerState>() : nullptr;
 		SpectatedNumber = TargetState ? TargetState->GetMapNumber() : 0;
-		if (View == EView::EscapeBand) Line = FString::Printf(TEXT("탈출 %d / %d명"), Escaped, Team.Num());
+		if (View == EView::EscapeBand) Line = bDead ? FString::Printf(TEXT("남은 동료를 관전합니다 · 탈출 %d / %d명"), Escaped, Team.Num())
+			: FString::Printf(TEXT("탈출 %d / %d명"), Escaped, Team.Num());
 		return;
 	}
 
@@ -138,6 +141,14 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 		Caption = TEXT("Down");
 		Line = bWiped ? TEXT("더 이상 구조할 동료가 없습니다") : TEXT("동료가 구급상자로 살릴 수 있습니다");
 		LineColor = bWiped ? SilentFog::RedInk : LineColor;
+		// 구조되지 않으면 죽기까지 남은 시간. 판 아래 막대가 그만큼 줄어듭니다.
+		const float Remaining = Character->GetBleedOutRemaining();
+		if (!bWiped && Remaining >= 0.f)
+		{
+			const int32 Seconds = FMath::CeilToInt(Remaining);
+			Line = FString::Printf(TEXT("동료가 구급상자로 살릴 수 있습니다 · %d:%02d 뒤 사망"), Seconds / 60, Seconds % 60);
+			PanelProgress = FMath::Clamp(Remaining / FMath::Max(Character->GetBleedOutTime(), 0.01f), 0.f, 0.999f);
+		}
 		if (!bWiped) Keys.Add({ TEXT("WASD"), TEXT("느리게 기어가기") });
 		Keys.Add({ TEXT("TAB"), TEXT("메뉴") });
 		return;

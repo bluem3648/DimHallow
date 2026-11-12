@@ -29,7 +29,7 @@ public:
 
 	/** Number of item slots the owner can carry */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory", meta = (ClampMin = 1))
-	int32 MaxSlots = 2;
+	int32 MaxSlots = 4;
 
 	/** Maximum distance below the owner's eyes to search for a floor when dropping an item */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Drop", meta = (ClampMin = 0, Units = "cm"))
@@ -60,6 +60,9 @@ protected:
 	/** Server only. While locked, client requests are rejected (escaped or leaving the game) */
 	bool bLocked = false;
 
+	/** Server only. While locked, still lets the owner pick a slot and drop items, but not pick anything up (a downed player) */
+	bool bDropWhileLocked = false;
+
 public:
 
 	/** Constructor */
@@ -84,8 +87,12 @@ public:
 	/** Server: empties the slot holding the item without placing it anywhere, such as a thrown flare. Returns true if it was found */
 	bool RemoveItem(AItemBase* Item);
 
-	/** Server: blocks or allows client requests */
-	void SetLocked(bool bInLocked) { bLocked = bInLocked; }
+	/** Server: blocks or allows client requests. bInDropOnly keeps slot picking and dropping open while locked */
+	void SetLocked(bool bInLocked, bool bInDropOnly = false) { bLocked = bInLocked; bDropWhileLocked = bInLocked && bInDropOnly; }
+
+	/** Server: places every held item, and the spare shells as a box of shells, on the floor around the owner, spread out so they don't
+	 *  stack. Used when the owner dies. Returns true when everything was placed */
+	bool DropAllItemsAround();
 
 	/** Returns true while client requests are blocked */
 	bool IsLocked() const { return bLocked; }
@@ -163,8 +170,9 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void ServerDropShells(int32 Count);
 
-	/** Server: puts an item on the floor below the owner with the same checks as dropping. Returns false if there is no room */
-	bool PlaceOnFloor(AItemBase* Item, bool bAllowStacking);
+	/** Server: puts an item on the floor below the owner, moved by Offset on the ground, with the same checks as dropping.
+	 *  Returns false if there is no room */
+	bool PlaceOnFloor(AItemBase* Item, bool bAllowStacking, const FVector2D& Offset = FVector2D::ZeroVector);
 
 	/** Called on the owning client when the slots or spare shells are replicated */
 	UFUNCTION()

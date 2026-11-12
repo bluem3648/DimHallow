@@ -113,6 +113,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Downed") bool IsDead() const { return bDead; }
 	/** Seconds a downed player has left before dying, or negative when not counting down */
 	float GetBleedOutRemaining() const;
+	/** How long a downed player can wait for a medkit before dying */
+	float GetBleedOutTime() const { return BleedOutTime; }
 	/** Whether the right arm should hold the equipped item forward instead of swinging. */
 	bool ShouldHoldItemForward() const;
 	// 정상 플레이 제한 상태입니다. 기절 시 느린 이동만 별도로 허용합니다.
@@ -745,6 +747,11 @@ protected:
 
 	void SelectFirstSlot();
 	void SelectSecondSlot();
+	/** True when the drop key works: while playing and while downed, not once escaped, dead or held by a monster */
+	bool CanDropItems() const;
+	/** Number keys 3 and 4 pick the third and fourth inventory slots */
+	void SelectThirdSlot();
+	void SelectFourthSlot();
 	void SelectNextSlot();
 	void SelectPreviousSlot();
 	void SelectInventorySlot(int32 SlotIndex);

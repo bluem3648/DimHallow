@@ -293,6 +293,8 @@ void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &AgogamesoCharacter::InteractInput);
 		PlayerInputComponent->BindKey(EKeys::One, IE_Pressed, this, &AgogamesoCharacter::SelectFirstSlot);
 		PlayerInputComponent->BindKey(EKeys::Two, IE_Pressed, this, &AgogamesoCharacter::SelectSecondSlot);
+	PlayerInputComponent->BindKey(EKeys::Three, IE_Pressed, this, &AgogamesoCharacter::SelectThirdSlot);
+	PlayerInputComponent->BindKey(EKeys::Four, IE_Pressed, this, &AgogamesoCharacter::SelectFourthSlot);
 		PlayerInputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AgogamesoCharacter::SelectPreviousSlot);
 		PlayerInputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AgogamesoCharacter::SelectNextSlot);
 		PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &AgogamesoCharacter::DropItemInput);
@@ -848,9 +850,15 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	return true;
 }
 
+bool AgogamesoCharacter::CanDropItems() const
+{
+	// 기절한 동안에도 아이템을 버릴 수 있습니다. 탈출했거나 죽었거나 괴물에게 잡혀 있으면 안 됩니다.
+	return !bEscaped && !bDead && !Executor && !bDisconnectDropPending && ARoundState::IsPlaying(GetWorld());
+}
+
 void AgogamesoCharacter::DropItemInput()
 {
-	if (IsOutOfPlay()) return;
+	if (!CanDropItems()) return;
 	// 바로 버리지 않고 뗄 때 결정합니다. 짧게 누르면 지금처럼 통째로 버리고, 길게 누르면 탄 수를 고릅니다
 	bDropKeyHeld = true;
 	DropKeyDownTime = FPlatformTime::Seconds();
@@ -865,10 +873,10 @@ void AgogamesoCharacter::DropItemReleased()
 	if (bChoosingShells)
 	{
 		EndChoosingShells();
-		if (ShellDropCount > 0 && !IsOutOfPlay()) Inventory->RequestDropShells(ShellDropCount);
+		if (ShellDropCount > 0 && CanDropItems()) Inventory->RequestDropShells(ShellDropCount);
 		return;
 	}
-	if (!IsOutOfPlay()) Inventory->RequestDropSelected();
+	if (CanDropItems()) Inventory->RequestDropSelected();
 }
 
 void AgogamesoCharacter::BeginChoosingShells()
@@ -1008,6 +1016,8 @@ bool AgogamesoCharacter::IsInventorySlotSelected(int32 SlotIndex) const
 
 void AgogamesoCharacter::SelectFirstSlot() { SelectInventorySlot(0); }
 void AgogamesoCharacter::SelectSecondSlot() { SelectInventorySlot(1); }
+void AgogamesoCharacter::SelectThirdSlot() { SelectInventorySlot(2); }
+void AgogamesoCharacter::SelectFourthSlot() { SelectInventorySlot(3); }
 // 휠을 아래로 굴리면 다음 칸, 위로 굴리면 이전 칸이며 양 끝에서 반대편으로 넘어갑니다.
 // G를 누르고 있는 동안 휠은 슬롯 대신 버릴 탄 수를 바꿉니다(위로 늘리고 아래로 줄임)
 void AgogamesoCharacter::SelectNextSlot() { if (!AdjustShellDrop(-1)) Inventory->RequestCycleSlot(1); }
@@ -1924,7 +1934,8 @@ void AgogamesoCharacter::DownOnServer()
 	{
 		if (AFlashlightItem* Flashlight = Cast<AFlashlightItem>(Inventory->GetSlotItem(Slot))) Flashlight->SwitchOffOnServer();
 	}
-	Inventory->SetLocked(true);
+	// 기절하면 줍기는 막고, 칸 고르기와 버리기는 계속 됩니다.
+	Inventory->SetLocked(true, true);
 	bDowned = true;
 	// BleedOutTime 안에 구조되지 않으면 완전히 죽습니다.
 	DownedServerTime = GetWorld()->GetGameState() ? GetWorld()->GetGameState()->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
@@ -1938,6 +1949,9 @@ void AgogamesoCharacter::DieOnServer()
 {
 	if (!HasAuthority() || !bDowned || bDead || bEscaped) return;
 	bDead = true;
+	// 가진 것은 모두 쓰러진 자리 둘레에 떨어뜨려 동료가 주울 수 있게 합니다.
+	Inventory->SetLocked(true);
+	Inventory->DropAllItemsAround();
 	OnRep_Dead();
 	ForceNetUpdate();
 	UE_LOG(Loggogameso, Log, TEXT("[Downed][Server] Died after %.0f s down: %s"), BleedOutTime, *GetName());

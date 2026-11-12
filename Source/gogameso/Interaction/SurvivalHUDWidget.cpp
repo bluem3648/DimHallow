@@ -73,14 +73,8 @@ void USurvivalHUDWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	SetRenderOpacity(Character ? 1.f : 0.f);
 	if (!Character) return;
 
-	// 기절하면 죽기까지 남은 시간을, 죽으면 관전 안내를 보여 줍니다.
+	// 기절·사망·탈출 안내는 발전기 UI(UGeneratorRepairWidget)의 판과 띠가 맡으므로 여기서는 겹쳐 쓰지 않습니다.
 	FString Status;
-	const float Remaining = Character->GetBleedOutRemaining();
-	if (Character->IsDead()) Status = TEXT("사망 · 관전 중 (좌클릭: 다른 사람 보기)");
-	else if (Character->IsDowned()) Status = Remaining >= 0.f
-		? FString::Printf(TEXT("기절 · 구조 대기 %d:%02d"), FMath::FloorToInt(Remaining) / 60, FMath::FloorToInt(Remaining) % 60)
-		: TEXT("기절 · 구조 대기");
-	else if (Character->HasEscaped()) Status = TEXT("탈출 완료");
 	StatusText->SetText(FText::FromString(Status));
 	StatusText->SetVisibility(Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 

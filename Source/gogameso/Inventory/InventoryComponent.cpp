@@ -184,7 +184,7 @@ void UInventoryComponent::ServerCycleSlot_Implementation(int32 Step)
 
 void UInventoryComponent::ServerSelectSlot_Implementation(int32 SlotIndex)
 {
-	if (bLocked) return;
+	if (bLocked && !bDropWhileLocked) return;
 	if (!CanOwnerUseInventory() || !Slots.IsValidIndex(SlotIndex))
 	{
 		UE_LOG(Loggogameso, Warning, TEXT("[Equipment][Server] %s rejected slot: %d"), *GetNameSafe(GetOwner()), SlotIndex);
@@ -205,7 +205,7 @@ void UInventoryComponent::RequestDropSelected()
 
 void UInventoryComponent::ServerDropSelected_Implementation()
 {
-	if (bLocked || !CanOwnerUseInventory() || !Slots.IsValidIndex(SelectedSlotIndex) || !Slots[SelectedSlotIndex]) return;
+	if ((bLocked && !bDropWhileLocked) || !CanOwnerUseInventory() || !Slots.IsValidIndex(SelectedSlotIndex) || !Slots[SelectedSlotIndex]) return;
 
 	TryDropSlot(SelectedSlotIndex, false);
 }
@@ -227,7 +227,7 @@ void UInventoryComponent::RequestDropShells(int32 Count)
 
 void UInventoryComponent::ServerDropShells_Implementation(int32 Count)
 {
-	if (bLocked || !CanOwnerUseInventory() || !Slots.IsValidIndex(SelectedSlotIndex) || !Slots[SelectedSlotIndex]) return;
+	if ((bLocked && !bDropWhileLocked) || !CanOwnerUseInventory() || !Slots.IsValidIndex(SelectedSlotIndex) || !Slots[SelectedSlotIndex]) return;
 	AItemBase* Held = Slots[SelectedSlotIndex];
 	AAmmoItem* HeldAmmo = Cast<AAmmoItem>(Held);
 	const bool bFromShotgun = Held->IsA<AShotgunItem>();
@@ -274,7 +274,7 @@ bool UInventoryComponent::TryDropSlot(int32 SlotIndex, bool bAllowStacking)
 	return true;
 }
 
-bool UInventoryComponent::PlaceOnFloor(AItemBase* Item, bool bAllowStacking)
+bool UInventoryComponent::PlaceOnFloor(AItemBase* Item, bool bAllowStacking, const FVector2D& Offset)
 {
 	APawn* Pawn = GetOwnerPawn();
 	if (!Pawn || !Pawn->HasAuthority() || !IsValid(Item)) return false;
@@ -289,10 +289,12 @@ bool UInventoryComponent::PlaceOnFloor(AItemBase* Item, bool bAllowStacking)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(DropItem), false, Pawn);
 	Params.AddIgnoredActor(Item);
 	// 카메라나 바라보는 방향 대신 캡슐 중심의 X/Y를 사용합니다. 자신은 검사에서 제외합니다.
+	// Offset이 있으면 그만큼 옆 바닥을 찾고, 경로 검사는 몸 중심에서 시작해 벽 너머로 놓이지 않게 합니다.
 	const FVector ProbeStart(Pawn->GetActorLocation().X, Pawn->GetActorLocation().Y, Pawn->GetPawnViewLocation().Z);
+	const FVector FloorProbe = ProbeStart + FVector(Offset.X, Offset.Y, 0.0f);
 	UWorld* World = GetWorld();
 	FHitResult FloorHit;
-	if (!World->LineTraceSingleByChannel(FloorHit, ProbeStart, ProbeStart - FVector(0, 0, DropFloorSearchDistance), ECC_Visibility, Params) ||
+	if (!World->LineTraceSingleByChannel(FloorHit, FloorProbe, FloorProbe - FVector(0, 0, DropFloorSearchDistance), ECC_Visibility, Params) ||
 		FloorHit.ImpactNormal.Z < 0.9f || (!bAllowStacking && Cast<AItemBase>(FloorHit.GetActor())))
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Drop rejected: no suitable floor"));
@@ -316,6 +318,49 @@ bool UInventoryComponent::PlaceOnFloor(AItemBase* Item, bool bAllowStacking)
 	// 검사한 메시 중심을 액터 원점으로 환산해 그 자리에 다시 보이게 합니다.
 	Item->OnDropped(Center - DropQuat.RotateVector(Bounds.Origin), DropRotation);
 	return true;
+}
+
+bool UInventoryComponent::DropAllItemsAround()
+{
+	APawn* Pawn = GetOwnerPawn();
+	if (!Pawn || !Pawn->HasAuthority()) return false;
+	// 쓰러진 자리 가운데부터, 둘레로 한 칸씩 넓혀 가며 빈 바닥에 하나씩 놓습니다.
+	static const FVector2D Spots[] = { {0, 0}, {50, 0}, {-50, 0}, {0, 50}, {0, -50}, {45, 45}, {-45, -45}, {45, -45}, {-45, 45},
+		{95, 0}, {-95, 0}, {0, 95}, {0, -95}, {70, 70}, {-70, -70}, {70, -70}, {-70, 70} };
+	auto Place = [&](AItemBase* Item)
+	{
+		for (const FVector2D& Spot : Spots)
+			if (PlaceOnFloor(Item, true, Spot)) return true;
+		return false;
+	};
+	bool bFinished = true;
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		if (!Slots[Index]) continue;
+		if (Place(Slots[Index]))
+		{
+			UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s dropped on death: %s"), *Pawn->GetName(), *Slots[Index]->GetName());
+			Slots[Index] = nullptr;
+		}
+		else bFinished = false;
+	}
+	// 샷건 예비 탄은 그만큼 담은 탄약 상자로 떨어뜨립니다.
+	if (ReserveShells > 0)
+	{
+		if (UClass* AmmoClass = UShopSettings::Get()->AmmoItemClass.LoadSynchronous())
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AAmmoItem* Box = GetWorld()->SpawnActor<AAmmoItem>(AmmoClass, Pawn->GetActorTransform(), Params))
+			{
+				Box->SetShellCount(ReserveShells);
+				if (Place(Box)) ReserveShells = 0;
+				else { Box->Destroy(); bFinished = false; }
+			}
+		}
+	}
+	CommitSlotsChange();
+	return bFinished;
 }
 
 bool UInventoryComponent::DropAllItems()
