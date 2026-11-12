@@ -252,6 +252,10 @@ public:
 
 	UInventoryComponent* GetInventory() const { return Inventory; }
 
+	/** The copy of the held item's mesh in the first person view, which only this player sees. Items that change their look while held,
+	 *  such as the map, put their material on it */
+	UStaticMeshComponent* GetLocalHeldMesh() const { return LocalHeldMesh; }
+
 	virtual void PostInitializeComponents() override;
 
 protected:
@@ -645,16 +649,27 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
 	float RepairSway = 6.0f;
 
-	/** How far the working hand's wrist twists each way, and how many twists a second */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "Degrees"))
-	float RepairTwistAngle = 45.0f;
+	/** How far the arms move forward and back while working, and how many times a second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairPushPull = 10.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0))
-	float RepairTwistRate = 2.2f;
+	float RepairPushPullRate = 0.7f;
 
-	/** How far the fingers bend over the edge they hold */
+	/** First person: how far both hands are drawn back towards the body, so the elbows bend a little instead of the arms locking straight. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairArmPullBack = 14.0f;
+
+	/** The fingers open and close: the working hand from open to a fist, the holding hand tightening and easing its grip.
+	 *  Finger bend when open and when closed, and how many grips a second */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "Degrees"))
-	float RepairFingerCurl = 30.0f;
+	float RepairFingerOpen = 8.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "Degrees"))
+	float RepairFingerClosed = 70.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0))
+	float RepairGripRate = 1.6f;
 
 	/** Blend of the repair pose, the held item being hidden for it, and the view jolt of a failure already applied */
 	float RepairPoseAlpha = 0.0f;

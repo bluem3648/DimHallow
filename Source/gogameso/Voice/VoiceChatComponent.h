@@ -35,9 +35,30 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat")
 	USoundAttenuation* VoiceAttenuation;
 
-	/** How far monsters can hear this player talking */
+	/** How far monsters can hear this player talking at a normal speaking level. Quieter speech carries less far and louder speech further, see below */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0, Units = "cm"))
-	float NoiseRadius = 1500.0f;
+	float NoiseRadius = 2000.0f;
+
+	/** How far monsters can hear a whisper, at WhisperLevel or quieter */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0, Units = "cm"))
+	float WhisperNoiseRadius = 500.0f;
+
+	/** How far monsters can hear a shout, at ShoutLevel or louder */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0, Units = "cm"))
+	float ShoutNoiseRadius = 4000.0f;
+
+	/** Microphone levels (0 to 1, the same scale as the microphone icon) of a whisper, normal speech and a shout.
+	 *  The radius blends between WhisperNoiseRadius, NoiseRadius and ShoutNoiseRadius in between */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0, ClampMax = 1))
+	float WhisperLevel = 0.03f;
+
+	/** Microphone level of normal speech, heard as far as NoiseRadius */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0, ClampMax = 1))
+	float NormalLevel = 0.1f;
+
+	/** Microphone level of a shout, heard as far as ShoutNoiseRadius */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0, ClampMax = 1))
+	float ShoutLevel = 0.35f;
 
 	/** Time interval between noises reported to monsters while the player keeps talking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0.05, Units = "s"))
@@ -115,6 +136,12 @@ protected:
 	/** Timer for the next noise reported to monsters while talking */
 	FTimerHandle NoiseTimer;
 
+	/** Server: loudest microphone level since the last noise reported to monsters, or negative if none arrived */
+	float PeakVoiceLevel = -1.0f;
+
+	/** Server: level used for the last noise, reused when no new level arrived in time */
+	float LastVoiceLevel = -1.0f;
+
 	/** If true, the voice engine reports that this machine's player is talking into their microphone */
 	bool bLocalVoiceTalking = false;
 
@@ -185,7 +212,17 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void ServerSetTalking(bool bNewTalking);
 
-	/** Lets monsters hear the player talking */
+	/** Tells the server how loud the owning player's microphone is while they talk. Unreliable: a lost one is replaced 0.1 s later */
+	UFUNCTION(Server, Unreliable)
+	void ServerSetVoiceLevel(float Level);
+
+	/** Server: remembers the loudest level heard since the last noise reported to monsters */
+	void AddVoiceLevel(float Level);
+
+	/** Monster hearing radius for a microphone level, or NoiseRadius when the level isn't known */
+	float GetNoiseRadiusForLevel(float Level) const;
+
+	/** Lets monsters hear the player talking, as far as the loudest speech since the last report carries */
 	void ReportNoise();
 
 	/** Returns true if the owner is alive */

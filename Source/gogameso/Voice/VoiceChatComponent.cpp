@@ -90,6 +90,21 @@ void UVoiceChatComponent::Update()
 				ServerSetTalking(bNowTalking);
 			}
 		}
+
+		// 말하는 동안 마이크 크기를 서버에 알려서, 작게 말하면 괴물에게 가까이서만, 크게 말하면 멀리서도 들리게 합니다
+		const float Level = bTalking ? UPlayerOptionsSubsystem::GetMicrophoneLevel(this) : -1.0f;
+
+		if (Level >= 0.0f)
+		{
+			if (Pawn->HasAuthority())
+			{
+				AddVoiceLevel(Level);
+			}
+			else
+			{
+				ServerSetVoiceLevel(Level);
+			}
+		}
 	}
 	else if (GetNetMode() != NM_DedicatedServer)
 	{
@@ -250,8 +265,9 @@ void UVoiceChatComponent::SetTalking(bool bNewTalking)
 	{
 		if (bTalking)
 		{
-			ReportNoise();
-			GetWorld()->GetTimerManager().SetTimer(NoiseTimer, this, &UVoiceChatComponent::ReportNoise, NoiseInterval, true);
+			// the first noise waits a moment for the first microphone level, so a whisper isn't heard as normal speech
+			PeakVoiceLevel = LastVoiceLevel = -1.0f;
+			GetWorld()->GetTimerManager().SetTimer(NoiseTimer, this, &UVoiceChatComponent::ReportNoise, NoiseInterval, true, FMath::Min(0.2f, NoiseInterval));
 		}
 		else
 		{
@@ -270,8 +286,43 @@ void UVoiceChatComponent::ServerSetTalking_Implementation(bool bNewTalking)
 	}
 }
 
+void UVoiceChatComponent::ServerSetVoiceLevel_Implementation(float Level)
+{
+	AddVoiceLevel(Level);
+}
+
+void UVoiceChatComponent::AddVoiceLevel(float Level)
+{
+	// the client sends any number, so keep it on the microphone's scale
+	PeakVoiceLevel = FMath::Max(PeakVoiceLevel, FMath::Clamp(Level, 0.0f, 1.0f));
+}
+
+float UVoiceChatComponent::GetNoiseRadiusForLevel(float Level) const
+{
+	// without a microphone level (no voice capture to read) every speech counts as normal
+	if (Level < 0.0f)
+	{
+		return NoiseRadius;
+	}
+
+	// 속삭임 ~ 보통 ~ 고함 사이를 선형으로 이어서 반경을 정합니다
+	if (Level <= NormalLevel)
+	{
+		return FMath::GetMappedRangeValueClamped(FVector2f(WhisperLevel, FMath::Max(NormalLevel, WhisperLevel + KINDA_SMALL_NUMBER)),
+			FVector2f(WhisperNoiseRadius, NoiseRadius), Level);
+	}
+
+	return FMath::GetMappedRangeValueClamped(FVector2f(NormalLevel, FMath::Max(ShoutLevel, NormalLevel + KINDA_SMALL_NUMBER)),
+		FVector2f(NoiseRadius, ShoutNoiseRadius), Level);
+}
+
 void UVoiceChatComponent::ReportNoise()
 {
+	// a lost level update keeps the last one heard
+	const float Level = PeakVoiceLevel >= 0.0f ? PeakVoiceLevel : LastVoiceLevel;
+	LastVoiceLevel = Level;
+	PeakVoiceLevel = -1.0f;
+
 	if (!CanMakeNoise())
 	{
 		return;
@@ -279,7 +330,7 @@ void UVoiceChatComponent::ReportNoise()
 
 	if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
 	{
-		Subsystem->ReportSound(GetOwner()->GetActorLocation(), NoiseRadius, GetOwner());
+		Subsystem->ReportSound(GetOwner()->GetActorLocation(), GetNoiseRadiusForLevel(Level), GetOwner());
 	}
 }
 

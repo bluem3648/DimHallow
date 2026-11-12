@@ -8,10 +8,13 @@
 class UTexture2D;
 
 /**
- *  The field map drawn as an old parchment treasure map: singed torn edges, stains, brown ink, a compass rose,
- *  a 100 m grid, and live marks for the generators, the exit, named areas and the players.
- *  Everything is drawn in code from the generated layout, so new modules and new maps need no map art.
- *  Shown over the whole screen while the player reads the map (AMapItem): the view dims and the sheet lies in the middle
+ *  The field map drawn as a worn military survey sheet: grey-beige folded paper with torn edges, the forest as a green wash
+ *  with printed pines, clearings and the field band left as bare paper, a coordinate grid, and printed icons for the modules,
+ *  generators, the exit and the players, all live.
+ *  The paper and the icons are textures; the forest, the grid and the marks are drawn from the generated layout, so new modules
+ *  and new maps need no map art beyond an icon.
+ *  Shown over the whole screen while the player reads the map (AMapItem): the view dims and the sheet lies in the middle.
+ *  The same widget also draws the sheet in the holder's hand (SetDrawnOnItem), filling its whole area
  */
 UCLASS()
 class GOGAMESO_API UFieldMapWidget : public UUserWidget
@@ -23,18 +26,64 @@ public:
 	static constexpr float DesignWidth = 960.0f;
 	static constexpr float DesignHeight = 800.0f;
 
+	/** Draws only the sheet, filling the widget, with no dimmed screen behind it and no hint under it. For the map in the player's hand */
+	void SetDrawnOnItem(bool bOnItem) { bDrawnOnItem = bOnItem; }
+
+	/** Gathers the marks for this moment and loads what drawing them needs. Done every tick on screen; call it before drawing the widget off screen */
+	void Refresh();
+
 protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
 		FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
 
-	/** Width of the paper texture; its height follows the sheet's shape */
+	/** Paper of the sheet: worn folded survey paper, transparent outside its torn edge. Without it the paper is generated */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look")
+	TSoftObjectPtr<UTexture2D> PaperTexture = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/UI/FieldMap/T_FieldMapPaper.T_FieldMapPaper")));
+
+	/** Folder of the icons. A mark with IconKey Barn is drawn with T_MapIcon_Barn from here; a missing icon falls back to a drawn mark */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look")
+	FString IconFolder = TEXT("/Game/UI/FieldMap/Icons");
+
+	/** Icon size on the sheet at the usual zoom, in sheet units (the sheet is 960 wide) */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 4, ClampMax = 120))
+	float IconSize = 22.0f;
+
+	/** Width of the generated paper texture, used only when PaperTexture is missing; its height follows the sheet's shape */
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 128, ClampMax = 2048))
 	int32 PaperResolution = 1280;
 
-	/** Pine marks scattered over the forest */
-	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, ClampMax = 3000))
-	int32 TreeMarks = 650;
+	/** Width of the forest wash texture over the play area. Higher gives smoother edges and takes longer to build once per round */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 64, ClampMax = 2048))
+	int32 ForestResolution = 512;
+
+	/** Colour of the forest wash */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look")
+	FLinearColor ForestColor = FLinearColor::FromSRGBColor(FColor(128, 152, 92));
+
+	/** How strongly the forest wash covers the paper, 0 to 1 */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, ClampMax = 1))
+	float ForestOpacity = 0.55f;
+
+	/** How far the forest edge wanders in and out, so clearings and the field band have ragged natural edges */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, Units = "cm"))
+	float ForestEdgeNoise = 600.0f;
+
+	/** Radius of the bare ground around a module, as a share of its slot's side. Above 0.5 takes in the transition to the forest around it */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0.1, ClampMax = 3))
+	float ClearingScale = 1.1f;
+
+	/** Bare ground around a generator, which has no slot size on the map */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, Units = "cm"))
+	float GeneratorClearingRadius = 3500.0f;
+
+	/** Bare ground around the exit */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, Units = "cm"))
+	float ExitClearingRadius = 4500.0f;
+
+	/** Printed pine marks scattered over the forest */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, ClampMax = 6000))
+	int32 TreeMarks = 1400;
 
 	/** Grid cell on the ground */
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 1000, Units = "cm"))
@@ -53,16 +102,33 @@ protected:
 	FText CloseHint = NSLOCTEXT("FieldMap", "CloseHint", "좌클릭 · 지도 접기");
 
 private:
-	/** Builds the aged paper for a seed: stains, fibres, folds and singed torn edges, transparent outside the tear */
+	/** Builds aged paper for a seed: stains, fibres, folds and singed torn edges. Only used when PaperTexture is missing */
 	void BuildPaper(int32 Seed);
 
-	/** Paper the sheet is drawn on, rebuilt when the round's seed changes */
+	/** Builds the forest wash and picks the pine marks for this layout: forest everywhere inside the field band except the clearings */
+	void BuildForest();
+
+	/** Brush for an icon, loading it the first time; null if there is no such icon */
+	const FSlateBrush* GetIcon(FName Key);
+
+	/** Paper the sheet is drawn on */
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> Paper;
 	int32 PaperSeed = INDEX_NONE;
 	/** Brush that draws Paper; kept alive with the widget for the renderer */
 	FSlateBrush PaperBrush;
-	/** Tear outline in sheet units (0..1), used to keep ink off the singed rim */
-	TArray<FVector2D> TearOutline;
+
+	/** Forest wash over the play area, the layout it was built for, and the pine marks in world space with their shade */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> Forest;
+	FSlateBrush ForestBrush;
+	uint32 ForestSignature = 0;
+	TArray<FVector3f> Trees;
+
+	/** Loaded icons and their brushes; a key maps to null when its icon doesn't exist */
+	UPROPERTY(Transient) TMap<FName, TObjectPtr<UTexture2D>> IconTextures;
+	TMap<FName, FSlateBrush> IconBrushes;
+
+	/** If true, only the sheet is drawn, filling the widget */
+	bool bDrawnOnItem = false;
 
 	/** Marks gathered this frame */
 	TArray<FFieldMapMarker> Markers;

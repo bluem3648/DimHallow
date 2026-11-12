@@ -105,7 +105,7 @@ protected:
 
 	/** Max sight distance */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "cm"))
-	float SightRange = 2000.0f;
+	float SightRange = 2500.0f;
 
 	/** Half angle of the sight cone. 90 sees everything in front, 180 degrees across */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, ClampMax = 180, Units = "deg"))

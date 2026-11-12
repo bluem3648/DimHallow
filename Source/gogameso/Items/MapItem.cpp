@@ -2,6 +2,10 @@
 #include "Map/FieldMapWidget.h"
 #include "gogamesoCharacter.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Slate/WidgetRenderer.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
@@ -21,6 +25,34 @@ AMapItem::AMapItem()
 	if (Plane.Succeeded()) ItemMesh->SetStaticMesh(Plane.Object);
 	ItemMesh->SetRelativeScale3D(FVector(0.24f, 0.2f, 1.0f));
 	HeldOffset = FTransform(FRotator(0.0f, 0.0f, 70.0f), FVector(30.0f, 14.0f, -12.0f));
+	// 손에 든 지도는 읽을 수 있게 눈앞 아래쪽에 세워 들고, 오른손이 종이 오른쪽 아래 모서리를 잡습니다.
+	// 종이(평면)의 X는 화면 오른쪽, Y는 화면 아래, 앞면(Z)은 눈 쪽을 향하게 두고 윗부분을 조금 뒤로 눕힙니다.
+	bFixedInView = true;
+	const FQuat Facing = FTransform(FVector(0, 1, 0), FVector(0, 0, -1), FVector(-1, 0, 0), FVector::ZeroVector).GetRotation();
+	HeldViewTransform = FTransform(FQuat(FVector::RightVector, FMath::DegreesToRadians(-20.0f)) * Facing, FVector(42.0f, 0.0f, -6.0f));
+	HandGripPoint = FVector(11.0f, 8.0f, 0.0f);
+	HandGripRotation = FRotator(0.0f, 0.0f, 90.0f);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Sheet(TEXT("/Game/UI/FieldMap/M_FieldMapSheet.M_FieldMapSheet"));
+	if (Sheet.Succeeded())
+	{
+		SheetMaterial = Sheet.Object;
+		// 손에 든 복사본은 이 기본값의 재질을 가져가므로, 기본값에도 종이 재질을 둡니다.
+		ItemMesh->SetMaterial(0, SheetMaterial);
+	}
+	static ConstructorHelpers::FObjectFinder<UTexture2D> IconTexture(TEXT("/Game/UI/SilentFog/T_Icon_map.T_Icon_map"));
+	if (IconTexture.Succeeded()) Icon = IconTexture.Object;
+}
+
+void AMapItem::BeginPlay()
+{
+	Super::BeginPlay();
+	// 종이 재질. 들고 있는 사람의 컴퓨터에서는 여기에 실시간 지도를 그려 넣습니다.
+	if (SheetMaterial && GetNetMode() != NM_DedicatedServer)
+	{
+		SheetMaterialInstance = UMaterialInstanceDynamic::Create(SheetMaterial, this);
+		SheetMaterialInstance->SetScalarParameterValue(TEXT("Glow"), SheetGlow);
+		ItemMesh->SetMaterial(0, SheetMaterialInstance);
+	}
 }
 
 void AMapItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -46,6 +78,7 @@ void AMapItem::StartUse()
 void AMapItem::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateSheetInHand(DeltaSeconds);
 	if (!HasAuthority() || !bOpen) return;
 	const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(Holder);
 	if (!Character || Character->IsOutOfPlay())
@@ -69,8 +102,56 @@ void AMapItem::ApplyHeldState()
 	UpdateSheet();
 }
 
+void AMapItem::UpdateSheetInHand(float DeltaSeconds)
+{
+	// 손에 든 종이에는 들고 있는 사람의 컴퓨터에서만 실시간 지도를 그립니다. 나머지는 빈 종이로 보입니다.
+	const APlayerController* PC = Holder ? Cast<APlayerController>(Holder->GetController()) : nullptr;
+	const bool bDraw = bEquipped && PC && PC->IsLocalController() && SheetMaterialInstance && MapWidgetClass;
+	if (!bDraw)
+	{
+		if (SheetTarget)
+		{
+			SheetMaterialInstance->ClearParameterValues();
+			SheetTarget = nullptr;
+		}
+		return;
+	}
+	SheetRefreshTimer -= DeltaSeconds;
+	if (SheetTarget && SheetRefreshTimer > 0.0f) return;
+	SheetRefreshTimer = SheetRefreshInterval;
+
+	const FIntPoint Size(SheetResolution, FMath::RoundToInt(SheetResolution * UFieldMapWidget::DesignHeight / UFieldMapWidget::DesignWidth));
+	if (!SheetWidget)
+	{
+		SheetWidget = CreateWidget<UFieldMapWidget>(const_cast<APlayerController*>(PC), MapWidgetClass);
+		if (!SheetWidget) return;
+		SheetWidget->SetDrawnOnItem(true);
+	}
+	if (!SheetRenderer) SheetRenderer = MakeShared<FWidgetRenderer>(true, true);
+	if (!SheetTarget)
+	{
+		// 위젯은 sRGB 색으로 그려지므로, 읽을 때 다시 풀리도록 sRGB 형식으로 만듭니다. 아니면 색이 허옇게 바랩니다.
+		SheetTarget = NewObject<UTextureRenderTarget2D>(this);
+		SheetTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
+		SheetTarget->ClearColor = FLinearColor::Transparent;
+		SheetTarget->Filter = TF_Bilinear;
+		SheetTarget->InitAutoFormat(Size.X, Size.Y);
+		SheetTarget->UpdateResourceImmediate(true);
+		SheetMaterialInstance->SetTextureParameterValue(TEXT("Sheet"), SheetTarget);
+	}
+	SheetWidget->Refresh();
+	SheetRenderer->DrawWidget(SheetTarget, SheetWidget->TakeWidget(), FVector2D(Size), SheetRefreshInterval, false);
+
+	// 1인칭 손에 보이는 것은 캐릭터가 만든 복사본이라, 그 메시에도 실시간 지도 재질을 씌웁니다.
+	if (const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(Holder))
+		if (UStaticMeshComponent* Held = Character->GetLocalHeldMesh())
+			if (Held->GetStaticMesh() == ItemMesh->GetStaticMesh() && Held->GetMaterial(0) != SheetMaterialInstance) Held->SetMaterial(0, SheetMaterialInstance);
+}
+
 void AMapItem::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	SheetRenderer.Reset();
+	SheetWidget = nullptr;
 	if (MapWidget) MapWidget->RemoveFromParent();
 	MapWidget = nullptr;
 	Super::EndPlay(EndPlayReason);
