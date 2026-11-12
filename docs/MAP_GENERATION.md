@@ -27,7 +27,7 @@
 | 빈 슬롯 | [확정] | 처음에는 일정 비율의 슬롯을 비우기로 했으나, 빈 슬롯 대신 **숲 모듈·공터 모듈**을 일반 모듈처럼 가중치로 뽑기로 바꿨다(`EmptySlotRatio` 0). 비율 파라미터는 그대로 남아 있어 다시 켤 수 있다 |
 | 숲 채우기 | [확정] | 언리얼 PCG(Procedural Content Generation) 프레임워크 사용 |
 | 모듈 사이 연결 | [확정] | 별도의 길을 만들지 않고 **나무 밀도 조절**로 처리한다 |
-| 맵 가장자리 | [확정] | 1km 플레이 영역 안쪽의 **바깥 40m 띠를 들판**(낮은 마른 풀과 맨땅)으로 둔다. 숲과 슬롯은 그 안쪽에만 둔다. 들판 바깥 끝에는 **진한 국소 안개 + 보이지 않는 벽**을 둔다 (6장 참고) |
+| 맵 가장자리 | [확정] | 1km 플레이 영역 안쪽의 **바깥 80m 띠를 들판**(마른 갈대밭과 맨땅. 갈대 높이 1.0~1.5m. 중심에서 420~500m)으로 둔다. 숲과 슬롯은 그 안쪽에만 둔다. 들판 바깥 끝에는 **진한 국소 안개 + 보이지 않는 벽**을 둔다 (6장 참고) |
 | 지형 | [확정] | 지형(Landscape)은 **고정**으로 수작업 제작한다. 앵커 슬롯 자리는 평탄하게 만들고, 나머지는 기복(경사)을 줄 수 있다. 런타임 지형 생성이나 모듈 평탄화 패드는 쓰지 않는다 |
 | 지형 기복의 정도 | [확정] | 1차 데모는 **완만한 언덕** (최대 높이차 10~20m). 큰 높이차는 필요해지면 지형만 수정한다 |
 | 맵 크기 | [확정] | 약 **1km × 1km**. Landscape 1009×1009 정점, 정점 간격 1m |
@@ -151,7 +151,7 @@
 - 현재 지형 `Terrain/Landscape_Main` [확정]
   - 1009×1009 정점(63×63 쿼드 섹션, 16×16 컴포넌트), 위치 (-50400, -50400, 0), 스케일 100. 머티리얼은 `MI_Ground_Main`
   - 높이는 0~17m이고 0 아래로는 내려가지 않는다. 모든 슬롯 자리와 PlayerStart 앞(0, -440m)은 높이 0으로 평탄하고, 슬롯 둘레 6m부터 45m에 걸쳐 언덕으로 올라간다. 가장 가파른 곳은 약 30°
-  - 바깥 들판 띠(가장자리 420~460m부터 바깥)는 높이 0으로 평탄해서, 들판 PCG와 가장자리 안개는 그대로 쓴다
+  - 언덕은 420~460m에서 0으로 줄어들고 460m부터 바깥은 평탄하다. 들판 띠(420m~)의 안쪽 절반은 아직 언덕이 남아 있어서, 들판 PCG는 레이캐스트로 갈대를 땅 높이에 맞춘다
   - 예전 평면 `Ground_Placeholder`는 Z=-10cm로 내려 Landscape 바깥(504~550m)만 덮는다
   - 하이트맵 원본: `SourceArt/MapGen/Terrain/build_heightmap.py` → `HM_MapGen_Main.png`(16비트). 슬롯을 옮기거나 언덕 높이를 바꾸면 스크립트의 `SLOTS`/`MAX_H`를 고치고 다시 실행한 뒤, Landscape 모드 → 관리 → 임포트로 같은 Landscape에 다시 임포트한다
 - PCG 숲 채우기에서는 지형 경사를 기준으로 포인트를 걸러 가파른 곳은 나무를 비우거나 밀도를 낮추고, 나무가 지면 기울기에 맞춰 서도록 정렬한다. [제안]
@@ -276,7 +276,7 @@
 - 월드 좌표(XY)로 텍스처를 입히므로 바닥판이 여러 개여도 이음매가 없다. Landscape를 만들어도 그대로 쓴다.
 - 박스 마스크로 박스 바깥은 들판, 안쪽은 숲 바닥이 된다(들판 달빛 마스크와 같은 원리). 경계는 노이즈로 들쭉날쭉하게 섞인다.
 - 파라미터: `TileSize`(200cm), `BoxCenter`, `BoxHalfExtent`, `Softness`(500cm), `EdgeNoise`(1500cm, 경계 흔들림), `VariationScale`·`VariationStrength`(큰 얼룩으로 반복 무늬 완화), `Tint`
-- 인스턴스: `MI_Ground_Main`(중심 0, 반 크기 460m. 들판 PCG 띠와 일치), `MI_Ground_NightPreview`(야간 미리보기 숲 구역)
+- 인스턴스: `MI_Ground_Main`(중심 0, 반 크기 420m. 들판 PCG 띠 안쪽 경계와 일치), `MI_Ground_NightPreview`(야간 미리보기 숲 구역)
 - 적용: 메인 맵 `Ground_Placeholder`, 야간 미리보기의 모든 바닥판
 - 숲 바닥 변형 층 (`Forest Layers` 그룹). 숲 바닥 위에 세 가지 바닥을 큰 얼룩 모양으로 섞는다.
   - `T_Ground_ForestLitter_*`: 두껍게 쌓인 솔잎, 낙엽, 나무껍질, 솔방울
@@ -534,7 +534,7 @@
 - 메시 교체: UE의 `import_file`은 같은 이름을 덮어쓰지 않으므로 `_New` 폴더에 가져온 뒤 레벨 참조를 옮기고, 옛 에셋 삭제 → 이동 → 레벨을 최종 경로로 다시 저장한 다음에 리디렉터를 지운다. **레벨이 아직 리디렉터를 참조하는 상태에서 리디렉터를 지우면 액터의 메시가 비어 버린다.**
 
 ### 숲 PCG `PCG_Forest`
-- 그래프 `/Game/MapGen/PCG/PCG_Forest`, `Lv_MapGen_Main`의 `Forest/PCG_Forest` 볼륨(중심 (0,0,8m), 스케일 (455,455,20) → ±455m. 들판 띠 안쪽)에 붙였다.
+- 그래프 `/Game/MapGen/PCG/PCG_Forest`, `Lv_MapGen_Main`의 `Forest/PCG_Forest` 볼륨(중심 (0,0,8m), 스케일 (415,415,20) → ±415m. 들판 띠(420m~) 안쪽)에 붙였다.
 - 나무: Landscape 표면 샘플(30㎡당 1개) → 앵커 슬롯 안과 PlayerStart 둘레 30×30m 제거 → `Spatial Noise` 0.25 미만 제거(빈터) → 슬롯 경계에서 10m까지 거리에 비례해 무작위로 솎음(전환 구간) → 줄기 간격 최소 3.5m(`Self Pruning`) → 똑바로 세우고 20~40cm 묻음, 크기 0.85~1.15
   - 메시 비율(모두 `_V3`): Spruce_A 35, Pine_C 25, Broken_B 15, Stump_E 15, Snag_D 10
 - 바위: 표면 샘플(120㎡당 1개) → 슬롯, PlayerStart, 나무 줄기 자리 제거 → 기울기 ±6°, 크기 0.7~1.3
@@ -583,7 +583,7 @@
 
 ### 원칙
 - 태양, Sky Light, Sky Atmosphere를 두지 않는다.
-- **달빛은 들판에만 내린다.** Directional Light `Moonlight`에 위치 마스크(Light Function)를 걸어, 숲 안쪽은 달빛이 차단돼 어둡고 가장자리 들판만 푸르게 밝다. 숲 안에서는 손전등과 국소 광원만 빛이 된다.
+- **달빛은 들판(갈대밭)에만 내린다.** Directional Light `Moonlight`에 위치 마스크(Light Function)를 걸어, 숲 안쪽은 달빛이 차단돼 어둡고 가장자리 갈대밭만 하얗게 밝다. 숲 안에서는 손전등과 국소 광원만 빛이 된다.
 - 하늘에 달은 두지 않는다(검은 하늘 유지). 달빛만 들판에 내린다.
 - **가까운 곳은 손전등 없이도 보인다.** 플레이어 캐릭터에 그림자 없는 약한 보조광 `NearSightLight`(PointLight)가 있어 주변 약 7m가 희미하게 보이고, 그보다 멀리는 손전등이 있어야 보인다. 각자 자기 컴퓨터의 자기 캐릭터에서만 켜지고, `LightSourceComponent`가 없어 빛 괴물은 감지하지 않는다. 값은 캐릭터 블루프린트의 `Visibility|Near Sight`(`NearSightRadius` 700cm, `NearSightIntensity` 0.5, `NearSightFalloffExponent` 2, `NearSightHeight` 80cm). 세기가 너무 낮으면 로우파이 필터의 `BlackCut`에 걸려 다시 검게 보인다.
 - 모든 설정은 맵에 둔다. 플레이어 카메라의 포스트 프로세스는 건드리지 않는다.
@@ -592,7 +592,7 @@
 | 액터 | 핵심 설정 |
 |---|---|
 | 검은 하늘 (`SM_SkySphere` + `M_Sky_Black`) | Unlit 검정. 그림자와 충돌 끔. 맵 전체를 덮는 크기로 배치 |
-| 달빛 `Moonlight` (Directional Light) | 회전 (pitch -28, yaw 135), 4 lux, 푸른빛 (0.62, 0.72, 1.0). Light Function `MI_LF_FieldMask_Main`, DisabledBrightness 0, LightFunctionFadeDistance 3km |
+| 달빛 `Moonlight` (Directional Light) | 회전 (pitch -28, yaw 135), Movable. Light Function `MI_LF_FieldMask_Main`, DisabledBrightness 0, LightFunctionFadeDistance 3km. `Lv_NightPreview`는 4 lux 푸른빛 (0.62, 0.72, 1.0). **`Lv_MapGen_Main`은 갈대밭만 새하얗게 비추도록 5 lux, 흰빛(Temperature 6500K)** — 메인 맵에서 빠져 있던 것을 `Environment` 폴더에 다시 넣었다 |
 | Exponential Height Fog | Density 0.06, Height Falloff 0.05, Inscattering 약 (0.0015, 0.002, 0.0026), Start Distance 0, Max Opacity 1. 두 번째 층(땅안개): Density 0.12, Falloff 1.2, Offset 0. **Volumetric Fog 끔** |
 | Post Process Volume (Unbound) | 노출 Manual, Bias +2 / Motion Blur 0 / Lens Flare 0 / Bloom 0.2 / Vignette 0.6 / Film Grain 0 / Chromatic Aberration 0 / Blendables: `MI_PP_LoFi` (Weight 1) |
 
@@ -617,20 +617,27 @@
 ### 들판 달빛
 - 에셋 위치: `/Game/MapGen/Sky/`
 - **들판 마스크 `M_LF_FieldMask`(Light Function):** 사각형 박스 바깥만 밝게 한다. 밝기 = smoothstep(-Softness, Softness, 박스 경계까지 거리)
-  - `MI_LF_FieldMask_Main`: 중심 (0, 0), 반 크기 455m. 445~465m에서 서서히 밝아진다
+  - `MI_LF_FieldMask_Main`: 중심 (0, 0), 반 크기 420m. 410~430m에서 서서히 밝아진다(갈대밭 안쪽 경계 420m 언저리부터 달빛)
   - `MI_LF_FieldMask_NightPreview`: 중심 (-15, 28.5)m, 반 크기 (85, 61.5)m. 숲·모듈 구역은 어둡고 남쪽 들판 시험 구간만 밝다
 - 레벨마다 들판 위치가 다르면 MI를 하나 더 만들어 박스만 바꾼다.
 
 ### 맵 가장자리 들판
-- 1km 영역의 바깥 40m를 들판 띠로 둔다. 숲 PCG는 이 띠를 제외하고, 들판 PCG가 풀 무더기를 흩뿌린다.
-- 풀 에셋: `/Game/MapGen/EdgeField/Meshes/SM_Field_GrassClump_{A,B,C}` (높이 10~48cm, 삼각형 54~108개, 충돌 없음). 머티리얼은 `MI_Field_Grass`(M_MapGen_Horror, 양면, 이끼·얼룩 끔)
+- 1km 영역의 바깥 80m(420~500m)를 들판 띠로 둔다. 숲 PCG는 이 띠를 제외하고, 들판 PCG가 **마른 갈대 무더기**를 흩뿌린다. (예전에는 낮은 마른 풀이었다. 풀 에셋은 남아 있지만 PCG에서는 쓰지 않는다)
+- 갈대 에셋: `/Game/MapGen/EdgeField/Meshes/SM_Field_Reed_{A,B,C}` (Nanite, 충돌 없음). 머티리얼 `MI_Field_Reed`(M_MapGen_Horror, 양면, 이끼·얼룩 끔, 텍스처 `T_Field_Reed_{BC,N,R}`)
+  - 줄기(3면 관), 늘어진 잎, 한쪽으로 숙인 이삭으로 된 마른 갈대. 한 장의 텍스처를 U로 나눠 쓴다(줄기 0~0.22, 잎 0.22~0.58, 이삭 0.58~1, V는 아래→끝)
+  - A: 지름 약 2.2m, 줄기 70개, 높이 1.32m / B: 지름 1.5m, 줄기 40개, 1.22m / C: 지름 1.2m, 줄기 20개, 1.15m, 꺾인 줄기가 많음. PCG 크기 0.85~1.15배라 실제 높이는 약 1.0~1.5m로, 눈높이 아래라 시야는 막지 않는다
+  - 생성 스크립트 `SourceArt/MapGen/EdgeField/build_reeds.py`(Blender에서 실행, 원본 `EdgeField_Reeds.blend`). `CLUMPS`의 반지름·줄기 수·높이·꺾인 비율을 바꾸고 다시 실행하면 FBX와 텍스처가 다시 만들어진다
+  - 바람 흔들림(WPO)은 아직 없다
+  - 확인용: `Lv_Modules`의 `Showcase/ReedField` 폴더. (18000, 0)에 40m 들판 바닥 `Showcase_Floor_ReedField`(`MI_Show_Ground_Field`)와 같은 그래프를 붙인 PCG 볼륨 `PCG_ReedField`(±19m)가 있다
+- 풀 에셋(사용 안 함): `/Game/MapGen/EdgeField/Meshes/SM_Field_GrassClump_{A,B,C}` (높이 10~48cm, 삼각형 54~108개, 충돌 없음). 머티리얼은 `MI_Field_Grass`(M_MapGen_Horror, 양면, 이끼·얼룩 끔)
 - `SM_Field_GrassTile_8m`: 8m 정사각형에 풀 무더기 약 450개를 미리 합친 타일. PCG를 붙이기 전 시험 배치용이다. 90°씩 돌려 깔면 반복이 덜 보인다.
 - 맨땅 느낌은 풀 밀도를 노이즈로 낮춘 빈자리와 바위 패치(`GroundPatch_Rock_*`)로 낸다. 최종 맨땅 색은 Landscape 머티리얼에서 정한다.
 - **안개 벽:** 들판 바깥 끝을 따라 Local Fog Volume을 약 10m 간격으로 이어 둔다. 스케일은 (8, 6, 5) 정도, Radial Extinction 2.0, Height Extinction 1.0, Albedo 약 (0.02, 0.022, 0.026), Emissive 0. 손전등 빛이 이 앞에서 끊기고 그 너머는 보이지 않는다.
 - **투명 벽:** 안개 바로 바깥에 BoxComponent(콜리전 프로필 `InvisibleWall`, Hidden in Game)를 두른다. 높이 20m
 - 시험 구간: `Lv_NightPreview`의 `EdgeFieldTest` 폴더(숲 샘플 남쪽, 한 변만).
 - **메인 맵 적용** (`Lv_MapGen_Main`의 `Boundary` 폴더)
-  - 풀: PCG 그래프 `/Game/MapGen/PCG/PCG_EdgeField`를 PCG 볼륨 4개(`PCG_EdgeField_N/S/E/W`)에 붙였다. 순서는 Volume Sampler(가로 1.2m 간격) → 땅 높이 필터(z ±10cm) → Perlin 노이즈를 Density에 기록 → Density 0.4 미만 제거(맨땅 빈자리) → 무작위 위치·회전·크기 → 풀 무더기 3종(가중치 5:4:1, 35~45m에서 컬링, 충돌·그림자 없음). 변마다 약 1만 8천 개다.
+  - 갈대: PCG 그래프 `/Game/MapGen/PCG/PCG_EdgeField`를 PCG 볼륨 4개(`PCG_EdgeField_N/S/E/W`. N/S는 중심 ±460m·스케일 (500,40,0.5), E/W는 중심 ±460m·스케일 (40,420,0.5))에 붙였다. 순서는 Volume Sampler(가로 1.7m 간격) → 점을 30m 올림 → 아래로 레이캐스트(50m, PCG가 만든 메시는 무시)해 땅 위에 놓기 → Perlin 노이즈를 Density에 기록 → Density 0.4 미만 제거(맨땅 빈자리) → 무작위 위치(±65cm)·회전·크기(0.85~1.15) → 갈대 무더기 3종(가중치 4:4:2, 35~45m에서 컬링, 충돌·그림자 없음).
+  - `Lv_NightPreview`의 시험 구간도 같은 그래프를 쓰므로, 그 레벨에서 PCG를 다시 생성하면 갈대로 바뀐다(아직 다시 생성하지 않음).
   - 밀도를 바꾸려면 `Sampler` 노드의 voxelSize X/Y를, 맨땅 비율을 바꾸려면 `BareFilter`의 최소값을 조절한다.
   - PCG 볼륨은 높이를 얇게(±50cm) 둔다. 두꺼우면 여러 높이에 풀이 겹쳐 생긴다.
   - 안개 벽: `EdgeFog_{N,S,E,W}00~19` 80개를 경계 바깥 ±506m에 50m 간격으로 둔다(스케일 30, 6, 5).
@@ -690,7 +697,7 @@
 - [x] 지형 기복의 정도 → 완만한 언덕
 - [x] 모듈 제작 단위 → Level Instance
 - [x] 발전기 개수 → 3개
-- [x] 가장자리 처리 → 40m 들판 + 안개 벽 + 투명 벽
+- [x] 가장자리 처리 → 80m 갈대 들판 + 안개 벽 + 투명 벽
 
 ---
 
