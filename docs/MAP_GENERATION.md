@@ -567,6 +567,7 @@
 - 조명: 로비는 안전한 곳이라 밝고 따뜻하게 했다. 리프트 홀 벽등 2(3000K, 2000lm), 대기실 형광등 2(3800K, 3200/2800lm), 난로(1700K), 보급실 전구(2800K)와 형광등(3800K, 3000lm), 수직갱 틈만 차가운 햇빛(9000K). 모두 Movable, Lumens 단위
   - 색은 `Temperature`로 정한다. MCP `set_properties`로는 `LightColor`가 바뀌지 않는다.
 - 노출: `PPV_Lobby`(Unbound)가 EV100 3.5로 고정. 0으로 두면 하얗게 날아가고 Lumen 경고가 뜬다.
+- 화면 효과는 메인 맵 `PPV_Night`와 같다: 블룸 0.2, 비네트 0.6, 색수차·렌즈 플레어·필름 그레인·모션 블러 0. 노출만 로비 값(EV100 3.5)을 쓴다(메인 맵의 수동 노출 +2를 쓰면 로비가 하얗게 날아간다).
 - 리프트 연출은 아직 없다. 자리만 표시해 두었다(태그로 찾으면 된다). 상점은 자판기를 놓아 동작한다.
 
 | 액터 | 태그 | 용도 |
@@ -588,7 +589,7 @@
 
 ### 원칙
 - 태양, Sky Light, Sky Atmosphere를 두지 않는다.
-- **달빛은 들판(갈대밭)에만 내린다.** Directional Light `Moonlight`에 위치 마스크(Light Function)를 걸어, 숲 안쪽은 달빛이 차단돼 어둡고 가장자리 갈대밭만 하얗게 밝다. 숲 안에서는 손전등과 국소 광원만 빛이 된다.
+- **`Lv_MapGen_Main`에는 달빛이 없다.** 갈대밭만 밝히던 `Moonlight`(위치 마스크 Light Function)는 멀티플레이에서 마스크가 먹지 않고 맵 전체가 밝아져 2026-11-12에 지웠다. 맵 안의 빛은 손전등, 국소 광원, 플레이어 보조광뿐이다. (`Lv_NightPreview`의 마스크 달빛은 그대로 남아 있다)
 - 하늘에 달은 두지 않는다(검은 하늘 유지). 달빛만 들판에 내린다.
 - **가까운 곳은 손전등 없이도 보인다.** 플레이어 캐릭터에 그림자 없는 약한 보조광 `NearSightLight`(PointLight)가 있어 주변 약 7m가 희미하게 보이고, 그보다 멀리는 손전등이 있어야 보인다. 각자 자기 컴퓨터의 자기 캐릭터에서만 켜지고, `LightSourceComponent`가 없어 빛 괴물은 감지하지 않는다. 값은 캐릭터 블루프린트의 `Visibility|Near Sight`(`NearSightRadius` 700cm, `NearSightIntensity` 0.5, `NearSightFalloffExponent` 2, `NearSightHeight` 80cm). 세기가 너무 낮으면 로우파이 필터의 `BlackCut`에 걸려 다시 검게 보인다.
 - 모든 설정은 맵에 둔다. 플레이어 카메라의 포스트 프로세스는 건드리지 않는다.
@@ -597,7 +598,7 @@
 | 액터 | 핵심 설정 |
 |---|---|
 | 검은 하늘 (`SM_SkySphere` + `M_Sky_Black`) | Unlit 검정. 그림자와 충돌 끔. 맵 전체를 덮는 크기로 배치 |
-| 달빛 `Moonlight` (Directional Light) | 회전 (pitch -28, yaw 135), Movable. Light Function `MI_LF_FieldMask_Main`, DisabledBrightness 0, LightFunctionFadeDistance 3km. `Lv_NightPreview`는 4 lux 푸른빛 (0.62, 0.72, 1.0). **`Lv_MapGen_Main`은 갈대밭만 새하얗게 비추도록 5 lux, 흰빛(Temperature 6500K)** — 메인 맵에서 빠져 있던 것을 `Environment` 폴더에 다시 넣었다 |
+| 달빛 `Moonlight` (Directional Light) | 회전 (pitch -28, yaw 135), Movable. Light Function `MI_LF_FieldMask_Main`, DisabledBrightness 0, LightFunctionFadeDistance 3km. `Lv_NightPreview`는 4 lux 푸른빛 (0.62, 0.72, 1.0). **`Lv_MapGen_Main`에서는 지웠다**(멀티플레이에서 맵 전체가 밝아짐) |
 | Exponential Height Fog | Density 0.06, Height Falloff 0.05, Inscattering 약 (0.0015, 0.002, 0.0026), Start Distance 0, Max Opacity 1. 두 번째 층(땅안개): Density 0.12, Falloff 1.2, Offset 0. **Volumetric Fog 끔** |
 | Post Process Volume (Unbound) | 노출 Manual, Bias +2 / Motion Blur 0 / Lens Flare 0 / Bloom 0.2 / Vignette 0.6 / Film Grain 0 / Chromatic Aberration 0 / Blendables: `MI_PP_LoFi` (Weight 1) |
 
@@ -622,7 +623,7 @@
 ### 들판 달빛
 - 에셋 위치: `/Game/MapGen/Sky/`
 - **들판 마스크 `M_LF_FieldMask`(Light Function):** 사각형 박스 바깥만 밝게 한다. 밝기 = smoothstep(-Softness, Softness, 박스 경계까지 거리)
-  - `MI_LF_FieldMask_Main`: 중심 (0, 0), 반 크기 420m. 410~430m에서 서서히 밝아진다(갈대밭 안쪽 경계 420m 언저리부터 달빛)
+  - `MI_LF_FieldMask_Main`: 중심 (0, 0), 반 크기 420m. 410~430m에서 서서히 밝아진다. 메인 맵의 `Moonlight`를 지워서 지금은 쓰는 곳이 없다
   - `MI_LF_FieldMask_NightPreview`: 중심 (-15, 28.5)m, 반 크기 (85, 61.5)m. 숲·모듈 구역은 어둡고 남쪽 들판 시험 구간만 밝다
 - 레벨마다 들판 위치가 다르면 MI를 하나 더 만들어 박스만 바꾼다.
 
@@ -642,6 +643,7 @@
 - 시험 구간: `Lv_NightPreview`의 `EdgeFieldTest` 폴더(숲 샘플 남쪽, 한 변만).
 - **메인 맵 적용** (`Lv_MapGen_Main`의 `Boundary` 폴더)
   - 갈대: PCG 그래프 `/Game/MapGen/PCG/PCG_EdgeField`를 PCG 볼륨 4개(`PCG_EdgeField_N/S/E/W`. N/S는 중심 ±460m·스케일 (500,40,0.5), E/W는 중심 ±460m·스케일 (40,420,0.5))에 붙였다. 순서는 Volume Sampler(가로 1.7m 간격) → 점을 30m 올림 → 아래로 레이캐스트(50m, PCG가 만든 메시는 무시)해 땅 위에 놓기 → Perlin 노이즈를 Density에 기록 → Density 0.4 미만 제거(맨땅 빈자리) → 무작위 위치(±65cm)·회전·크기(0.85~1.15) → 갈대 무더기 3종(가중치 4:4:2, 35~45m에서 컬링, 충돌·그림자 없음).
+  - `GenerationTrigger`는 숲처럼 `GenerateOnDemand`다. 예전 `GenerateOnLoad`는 게임 시작 때 다시 생성하면서 지형 충돌이 준비되기 전에 레이캐스트가 빗나가, 멀티플레이에서 갈대가 제대로 놓이지 않았다. 볼륨을 고치면 에디터에서 Generate로 다시 만들고 레벨을 저장할 것.
   - `Lv_NightPreview`의 시험 구간도 같은 그래프를 쓰므로, 그 레벨에서 PCG를 다시 생성하면 갈대로 바뀐다(아직 다시 생성하지 않음).
   - 밀도를 바꾸려면 `Sampler` 노드의 voxelSize X/Y를, 맨땅 비율을 바꾸려면 `BareFilter`의 최소값을 조절한다.
   - PCG 볼륨은 높이를 얇게(±50cm) 둔다. 두꺼우면 여러 높이에 풀이 겹쳐 생긴다.
