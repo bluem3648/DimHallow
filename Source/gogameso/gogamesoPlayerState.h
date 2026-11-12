@@ -75,6 +75,9 @@ public:
 	/** Server: adds bought items of a kind */
 	void AddPurchase(TSubclassOf<AItemBase> ItemClass, int32 Count = 1);
 
+	/** Server: takes back bought items of a kind, such as one sold back in the lobby. Returns false if there were not that many */
+	bool RemovePurchase(TSubclassOf<AItemBase> ItemClass, int32 Count = 1);
+
 	/** Server: replaces every bought item, such as after a round */
 	void SetPurchases(const TMap<TSubclassOf<AItemBase>, int32>& Counts);
 

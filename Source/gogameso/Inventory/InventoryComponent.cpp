@@ -324,13 +324,23 @@ bool UInventoryComponent::DropAllItemsAround()
 {
 	APawn* Pawn = GetOwnerPawn();
 	if (!Pawn || !Pawn->HasAuthority()) return false;
-	// 쓰러진 자리 가운데부터, 둘레로 한 칸씩 넓혀 가며 빈 바닥에 하나씩 놓습니다.
-	static const FVector2D Spots[] = { {0, 0}, {50, 0}, {-50, 0}, {0, 50}, {0, -50}, {45, 45}, {-45, -45}, {45, -45}, {-45, 45},
-		{95, 0}, {-95, 0}, {0, 95}, {0, -95}, {70, 70}, {-70, -70}, {70, -70}, {-70, 70} };
+	// 시체 둘레로 흩어지게, 아이템마다 다른 방향으로 70~160cm 떨어진 바닥을 찾습니다. 막혀 있으면 더 멀리, 다른 방향을 봅니다.
+	FRandomStream Random(FPlatformTime::Cycles());
+	const float StartAngle = Random.FRandRange(0.0f, 360.0f);
+	int32 Dropped = 0;
 	auto Place = [&](AItemBase* Item)
 	{
-		for (const FVector2D& Spot : Spots)
-			if (PlaceOnFloor(Item, true, Spot)) return true;
+		for (const float Radius : { 80.0f, 120.0f, 160.0f, 50.0f })
+			for (int32 Step = 0; Step < 8; ++Step)
+			{
+				const float Angle = FMath::DegreesToRadians(StartAngle + (Dropped * 137.5f) + Step * 45.0f + Random.FRandRange(-15.0f, 15.0f));
+				const float Distance = Radius + Random.FRandRange(-10.0f, 10.0f);
+				if (PlaceOnFloor(Item, true, FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Distance))
+				{
+					++Dropped;
+					return true;
+				}
+			}
 		return false;
 	};
 	bool bFinished = true;

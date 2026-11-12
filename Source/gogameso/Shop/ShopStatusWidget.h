@@ -14,6 +14,9 @@ struct FShopStatusLine
 	/** Item name shown to players */
 	FText Name;
 
+	/** Item kind, for selling one back */
+	TSubclassOf<class AItemBase> ItemClass;
+
 	/** Bought by the local player */
 	int32 Mine = 0;
 

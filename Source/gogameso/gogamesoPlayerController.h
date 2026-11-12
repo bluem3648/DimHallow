@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "Match/RoundSummary.h"
+#include "gogamesoPlayerState.h"
 #include "gogamesoPlayerController.generated.h"
 
 class UInputMappingContext;
@@ -85,6 +86,18 @@ public:
 	/** Whether the results screen is up. */
 	bool IsShowingRoundResults() const { return bRoundResultsOpen; }
 
+	/** Development only, host: empties the bought list as a new room would and lets the saved items come back, to check that path */
+	UFUNCTION(Exec) void TestRejoinRoom();
+	/** Development only: sells back one bought item, such as Radio for BP_Item_Radio, like the ▼ button in the Tab menu */
+	UFUNCTION(Exec) void TestSellBack(const FString& ItemName);
+	/** Lobby: sells one of this player's own bought items back for the vending machine's price. The money comes back once the server agrees */
+	void RequestSellBack(TSubclassOf<class AItemBase> ItemClass);
+	UFUNCTION(Server, Reliable) void ServerSellBackPurchase(TSubclassOf<class AItemBase> ItemClass);
+	/** Server to owner: the item was taken off the bought list; adds its price to the saved money */
+	UFUNCTION(Client, Reliable) void ClientSoldBack(TSubclassOf<class AItemBase> ItemClass, int32 Price);
+	/** Owner to server: puts the bought items saved with this player's money back on the list, in a new room where the list is empty */
+	UFUNCTION(Server, Reliable) void ServerRestorePurchases(const TArray<FPurchasedItem>& Saved);
+
 	/** Tells the server once that this player finished loading the current map. */
 	void ReportLoadingReady();
 	/** Server: whether this player finished loading the current map. */
@@ -115,6 +128,14 @@ protected:
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Owner: keeps the bought items saved with the money in step with the list on the server, and brings the saved ones back
+	 *  in a new room. Runs on a timer */
+	void SyncSavedPurchases();
+	FTimerHandle PurchaseSyncTimer;
+	/** Whether the saved items were offered to the server yet, and when the list is settled enough to save it */
+	bool bPurchaseRestoreChecked = false;
+	double PurchaseMirrorAfter = 0.0;
 	virtual void PawnLeavingGame() override;
 	// WBP_LobbyMenu를 Designer에서 편집하거나 다른 위젯 클래스로 교체할 수 있습니다.
 	UPROPERTY(EditDefaultsOnly, Category="Multiplayer|UI")

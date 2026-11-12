@@ -196,6 +196,9 @@ protected:
 	/** Returns true if the local player controlling the owner is talking into their microphone */
 	bool IsLocalPlayerTalking() const;
 
+	/** Returns true if this machine's player must not hear the owner: the owner is dead and this player is still in the round */
+	bool IsSilencedForListener() const;
+
 	/** Starts listening to the voice interface for this machine's player talking, or again if the interface changed */
 	void BindTalkingState();
 

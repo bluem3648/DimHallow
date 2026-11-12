@@ -83,6 +83,11 @@ void AExitGateActor::FindLift()
                 else if (Name == TEXT("SM_Exit_Pad")) Pad = Mesh;
             }
     if (!LiftActor) return;
+    // 발전기 현황 표지판은 제어함 옆이 아니라 해치 위 공중에 띄웁니다. 방향은 보는 사람을 따라 돕니다(UpdateLift).
+    Sign->SetUsingAbsoluteLocation(true);
+    Sign->SetUsingAbsoluteRotation(true);
+    Sign->SetWorldLocation(LiftStart.GetLocation() + FVector(0, 0, SignHeight));
+    Sign->SetWorldSize(SignWorldSize);
     for (AActor* Door : HatchDoors) Door->GetRootComponent()->SetMobility(EComponentMobility::Movable);
     LiftActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
     // 레버 대신 리프트 기둥의 버튼. 바깥쪽 상자에서 리프트를 바라보게 붙어 있습니다.
@@ -237,6 +242,12 @@ void AExitGateActor::UpdateLift()
     LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(-176.0f - Press, 0.0f, 110.0f)), Lift.GetRotation());
     UpdateAlarm(Now);
     if (GetNetMode() == NM_DedicatedServer) return;
+    // 해치 위 표지판이 이 컴퓨터의 카메라 쪽을 보게 돌립니다(글자는 앞면에서만 보이므로).
+    if (const APlayerController* Viewer = GetWorld()->GetFirstPlayerController(); Viewer && Viewer->PlayerCameraManager)
+    {
+        const FVector ToCamera = Viewer->PlayerCameraManager->GetCameraLocation() - Sign->GetComponentLocation();
+        Sign->SetWorldRotation(FRotator(0.0f, ToCamera.Rotation().Yaw, 0.0f));
+    }
     // 문이 열리기 시작하면 틀의 경고등이 깜빡이며 켜지고, 갱도에서 빛이 올라옵니다.
     const bool bLit = OpenStartTime >= 0.0;
     const float Blink = bLit ? 0.55f + 0.45f * FMath::Abs(FMath::Sin(static_cast<float>(Now - OpenStartTime) * 3.0f)) : 0.0f;
@@ -486,7 +497,9 @@ FText AExitGateActor::GetInteractionText_Implementation() const
 void AExitGateActor::OnRep_Objectives()
 {
     // 엔진 기본 폰트로도 보이도록 월드 표지판은 영문, HUD 안내는 한국어입니다.
-    Sign->SetText(FText::FromString(bUnlocked ? TEXT("EXIT - OPEN\n[E] ESCAPE") : FString::Printf(TEXT("EXIT - LOCKED\n%d / %d"), PoweredCount, RequiredCount)));
+    // 리프트가 있는 탈출구는 리프트 위 버튼으로 떠나므로 그렇게 안내합니다.
+    const TCHAR* OpenText = LiftActor ? TEXT("EXIT - OPEN\nRIDE THE LIFT") : TEXT("EXIT - OPEN\n[E] ESCAPE");
+    Sign->SetText(FText::FromString(bUnlocked ? FString(OpenText) : FString::Printf(TEXT("EXIT - LOCKED\nGENERATORS %d / %d"), PoweredCount, RequiredCount)));
     Sign->SetTextRenderColor(bUnlocked ? FColor::Green : FColor::Red);
     RefreshIndicatorLamps();
     // 시작 전에 받은 상태(나중에 들어온 플레이어)는 소리 없이 기록만 합니다.

@@ -334,6 +334,8 @@ protected:
 	FVector CameraBaseRelativeLocation = FVector::ZeroVector;
 	/** Whether the body is currently playing the crawl instead of its animation blueprint */
 	bool bPlayingCrawl = false;
+	/** Whether the dead body has gone limp under physics; the crawl is not played again */
+	bool bRagdolled = false;
 	/** Switches the body between the crawl and its animation blueprint to match the downed state, and paces the crawl to the movement. Cosmetic, on every machine */
 	void UpdateDownedAnimation();
 	/** Initial vertical jump speed, applied to the movement component on spawn. */

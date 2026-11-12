@@ -3,6 +3,7 @@
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Inventory/InventoryComponent.h"
+#include "gogamesoCharacter.h"
 #include "Items/ShotgunItem.h"
 #include "Items/FlashlightItem.h"
 #include "Blueprint/WidgetTree.h"
@@ -27,8 +28,11 @@ void UInventoryWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 
 	// 로비에서는 인벤토리를 쓰지 않습니다. 상점에서 산 아이템은 화면 위쪽의 구매 목록에 보입니다.
 	const auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
-	SlotBox->SetVisibility(Sessions && Sessions->IsLobbyWorld() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const APawn* Pawn = GetOwningPlayerPawn();
+	// 탈출했거나 죽어서 다른 사람을 관전하는 동안에도 인벤토리 칸을 숨깁니다.
+	const auto* Player = Cast<AgogamesoCharacter>(Pawn);
+	const bool bSpectating = Player && (Player->HasEscaped() || Player->IsDead());
+	SlotBox->SetVisibility(bSpectating || (Sessions && Sessions->IsLobbyWorld()) ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const UInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UInventoryComponent>() : nullptr;
 	// 관전 중이거나 폰이 아직 없으면 빈 칸을 유지합니다.
 	if (!Inventory)

@@ -1035,8 +1035,9 @@ void AgogamesoCharacter::RefreshLocalHeldItem()
 	const AItemBase* EquippedItem = Inventory->GetEquippedItem();
 	// 괴물에게 잡혀 있는 동안은 손에 아무것도 들지 않은 것으로 보입니다.
 	const TSubclassOf<AItemBase> EquippedItemClass = EquippedItem && !Executor ? EquippedItem->GetClass() : nullptr;
+	// 1인칭 손의 아이템은 이 캐릭터의 시점으로 볼 때만 보입니다(OnlyOwnerSee). 관전하는 사람도 그 시점으로 보므로 모든 컴퓨터에서 채웁니다.
 	RefreshHeldMesh(LocalHeldMesh, LocalHeldPartMesh, LocalHeldPartBase, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
-		IsLocallyControlled() ? EquippedItemClass : nullptr, DisplayedItemClass, true);
+		EquippedItemClass, DisplayedItemClass, true);
 	// 소유자 화면에서는 OwnerNoSee로 숨기고 다른 플레이어에게는 3인칭 몸에 표시합니다.
 	RefreshHeldMesh(ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, GetMesh(), ThirdPersonHeldItemSocket,
 		ThirdPersonHeldItemOffset, EquippedItemClass, ThirdPersonDisplayedItemClass, false);
@@ -1959,10 +1960,23 @@ void AgogamesoCharacter::DieOnServer()
 
 void AgogamesoCharacter::OnRep_Dead()
 {
-	// 몸은 그 자리에 쓰러진 채로 멈추고, 내 화면은 다른 플레이어 관전으로 넘어갑니다.
+	// 몸은 그 자리에 멈추고, 내 화면은 다른 플레이어 관전으로 넘어갑니다.
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
-	if (USkeletalMeshComponent* Body = GetMesh()) Body->SetPlayRate(0.f);
+	// 관전하며 마우스를 돌려도 시체가 따라 돌지 않게 합니다.
+	bUseControllerRotationYaw = false;
+	// 뼈가 빠진 듯 축 늘어지게 물리(래그돌)로 넘깁니다. 모양만의 일이라 각 컴퓨터가 따로 계산합니다.
+	if (USkeletalMeshComponent* Body = GetMesh(); Body && Body->GetPhysicsAsset())
+	{
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Body->SetCollisionProfileName(TEXT("Ragdoll"));
+		Body->SetAllBodiesSimulatePhysics(true);
+		Body->SetSimulatePhysics(true);
+		Body->WakeAllRigidBodies();
+		bPlayingCrawl = false;
+		bRagdolled = true;
+	}
+	else if (USkeletalMeshComponent* Still = GetMesh()) Still->SetPlayRate(0.f);
 	if (IsLocallyControlled())
 	{
 		SpectateTarget.Reset();
@@ -2028,7 +2042,8 @@ void AgogamesoCharacter::UpdateDownedAnimation()
 {
 	USkeletalMeshComponent* Body = GetMesh();
 	if (!Body) return;
-	const bool bWantCrawl = bDowned && !bEscaped && DownedCrawlAnimation;
+	// 죽으면 기어가는 모션 대신 래그돌로 늘어지므로(OnRep_Dead) 모션을 다시 틀지 않습니다.
+	const bool bWantCrawl = bDowned && !bEscaped && !bRagdolled && DownedCrawlAnimation;
 	if (bWantCrawl != bPlayingCrawl)
 	{
 		bPlayingCrawl = bWantCrawl;

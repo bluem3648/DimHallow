@@ -120,6 +120,10 @@ protected:
     UPROPERTY(Transient) TObjectPtr<class UAudioComponent> SirenAudio;
     /** Hatch motor, made in code, playing on every machine while the hatch swings open */
     UPROPERTY(Transient) TObjectPtr<class UAudioComponent> HatchAudio;
+    /** Height of the generator status sign above the shaft floor, floating over the hatch, and its text size */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sign", meta=(ClampMin="0", Units="cm")) float SignHeight = 520.f;
+    /** Text size of the generator status sign over the hatch */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sign", meta=(ClampMin="1", Units="cm")) float SignWorldSize = 40.f;
     /** How far around the blinking frame lamps light-seeking monsters see their glow (up into the air, over the plinth and barriers) */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Alarm", meta=(ClampMin="0", Units="cm")) float LampGlowDistance = 600.f;
     /** Make the frame lamps lights monsters see while the exit is open */
