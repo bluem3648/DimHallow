@@ -65,6 +65,11 @@ public class gogameso : ModuleRules
 			"gogameso/Voice"
 		});
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd"); // 자동 테스트가 게임 맵을 에디터에서 플레이(PIE)해 보기
+		}
+
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PublicSystemLibraries.Add("dsound.lib"); // 설정의 마이크 장치 목록

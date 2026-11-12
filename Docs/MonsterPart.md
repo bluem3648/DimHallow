@@ -223,3 +223,11 @@
 - 멀티플레이: 라이트 시커의 처형(잡힌 사람 시점·암전·옆에서 보는 화면)은 에디터 2인 PIE로 확인했습니다. 실제 두 PC(Steam) 환경과 소리 괴물·총 피격 괴물은 2인 이상으로 돌려 보지 않았습니다.
 - `MusicBox_Test`는 리플리케이트되지 않는 일반 큐브라, 클라이언트 화면에서는 `Monster.ToggleCalmingSounds`로 켜도 음악이 들리지 않습니다. 괴물 반응은 서버 기준으로 정상입니다.
 - 발소리(달리기 `SW_Footstep`, 걷기 `SW_FootstepWalk`)와 오르골은 직접 합성한 임시 사운드입니다. 발소리는 숲 바닥을 조용히 밟는 느낌으로 맞췄고 에셋 `Volume`은 0.25입니다. 라이트 시커 포효(`SW_LightSeekerRoar`)도 임시 합성음입니다. 원본 wav는 `SourceAssets/Audio/Monster/`에 있습니다.
+
+## 내비메시 검사 테스트
+
+- `GameMap.MonsterNavigation`: 실제 게임 맵(`Lv_MapGen_Main`)을 PIE로 띄워, 괴물이 전부 내비메시 위에 서는지 확인합니다(보통 15초 안쪽, 최대 90초).
+- 실행: `UnrealEditor-Cmd.exe gogameso.uproject -ExecCmds="Automation RunTests GameMap;Quit" -unattended -nopause -NullRHI`
+- `gogameso` 묶음과 따로 돌립니다. 묶음 안에서 돌리면 앞선 테스트들이 남긴 임시 월드 때문에 맵을 불러오다 에디터가 크래시합니다.
+- 내비메시는 괴물·플레이어 주변만 만듭니다(인보커 35/50m). 맵 전체 빌드는 지형 충돌이 준비되기 전에 돌아 지형에 내비메시가 깔리지 않으므로 쓰지 않습니다. 이 테스트가 그 경우를 잡아냅니다.
+
