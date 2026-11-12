@@ -17,18 +17,35 @@
 #include "Engine/Level.h"
 #include "Engine/StaticMeshActor.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Components/SpotLightComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/GameStateBase.h"
+#include "TimerManager.h"
 
 AExitGateActor::AExitGateActor()
 {
     bReplicates = true;
     bAlwaysRelevant = true; // 멀리 있는 플레이어와 탈출한 플레이어도 전체 결과를 받습니다.
     PrimaryActorTick.bCanEverTick = true;
-    PrimaryActorTick.TickInterval = 0.25f;
+    // 해치와 리프트를 매 프레임 움직입니다. 목표 집계는 Tick에서 0.25초마다 합니다.
+    PrimaryActorTick.TickInterval = 0.0f;
     ExitMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ExitMesh"));
     SetRootComponent(ExitMesh);
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
     if (Cube.Succeeded()) ExitMesh->SetStaticMesh(Cube.Object);
     ExitMesh->SetCollisionProfileName(TEXT("BlockAll"));
+    LiftButton = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LiftButton"));
+    LiftButton->SetupAttachment(ExitMesh);
+    LiftButton->SetUsingAbsoluteLocation(true);
+    LiftButton->SetUsingAbsoluteRotation(true);
+    LiftButton->SetUsingAbsoluteScale(true);
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> ButtonMesh(TEXT("/Game/MapGen/Modules/Exit/Meshes/SM_Exit_LiftButton.SM_Exit_LiftButton"));
+    if (ButtonMesh.Succeeded()) LiftButton->SetStaticMesh(ButtonMesh.Object);
+    // 상호작용 선(Visibility)에만 걸리게 해서, 버튼을 바라보고 E를 누를 수 있게 합니다.
+    LiftButton->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    LiftButton->SetCollisionResponseToAllChannels(ECR_Ignore);
+    LiftButton->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+    LiftButton->SetVisibility(false);
     Sign = CreateDefaultSubobject<UTextRenderComponent>(TEXT("ExitSign"));
     Sign->SetupAttachment(ExitMesh);
     Sign->SetRelativeLocation(FVector(-51, 0, 65));
@@ -43,7 +60,204 @@ AExitGateActor::AExitGateActor()
 void AExitGateActor::BeginPlay()
 {
     Super::BeginPlay();
+    FindLift();
     if (GetNetMode() != NM_DedicatedServer) PlaceIndicatorLamps();
+}
+
+void AExitGateActor::FindLift()
+{
+    // 같은 모듈 안의 해치 두 짝과 리프트를 찾아 움직일 수 있게 합니다. 서버에서도 움직여야 몸이 리프트를 따라 내려갑니다.
+    const ULevel* Level = GetLevel();
+    const AStaticMeshActor* Pad = nullptr;
+    if (Level)
+        for (AActor* Actor : Level->Actors)
+            if (AStaticMeshActor* Mesh = Cast<AStaticMeshActor>(Actor))
+            {
+                const UStaticMesh* Asset = Mesh->GetStaticMeshComponent()->GetStaticMesh();
+                const FString Name = Asset ? Asset->GetName() : FString();
+                if (Name == TEXT("SM_Exit_HatchDoor")) { HatchDoors.Add(Mesh); HatchDoorStarts.Add(Mesh->GetActorTransform()); }
+                else if (Name == TEXT("SM_Exit_LiftPlatform")) { LiftActor = Mesh; LiftStart = Mesh->GetActorTransform(); }
+                else if (Name == TEXT("SM_Exit_Pad")) Pad = Mesh;
+            }
+    if (!LiftActor) return;
+    for (AActor* Door : HatchDoors) Door->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+    LiftActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+    // 레버 대신 리프트 기둥의 버튼. 바깥쪽 상자에서 리프트를 바라보게 붙어 있습니다.
+    LiftButton->SetVisibility(true);
+    if (GetNetMode() == NM_DedicatedServer || !Pad) return;
+    // 해치 틀 네 모서리의 경고등과 갱도에서 올려 비추는 빛. 문이 열리기 시작하면 켜집니다.
+    UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+    UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/MapGen/Materials/M_MapGen_Emissive.M_MapGen_Emissive"));
+    const FTransform PadTransform = Pad->GetActorTransform();
+    for (int32 Index = 0; Index < 4; ++Index)
+    {
+        const FVector Corner((Index & 1) ? 243.0f : -243.0f, (Index & 2) ? 243.0f : -243.0f, 177.0f);
+        if (Sphere && Emissive)
+        {
+            UStaticMeshComponent* Lamp = NewObject<UStaticMeshComponent>(this);
+            Lamp->SetStaticMesh(Sphere);
+            Lamp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Lamp->SetCastShadow(false);
+            Lamp->SetupAttachment(GetRootComponent());
+            Lamp->SetUsingAbsoluteLocation(true);
+            Lamp->SetUsingAbsoluteRotation(true);
+            Lamp->SetUsingAbsoluteScale(true);
+            Lamp->RegisterComponent();
+            Lamp->SetWorldLocation(PadTransform.TransformPosition(Corner));
+            Lamp->SetWorldScale3D(FVector(0.13f));
+            UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Emissive, this);
+            Material->SetVectorParameterValue(TEXT("Color"), FrameLampColor);
+            Material->SetScalarParameterValue(TEXT("Intensity"), 0.3f);
+            Lamp->SetMaterial(0, Material);
+            FrameLamps.Add(Lamp);
+            FrameLampMaterials.Add(Material);
+        }
+        UPointLightComponent* Glow = NewObject<UPointLightComponent>(this);
+        Glow->SetupAttachment(GetRootComponent());
+        Glow->SetUsingAbsoluteLocation(true);
+        Glow->RegisterComponent();
+        Glow->SetWorldLocation(PadTransform.TransformPosition(Corner + FVector(0, 0, 15)));
+        Glow->SetIntensityUnits(ELightUnits::Candelas);
+        Glow->SetIntensity(FrameLightIntensity);
+        Glow->SetAttenuationRadius(700.f);
+        Glow->SetLightColor(FrameLampColor);
+        Glow->SetCastShadows(false);
+        Glow->SetVisibility(false);
+        FrameLights.Add(Glow);
+    }
+    ShaftLight = NewObject<USpotLightComponent>(this);
+    ShaftLight->SetupAttachment(GetRootComponent());
+    ShaftLight->SetUsingAbsoluteLocation(true);
+    ShaftLight->SetUsingAbsoluteRotation(true);
+    ShaftLight->RegisterComponent();
+    ShaftLight->SetWorldLocationAndRotation(PadTransform.TransformPosition(FVector(0, 0, 25)), FRotator(90, 0, 0));
+    ShaftLight->SetIntensityUnits(ELightUnits::Candelas);
+    ShaftLight->SetIntensity(60.f);
+    ShaftLight->SetAttenuationRadius(1500.f);
+    ShaftLight->SetOuterConeAngle(50.f);
+    ShaftLight->SetInnerConeAngle(30.f);
+    ShaftLight->SetLightColor(FLinearColor(1.0f, 0.85f, 0.6f));
+    ShaftLight->SetCastShadows(false);
+    ShaftLight->SetVisibility(false);
+}
+
+double AExitGateActor::GetServerTime() const
+{
+    const AGameStateBase* State = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+    return State ? State->GetServerWorldTimeSeconds() : (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0);
+}
+
+float AExitGateActor::GetHatchOpen(double Now) const
+{
+    if (OpenStartTime < 0.0) return 0.0f;
+    // 기계처럼 일정하게, 중간중간 걸리듯 열립니다.
+    const float T = FMath::Clamp(static_cast<float>(Now - OpenStartTime - HatchDelay) / HatchOpenTime, 0.0f, 1.0f);
+    const float Stutter = FMath::Sin(T * PI * 9.0f) * 0.012f * (1.0f - T);
+    return FMath::Clamp(FMath::SmoothStep(0.0f, 1.0f, T) * 0.15f + T * 0.85f + Stutter, 0.0f, 1.0f);
+}
+
+float AExitGateActor::GetLiftHeight(double Now) const
+{
+    if (OpenStartTime < 0.0) return 0.0f;
+    // 해치가 80% 열리면 덜컹거리며 올라오고, 출발하면 천천히 내려갑니다.
+    const float Rise = FMath::Clamp(static_cast<float>(Now - OpenStartTime - HatchDelay - HatchOpenTime * 0.8f) / LiftRiseTime, 0.0f, 1.0f);
+    float Height = LiftTravel * (FMath::SmoothStep(0.0f, 1.0f, Rise) + FMath::Sin(Rise * PI * 6.0f) * 0.02f * (1.0f - Rise));
+    if (DepartTime >= 0.0)
+    {
+        const float Down = FMath::Clamp(static_cast<float>(Now - DepartTime) / LiftDescendTime, 0.0f, 1.0f);
+        Height = LiftTravel * (1.0f - FMath::SmoothStep(0.0f, 1.0f, Down));
+    }
+    return FMath::Clamp(Height, 0.0f, LiftTravel);
+}
+
+bool AExitGateActor::IsOnLift(const AgogamesoCharacter* Character) const
+{
+    if (!LiftActor || !IsValid(Character)) return false;
+    // 리프트 바닥(가로세로 3.96m) 안, 바닥 위 2.5m 안에 서 있으면 탄 것입니다.
+    const FVector Local = LiftActor->GetActorTransform().InverseTransformPosition(Character->GetActorLocation());
+    return FMath::Abs(Local.X) < 190.0f && FMath::Abs(Local.Y) < 190.0f && Local.Z > -20.0f && Local.Z < 250.0f;
+}
+
+bool AExitGateActor::GetTestStandSpot(FVector& OutFloor, FRotator& OutView) const
+{
+    // 리프트가 다 올라와 있으면 리프트 위 버튼 앞, 아니면 리프트가 열리는 쪽(+X) 해치 바깥에 세웁니다.
+    const bool bLiftUp = LiftActor && DepartTime < 0.0 && GetLiftHeight(GetServerTime()) >= LiftTravel - 1.0f;
+    const FTransform Base = LiftActor ? (bLiftUp ? LiftActor->GetActorTransform() : LiftStart) : GetActorTransform();
+    const FVector Spot = Base.TransformPosition(LiftActor ? FVector(bLiftUp ? 30.0f : 380.0f, 0.0f, 0.0f) : FVector(-250.0f, 0.0f, 0.0f));
+    const FVector Target = bLiftUp ? LiftButton->GetComponentLocation() : (LiftActor ? LiftStart.GetLocation() : GetActorLocation());
+    FHitResult Hit;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(ExitTestSpot), false);
+    for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It) Params.AddIgnoredActor(*It);
+    if (!GetWorld()->LineTraceSingleByChannel(Hit, Spot + FVector(0, 0, 400.0f), Spot - FVector(0, 0, 800.0f), ECC_Visibility, Params)) return false;
+    OutFloor = Hit.ImpactPoint;
+    // 눈높이(바닥에서 약 1.6m)에서 버튼이나 해치를 바라봅니다.
+    OutView = (Target - (OutFloor + FVector(0, 0, 160.0f))).Rotation();
+    return true;
+}
+
+void AExitGateActor::CountRiders(int32& OutAboard, int32& OutAlive) const
+{
+    OutAboard = OutAlive = 0;
+    for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+    {
+        if (!It->CanPlay() || It->IsActorBeingDestroyed()) continue;
+        ++OutAlive;
+        if (IsOnLift(*It)) ++OutAboard;
+    }
+}
+
+void AExitGateActor::UpdateLift()
+{
+    if (!LiftActor) return;
+    const double Now = GetServerTime();
+    if (HasAuthority() && bUnlocked && OpenStartTime < 0.0)
+    {
+        OpenStartTime = Now;
+        ForceNetUpdate();
+    }
+    // 해치 두 짝은 경첩을 축으로 위로 젖혀 열립니다.
+    const float Open = GetHatchOpen(Now);
+    for (int32 Index = 0; Index < HatchDoors.Num(); ++Index)
+        if (HatchDoors[Index])
+            HatchDoors[Index]->SetActorRotation((HatchDoorStarts[Index].GetRotation() * FRotator(-90.0f * Open, 0.0f, 0.0f).Quaternion()).Rotator());
+    LiftActor->SetActorLocation(LiftStart.GetLocation() + FVector(0, 0, GetLiftHeight(Now)));
+    // 버튼은 리프트 기둥 상자 앞에 붙어 리프트와 같이 움직이고, 누르면 쑥 들어갔다 나옵니다.
+    const float Press = ButtonPressedAt >= 0.0 && Now - ButtonPressedAt < 0.35 ? 1.5f : 0.0f;
+    const FTransform Lift = LiftActor->GetActorTransform();
+    LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(-176.0f - Press, 0.0f, 110.0f)), Lift.GetRotation());
+    if (GetNetMode() == NM_DedicatedServer) return;
+    // 문이 열리기 시작하면 틀의 경고등이 깜빡이며 켜지고, 갱도에서 빛이 올라옵니다.
+    const bool bLit = OpenStartTime >= 0.0;
+    const float Blink = bLit ? 0.55f + 0.45f * FMath::Abs(FMath::Sin(static_cast<float>(Now - OpenStartTime) * 3.0f)) : 0.0f;
+    for (int32 Index = 0; Index < FrameLampMaterials.Num(); ++Index)
+        FrameLampMaterials[Index]->SetScalarParameterValue(TEXT("Intensity"), bLit ? 20.0f * Blink : 0.3f);
+    for (UPointLightComponent* Glow : FrameLights)
+    {
+        Glow->SetVisibility(bLit);
+        Glow->SetIntensity(FrameLightIntensity * Blink);
+    }
+    if (ShaftLight) ShaftLight->SetVisibility(bLit && Open > 0.05f);
+    // 리프트가 출발하면 탄 사람의 화면이 천천히 까매집니다.
+    if (DepartTime >= 0.0 && !bFadedOut)
+    {
+        const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+        const AgogamesoCharacter* Me = PC ? Cast<AgogamesoCharacter>(PC->GetPawn()) : nullptr;
+        if (Me && IsOnLift(Me) && PC->PlayerCameraManager)
+        {
+            PC->PlayerCameraManager->StartCameraFade(0.0f, 1.0f, DepartFadeTime, FLinearColor::Black, false, true);
+            bFadedOut = true;
+        }
+    }
+}
+
+void AExitGateActor::FinishDeparture()
+{
+    if (!HasAuthority()) return;
+    // 화면이 까매질 때까지 리프트에 남아 있던 사람이 탈출합니다.
+    for (AgogamesoCharacter* Rider : Riders)
+        if (IsValid(Rider) && Rider->CanPlay() && IsOnLift(Rider)) Rider->EscapeOnServer();
+    RefreshObjectives();
+    ForceNetUpdate();
 }
 
 void AExitGateActor::PlaceIndicatorLamps()
@@ -147,6 +361,36 @@ bool AExitGateActor::TryEscape(AgogamesoCharacter* Character)
     if (!HasAuthority() || !IsValid(Character) || !Character->CanPlay() || Character->IsActorBeingDestroyed()) return false;
     RefreshObjectives(); // RPC 도착 시점의 서버 상태로 재검사합니다.
     if (!bUnlocked) return false;
+    if (LiftActor)
+    {
+        // 리프트가 다 올라와 있고, 버튼을 누른 사람이 리프트 위에서 버튼을 보고 있고, 살아 있는 사람이 전부 타 있어야 출발합니다.
+        const double Now = GetServerTime();
+        if (DepartTime >= 0.0 || GetLiftHeight(Now) < LiftTravel - 1.0f || !IsOnLift(Character)) return false;
+        const APlayerController* PC = Cast<APlayerController>(Character->GetController());
+        if (!PC || PC->GetPawn() != Character || PC->IsLookInputIgnored()) return false;
+        const FVector Eye = Character->GetPawnViewLocation();
+        FHitResult Hit;
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(LiftButton), false, Character);
+        if (!GetWorld()->LineTraceSingleByChannel(Hit, Eye, LiftButton->GetComponentLocation(), ECC_Visibility, Params)
+            || Hit.GetComponent() != LiftButton || FVector::Distance(Eye, Hit.ImpactPoint) > 250.f) return false;
+        ButtonPressedAt = Now;
+        int32 Aboard = 0, Alive = 0;
+        CountRiders(Aboard, Alive);
+        if (Aboard < Alive)
+        {
+            UE_LOG(Loggogameso, Log, TEXT("[Escape][Server] Lift waits: %d/%d aboard"), Aboard, Alive);
+            ForceNetUpdate();
+            return false;
+        }
+        Riders.Reset();
+        for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+            if (It->CanPlay() && IsOnLift(*It)) Riders.Add(*It);
+        DepartTime = Now;
+        GetWorldTimerManager().SetTimer(DepartTimer, this, &AExitGateActor::FinishDeparture, DepartFadeTime + 0.3f, false);
+        UE_LOG(Loggogameso, Log, TEXT("[Escape][Server] Lift departs with %d riders"), Riders.Num());
+        ForceNetUpdate();
+        return true;
+    }
     const APlayerController* PC = Cast<APlayerController>(Character->GetController());
     if (!PC || PC->GetPawn() != Character || PC->IsLookInputIgnored()) return false;
     const FVector Eye = Character->GetPawnViewLocation();
@@ -163,10 +407,28 @@ bool AExitGateActor::TryEscape(AgogamesoCharacter* Character)
 void AExitGateActor::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    RefreshObjectives();
+    // 목표 집계는 0.25초마다, 해치와 리프트는 매 프레임 움직입니다.
+    RefreshTimer += DeltaSeconds;
+    if (HasAuthority() && RefreshTimer >= 0.25f)
+    {
+        RefreshTimer = 0.0f;
+        RefreshObjectives();
+    }
+    UpdateLift();
 }
 FText AExitGateActor::GetInteractionText_Implementation() const
 {
+    if (LiftActor)
+    {
+        // 리프트 버튼의 안내: 아직 안 올라왔으면 기다리라고, 전원이 안 탔으면 몇 명 탔는지 알려 줍니다.
+        if (!bUnlocked) return FText::FromString(FString::Printf(TEXT("발전기를 모두 켜야 합니다 (%d/%d)"), PoweredCount, RequiredCount));
+        if (DepartTime >= 0.0) return FText::GetEmpty();
+        if (GetLiftHeight(GetServerTime()) < LiftTravel - 1.0f) return FText::FromString(TEXT("리프트가 올라오는 중"));
+        int32 Aboard = 0, Alive = 0;
+        CountRiders(Aboard, Alive);
+        return FText::FromString(Aboard < Alive ? FString::Printf(TEXT("모두 탑승해야 출발합니다 (%d/%d)"), Aboard, Alive)
+            : FString::Printf(TEXT("리프트 출발 (%d/%d 탑승)"), Aboard, Alive));
+    }
     return FText::FromString(bUnlocked ? TEXT("출구로 탈출") : FString::Printf(TEXT("출구 잠김 (발전기 %d/%d)"), PoweredCount, RequiredCount));
 }
 void AExitGateActor::OnRep_Objectives()
@@ -194,4 +456,6 @@ void AExitGateActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     DOREPLIFETIME(AExitGateActor, EscapedPlayers);
     DOREPLIFETIME(AExitGateActor, TotalPlayers);
     DOREPLIFETIME(AExitGateActor, DownedPlayers);
+    DOREPLIFETIME(AExitGateActor, OpenStartTime);
+    DOREPLIFETIME(AExitGateActor, DepartTime);
 }

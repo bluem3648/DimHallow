@@ -32,6 +32,10 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly) int32 SoldValue = 0;
     // 서버: 판매한 상품 값을 이번 판 판매 수익에 더합니다.
     void AddSoldValue(int32 Amount);
+    // 이번 판에 판매기에 넣은 상품 개수. 결산 화면에 보여 줍니다.
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 SoldCount = 0;
+    // 서버: 모두 로딩을 마친 시각. 결산 화면의 진행 시간을 여기서부터 잽니다.
+    double RoundStartTime = 0;
 private:
     // 서버: 맵에 도착한 모든 플레이어가 로딩 완료를 알렸는지 확인합니다.
     void UpdatePlayersLoaded();

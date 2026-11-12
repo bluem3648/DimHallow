@@ -28,6 +28,7 @@ void ARoundState::AddSoldValue(int32 Amount)
 {
     if (!HasAuthority() || Outcome != ERoundOutcome::Playing || Amount <= 0) return;
     SoldValue += Amount;
+    ++SoldCount;
     ForceNetUpdate();
 }
 bool ARoundState::IsPlaying(const UWorld* World)
@@ -59,6 +60,7 @@ void ARoundState::UpdatePlayersLoaded()
     const bool bTimedOut = StartupSeconds >= GetDefault<ULoadingScreenSettings>()->MaxPlayerWait;
     if (!bAllReady && !bTimedOut) return;
     bAllPlayersLoaded = true;
+    RoundStartTime = GetWorld()->GetTimeSeconds();
     LoadedPlayers = ExpectedPlayers;
     ForceNetUpdate();
     UE_LOG(LogTemp, Display, TEXT("[Loading][Server] All players loaded after %.1f s%s"), StartupSeconds, bAllReady ? TEXT("") : TEXT(" (gave up waiting)"));
@@ -122,4 +124,5 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, LoadedPlayers);
     DOREPLIFETIME(ARoundState, ExpectedPlayers);
     DOREPLIFETIME(ARoundState, SoldValue);
+    DOREPLIFETIME(ARoundState, SoldCount);
 }
