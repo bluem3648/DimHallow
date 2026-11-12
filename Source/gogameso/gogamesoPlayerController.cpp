@@ -466,6 +466,53 @@ void AgogamesoPlayerController::ServerTestPowerGenerators_Implementation()
 #endif
 }
 
+void AgogamesoPlayerController::TestRepairGenerator()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestRepairGenerator();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestRepairGenerator_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	// 아직 꺼져 있는 가장 가까운 발전기의 수리 자리 앞으로 옮긴 뒤, 그 자리에서 E를 누른 것처럼 수리를 시작합니다
+	auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	if (!PlayerPawn) return;
+	AGeneratorActor* Nearest = nullptr;
+	for (TActorIterator<AGeneratorActor> It(GetWorld()); It; ++It)
+		if (!It->IsPowered() && (!Nearest || FVector::DistSquared(It->GetActorLocation(), PlayerPawn->GetActorLocation())
+			< FVector::DistSquared(Nearest->GetActorLocation(), PlayerPawn->GetActorLocation()))) Nearest = *It;
+	if (!Nearest)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestRepairGenerator: no generator left to repair"));
+		return;
+	}
+	const FTransform Spot = Nearest->GetRepairSpot();
+	PlayerPawn->TeleportTo(Spot.GetLocation() - Spot.GetRotation().GetForwardVector() * 40.0f + FVector(0, 0, PlayerPawn->GetSimpleCollisionHalfHeight() + 5.0f),
+		FRotator(0, Spot.Rotator().Yaw, 0));
+	SetControlRotation(FRotator(-25.0f, Spot.Rotator().Yaw, 0));
+	const bool bStarted = PlayerPawn->DebugStartRepair(Nearest);
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestRepairGenerator: %s %s"), *Nearest->GetName(), bStarted ? TEXT("started") : TEXT("could not start"));
+#endif
+}
+
+void AgogamesoPlayerController::TestFailGenerator()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestFailGenerator();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestFailGenerator_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	if (AGeneratorActor* Generator = PlayerPawn ? PlayerPawn->GetRepairGenerator() : nullptr) Generator->DebugFailCheck();
+	else UE_LOG(Loggogameso, Warning, TEXT("[Test] TestFailGenerator: not repairing a generator"));
+#endif
+}
+
 void AgogamesoPlayerController::ServerTestDown_Implementation()
 {
 #if !UE_BUILD_SHIPPING

@@ -1112,13 +1112,41 @@ void AgogamesoCharacter::ApplyRepairArms(USkeletalMeshComponent* PoseMesh, const
 	const float Flinch = SinceFail < RepairFlinchTime ? FMath::Sin(PI * FMath::Min(1.0f, SinceFail / (RepairFlinchTime * 0.5f)) * 0.5f)
 		* (1.0f - FMath::SmoothStep(0.5f, 1.0f, SinceFail / RepairFlinchTime)) : 0.0f;
 	const FVector EyeOffsetForArms = EyeOffset;
+	// 1인칭 팔은 다른 시야각으로 그려져 실제 자리보다 화면 가장자리 쪽에 보입니다.
+	// 손이 화면에서 발전기 위에 보이도록, 시선에서 벗어난 만큼을 그 비율로 줄인 자리로 손을 보냅니다.
+	const bool bFirstPersonArms = PoseMesh == FirstPersonMesh && FirstPersonCameraComponent;
+	const FTransform View = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentTransform() : FTransform::Identity;
+	const float Spread = bFirstPersonArms && FirstPersonCameraComponent->bEnableFirstPersonFieldOfView
+		? FMath::Tan(FMath::DegreesToRadians(FirstPersonCameraComponent->FieldOfView * 0.5f))
+			/ FMath::Tan(FMath::DegreesToRadians(FirstPersonCameraComponent->FirstPersonFieldOfView * 0.5f)) : 1.0f;
+	auto ToFirstPersonSpace = [&](const FVector& World)
+	{
+		FVector Local = View.InverseTransformPositionNoScale(World);
+		Local.Y /= Spread;
+		Local.Z /= Spread;
+		return View.TransformPositionNoScale(Local);
+	};
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		const bool bLeft = Side == 0;
-		// 두 손이 엇박으로 조이듯 앞뒤로 움직입니다.
+		// 두 손이 번갈아 일합니다. 한 손이 헤드 안으로 들어가 렌치를 돌리듯 손목을 비트는 동안, 다른 손은 테두리를 붙잡고 있습니다.
+		const float Cycle = FMath::Fmod(Time / FMath::Max(RepairWorkCycle, 0.5f) + (bLeft ? 0.5f : 0.0f), 1.0f);
+		// 한 손이 반 주기 동안 일합니다: 헤드 안으로 들어가고, 비틀고, 다시 테두리로 나옵니다
+		const float Work = Cycle < 0.5f ? FMath::SmoothStep(0.0f, 0.1f, Cycle) * (1.0f - FMath::SmoothStep(0.4f, 0.5f, Cycle)) : 0.0f;
+		const FVector Rim = bLeft ? WorldLeft : WorldRight;
+		// 손을 넣을 때마다 엔진을 따라 다른 자리(다른 로커암)를 만집니다. 붙잡은 손도 테두리를 따라 천천히 옮겨 다닙니다.
+		static const float Spots[] = { -1.0f, 0.55f, -0.25f, 1.0f, -0.7f, 0.3f };
+		const int32 Turn = FMath::FloorToInt(Time / FMath::Max(RepairWorkCycle, 0.5f) + (bLeft ? 0.5f : 0.0f));
+		const float Slide = Spots[(Turn * 2 + (bLeft ? 1 : 0)) % UE_ARRAY_COUNT(Spots)] * RepairSlide * Work;
+		const float Sway = FMath::Sin(Time * 0.37f * UE_TWO_PI + (bLeft ? 1.7f : 0.0f)) * RepairSway;
+		const FVector Inside = Rim + (RepairPoseGenerator->GetActorRightVector() * RepairReachIn - FVector::UpVector * RepairReachDown) * Work
+			+ RepairPoseGenerator->GetActorForwardVector() * (Slide + Sway);
+		FVector Hand = FromEyes(bFirstPersonArms ? ToFirstPersonSpace(Inside) : Inside);
+		// 붙잡은 손은 조금씩 고쳐 잡고, 일하는 손은 비틀 때마다 살짝 밀었다 당깁니다.
 		const float Phase = Time * RepairRubRate * UE_TWO_PI + (bLeft ? PI : 0.0f);
-		FVector Hand = FromEyes(bLeft ? WorldLeft : WorldRight);
-		Hand += FVector(FMath::Sin(Phase) * RepairHandRub, 0.0f, FMath::Max(0.0f, FMath::Cos(Phase)) * RepairHandRub * 0.6f);
+		const float Twist = FMath::Sin(Time * RepairTwistRate * UE_TWO_PI) * RepairTwistAngle * Work;
+		Hand += FVector(FMath::Sin(Phase) * RepairHandRub * (1.0f - Work), 0.0f, FMath::Max(0.0f, FMath::Cos(Phase)) * RepairHandRub * 0.6f * (1.0f - Work));
+		Hand += FVector(FMath::Sin(Time * RepairTwistRate * UE_TWO_PI * 2.0f) * 1.5f, 0.0f, 0.0f) * Work;
 		Hand += FVector(-RepairFlinchPull, 0.0f, RepairFlinchPull * 0.35f) * Flinch;
 		PlayerBodyPose::FArmSettings Arm;
 		Arm.bLeft = bLeft;
@@ -1129,11 +1157,11 @@ void AgogamesoCharacter::ApplyRepairArms(USkeletalMeshComponent* PoseMesh, const
 		const FVector Shoulder(RepairShoulderOffset.X, bLeft ? -RepairShoulderOffset.Y : RepairShoulderOffset.Y, RepairShoulderOffset.Z);
 		const FVector Reach = Hand - Shoulder;
 		const FRotator Along(FMath::RadiansToDegrees(FMath::Atan2(Reach.Z, Reach.Size2D())) - RepairWristDrop,
-			FMath::RadiansToDegrees(FMath::Atan2(Reach.Y, Reach.X)), 0.0f);
+			FMath::RadiansToDegrees(FMath::Atan2(Reach.Y, Reach.X)), Twist);
 		Arm.HandRotation = Along.Quaternion() * (bLeft ? RepairHandRotationLeft : RepairHandRotationRight).Quaternion();
 		Arm.FingerCurl = RepairFingerCurl;
 		Arm.ThumbCurl = RepairFingerCurl * 0.5f;
-		Arm.MaxStretch = 1.15f;
+		Arm.MaxStretch = bFirstPersonArms ? 1.4f : 1.25f;
 		PlayerBodyPose::ApplyArm(PoseMesh, Look, Arm, Alpha);
 	}
 }

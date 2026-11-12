@@ -625,6 +625,33 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
 	FVector RepairElbowHintLeft = FVector(-6.0f, -45.0f, -67.0f);
 
+	/** The hands take turns working inside the engine: one reaches in and twists like turning a wrench while the other holds the rim.
+	 *  One full turn of both hands takes this long */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0.5, Units = "s"))
+	float RepairWorkCycle = 2.2f;
+
+	/** How far the working hand reaches past the rim into the engine, and how far down */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairReachIn = 22.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairReachDown = 6.0f;
+
+	/** Each time a hand reaches in it works at a different spot along the engine, up to this far either side of where it rests.
+	 *  Both hands also drift slowly sideways along the rim by RepairSway */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairSlide = 15.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairSway = 6.0f;
+
+	/** How far the working hand's wrist twists each way, and how many twists a second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "Degrees"))
+	float RepairTwistAngle = 45.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0))
+	float RepairTwistRate = 2.2f;
+
 	/** How far the fingers bend over the edge they hold */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "Degrees"))
 	float RepairFingerCurl = 30.0f;

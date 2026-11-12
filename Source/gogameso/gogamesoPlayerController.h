@@ -46,6 +46,12 @@ public:
 	/** Development only: powers up every generator on the map. */
 	UFUNCTION(Exec) void TestPowerGenerators();
 	UFUNCTION(Server, Reliable) void ServerTestPowerGenerators();
+	/** Development only: moves you to the nearest generator that isn't running yet and starts repairing it, like pressing E there. */
+	UFUNCTION(Exec) void TestRepairGenerator();
+	UFUNCTION(Server, Reliable) void ServerTestRepairGenerator();
+	/** Development only: fails a skill check on the generator you are repairing, to see the sparks and the flinch. */
+	UFUNCTION(Exec) void TestFailGenerator();
+	UFUNCTION(Server, Reliable) void ServerTestFailGenerator();
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();

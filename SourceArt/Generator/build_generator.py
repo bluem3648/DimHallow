@@ -12,6 +12,9 @@ Meshes (UE cm, each with its own pivot):
     SM_Gen_Rocker     one rocker arm, rocks around X. Placed four times along the head.        pivot: its shaft
     SM_Gen_ExhaustCap round rain cap on the exhaust, lifts around Y.                          pivot: its hinge
     SM_Gen_Bulb       the work lamp bulb, lit by swapping its material.                        pivot: socket top
+    SM_Gen_Needle     one gauge needle, swings around Y (the gauge faces -Y).                  pivot: gauge centre
+    SM_Gen_Beacon     rotating warning beacon on top of the lamp pole; its dome lights once running.
+                                                                                               pivot: base bottom
 
 Material slots (mapped in UE):
     M_Olive   engine paint            -> MI_Prop_SupplyPaint
@@ -23,6 +26,7 @@ Material slots (mapped in UE):
     M_Black   dark insides            -> MI_Lib_Rubber
     M_Gauge   gauge faces             -> MI_Lib_PaintWhite
     M_Bulb    bulb glass              -> MI_Exit_LampOff (MI_Lamp_BulbWarm when lit)
+    M_Beacon  beacon dome             -> MI_Exit_LampOff (orange emissive when running)
 
 Run headless:
     blender -b --python run_generator.py
@@ -42,7 +46,10 @@ EXH_X, EXH_Y, EXH_TOP = -38.0, 38.0, 190.0
 POLE_X, POLE_Y, POLE_TOP = 108.0, 42.0, 245.0
 LAMP_X, LAMP_Y, LAMP_Z = 74.0, 28.0, 226.0     # socket top of the bulb
 
-MATS = ["M_Olive", "M_Blue", "M_Iron", "M_Rust", "M_Rubber", "M_Hazard", "M_Black", "M_Gauge", "M_Bulb"]
+GAUGE_XS, GAUGE_Y, GAUGE_Z = (52.0, 70.0), -18.6, ALT_Z + ALT_R + 14
+BEACON = (POLE_X - 1.0, POLE_Y - 0.5, POLE_TOP + 2.5)
+
+MATS = ["M_Olive", "M_Blue", "M_Iron", "M_Rust", "M_Rubber", "M_Hazard", "M_Black", "M_Gauge", "M_Bulb", "M_Beacon"]
 
 
 def ibeam(b, c, length, axis, h=12.0, w=10.0, t=1.6, mat="M_Rust"):
@@ -182,7 +189,6 @@ def build_body():
     for x in (52.0, 70.0):
         b.cyl((x, -17.4, ALT_Z + ALT_R + 14), 5.2, 1.0, "Y", "M_Iron", seg=16, jitter=0.0)
         b.cyl((x, -18.0, ALT_Z + ALT_R + 14), 4.4, 0.6, "Y", "M_Gauge", seg=16, jitter=0.0)
-        b.box((x + 1.2, -18.4, ALT_Z + ALT_R + 15), (0.5, 0.3, 3.4), "M_Black", rot=(0, 0, 35))
     b.cyl((62, 0, ALT_Z + ALT_R + 24.8), 1.8, 1.6, "Z", "M_Iron", seg=10, jitter=0.0)   # indicator socket
     b.cyl((78, 14, ALT_Z + ALT_R + 20), 1.6, 3, "Y", "M_Rubber", seg=8, jitter=0.0)     # cable gland
     o = b.finish(smooth=35)
@@ -245,11 +251,34 @@ def build_bulb():
     return b.finish(smooth=60)
 
 
+def build_needle():
+    """Pivot at the gauge centre; the needle points up (+Z) at rest and swings around Y"""
+    b = Builder("SM_Gen_Needle", MATS)
+    b.hull([(-0.35, -0.15, -0.6), (0.35, -0.15, -0.6), (-0.35, 0.15, -0.6), (0.35, 0.15, -0.6),
+            (-0.1, -0.15, 3.9), (0.1, -0.15, 3.9), (-0.1, 0.15, 3.9), (0.1, 0.15, 3.9)], "M_Black")
+    b.cyl((0, 0.1, 0), 0.6, 0.5, "Y", "M_Iron", seg=8, jitter=0.0)
+    return b.finish(smooth=35)
+
+
+def build_beacon():
+    """Pivot at the bottom of the base; sits on top of the lamp pole"""
+    b = Builder("SM_Gen_Beacon", MATS)
+    b.cyl((0, 0, 1.5), 6.5, 3.0, "Z", "M_Rust", seg=14, jitter=0.0)
+    b.lathe([(0, 3.0), (6.0, 3.0), (6.0, 9.0), (5.2, 12.5), (3.0, 14.6), (0, 15.2)], "M_Beacon", seg=18)
+    for z in (6.0, 10.5):                   # guard rings
+        b.lathe([(6.2, z - 0.4), (6.9, z - 0.4), (6.9, z + 0.4), (6.2, z + 0.4)], "M_Rust", seg=16, closed=True)
+    for k in range(4):                      # guard bars
+        a = math.pi / 2 * k + math.pi / 4
+        b.tube([(6.6 * math.cos(a), 6.6 * math.sin(a), 3.0), (6.6 * math.cos(a), 6.6 * math.sin(a), 11.0),
+                (3.2 * math.cos(a), 3.2 * math.sin(a), 15.0)], [0.4, 0.4, 0.4], "M_Rust", seg=5)
+    return b.finish(smooth=40)
+
+
 def build_all():
     names = ("SM_Gen_", "UCX_SM_Gen_")
     for o in [o for o in bpy.data.objects if o.name.startswith(names)]:
         bpy.data.objects.remove(o, do_unlink=True)
-    made = [build_skid(), build_body(), build_flywheel(), build_rocker(), build_cap(), build_bulb()]
+    made = [build_skid(), build_body(), build_flywheel(), build_rocker(), build_cap(), build_bulb(), build_needle(), build_beacon()]
     for o in bpy.data.objects:
         if o.name.startswith("UCX_"):
             o.hide_set(True)

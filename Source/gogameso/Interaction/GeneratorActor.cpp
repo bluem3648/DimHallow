@@ -15,9 +15,13 @@
 #include "gogameso.h"
 #include "Net/UnrealNetwork.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Components/LightComponent.h"
+#include "Engine/Level.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 
@@ -58,6 +62,35 @@ AGeneratorActor::AGeneratorActor()
 	BulbLitMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/MapGen/Materials/Instances/MI_Lamp_BulbWarm.MI_Lamp_BulbWarm"));
 	BulbOffMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/MapGen/Materials/Instances/MI_Exit_LampOff.MI_Exit_LampOff"));
 
+	// 제어함 계기판 바늘 두 개. 계기판은 -Y를 보고, 바늘은 Y축을 돌며 움직입니다.
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		UStaticMeshComponent* Needle = Part(*FString::Printf(TEXT("NeedleMesh%d"), Index), TEXT("/Game/Generator/Meshes/SM_Gen_Needle.SM_Gen_Needle"),
+			BodyMesh, FVector(Index == 0 ? 52.0f : 70.0f, -18.6f, 104.0f));
+		Needle->SetCastShadow(false);
+		NeedleMeshes.Add(Needle);
+	}
+	// 기둥 꼭대기의 회전 경광등. 가동되면 돌면서 주황빛을 휘두릅니다.
+	BeaconMesh = Part(TEXT("BeaconMesh"), TEXT("/Game/Generator/Meshes/SM_Gen_Beacon.SM_Gen_Beacon"), GeneratorMesh, FVector(107, 41.5, 247.5));
+	BeaconPivot = CreateDefaultSubobject<USceneComponent>(TEXT("BeaconPivot"));
+	BeaconPivot->SetupAttachment(BeaconMesh);
+	BeaconPivot->SetRelativeLocation(FVector(0, 0, 8));
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		USpotLightComponent* Beam = CreateDefaultSubobject<USpotLightComponent>(*FString::Printf(TEXT("BeaconLight%d"), Index));
+		Beam->SetupAttachment(BeaconPivot);
+		Beam->SetRelativeRotation(FRotator(-12.0f, Index * 180.0f, 0.0f));
+		Beam->SetIntensityUnits(ELightUnits::Candelas);
+		Beam->SetIntensity(BeaconIntensity);
+		Beam->SetAttenuationRadius(2500.f);
+		Beam->SetInnerConeAngle(8.f);
+		Beam->SetOuterConeAngle(22.f);
+		Beam->SetLightColor(BeaconColor);
+		Beam->SetCastShadows(false);
+		Beam->SetVisibility(false);
+		BeaconLights.Add(Beam);
+	}
+
 	// 제어함 위 표시등: 고장은 빨강, 가동은 초록
 	StatusLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("StatusLight"));
 	StatusLight->SetupAttachment(BodyMesh);
@@ -75,6 +108,22 @@ AGeneratorActor::AGeneratorActor()
 	RepairLight->SetAttenuationRadius(900.f);
 	RepairLight->SetLightColor(FLinearColor(1.f, 0.62f, 0.25f));
 	RepairLight->SetVisibility(false);
+	// 수리하는 동안만 작업등에서 엔진 헤드로 내리비추는 조명. 그림자를 만들지 않아 손과 엔진이 어두운 칠 위에서도 보입니다.
+	RepairWorkLight = CreateDefaultSubobject<USpotLightComponent>(TEXT("RepairWorkLight"));
+	RepairWorkLight->SetupAttachment(GeneratorMesh);
+	{
+		const FVector From(74, 28, 216), To(-40, -20, 105);
+		RepairWorkLight->SetRelativeLocation(From);
+		RepairWorkLight->SetRelativeRotation((To - From).Rotation());
+	}
+	RepairWorkLight->SetIntensityUnits(ELightUnits::Candelas);
+	RepairWorkLight->SetIntensity(RepairWorkLightIntensity);
+	RepairWorkLight->SetAttenuationRadius(450.f);
+	RepairWorkLight->SetInnerConeAngle(18.f);
+	RepairWorkLight->SetOuterConeAngle(38.f);
+	RepairWorkLight->SetLightColor(FLinearColor(1.f, 0.7f, 0.38f));
+	RepairWorkLight->SetCastShadows(false);
+	RepairWorkLight->SetVisibility(false);
 	RepairAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("RepairAudio"));
 	RepairAudio->SetupAttachment(BodyMesh);
 	RepairAudio->SetRelativeLocation(FVector(-40, 0, 100));
@@ -107,6 +156,12 @@ AGeneratorActor::AGeneratorActor()
 	FailSparks->SetAutoActivate(false);
 	FailSparks->SetUsingAbsoluteRotation(true);
 	FailSparks->SetAsset(LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/NiagaraExamples/FX_Sparks/NS_Spark_Burst.NS_Spark_Burst")));
+	StartSparks = CreateDefaultSubobject<UNiagaraComponent>(TEXT("StartSparks"));
+	StartSparks->SetupAttachment(BodyMesh);
+	StartSparks->SetRelativeLocation(FVector(62, -20, 112));
+	StartSparks->SetAutoActivate(false);
+	StartSparks->SetUsingAbsoluteRotation(true);
+	StartSparks->SetAsset(FailSparks->GetAsset());
 	FailSmoke = CreateDefaultSubobject<UNiagaraComponent>(TEXT("FailSmoke"));
 	FailSmoke->SetupAttachment(BodyMesh);
 	FailSmoke->SetRelativeLocation(FVector(-40, 0, 110));
@@ -117,15 +172,15 @@ AGeneratorActor::AGeneratorActor()
 	// 수리하는 자리: 열린 헤드 앞(-Y)에서 헤드를 바라보고, 두 손은 헤드 테두리 위에 올립니다.
 	RepairSpot = CreateDefaultSubobject<USceneComponent>(TEXT("RepairSpot"));
 	RepairSpot->SetupAttachment(GeneratorMesh);
-	RepairSpot->SetRelativeLocation(FVector(-40, -95, 0));
+	RepairSpot->SetRelativeLocation(FVector(-40, -82, 0));
 	RepairSpot->SetRelativeRotation(FRotator(0, 90, 0));
 	RepairHandLeft = CreateDefaultSubobject<USceneComponent>(TEXT("RepairHandLeft"));
 	RepairHandLeft->SetupAttachment(BodyMesh);
 	// 헤드(+Y)를 바라보면 -X가 오른쪽입니다.
-	RepairHandLeft->SetRelativeLocation(FVector(-20, -28, 114));
+	RepairHandLeft->SetRelativeLocation(FVector(-22, -27, 119));
 	RepairHandRight = CreateDefaultSubobject<USceneComponent>(TEXT("RepairHandRight"));
 	RepairHandRight->SetupAttachment(BodyMesh);
-	RepairHandRight->SetRelativeLocation(FVector(-60, -28, 114));
+	RepairHandRight->SetRelativeLocation(FVector(-58, -27, 119));
 }
 
 void AGeneratorActor::BeginPlay()
@@ -140,6 +195,16 @@ void AGeneratorActor::BeginPlay()
 	PoweredAudio->OnAudioFinished.AddDynamic(this, &AGeneratorActor::OnPoweredAudioFinished);
 	if (GetNetMode() != NM_DedicatedServer) PoweredAudio->SetSound(RunningSound);
 	RefreshPoweredAudio();
+	NeedleAngle = IsPowered() ? NeedleRunAngle : NeedleDeadAngle;
+	// 처음 볼 때 이미 켜져 있던 발전기(나중에 들어온 플레이어)는 시동 연출 없이 켜진 모습으로 보입니다.
+	bSeenPowered = IsPowered();
+	if (UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/MapGen/Materials/M_MapGen_Emissive.M_MapGen_Emissive")))
+	{
+		BeaconLitMaterial = UMaterialInstanceDynamic::Create(Emissive, this);
+		BeaconLitMaterial->SetVectorParameterValue(TEXT("Color"), BeaconColor);
+		BeaconLitMaterial->SetScalarParameterValue(TEXT("Intensity"), 30.0f);
+	}
+	GatherPoweredLights();
 }
 
 void AGeneratorActor::RefreshPoweredAudio()
@@ -298,6 +363,27 @@ void AGeneratorActor::GetRepairHandTargets(FVector& OutLeft, FVector& OutRight) 
 	OutRight = RepairHandRight->GetComponentLocation();
 }
 
+void AGeneratorActor::GatherPoweredLights()
+{
+	// 이 발전기가 있는 모듈 안에서 태그가 붙은 액터의 조명(마당 가로등 등)을 찾아, 꺼진 동안 어둡게 둡니다.
+	PoweredLights.Reset();
+	PoweredLightIntensities.Reset();
+	const ULevel* Level = GetLevel();
+	if (!Level || PoweredLightTag.IsNone()) return;
+	for (AActor* Actor : Level->Actors)
+	{
+		if (!Actor || Actor == this || !Actor->ActorHasTag(PoweredLightTag)) continue;
+		TArray<ULightComponent*> Lights;
+		Actor->GetComponents(Lights);
+		for (ULightComponent* Light : Lights)
+		{
+			PoweredLights.Add(Light);
+			PoweredLightIntensities.Add(Light->Intensity);
+			if (!IsPowered()) Light->SetVisibility(false);
+		}
+	}
+}
+
 void AGeneratorActor::SetBulbLit(bool bLit)
 {
 	if (bBulbLit == bLit) return;
@@ -321,10 +407,21 @@ void AGeneratorActor::UpdateMotion(float DeltaSeconds)
 	const float Now = GetWorld()->GetTimeSeconds();
 	const bool bPowered = IsPowered();
 	const bool bBeingRepaired = bRepairing && !bPowered;
+	// 눈앞에서 켜지는 순간부터 시동 연출을 시작합니다.
+	if (bPowered && !bSeenPowered)
+	{
+		bSeenPowered = true;
+		StartedAt = Now;
+		bStartSparked = false;
+		StartJolts = 0;
+	}
+	const float SinceStart = StartedAt >= 0.0 ? static_cast<float>(Now - StartedAt) : 100.0f;
+	const bool bStarting = SinceStart < StartupTime;
 
 	// 가동 중이면 회전이 서서히 올라가고, 아니면 관성으로 서서히 멈춥니다.
 	const float Target = bPowered ? 1.0f : 0.0f;
-	EngineSpeed = EngineSpeed < Target ? FMath::Min(Target, EngineSpeed + SpinUpRate * DeltaSeconds)
+	// 시동이 걸리는 동안은 회전이 확 올라갑니다.
+	EngineSpeed = EngineSpeed < Target ? FMath::Min(Target, EngineSpeed + SpinUpRate * (bStarting ? 2.5f : 1.0f) * DeltaSeconds)
 		: FMath::Max(Target, EngineSpeed - SpinDownRate * DeltaSeconds);
 
 	// 수리 중에는 시동이 걸릴 듯 말 듯 쿨럭입니다. 진행될수록 자주, 세게 쿨럭입니다.
@@ -340,8 +437,22 @@ void AGeneratorActor::UpdateMotion(float DeltaSeconds)
 	}
 	else NextCoughTime = 0.0f;
 
-	// 막 켜진 순간 크게 덜컹합니다.
-	if (bPowered && EngineSpeed < 0.05f && Jolt < CoughShake) Cough(1.5f);
+	// 시동: 크게 쿨럭이며 검은 연기를 뿜고, 본체가 덜컹덜컹 세 번 튄 뒤 잔잔한 진동으로 안정됩니다. 제어함에서 불꽃이 한 번 튑니다.
+	if (bStarting)
+	{
+		const float JoltTimes[] = { 0.0f, 0.45f, 0.9f };
+		const float JoltSizes[] = { 2.2f, 1.6f, 1.0f };
+		while (StartJolts < 3 && SinceStart >= JoltTimes[StartJolts])
+		{
+			Cough(JoltSizes[StartJolts]);
+			++StartJolts;
+		}
+		if (!bStartSparked && SinceStart >= 0.2f)
+		{
+			bStartSparked = true;
+			if (StartSparks->GetAsset()) StartSparks->Activate(true);
+		}
+	}
 
 	Jolt = FMath::Max(0.0f, Jolt - Jolt * 6.0f * DeltaSeconds - 0.2f * DeltaSeconds);
 	FlywheelAngle = FMath::Fmod(FlywheelAngle + EngineSpeed * RunSpinSpeed * DeltaSeconds, 360.0f);
@@ -370,14 +481,52 @@ void AGeneratorActor::UpdateMotion(float DeltaSeconds)
 		else if (!bPowered && SmokeOffTime > 0.0f && Now >= SmokeOffTime) { ExhaustSmoke->Deactivate(); SmokeOffTime = -1.0f; }
 	}
 
+	// 계기판 바늘: 꺼져 있으면 바닥에, 수리할수록 조금씩 올라 쿨럭일 때마다 튀고, 시동이 걸리면 끝까지 치솟았다가 흔들리며 자리를 잡습니다.
+	float NeedleTarget = NeedleDeadAngle;
+	if (bPowered) NeedleTarget = bStarting && SinceStart < 0.35f ? NeedleRunAngle + NeedleOvershoot : NeedleRunAngle;
+	else if (bBeingRepaired) NeedleTarget = NeedleDeadAngle + (NeedleRunAngle - NeedleDeadAngle) * 0.5f * RepairProgress;
+	NeedleTarget += Jolt * 12.0f;
+	NeedleSpeed += ((NeedleTarget - NeedleAngle) * 90.0f - NeedleSpeed * 7.0f) * DeltaSeconds;
+	NeedleAngle += NeedleSpeed * DeltaSeconds;
+	const float Tremble = bPowered ? FMath::Sin(Now * 37.0f) * 1.5f : 0.0f;
+	for (int32 Index = 0; Index < NeedleMeshes.Num(); ++Index)
+		NeedleMeshes[Index]->SetRelativeRotation(FRotator(NeedleAngle * (Index == 0 ? 1.0f : 0.85f) + Tremble, 0.0f, 0.0f));
+
+	// 회전 경광등: 시동이 걸리고 잠시 뒤부터 돌며 주황빛을 휘두릅니다.
+	const bool bBeacon = bPowered && SinceStart >= 0.6f;
+	BeaconAngle = FMath::Fmod(BeaconAngle + (bBeacon ? BeaconSpinSpeed * DeltaSeconds : 0.0f), 360.0f);
+	BeaconPivot->SetRelativeRotation(FRotator(0.0f, BeaconAngle, 0.0f));
+	for (USpotLightComponent* Beam : BeaconLights) Beam->SetVisibility(bBeacon);
+	const int32 DomeSlot = BeaconMesh->GetMaterialIndex(TEXT("M_Beacon"));
+	if (UMaterialInterface* Dome = bBeacon ? static_cast<UMaterialInterface*>(BeaconLitMaterial.Get()) : BulbOffMaterial.Get())
+		if (DomeSlot != INDEX_NONE && BeaconMesh->GetMaterial(DomeSlot) != Dome) BeaconMesh->SetMaterial(DomeSlot, Dome);
+
+	// 마당 조명: 시동이 걸리고 1초쯤 뒤 하나씩 지직거리며 켜집니다.
+	for (int32 Index = 0; Index < PoweredLights.Num(); ++Index)
+	{
+		ULightComponent* Light = PoweredLights[Index];
+		if (!Light) continue;
+		const float On = SinceStart - 0.9f - Index * 0.35f;
+		const bool bFlicker = bStarting && On >= 0.0f && On < 0.6f;
+		const bool bLit = bPowered && On >= 0.0f && (!bFlicker || FMath::Fmod(On, 0.15f) > 0.06f);
+		Light->SetVisibility(bLit);
+		if (bLit) Light->SetIntensity(PoweredLightIntensities[Index] * (bFlicker ? 0.6f : 1.0f));
+	}
+
 	// 작업등: 수리 중에는 쿨럭임에 맞춰 깜빡이고, 가동되면 일정하게 켜집니다. 실패하면 확 밝아졌다가 잠깐 꺼집니다.
 	const float SinceFail = LastFailTime >= 0.0 ? static_cast<float>(Now - LastFailTime) : 100.0f;
 	float Brightness = 0.0f;
-	if (bPowered) Brightness = 1.0f;
+	// 가동된 뒤에도 수리할 때와 같은 밝기로, 깜빡임 없이 켜져 있습니다.
+	if (bPowered) Brightness = RepairLampBoost * (1.0f - RepairFlicker * 0.5f);
 	else if (bBeingRepaired)
-		Brightness = (1.0f - RepairFlicker) + RepairFlicker * FMath::FRand() - FMath::Min(0.6f, Jolt / FMath::Max(CoughShake, 0.01f) * 0.6f);
-	if (bBeingRepaired && SinceFail < 0.5f) Brightness = SinceFail < 0.08f ? 2.2f : 0.05f;
+		Brightness = RepairLampBoost * ((1.0f - RepairFlicker) + RepairFlicker * FMath::FRand() - FMath::Min(0.6f, Jolt / FMath::Max(CoughShake, 0.01f) * 0.6f));
+	if (bBeingRepaired && SinceFail < 0.5f) Brightness = SinceFail < 0.08f ? RepairLampBoost * 1.6f : 0.05f;
+	// 시동이 걸리는 순간 작업등이 크게 번쩍했다가 잠깐 죽은 뒤 켜집니다.
+	if (bStarting && SinceStart < 0.35f) Brightness = SinceStart < 0.12f ? RepairLampBoost * 2.5f : 0.1f;
 	RepairLight->SetIntensity(RepairLightIntensity * FMath::Max(Brightness, 0.02f));
+	// 작업 조명도 수리 중에는 작업등과 함께 깜빡이고, 가동된 뒤에는 그대로 켜져 있습니다.
+	RepairWorkLight->SetVisibility(bBeingRepaired || bPowered);
+	if (bBeingRepaired || bPowered) RepairWorkLight->SetIntensity(RepairWorkLightIntensity * FMath::Clamp(Brightness / FMath::Max(RepairLampBoost, 0.01f), 0.05f, 1.6f));
 	SetBulbLit(RepairLight->IsVisible() && Brightness > 0.25f);
 }
 

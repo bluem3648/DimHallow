@@ -110,6 +110,26 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
 	TObjectPtr<UStaticMeshComponent> BulbMesh;
 
+	/** Gauge needles on the control box: lying low while dead, twitching up as the repair goes on, swinging past the top when the
+	 *  engine catches and settling with a tremble once running */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TArray<TObjectPtr<UStaticMeshComponent>> NeedleMeshes;
+
+	/** Rotating warning beacon on the lamp pole. It turns and throws orange light around once the generator runs,
+	 *  so a running generator can be told apart from far away */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TObjectPtr<UStaticMeshComponent> BeaconMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TObjectPtr<USceneComponent> BeaconPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TArray<TObjectPtr<class USpotLightComponent>> BeaconLights;
+
+	/** Sparks out of the control box the moment the engine catches */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
+	TObjectPtr<UNiagaraComponent> StartSparks;
+
 	/** Smoke out of the exhaust: steady while running, a puff on each cough */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Parts")
 	TObjectPtr<UNiagaraComponent> ExhaustSmoke;
@@ -131,6 +151,36 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Repair")
 	TObjectPtr<USceneComponent> RepairHandRight;
+
+	/** How fast the beacon turns, how bright its beams are and their colour */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp", meta=(ClampMin="0", Units="DegreesPerSecond"))
+	float BeaconSpinSpeed = 240.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp", meta=(ClampMin="0", Units="cd"))
+	float BeaconIntensity = 600.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp")
+	FLinearColor BeaconColor = FLinearColor(1.0f, 0.42f, 0.05f);
+
+	/** Lights in this generator's module tagged with this, such as the yard lamp, stay dark until the generator runs and then
+	 *  flicker on one after another */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp")
+	FName PoweredLightTag = TEXT("GeneratorPowered");
+
+	/** How long the start-up takes: the engine catching with jolts and a burst of black smoke, the needles swinging past the top,
+	 *  the lamp flashing, then the beacon and the yard lights coming on */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0.5", Units="s"))
+	float StartupTime = 2.5f;
+
+	/** Where the needles rest dead, where they sit while running, and how far they swing past the top when the engine catches */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(Units="Degrees"))
+	float NeedleDeadAngle = -60.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(Units="Degrees"))
+	float NeedleRunAngle = 30.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0", Units="Degrees"))
+	float NeedleOvershoot = 45.0f;
 
 	/** Bulb glass while lit and while dark */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp")
@@ -185,6 +235,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0", ClampMax="1"))
 	float CoughSpin = 0.4f;
 
+	/** Light from the work lamp aimed down at the open cylinder head while it is being repaired and once running, without shadows, so the repairer's
+	 *  hands and the engine stand out against the dark paint. Monsters don't react to it: they watch RepairLight */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Lamp")
+	TObjectPtr<class USpotLightComponent> RepairWorkLight;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp", meta=(ClampMin="0", Units="cd"))
+	float RepairWorkLightIntensity = 180.0f;
+
+	/** How much brighter the work lamp burns than RepairLightIntensity while being repaired and once running, so repairers can see their hands */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp", meta=(ClampMin="0"))
+	float RepairLampBoost = 2.0f;
+
 	/** Steady lamp brightness while running, and how much it flickers while being repaired */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp", meta=(ClampMin="0", ClampMax="1"))
 	float RepairFlicker = 0.35f;
@@ -195,6 +257,30 @@ protected:
 
 	UFUNCTION()
 	void OnRep_FailCount();
+
+	/** World time this machine saw the generator start, for the start-up; negative while it hasn't, or when it was already
+	 *  running when this machine first saw it */
+	double StartedAt = -1.0;
+	bool bSeenPowered = false;
+	bool bStartSparked = false;
+	int32 StartJolts = 0;
+
+	/** Gauge needle angle and how fast it is swinging; the beacon's turn */
+	float NeedleAngle = 0.0f;
+	float NeedleSpeed = 0.0f;
+	float BeaconAngle = 0.0f;
+
+	/** Dome material while the beacon turns */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> BeaconLitMaterial;
+
+	/** Tagged lights in this generator's module and their brightness, dark until it runs */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class ULightComponent>> PoweredLights;
+	TArray<float> PoweredLightIntensities;
+
+	/** Finds the tagged lights in this generator's module and darkens them while it is off */
+	void GatherPoweredLights();
 
 	/** Engine speed from 0 (stopped) to 1 (running), the cough or jolt still shaking it, and where the moving parts are */
 	float EngineSpeed = 0.0f;
