@@ -177,16 +177,19 @@
 
 | 모듈 | 영역 수 | 위치 |
 |---|---|---|
-| `Lv_Cabin_S01` | 2 | 실내 책상 위, 마당 |
-| `Lv_Well_S01` | 2 | 우물 양옆 상자 위 |
-| `Lv_Junkyard_M01` | 3 | 쌓은 상자 위(남쪽), 컨테이너 옆 상자 위, 고물 더미 사이 빈 곳 |
-| `Lv_Logging_M01` | 3 | 작업장, 트레일러 옆, 그루터기 사이 |
-| `Lv_Generator_M01` | 1 | 창고 뒤 |
-| `Lv_Exit_L01` | 1 | 방호벽 안쪽, 해치 북서쪽 |
-| `Lv_Barn_L01` | 4 | 헛간 안 칸막이 속 상자 위 2, 울타리 우리, 트랙터 옆 쌓은 상자 위 |
-| `Lv_Church_L01` | 3 | 예배당 안, 묘지 2 |
-| `Lv_Clearing_S01` / `M01` / `L01` | 1 | 모닥불 자리 옆 (2.3m 떨어진 곳) |
+| `Lv_Cabin_S01` | 4 | 실내 책상 위, 마당 작업대 위(02), 작업대 옆 나무 통 위(03), 오두막 남동쪽 서랍장 위(04) |
+| `Lv_Well_S01` | 3 | 우물 양옆 상자 위, 북서쪽 나무 통 위(03) |
+| `Lv_Junkyard_M01` | 4 | 쌓은 상자 위(남쪽), 컨테이너 옆 상자 위, 동쪽 울타리 앞 작업대 위(03), 그 옆 나무 통 위(04) |
+| `Lv_Logging_M01` | 4 | 작업장 작업대 위(01), 트레일러 옆 상자 위(02), 그루터기 사이 나무 통 위(03), 작업대 옆 나무 통 위(04) |
+| `Lv_Generator_M01` | 2 | 창고 뒤 작업대 위(01), 타이어 더미 옆 상자 위(02) |
+| `Lv_Exit_L01` | 2 | 방호벽 안쪽 상자 위(01), 그 옆 나무 통 위(02) |
+| `Lv_Barn_L01` | 5 | 헛간 안 칸막이 속 상자 위 2, 울타리 우리 나무 통 위(03), 트랙터 옆 쌓은 상자 위, 우리 안 상자 위(05) |
+| `Lv_Church_L01` | 4 | 예배당 안, 묘지 상자 위(02), 묘지 나무 통 위(03), 그 옆 작은 상자 위(04) |
+| `Lv_Clearing_S01` / `M01` / `L01` | 1 | 모닥불 옆 상자 위 (2.3m 떨어진 곳) |
 | `Lv_Forest_*` | 0 | 없음 |
+
+- 건물 밖 맨바닥에는 영역을 두지 않는다. 밖에 영역이 필요하면 공용 소품(작업대, 나무 통, 상자 등)을 놓고 그 위에 둔다. 박스는 소품 윗면보다 15cm 아래에서 45cm 위까지(BoxExtent Z 30)
+- 상자(`SM_Prop_Crate_*`) 뚜껑은 판자 사이에 틈이 있어서 에디터의 복합 충돌 트레이스는 상자 안 바닥(7.6cm)에 닿지만, 게임의 배치 검사는 단순 충돌(UCX)을 쓰므로 뚜껑 높이에 놓인다
 
 - 배치 스크립트로 다시 만들 때는 각 모듈의 `ItemArea_*`를 지우고 새로 놓는다.
 - 기본 아이템 영역: `bStartingItems`를 켠 영역(에디터에서 파란 `Start Item` 라벨)은 무작위 추첨에서 빠지고, 디렉터의 `StartingItems`(팀당 한 세트)가 영역 이름 순서대로 하나씩 놓인다. 아이템이 영역보다 많으면 처음 영역부터 여러 개가 놓인다. 현재 `StartingItems`: 샷건, 손전등, 오르골(지도 아이템은 아직 없음)
@@ -202,7 +205,7 @@
 | `BP_Item_Valuable_Skull` | 13 | 5% |
 | `BP_Item_Valuable_Totem` | 12 | 5% |
 
-- 모듈 12개 안팎이면 한 판에 아이템이 대략 6~10개 놓인다. 표가 비어 있으면 경고 로그만 남기고 아무것도 놓지 않는다.
+- 모듈 12개 안팎이면 한 판에 영역이 17~27개쯤 들어오고 아이템은 대략 3~11개 놓인다(2026-11-12 세 판 확인). 표가 비어 있으면 경고 로그만 남기고 아무것도 놓지 않는다.
 
 ### 시작 모듈 `Lv_Start_M01` (올라온 리프트) [확정]
 
@@ -499,12 +502,17 @@
 | `SM_Prop_SupplyChest` | 110×55×48cm | 칠한 강철 장비함(시작 모듈 보급 상자). 앞면(−Y)에 걸쇠 2개와 열린 자물쇠, 양옆 손잡이, 뒤 경첩, 바닥 받침 2개. 뚜껑 윗면이 평평해서(48cm) 아이템을 올린다. 머티리얼 `MI_Prop_SupplyPaint`(올리브색), 철물은 `MI_Junk_Rust`. 생성 스크립트 `build_supply.py`(Blender 백그라운드 실행 가능). 충돌은 UCX 박스 1개 |
 | `SM_Prop_SellHopper` | 126×157×228cm (뚜껑을 연 높이, 테두리는 120cm) | 판매용 깔대기. `ASellMachineActor`가 이 메시를 쓰고, `Lv_Exit_L01`의 패드 동쪽(`Exit_SellHopper`, (770, 230), 패드를 바라봄)에 놓였다. 다리 4개로 선 아연도금 사각 호퍼, 뒤(+Y) 가장자리에 경첩으로 열린 뚜껑, 앞면(−Y)에 노란 표지판 자리. 아래 사각 목이 녹슨 관으로 이어져 바닥 플랜지 속으로 들어간다. 슬롯 `M_Galv`→`MI_Lib_Galv`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Hazard`→`MI_Exit_PaintYellow`, `M_Black`→`MI_Lib_Rubber`. 생성 스크립트 `build_hopper.py`. 충돌은 UCX 박스 2개(몸체, 열린 뚜껑) |
 | `SM_Prop_LampPole_Wood` | 202×180×745cm | 나무 전봇대 갓등. 살짝 기운 타르칠 전봇대, 애자 4개가 달린 가로대와 끊어진 전선, 발판, 분전함. 꺾인 철관 팔 끝에 녹색 법랑 갓과 전구가 +X 쪽으로 매달린다. 슬롯 `M_Wood`→`MI_Lib_WoodDark`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Paint`→`MI_Lib_PaintGreen`, `M_Glass`→`MI_Lib_PaintCream`, `M_Black`→`MI_Lib_Rubber`, `M_Bulb`→`MI_Lamp_BulbWarm`. 전구 위치(로컬) (150, 0, 560). 충돌은 기둥 UCX 1개 |
+| `SM_Prop_Chair` | 44×46×96cm | 나무 의자. 앞면 −Y, 등받이는 +Y로 6° 젖혀짐. 앉는 판 윗면 46cm가 평평하다. 슬롯 `M_Wood`→`MI_Lib_WoodDark`. 충돌 UCX 2개(몸체, 등받이) |
+| `SM_Prop_Dresser` | 92×55×84cm | 4단 서랍장. 앞면 −Y, 맨 아래 서랍이 9cm 열려 있고 황동 손잡이. 윗판 84cm가 평평하다. 슬롯 `M_Wood`→`MI_Lib_WoodDark`, `M_Brass`→`MI_Prop_Brass`. 충돌 UCX 1개 |
+| `SM_Prop_Workbench` | 160×104×140cm | 작업대. 두꺼운 상판(90cm, 평평), 아래 낮은 선반, 뒤(+Y) 공구걸이에 녹슨 공구, 앞 왼쪽 모서리에 바이스. 슬롯 `M_Wood`→`MI_Lib_Wood`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`. 충돌 UCX 2개(몸체, 공구걸이) |
+| `SM_Prop_BarrelWood` | 지름 58×86cm | 쇠테 4줄을 두른 나무 통. 뚜껑 86cm가 평평하다(위에 아무것도 없어야 아이템 겹침 검사에 걸리지 않는다). 슬롯 `M_Wood`→`MI_Lib_Wood`, `M_Iron`→`MI_Lib_Iron`. 충돌 UCX 1개 |
 | `SM_Prop_LampPost_Iron` | 230×48×512cm | 철제 가로등. 홈이 파인 받침, 가늘어지는 기둥, 휘어진 팔 끝의 코브라형 갓과 아래쪽 유리 덮개. 슬롯 `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Black`→`MI_Lib_Rubber`, `M_Bulb`→`MI_Lamp_Sodium`. 전구 위치(로컬) (175, 0, 488). 충돌은 UCX 2개(받침, 기둥) |
 
 - 피벗은 바닥 중앙. 모서리는 모두 0.35cm 베벨. 충돌은 UCX 박스 4개(상판, 서랍장, 다리 2).
 - 머티리얼: `MI_Prop_DeskWood`, `MI_Prop_DeskWoodInner`(서랍 안쪽, 조금 어둡게), `MI_Prop_Brass`. 모두 `M_MapGen_Horror` 기반이라 금속도가 없어 황동이 칠처럼 보인다.
 - 생성 스크립트: `SourceArt/MapGen/Props/build_desk.py` (`build_desk_textures()`, `build_desk()`). 나무 텍스처는 한 장이 1m.
 - 상자: 생성 스크립트 `SourceArt/MapGen/Props/build_crate.py` (`build_crate_textures()`, `build_crate(name, W, D, H, seed, broken)`). 텍스처는 거칠게 켠 바랜 소나무(`T_Prop_CratePine_*`, 한 장이 1m). 머티리얼 `MI_Prop_CratePine`, `MI_Prop_CratePineInner`, 못은 `MI_Junk_Rust`. 충돌은 상자 전체를 덮는 UCX 박스 1개
+- 가구(의자, 서랍장, 작업대, 나무 통): 생성 스크립트 `SourceArt/MapGen/Props/build_furniture.py`(Blender 백그라운드 실행 가능, `Props_Furniture.blend`도 저장). 텍스처 없이 `MI_Lib_*`를 쓴다. 아이템을 올리는 면은 틈 없는 한 면이다. 모듈마다 `ItemProps` 폴더에 놓였고, 아이템 영역을 올리기 위한 소품이다(아래 아이템 영역 표 참고).
 - 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개, `Lv_Well_S01`에 3개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개, 판매 호퍼(`PropShow_SellHopper`), 가로등 2개(`PropShow_LampPole_Wood`, `PropShow_LampPost_Iron`)와 각 전구 아래 스포트라이트(`PropShow_SL_*`)
 
 ### 소품 재질 라이브러리 `MI_Lib_*`
