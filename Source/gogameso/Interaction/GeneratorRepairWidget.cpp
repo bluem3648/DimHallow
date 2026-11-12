@@ -45,29 +45,23 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 	if (!Character) return;
 	if (!Character->HasEscaped()) EscapedSeenTime = -1.0;
 
-	// 판이 끝나면 결과 제목만 띄우고, 화면이 까맣게 사라지면 바로 로비 결산 화면으로 넘어갑니다.
+	// 판이 끝나면 아무것도 띄우지 않고 화면만 까맣게 사라진 뒤 로비 결산 화면이 결과를 보여 줍니다.
 	const ARoundState* Round = ARoundState::Find(GetWorld());
-	if (Round && Round->Outcome != ERoundOutcome::Playing)
-	{
-		View = EView::RoundEnd;
-		const bool bAll = Round->PlayerCount > 0 && Round->EscapedCount == Round->PlayerCount;
-		Heading = Round->Outcome == ERoundOutcome::Defeat ? TEXT("전멸") : bAll ? TEXT("전원 탈출") : TEXT("탈출 성공");
-		Caption = Round->Outcome == ERoundOutcome::Defeat ? TEXT("Lost") : bAll ? TEXT("Everyone escaped") : TEXT("Escaped");
-		return;
-	}
+	if (Round && Round->Outcome != ERoundOutcome::Playing) return;
 
 	AExitGateActor* Exit = nullptr;
 	for (TActorIterator<AExitGateActor> It(GetWorld()); It; ++It) { Exit = *It; break; }
 
-	// 탈출: 가운데 판에 팀원 상태를 보여 주고, 몇 초 뒤 위쪽 띠로 줄여 관전 화면을 가리지 않게 합니다.
-	// 기절한 채 시간이 다 되어 죽은 사람도 남은 동료를 관전하므로, 처음부터 위쪽 띠로 같은 안내를 받습니다.
+	// 탈출한 사람은 결과를 결산 화면에서 보므로 "탈출 성공" 판·띠 없이 아래쪽 관전 안내만 둡니다.
+	// 기절한 채 시간이 다 되어 죽은 사람은 위쪽 띠로 사망과 남은 동료 관전을 알립니다.
 	const bool bDead = Character->IsDead() && !Character->HasEscaped();
 	if (Character->HasEscaped() || bDead)
 	{
 		const double Now = GetWorld()->GetTimeSeconds();
 		if (EscapedSeenTime < 0.0) EscapedSeenTime = Now;
 		const bool bEveryone = !bDead && Exit && Exit->IsEveryoneEscaped();
-		View = bDead ? EView::EscapeBand : bEveryone || Now - EscapedSeenTime < EscapeCardSeconds ? EView::EscapeCard : EView::EscapeBand;
+		View = EView::EscapeBand;
+		bBandPanel = bDead;
 		Heading = bDead ? TEXT("사망") : bEveryone ? TEXT("전원 탈출") : TEXT("탈출 성공");
 		Caption = bDead ? TEXT("Dead") : bEveryone ? TEXT("Everyone escaped") : TEXT("Escaped");
 		Team.Reset();
@@ -377,17 +371,20 @@ int32 UGeneratorRepairWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 	}
 	case EView::EscapeBand:
 	{
-		// 관전 중: 위쪽 작은 띠와 아래쪽 관전 안내만 남깁니다.
-		FSlateFontInfo TitleFont = SilentFog::Font(18); TitleFont.LetterSpacing = 180;
-		const FSlateFontInfo CapFont = SilentFog::LatinFont(16), LineFont = SilentFog::Font(13);
-		const FVector2D T = Measure->Measure(Heading, TitleFont), C = Measure->Measure(Caption, CapFont), Ls = Measure->Measure(Line, LineFont);
-		const double W = 52 + T.X + 12 + C.X + 16 + Ls.X, H = T.Y + 20;
-		const FVector2D Pos(Centre.X - W / 2, 40);
-		Panel(Pos, FVector2D(W, H), 10);
-		double X = Pos.X + 26;
-		Text(Heading, FVector2D(X, Pos.Y + 10), TitleFont, FLinearColor(0.92f, 0.91f, 0.87f)); X += T.X + 12;
-		Text(Caption, FVector2D(X, Pos.Y + 10 + T.Y - C.Y - 2), CapFont, SilentFog::Ember.CopyWithNewOpacity(0.6f)); X += C.X + 16;
-		Text(Line, FVector2D(X, Pos.Y + 10 + T.Y - Ls.Y - 2), LineFont, SilentFog::Ivory.CopyWithNewOpacity(0.6f));
+		// 관전 중: 아래쪽 관전 안내. 죽은 사람만 위쪽 작은 띠로 사망을 알립니다(탈출은 결산 화면에서 보여 줍니다).
+		if (bBandPanel)
+		{
+			FSlateFontInfo TitleFont = SilentFog::Font(18); TitleFont.LetterSpacing = 180;
+			const FSlateFontInfo CapFont = SilentFog::LatinFont(16), LineFont = SilentFog::Font(13);
+			const FVector2D T = Measure->Measure(Heading, TitleFont), C = Measure->Measure(Caption, CapFont), Ls = Measure->Measure(Line, LineFont);
+			const double W = 52 + T.X + 12 + C.X + 16 + Ls.X, H = T.Y + 20;
+			const FVector2D Pos(Centre.X - W / 2, 40);
+			Panel(Pos, FVector2D(W, H), 10);
+			double X = Pos.X + 26;
+			Text(Heading, FVector2D(X, Pos.Y + 10), TitleFont, FLinearColor(0.92f, 0.91f, 0.87f)); X += T.X + 12;
+			Text(Caption, FVector2D(X, Pos.Y + 10 + T.Y - C.Y - 2), CapFont, SilentFog::Ember.CopyWithNewOpacity(0.6f)); X += C.X + 16;
+			Text(Line, FVector2D(X, Pos.Y + 10 + T.Y - Ls.Y - 2), LineFont, SilentFog::Ivory.CopyWithNewOpacity(0.6f));
+		}
 		TArray<FKeyHint> Bottom;
 		if (SpectatedNumber > 0) Bottom.Add({ FString(), FString::Printf(TEXT("%d번 관전 중"), SpectatedNumber) });
 		Bottom.Append(Keys);

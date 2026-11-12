@@ -726,6 +726,8 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 	/** The repair panel already shows controls while repairing. */
 	if (RepairGenerator) return FText::GetEmpty();
 	AActor* Target = FocusedInteractable.Get();
+	// 발전기를 바라볼 때는 조준점 둘레 원이 "E 수리 시작"을 따로 보여 주므로, 겹치는 일반 안내("E: 발전기 수리")는 띄우지 않습니다.
+	if (Cast<AGeneratorActor>(Target)) return FText::GetEmpty();
 
 	// 바라보는 대상이 없거나 파괴되었으면 빈 문구를 반환합니다.
 	if (!IsValid(Target) ||

@@ -120,6 +120,8 @@ private:
     void ResetSearch();
     void JoinResult(const FOnlineSessionSearchResult& Result);
     void PublishPlayerCount();
+    /** Host in the lobby: shows the room in search and opens it to joining and invites. It stays hidden from creation until the host's lobby can take connections */
+    void OpenRoomToJoiners();
     static int32 GetRoomPlayerCount(const FOnlineSessionSearchResult& Result);
     static bool IsServerFullError(const FString& Error);
     void BeginCleanup(const FString& Message, bool bKeepInvite = false);

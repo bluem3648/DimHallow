@@ -25,9 +25,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Generator UI", meta=(ClampMin="10"))
 	float RingRadius = 40.0f;
 
-	/** How long the escape card stays in the middle before it shrinks to the band at the top */
-	UPROPERTY(EditDefaultsOnly, Category="Generator UI", meta=(ClampMin="0", Units="s"))
-	float EscapeCardSeconds = 4.0f;
 
 private:
 	/** What is on screen this frame */
@@ -56,6 +53,8 @@ private:
 	TArray<FKeyHint> Keys;
 	/** Escape card: each player's state in join order: 0 still out there, 1 escaped, 2 downed */
 	TArray<uint8> Team;
+	/** Spectating: whether the band at the top shows too. Only for a dead player; escaping is shown by the results screen */
+	bool bBandPanel = false;
 	/** Number of the teammate being spectated, or 0 */
 	int32 SpectatedNumber = 0;
 	/** World time this computer first saw its player escaped, or negative */
