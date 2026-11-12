@@ -56,6 +56,9 @@ public:
 	/** Development only: moves you to the exit. Onto the lift facing its button once the lift is up (then TestInteract sends it down),
 	 *  otherwise beside the closed hatch. */
 	UFUNCTION(Exec) void TestGoToExit();
+	/** Development only: escapes at once, as if the exit lift had left with the player on it. */
+	UFUNCTION(Exec) void TestEscape();
+	UFUNCTION(Server, Reliable) void ServerTestEscape();
 	UFUNCTION(Server, Reliable) void ServerTestGoToExit();
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
