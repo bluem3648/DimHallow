@@ -577,6 +577,20 @@ void AgogamesoPlayerController::ServerTestFailGenerator_Implementation()
 #endif
 }
 
+void AgogamesoPlayerController::TestEscape()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestEscape();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestEscape_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->EscapeOnServer();
+#endif
+}
+
 void AgogamesoPlayerController::TestGoToExit()
 {
 #if !UE_BUILD_SHIPPING

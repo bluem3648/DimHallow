@@ -33,7 +33,8 @@ bool FGeneratorRepairTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Repairing player can't move"), Character->CanMoveInCurrentState());
 	TestTrue(TEXT("Active repair emits light and noise"), Generator->RepairLight->IsVisible() && Generator->RepairNoise->IsPlaying());
 	Generator->Tick(3.0f);
-	TestTrue(TEXT("Progress increases"), Generator->RepairProgress > 0.09f);
+	// 한 명이 3초 고치면 수리 시간(RepairSeconds) 중 3초만큼 찹니다.
+	TestTrue(TEXT("Progress increases"), FMath::IsNearlyEqual(Generator->RepairProgress, 3.0f / Generator->RepairSeconds, 0.0001f));
 	Character->NextSkillCheckTime = -1;
 	Character->TickRepairOnServer();
 	TestTrue(TEXT("Scheduled check active"), Character->SkillCheck.bActive);
@@ -85,7 +86,7 @@ bool FGeneratorRepairTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Second player can repair"), Second->ProcessInteractionRequest(Generator));
 	Generator->SetProgress(0);
 	Generator->Tick(3.0f);
-	TestTrue(TEXT("Two players repair twice as fast"), FMath::IsNearlyEqual(Generator->RepairProgress, 0.2f, 0.0001f));
+	TestTrue(TEXT("Two players repair twice as fast"), FMath::IsNearlyEqual(Generator->RepairProgress, 2.0f * 3.0f / Generator->RepairSeconds, 0.0001f));
 	SecondPC->SetIgnoreLookInput(true);
 	Generator->Tick(0);
 	TestNull(TEXT("Menu/input block cancels"), Second->GetRepairGenerator());

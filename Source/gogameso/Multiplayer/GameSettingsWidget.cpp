@@ -470,7 +470,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 
 	// 소리 항목이 늘어 조작은 왼쪽 열 아래에 둡니다.
 	AddHeading(ScreenColumn, NSLOCTEXT("Title", "ControlHeading", "조작"));
-	AimSensitivitySlider = AddSlider(ScreenColumn, NSLOCTEXT("Title", "AimSensitivity", "조준 감도"),
+	AimSensitivitySlider = AddSlider(ScreenColumn, NSLOCTEXT("Title", "AimSensitivity", "마우스 감도"),
 		UPlayerOptions::MinAimSensitivity, UPlayerOptions::MaxAimSensitivity, 0.05f, MakeValueInput(AimSensitivityInput));
 	AimSensitivitySlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleAimSensitivityChanged);
 	AimSensitivityInput->OnTextCommitted.AddDynamic(this, &ThisClass::HandleAimSensitivityTyped);

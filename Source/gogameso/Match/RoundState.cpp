@@ -11,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
+#include "Camera/PlayerCameraManager.h"
 
 ARoundState::ARoundState()
 {
@@ -83,7 +84,9 @@ void ARoundState::Evaluate()
     // 남은 사람이 모두 탈출하거나 쓰러졌을 때 결과를 냅니다. 한 명이라도 탈출했으면 승리입니다.
     if (Active == 0) Outcome = EscapedCount > 0 ? ERoundOutcome::Victory : ERoundOutcome::Defeat;
     if (Outcome == ERoundOutcome::Playing) return;
-    ReturnAt = GetWorld()->GetTimeSeconds() + 10;
+    // 결과 문구를 오래 띄우지 않고, 화면이 까맣게 사라지면 바로 로비(결산 화면)로 갑니다.
+    ReturnAt = GetWorld()->GetTimeSeconds() + ReturnFadeTime;
+    OnRep_Outcome();
     for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
     {
         It->StopRepairOnServer();
@@ -113,6 +116,15 @@ void ARoundState::Tick(float DeltaSeconds)
         if (Sessions) bReturnRequested = Sessions->ReturnPartyToLobby();
     }
 }
+void ARoundState::OnRep_Outcome()
+{
+    if (Outcome == ERoundOutcome::Playing || GetNetMode() == NM_DedicatedServer) return;
+    // 소리까지 함께 줄이며 까맣게 두고, 로비로 넘어갈 때 로딩 화면이 이어받습니다.
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        if (APlayerController* PC = It->Get(); PC && PC->IsLocalController() && PC->PlayerCameraManager)
+            PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, ReturnFadeTime, FLinearColor::Black, true, true);
+}
+
 void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
