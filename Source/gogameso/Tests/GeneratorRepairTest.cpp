@@ -30,6 +30,7 @@ bool FGeneratorRepairTest::RunTest(const FString& Parameters)
 	const FVector Eye = Character->GetPawnViewLocation();
 	AGeneratorActor* Generator = World->SpawnActor<AGeneratorActor>(AGeneratorActor::StaticClass(), Eye + FVector(140, 0, 0), FRotator::ZeroRotator, Spawn);
 	TestTrue(TEXT("Start repair"), Character->ProcessInteractionRequest(Generator));
+	TestFalse(TEXT("Repairing player can't move"), Character->CanMoveInCurrentState());
 	TestTrue(TEXT("Active repair emits light and noise"), Generator->RepairLight->IsVisible() && Generator->RepairNoise->IsPlaying());
 	Generator->Tick(3.0f);
 	TestTrue(TEXT("Progress increases"), Generator->RepairProgress > 0.09f);
@@ -70,6 +71,7 @@ bool FGeneratorRepairTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Timed out check closed"), Character->SkillCheck.bActive);
 	TestTrue(TEXT("E toggles repair off"), Character->ProcessInteractionRequest(Generator));
 	TestNull(TEXT("Stopped repair pointer"), Character->GetRepairGenerator());
+	TestTrue(TEXT("Player moves again after stopping"), Character->CanMoveInCurrentState());
 	TestFalse(TEXT("Stopping last repairer turns effects off"), Generator->RepairLight->IsVisible() || Generator->RepairNoise->IsPlaying());
 	Character->ProcessInteractionRequest(Generator);
 	Character->SetActorLocation(FVector(2000, 0, 100));

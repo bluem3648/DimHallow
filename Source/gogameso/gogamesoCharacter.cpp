@@ -1029,6 +1029,7 @@ void AgogamesoCharacter::BeginRepairOnServer(AGeneratorActor* Generator)
 		Where = GetActorLocation();
 		Facing = Spot.Rotator();
 	}
+	GetCharacterMovement()->StopMovementImmediately();
 	Facing = FRotator(-25.0f, Facing.Yaw, 0.0f);
 	SetActorRotation(FRotator(0.0f, Facing.Yaw, 0.0f));
 	if (AController* PC = GetController()) PC->SetControlRotation(Facing);
@@ -1060,6 +1061,7 @@ void AgogamesoCharacter::CancelRepair() { if (IsLocallyControlled()) ServerStopR
 void AgogamesoCharacter::ClientFaceRepairSpot_Implementation(FVector Location, FRotator Facing)
 {
 	SetActorLocation(Location);
+	GetCharacterMovement()->StopMovementImmediately();
 	if (AController* PC = GetController()) PC->SetControlRotation(Facing);
 }
 
@@ -2002,7 +2004,8 @@ bool AgogamesoCharacter::DownPlayer()
 
 bool AgogamesoCharacter::CanMoveInCurrentState() const
 {
-	return !bEscaped && !bDisconnectDropPending && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
+	// 발전기를 수리하는 동안은 제자리에 있습니다. 그만두려면 E를 다시 누릅니다.
+	return !bEscaped && !bDisconnectDropPending && !RepairGenerator && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
 }
 
 bool AgogamesoCharacter::CanJumpInternal_Implementation() const
