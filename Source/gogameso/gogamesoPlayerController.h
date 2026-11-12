@@ -23,6 +23,46 @@ public:
 
 	/** Constructor */
 	AgogamesoPlayerController();
+    UFUNCTION(Exec) void TestDown();
+    UFUNCTION(Server, Reliable) void ServerTestDown();
+	/** Development only: opens the Tab menu and the settings popup, for checking the layout. */
+	UFUNCTION(Exec) void TestOpenSettings();
+	/** Development only: opens or closes the Esc menu, since Esc ends play in the editor. */
+	UFUNCTION(Exec) void TestEscapeMenu();
+	/** Development only: puts an item, such as Shotgun for BP_Item_Shotgun, in the player's hands. */
+	UFUNCTION(Exec) void TestGiveItem(const FString& ItemName);
+	UFUNCTION(Server, Reliable) void ServerTestGiveItem(const FString& ItemName);
+	/** Development only: reloads the item in the player's hands, like pressing R. */
+	UFUNCTION(Exec) void TestReload();
+	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
+	UFUNCTION(Exec) void TestUseItem();
+	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional number sets the distance in cm. */
+	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f);
+	/** Development only: interacts with whatever you are looking at, like pressing E. */
+	UFUNCTION(Exec) void TestInteract();
+	/** Development only: adds an item to your bought items, such as Radio for BP_Item_Radio, as if bought at the shop. It appears from the next start of a game map */
+	UFUNCTION(Exec) void TestBuy(const FString& ItemName, int32 Count = 1);
+	UFUNCTION(Server, Reliable) void ServerTestBuy(const FString& ItemName, int32 Count);
+	/** Development only: powers up every generator on the map. */
+	UFUNCTION(Exec) void TestPowerGenerators();
+	UFUNCTION(Server, Reliable) void ServerTestPowerGenerators();
+
+	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
+	void ToggleMultiplayerMenu();
+	UFUNCTION(Server, Reliable) void ServerSetMenuOpen(bool bOpen);
+
+	/** Opens or closes the Esc menu (resume, settings, leave). Esc closes the Tab menu instead while it is open */
+	void ToggleEscapeMenu();
+
+	/** Opens the screen and graphics settings over the Tab or Esc menu. */
+	void OpenSettings();
+	/** Closes the settings popup and gives focus back to the Tab or Esc menu if one is open. */
+	void CloseSettings();
+
+	/** Tells the server once that this player finished loading the current map. */
+	void ReportLoadingReady();
+	/** Server: whether this player finished loading the current map. */
+	bool IsLoadingReady() const { return bLoadingReady; }
 
 protected:
 
@@ -48,9 +88,58 @@ protected:
 
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void PawnLeavingGame() override;
+	// WBP_LobbyMenu를 Designer에서 편집하거나 다른 위젯 클래스로 교체할 수 있습니다.
+	UPROPERTY(EditDefaultsOnly, Category="Multiplayer|UI")
+	TSoftClassPtr<class ULobbyMenuWidget> MultiplayerMenuClass;
+	UPROPERTY(Transient)
+	TObjectPtr<class ULobbyMenuWidget> MultiplayerMenu;
+	UPROPERTY(Transient) TObjectPtr<class UGeneratorRepairWidget> GeneratorRepairUI;
+	/** Local lobby roster, separate from the interactive Tab menu. */
+	UPROPERTY(Transient) TObjectPtr<class ULobbyHUDWidget> LobbyHUD;
+	/** Lobby panel at the top center with the player's own money and bought items. */
+	UPROPERTY(Transient) TObjectPtr<class UShopStatusWidget> ShopStatus;
+	/** Microphone indicator in the lobby, shown while the player is in a room. */
+	UPROPERTY(Transient) TObjectPtr<class UMicrophoneIndicatorWidget> LobbyMicrophone;
+	/** Local health, stamina and microphone presentation in gameplay maps. */
+	UPROPERTY(Transient) TObjectPtr<class USurvivalHUDWidget> SurvivalHUD;
+	bool bMultiplayerMenuOpen = false;
+	/** Menu opened with Esc, created the first time it opens. */
+	UPROPERTY(Transient) TObjectPtr<class UEscapeMenuWidget> EscapeMenu;
+	/** Whether the Esc menu is open. */
+	bool bEscapeMenuOpen = false;
+	/** Shows the mouse, stops the character from moving or turning, and focuses Focus while a menu is open; gives control back otherwise. */
+	void ApplyMenuInput(class UUserWidget* Focus);
+	/** Pressing Esc: closes the Tab menu if it is open, otherwise toggles the Esc menu. */
+	void HandleEscapePressed();
+	/** Settings popup opened from the Tab or Esc menu. */
+	UPROPERTY(Transient) TObjectPtr<class UGameSettingsWidget> SettingsPopup;
+	/** Server: set when the owning player reports that loading finished. */
+	bool bLoadingReady = false;
+	/** Receives the owning player's loading report. */
+	UFUNCTION(Server, Reliable) void ServerReportLoadingReady();
 
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;
+
+	/** Keeps the player's voice sending in step with the talk mode, the push-to-talk key and the radio. */
+	virtual void PlayerTick(float DeltaTime) override;
+
+	/** The server turns voice on for every arriving player. The talk mode in the settings decides instead. */
+	virtual void ClientEnableNetworkVoice_Implementation(bool bEnable) override;
+
+	/**
+	 *  Sends the player's voice with an open microphone, while the push-to-talk key is held, or while the player
+	 *  transmits on a radio. Changes the engine's voice state only when the decision changes, unless forced
+	 */
+	void UpdateVoiceSending(bool bForce);
+
+	/** Whether the player's voice was last set to be sent. */
+	bool bSendingVoice = false;
+
+	/** Drops every key, mouse and menu input while the loading screen is up. */
+	virtual void ProcessPlayerInput(const float DeltaTime, const bool bGamePaused) override;
 
 	/** Returns true if the player should use UMG touch controls */
 	bool ShouldUseTouchControls() const;

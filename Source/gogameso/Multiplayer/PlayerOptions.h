@@ -1,0 +1,159 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Containers/Ticker.h"
+#include "InputCoreTypes.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "AudioMixerBlueprintLibrary.h"
+#include "PlayerOptions.generated.h"
+
+class IVoiceCapture;
+
+/**
+ *  Sound and control options the player picks in the settings, saved to GameUserSettings.ini.
+ *  Read and changed through the class default object
+ */
+UCLASS(Config=GameUserSettings)
+class GOGAMESO_API UPlayerOptions : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Lowest and highest values the settings offer */
+	static constexpr float MinVolume = 0.0f;
+	static constexpr float MaxVolume = 1.0f;
+	static constexpr float MinMicrophoneGain = 0.0f;
+	static constexpr float MaxMicrophoneGain = 2.0f;
+	static constexpr float MinAimSensitivity = 0.1f;
+	static constexpr float MaxAimSensitivity = 3.0f;
+	static constexpr float MinBrightness = 0.5f;
+	static constexpr float MaxBrightness = 1.5f;
+	static constexpr float MinFieldOfView = 70.0f;
+	static constexpr float MaxFieldOfView = 110.0f;
+	static constexpr float MinPlayerVoiceVolume = 0.0f;
+	static constexpr float MaxPlayerVoiceVolume = 3.0f;
+
+	/** Screen brightness. 1 keeps the engine's display gamma, lower is darker and higher is brighter */
+	UPROPERTY(Config)
+	float Brightness = 1.0f;
+
+	/** Horizontal field of view of the player's camera, in degrees */
+	UPROPERTY(Config)
+	float FieldOfView = 90.0f;
+
+	/** Volume of each other player's voice, by their online id. Players not listed play at 1 */
+	UPROPERTY(Config)
+	TMap<FString, float> PlayerVoiceVolumes;
+
+	/** Volume of every sound in the game, voices included */
+	UPROPERTY(Config)
+	float MasterVolume = 1.0f;
+
+	/** How much the player's own microphone is amplified before it is sent. 1 leaves it as recorded */
+	UPROPERTY(Config)
+	float MicrophoneGain = 1.0f;
+
+	/** Name of the microphone to record from. Empty for the system's default recording device */
+	UPROPERTY(Config)
+	FString MicrophoneDevice;
+
+	/** Set to send the player's voice only while the push-to-talk key is held. Otherwise the microphone is always open */
+	UPROPERTY(Config)
+	bool bPushToTalk = false;
+
+	/** Key held to talk when push-to-talk is on */
+	UPROPERTY(Config)
+	FKey PushToTalkKey = EKeys::V;
+
+	/** Id of the speakers or headphones to play sound on. Empty for the system's default playback device */
+	UPROPERTY(Config)
+	FString SpeakerDeviceId;
+
+	/** Multiplier on mouse and gamepad look speed */
+	UPROPERTY(Config)
+	float AimSensitivity = 1.0f;
+
+	/** Options shared by the whole game */
+	static UPlayerOptions* Get() { return GetMutableDefault<UPlayerOptions>(); }
+
+	/** Writes the options to GameUserSettings.ini right away, so they are kept even if the game doesn't close normally */
+	void Save();
+
+	/** Volume picked for a player's voice, 1 when none has been picked */
+	static float GetPlayerVoiceVolume(const class APlayerState* Player);
+
+	/** Sets a player's voice volume. Saved by the caller once the player stops adjusting it */
+	static void SetPlayerVoiceVolume(const class APlayerState* Player, float Volume);
+};
+
+/**
+ *  Applies the player's sound options while the game runs.
+ *  The engine recreates its microphone capture and audio devices on its own, so the options are checked again regularly
+ */
+UCLASS()
+class GOGAMESO_API UPlayerOptionsSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Starts applying the saved options */
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	/** Stops applying the options */
+	virtual void Deinitialize() override;
+
+	/** Applies changed options right away instead of waiting for the next check */
+	void ApplyNow();
+
+	/** Names of the microphones connected to this computer, the system default first */
+	static TArray<FString> GetMicrophoneDevices();
+
+	/** How loud the player's microphone is right now, from 0 for silence. -1 while voice chat hasn't been set up */
+	static float GetMicrophoneLevel(const UObject* WorldContext);
+
+	/** Whether voice chat is recording the player's microphone right now */
+	static bool IsMicrophoneRecording(const UObject* WorldContext);
+
+private:
+
+	/** Applies any option that differs from what was last applied */
+	bool Tick(float DeltaTime);
+
+	/** Sets the volume of the current world's audio device */
+	void ApplyVolume();
+
+	/** Points the voice chat's microphone capture at the chosen device */
+	void ApplyMicrophoneDevice();
+
+	/** Switches sound to the chosen speakers */
+	void ApplySpeakerDevice();
+
+	/** Sets the engine's display gamma from the brightness */
+	void ApplyBrightness();
+
+	/** Sets the field of view of the local player's camera */
+	void ApplyFieldOfView();
+
+	/** Called by the engine when a speaker switch has been tried */
+	UFUNCTION()
+	void HandleSpeakerSwapped(const FSwapAudioOutputResult& Result);
+
+	/** Handle for the regular check */
+	FTSTicker::FDelegateHandle TickHandle;
+
+	/** Audio device and volume last applied */
+	uint32 AppliedVolumeDeviceId = INDEX_NONE;
+	float AppliedVolume = -1.0f;
+
+	/** Microphone capture and device last applied, so a capture the engine recreates gets the device again */
+	TWeakPtr<IVoiceCapture> AppliedCapture;
+	FString AppliedMicrophoneDevice;
+
+	/** Speaker device last requested. Unset until the first request */
+	TOptional<FString> AppliedSpeakerDeviceId;
+
+	/** The engine's display gamma before the brightness option changed it */
+	float BaseDisplayGamma = 2.2f;
+};

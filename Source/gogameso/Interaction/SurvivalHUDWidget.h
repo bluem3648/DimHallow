@@ -1,0 +1,45 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "SurvivalHUDWidget.generated.h"
+
+/**
+ *  Local presentation of stamina and the player's state, with the microphone indicator, in gameplay maps.
+ *  There is no health bar: any hit downs the player. The downed or escaped state shows in the top left corner.
+ *  Stamina appears under the middle of the screen only while it is being used up, with the microphone indicator above it
+ */
+UCLASS()
+class GOGAMESO_API USurvivalHUDWidget : public UUserWidget
+{
+	GENERATED_BODY()
+public:
+	/** How fast the stamina bar fades in and out, in changes per second */
+	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 0.1))
+	float StaminaFadeSpeed = 6.0f;
+
+	/** Outer size of the ring crosshair in the middle of the screen, in screen pixels */
+	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 2))
+	float CrosshairSize = 10.0f;
+
+	/** Line width of the ring crosshair, in screen pixels */
+	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 0.5))
+	float CrosshairThickness = 1.5f;
+
+	/** Color and opacity of the ring crosshair */
+	UPROPERTY(EditDefaultsOnly, Category="HUD")
+	FLinearColor CrosshairColor = FLinearColor(0.92f, 0.92f, 0.87f, 0.8f);
+
+protected:
+	/** Creates the state line and the stamina bar with the microphone indicator. */
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	/** Reads state without changing gameplay or network authority. */
+	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
+	/** Shown in the top left corner while the player is downed or has escaped. */
+	UPROPERTY(Transient) TObjectPtr<class UTextBlock> StatusText;
+	/** Stamina comes from the horror character's replicated meter. */
+	UPROPERTY(Transient) TObjectPtr<class UProgressBar> StaminaBar;
+	/** Holds the stamina bar so it can fade without moving the microphone indicator. */
+	UPROPERTY(Transient) TObjectPtr<class UWidget> StaminaGroup;
+	/** Current opacity of the stamina bar, from 0 to 1. */
+	float StaminaOpacity = 0.f;
+};

@@ -5,12 +5,19 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
+#include "Interaction/RepairSkillCheck.h"
 #include "gogamesoCharacter.generated.h"
 
 class UInputComponent;
 class USkeletalMeshComponent;
 class UCameraComponent;
 class UInputAction;
+class AItemBase;
+class UStaticMeshComponent;
+class AGeneratorActor;
+class UInventoryComponent;
+class UTexture2D;
+class UAnimSequenceBase;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -22,6 +29,18 @@ UCLASS(abstract)
 class AgogamesoCharacter : public ACharacter
 {
 	GENERATED_BODY()
+	friend class FDisconnectInventoryTest;
+	friend class FGeneratorInteractionTest;
+	friend class FItemUseTest;
+	friend class FGeneratorRepairTest;
+	friend class FEscapeTest;
+	friend class FDownedTest;
+	friend class FPlayerLifeTest;
+	friend class FVendingMachineTest;
+	friend class FSellMachineTest;
+	friend class FPurchaseCarryOverTest;
+	friend class AExitGateActor;
+	friend class AgogamesoPlayerController;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -31,7 +50,18 @@ class AgogamesoCharacter : public ACharacter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* FirstPersonCameraComponent;
 
+	/** Development only: camera that orbits the character to look at its third person body */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UCameraComponent* DebugOrbitCamera;
+
 protected:
+
+	/** Optional item granted once by the server when this pawn begins play. */
+	UPROPERTY(EditDefaultsOnly, Category="Inventory|Starting Equipment")
+	TSubclassOf<AItemBase> StartingItemClass;
+
+	/** Grants the configured item through the regular replicated inventory. */
+	virtual void BeginPlay() override;
 
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")
@@ -48,9 +78,548 @@ protected:
 	/** Mouse Look Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	class UInputAction* MouseLookAction;
-	
+
 public:
-	AgogamesoCharacter();
+	AgogamesoCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UFUNCTION(BlueprintPure, Category="Escape") bool HasEscaped() const { return bEscaped; }
+	UFUNCTION(BlueprintPure, Category="Downed") bool IsDowned() const { return bDowned; }
+	/** Whether the right arm should hold the equipped item forward instead of swinging. */
+	bool ShouldHoldItemForward() const;
+	// 정상 플레이 제한 상태입니다. 기절 시 느린 이동만 별도로 허용합니다.
+	bool IsOutOfPlay() const;
+	bool CanPlay() const;
+	/** Movement remains available while downed, but not after escape, disconnect or round end. */
+	bool CanMoveInCurrentState() const;
+	/** Speed cap used by server and autonomous movement prediction. */
+	float GetDownedMoveSpeed() const { return DownedMoveSpeed; }
+	/** Speed cap while the player holds the field map up to read it, or a negative value while not reading */
+	float GetMapReadingMoveSpeed() const;
+	/** Rejects jumping in movement simulation as well as at the input boundary. */
+	virtual bool CanJumpInternal_Implementation() const override;
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
+	// 서버: 기절한 플레이어를 ReviveHealthFraction 체력으로 일으킵니다. 구급상자가 호출합니다.
+	bool ReviveOnServer();
+	// 탈출한 로컬 플레이어의 관전 대상입니다. 기절 시에는 자기 시점을 유지합니다.
+	UFUNCTION(BlueprintPure, Category="Downed") AgogamesoCharacter* GetSpectateTarget() const { return SpectateTarget.Get(); }
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetRepairGenerator() const { return RepairGenerator; }
+	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetDisplayGenerator() const;
+	UFUNCTION(BlueprintPure, Category="Generator") FRepairSkillCheck GetSkillCheck() const { return SkillCheck; }
+	UFUNCTION(BlueprintPure, Category="Generator") double GetRepairClock() const;
+	void BeginRepairOnServer(AGeneratorActor* Generator);
+	void ClearRepairOnServer();
+	void StopRepairOnServer();
+
+	/** Server: a monster grabs this player. Input is locked and the view turns to the monster's head until EndExecutionOnServer */
+	void BeginExecutionOnServer(AActor* Monster);
+
+	/** Server: the monster lets go. The caller then downs the player */
+	void EndExecutionOnServer();
+
+	/** Returns true while a monster is executing this player */
+	bool IsBeingExecuted() const { return Executor != nullptr; }
+
+	/** The grabbed player's screen goes black once the monster's mouth is this close to their eyes, just before it closes over them */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float ExecutionBlackoutDistance = 28.0f;
+
+	/** How fast the screen goes black */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "s"))
+	float ExecutionBlackoutFadeTime = 0.08f;
+
+	/** How long the screen takes to come back once the player is let go and downed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "s"))
+	float ExecutionRecoverFadeTime = 0.8f;
+
+	/** If true, this player's screen is blacked out by an execution */
+	bool bExecutionBlackout = false;
+
+	/** If true, the grabbed player's view has already snapped to the monster */
+	bool bExecutionLookSnapped = false;
+
+	/** True while the screen is tinted red from being run through, so the tint is cleared once it fades */
+	bool bHurtFlashing = false;
+
+	/** True while the view is stuck to the executing monster's head (see AMonsterBase::LocksVictimView) */
+	bool bViewLockedToMonster = false;
+
+	/** True once the view rotation relative to the monster's head has been taken (see AMonsterBase::IsVictimViewSettled) */
+	bool bViewHeadAxisTaken = false;
+
+	/** View rotation in the head bone's own space. The view turns with the head so the head looks frozen on screen */
+	FQuat ViewInHead = FQuat::Identity;
+
+	/**
+	 *  Local: while the executing monster holds the view (AMonsterBase::LocksVictimView), turns the view straight at its head and
+	 *  tips it as far as its neck leans. The monster calls this again once its pose for the frame is done, so the head stays dead centre
+	 */
+	void RefreshExecutionView();
+
+
+
+	/** How fast the victim's view turns to the monster's head during an execution */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0))
+	float ExecutionLookSpeed = 14.0f;
+	void TickRepairOnServer();
+	void CancelRepair();
+
+	// 서버의 PawnLeavingGame에서 호출합니다. 실패한 슬롯은 숨긴 폰이 보관하며 재시도합니다.
+	// true이면 전부 처리했거나 월드 종료 중이므로 컨트롤러가 폰을 제거해도 됩니다.
+	bool DropInventoryOnDisconnect();
+
+	// 매 프레임 로컬 플레이어가 바라보는 대상을 갱신합니다.
+	virtual void Tick(float DeltaSeconds) override;
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	UFUNCTION(BlueprintPure, Category = "Interaction")
+	FText GetInteractionPrompt() const;
+
+	// 소유 플레이어의 위젯이 슬롯 문구를 읽습니다. 내부 슬롯 번호는 0부터 시작합니다.
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	FText GetInventorySlotText(int32 SlotIndex) const;
+
+	// 슬롯 칸 안에 작게 표시할 아이템 상태(이름, 탄약 등). 빈 슬롯은 빈 문구입니다.
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	FText GetInventorySlotItemLabel(int32 SlotIndex) const;
+
+	// 슬롯 칸에 표시할 아이템 이미지. 빈 슬롯이나 이미지가 없는 아이템은 null입니다.
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	UTexture2D* GetInventorySlotIcon(int32 SlotIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	bool IsInventorySlotSelected(int32 SlotIndex) const;
+
+	UInventoryComponent* GetInventory() const { return Inventory; }
+
+	virtual void PostInitializeComponents() override;
+
+protected:
+	UPROPERTY(ReplicatedUsing=OnRep_Escaped) bool bEscaped = false;
+	UFUNCTION() void OnRep_Escaped();
+	void EscapeOnServer();
+
+	// 체력이 0이 되면 서버가 켭니다. 출혈 타이머 없이 구급상자로 살릴 때까지 유지됩니다.
+	UPROPERTY(ReplicatedUsing=OnRep_Downed) bool bDowned = false;
+	/** Slow movement while awaiting revival; animation may be added independently. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Movement", meta=(ClampMin="0", Units="cm/s"))
+	float DownedMoveSpeed = 45.f;
+	/** Looping in-place crawl the body plays instead of its animation blueprint while downed. Paused while not moving */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation")
+	TObjectPtr<UAnimSequenceBase> DownedCrawlAnimation;
+	/** Ground speed at which the crawl animation plays at its normal rate; faster or slower movement scales the rate */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation", meta=(ClampMin="1", Units="cm/s"))
+	float DownedCrawlAnimationSpeed = 45.f;
+	/** Highest rate the crawl animation plays at, however fast the body moves */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation", meta=(ClampMin="0.1", Units="x"))
+	float DownedCrawlMaxPlayRate = 2.f;
+	/** How far the eyes drop while downed, so the view follows the crawling body's head toward the floor */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation", meta=(ClampMin="0", Units="cm"))
+	float DownedCameraDrop = 100.f;
+	/** Time the view takes to drop when downed, and to rise back when revived */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation", meta=(ClampMin="0", Units="s"))
+	float DownedCameraBlendTime = 0.4f;
+	/** How far the view has dropped right now, 0 (standing) to 1 (crawling) */
+	float DownedCameraAlpha = 0.f;
+	/** First person camera placement on the head bone while standing */
+	FVector CameraBaseRelativeLocation = FVector::ZeroVector;
+	/** Whether the body is currently playing the crawl instead of its animation blueprint */
+	bool bPlayingCrawl = false;
+	/** Switches the body between the crawl and its animation blueprint to match the downed state, and paces the crawl to the movement. Cosmetic, on every machine */
+	void UpdateDownedAnimation();
+	/** Initial vertical jump speed, applied to the movement component on spawn. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Movement|Jump", meta=(ClampMin="1", Units="cm/s"))
+	float JumpLaunchSpeed = 420.f;
+	UFUNCTION() void OnRep_Downed();
+
+	/** Monster holding this player in an execution. Replicated so the victim's own machine can lock its view on the monster */
+	UPROPERTY(ReplicatedUsing=OnRep_Executor) TObjectPtr<AActor> Executor;
+
+	/** Locks or unlocks input on the victim's own machine */
+	UFUNCTION() void OnRep_Executor();
+
+	/** Monster that last held this player, so its face light can be turned off once it lets go */
+	TWeakObjectPtr<AActor> LastExecutor;
+	// 체력 컴포넌트의 OnDeath에 연결합니다. 서버에서만 상태를 바꿉니다.
+	UFUNCTION() void HandleHealthDepleted();
+	void DownOnServer();
+
+	// 부활 시 회복하는 최대 체력 비율입니다. 0.5 = 절반.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0.01, ClampMax = 1))
+	float ReviveHealthFraction = 0.5f;
+
+	// 관전 대상을 바꿀 때 카메라가 넘어가는 시간입니다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0, ClampMax = 2, Units = "s"))
+	float SpectateBlendTime = 0.3f;
+
+	// 기절·부활 시 모든 컴퓨터에서 호출합니다. 쓰러지는 자세나 효과는 블루프린트에서 구현합니다.
+	UFUNCTION(BlueprintImplementableEvent, Category="Downed") void OnDownedChanged(bool bNewDowned);
+
+	// 로컬 전용입니다. 복제하지 않습니다.
+	TWeakObjectPtr<AgogamesoCharacter> SpectateTarget;
+	bool CanBeSpectated() const;
+	// 관전 대상이 사라졌거나 쓰러졌으면 다음 동료로 바꾸고, 기절 상태가 아니면 내 시점으로 돌아옵니다.
+	void RefreshSpectateView();
+	void CycleSpectateTarget(int32 Step);
+
+	UPROPERTY(Replicated) TObjectPtr<AGeneratorActor> RepairGenerator;
+	UPROPERTY(Replicated) FRepairSkillCheck SkillCheck;
+	double NextSkillCheckTime = 0;
+	int32 LastSubmittedSkillId = INDEX_NONE;
+	UFUNCTION(Server, Reliable) void ServerStopRepair();
+	UFUNCTION(Server, Reliable) void ServerSubmitSkillCheck(int32 CheckId, double InputServerTime);
+	void ResolveSkillCheck(int32 Result);
+	// 언리얼 기본 거리 단위는 cm입니다. 250 = 2.5m.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interaction",
+		meta = (ClampMin = "0.0"))
+	float InteractionDistance = 250.0f;
+
+	// 슬롯 데이터와 선택·버리기 요청은 인벤토리 컴포넌트가 서버 권한으로 처리합니다.
+	// 캐릭터는 입력 연결과 손에 든 아이템 외형만 담당합니다.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
+	TObjectPtr<UInventoryComponent> Inventory;
+
+	/** Builds the navmesh around the player while the game runs, so monsters can be placed and move near players. Tile radii are set on the component */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Navigation")
+	TObjectPtr<class UNavigationInvokerComponent> NavInvoker;
+
+	// 인벤토리가 바뀌면 손에 든 아이템 외형을 바로 맞춥니다.
+	UFUNCTION()
+	void HandleInventoryChanged();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TObjectPtr<UStaticMeshComponent> LocalHeldMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TObjectPtr<UStaticMeshComponent> ThirdPersonHeldMesh;
+
+	/** The held item's moving part, such as the shotgun's barrels, in the owner's view */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TObjectPtr<UStaticMeshComponent> LocalHeldPartMesh;
+
+	/** The held item's moving part as other players see it */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TObjectPtr<UStaticMeshComponent> ThirdPersonHeldPartMesh;
+
+	/** Shells carried to the chambers during a shotgun reload, in the owner's view */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TArray<TObjectPtr<UStaticMeshComponent>> LocalReloadShells;
+
+	/** Shells carried to the chambers during a shotgun reload, as other players see them */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TArray<TObjectPtr<UStaticMeshComponent>> ThirdPersonReloadShells;
+
+	/** Old shells flying out of the opened shotgun, in the owner's view */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TArray<TObjectPtr<UStaticMeshComponent>> LocalEjectShells;
+
+	/** Old shells flying out of the opened shotgun, as other players see them */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TArray<TObjectPtr<UStaticMeshComponent>> ThirdPersonEjectShells;
+
+	/** Rest placement of each held moving part, relative to its held mesh */
+	FTransform LocalHeldPartBase;
+	FTransform ThirdPersonHeldPartBase;
+
+	/** How far the equipped shotgun's reload has played, from 0 to 1, or negative while not reloading */
+	float ReloadProgress = -1.0f;
+
+	/** One hand of an item's hold animation, relative to the item's aim line starting at the right hand */
+	struct FHoldPoseHand
+	{
+		/** Hand bone placement */
+		FTransform Hand;
+		/** Elbow position */
+		FVector Elbow = FVector::ZeroVector;
+		/** Local rotation of each finger and thumb joint */
+		TMap<FName, FQuat> Fingers;
+	};
+
+	/** Hands of the held item's hold animation. Built when the held item changes */
+	FHoldPoseHand HoldPoseRight;
+	FHoldPoseHand HoldPoseLeft;
+
+	/** Item class the hold pose was built for, and whether it has one */
+	TSubclassOf<AItemBase> HoldPoseItemClass;
+	bool bHasHoldPose = false;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
+	FName ThirdPersonHeldItemSocket = TEXT("hand_r");
+
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
+	FTransform ThirdPersonHeldItemOffset = FTransform::Identity;
+
+	// 1인칭 팔의 오른손 본/소켓에 장착합니다. 없으면 카메라 오른쪽 아래에 표시합니다.
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
+	FName HeldItemSocket = TEXT("hand_r");
+
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
+	FTransform HeldItemOffset = FTransform::Identity;
+
+	/** Hand position while holding an item, from the eyes (camera) along the look direction: X forward, Y right, Z up */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (Units = "cm"))
+	FVector HeldHandOffset = FVector(44.0f, 20.0f, -11.0f);
+
+	/** Point the elbow bends toward while holding an item, from the eyes along the look direction */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (Units = "cm"))
+	FVector HeldElbowHint = FVector(-6.0f, 45.0f, -67.0f);
+
+	/** Hand rotation while holding an item, relative to the look direction. Zero points the hand bone's X axis where the player looks */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose")
+	FRotator HeldHandRotation = FRotator(0.0f, 180.0f, 0.0f);
+
+	/**
+	 *  Where the held item sits relative to the hand while holding it, along the look direction: X forward, Y right, Z up.
+	 *  The item always points where the player looks, whatever the hand rotation
+	 */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (Units = "cm"))
+	FVector HeldItemGripOffset = FVector(12.0f, -5.0f, 0.0f);
+
+	/** How far each finger joint bends toward the palm. Used by the left hand on two-handed items; the right hand takes the item's own setting */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float HeldFingerCurl = 35.0f;
+
+	/** How far each thumb joint bends. Used by the left hand on two-handed items; the right hand takes the item's own setting */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float HeldThumbCurl = 15.0f;
+
+	/** Right hand position while holding a two-handed item, from the eyes along the look direction. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
+	FVector TwoHandRightOffset = FVector(16.0f, 17.0f, -15.0f);
+
+	/** Left hand position supporting a two-handed item, from the eyes along the look direction. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
+	FVector TwoHandLeftOffset = FVector(46.0f, 8.0f, -14.0f);
+
+	/** Left hand bone placement relative to the item's support point, along the look direction. Used when the item names one */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
+	FVector TwoHandSupportOffset = FVector(-2.0f, 1.0f, -1.0f);
+
+	/** How far the left arm may stretch past its length to reach a two-handed item's support point. The upper arm is out of view in first person */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (ClampMin = 1, ClampMax = 1.5))
+	float TwoHandLeftMaxStretch = 1.2f;
+
+	/** Point the left elbow bends toward while supporting a two-handed item. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
+	FVector TwoHandLeftElbowHint = FVector(4.0f, -40.0f, -67.0f);
+
+	/** Left hand rotation relative to the look direction. The default cups the item from below, fingers wrapping up its left side */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands")
+	FRotator TwoHandLeftRotation = FRotator(20.0f, 90.0f, 0.0f);
+
+	/** Where a two-handed item sits relative to the right hand, along the look direction. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Two Hands", meta = (Units = "cm"))
+	FVector TwoHandGripOffset = FVector(12.0f, -5.0f, 0.0f);
+
+	/** Spine bones the third person body bends at to look up and down, from the hips up */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Third Person")
+	TArray<FName> LookBendSpineBones = { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03"), TEXT("spine_04"), TEXT("spine_05") };
+
+	/** How far the third person body bends up or down to follow the view */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Third Person", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float LookBendMaxPitch = 70.0f;
+
+	/** How much closer to the body the third person hands hold an item than the first person ones, which are drawn smaller to fit the view */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Third Person", meta = (ClampMin = 0.1, ClampMax = 1.5))
+	float ThirdPersonHoldScale = 0.6f;
+
+	/** Moves the third person hands from there, from the eyes along the look direction: X forward, Y right, Z up */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Third Person", meta = (Units = "cm"))
+	FVector ThirdPersonHoldShift = FVector(4.0f, 0.0f, -22.0f);
+
+	/** How far the held gun tips up when it fires */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Recoil", meta = (Units = "deg"))
+	float RecoilPitch = 9.0f;
+
+	/** How far the held gun jumps back toward the holder when it fires */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Recoil", meta = (ClampMin = 0, Units = "cm"))
+	float RecoilKickBack = 5.0f;
+
+	/** Time the recoil takes to reach its peak */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Recoil", meta = (ClampMin = 0.01, Units = "s"))
+	float RecoilRiseTime = 0.04f;
+
+	/** Time the gun takes to settle back after the peak */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Recoil", meta = (ClampMin = 0.01, Units = "s"))
+	float RecoilRecoverTime = 0.3f;
+
+	/** World time of the last recoil kick */
+	double LastRecoilTime = -1000.0;
+
+	/** How far the gun tips up at the start of a shotgun reload, before the barrels drop */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "deg"))
+	float ReloadLiftPitch = 8.0f;
+
+	/** Gun tilt while the barrels hang open, so the chambers face the eyes */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "deg"))
+	float ReloadOpenPitch = -10.0f;
+
+	/** How far the gun moves toward the middle of the view while its barrels hang open, so the left hand can reach the chambers */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "cm"))
+	FVector ReloadGunShift = FVector(8.0f, -8.0f, -6.0f);
+
+	/** Upward flick of the gun that snaps the barrels shut */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "deg"))
+	float ReloadCloseKick = 14.0f;
+
+	/** Where the left hand goes to fetch the shells, from the eyes along the look direction */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "cm"))
+	FVector ReloadPocketOffset = FVector(20.0f, -20.0f, -60.0f);
+
+	/**
+	 *  Left hand bone placement on the open barrels with the shells pushed home, in the barrel part's space.
+	 *  The hand holds both shells at the chamber spacing, so they slide straight into the bores
+	 */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload")
+	FTransform ReloadHandOnBarrels = FTransform(FRotator(30.0f, 90.0f, -90.0f), FVector(-5.5f, -7.5f, 4.4f));
+
+	/** How far behind the chambers the left hand holds the shells before pushing them in */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (ClampMin = 0, Units = "cm"))
+	float ReloadShellPull = 6.0f;
+
+	/** How far the left fingers close around the two shells */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (ClampMin = -30, ClampMax = 90, Units = "deg"))
+	float ReloadHandFingerCurl = 43.0f;
+
+	/** How far the left thumb bends over the two shells */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float ReloadHandThumbCurl = 26.0f;
+
+	/** Speed the old shells leave the chambers when the barrels drop open, from the eyes along the look direction: X forward, Y right, Z up */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "cm/s"))
+	FVector ShellEjectVelocity = FVector(-50.0f, 35.0f, 130.0f);
+
+	/** How fast the ejected shells tumble */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose|Reload", meta = (Units = "deg/s"))
+	float ShellEjectSpin = 900.0f;
+
+	/** Keeps the held item in the palm and pointing forward while the arm holds it, gripped where the item says. */
+	void UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshComponent, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass) const;
+
+	/** Turn of the right hand around the palm that the item asks for, faded out while holding with both hands. */
+	FQuat GetHeldHandTurn(TSubclassOf<AItemBase> ItemClass) const;
+
+	/** Right hand rotation relative to the look direction while holding the item: from its hold animation, or the code pose */
+	FQuat GetHeldHandRotation(TSubclassOf<AItemBase> ItemClass) const;
+
+	/** Reads the hands of the item's hold animation relative to its aim line */
+	void BuildHoldPose(TSubclassOf<AItemBase> ItemClass);
+
+	/** Where the right hand holds the item while it has a hold pose, as the item's aim line from the eyes along the look direction */
+	FTransform GetHoldPoseAim(const AItemBase* Defaults) const;
+
+	/** How fast the arm moves into the hold pose and back, in full poses per second. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0.1, Units = "x"))
+	float HoldPoseBlendSpeed = 5.0f;
+
+	/** How far the hold pose is applied right now, 0 (arm swings freely) to 1 (holding forward). */
+	float HoldPoseAlpha = 0.0f;
+	/** How far the left hand supports a two-handed item right now, 0 to 1. */
+	float TwoHandAlpha = 0.0f;
+	/** Bone-finalized callbacks on the body and first-person meshes that apply the code poses. */
+	FDelegateHandle BodyHoldPoseHandle, ArmsHoldPoseHandle;
+	/**
+	 *  Applies the held-item pose once the mesh's animation has finished for the frame.
+	 *  Only the mesh this machine actually shows is posed: the first-person arms for the own player, the body for others
+	 */
+	void ApplyBodyPose(USkeletalMeshComponent* PoseMesh);
+	/** Whether the equipped item is held with both hands. */
+	bool IsHoldingTwoHanded() const;
+
+	UPROPERTY(Transient)
+	TSubclassOf<AItemBase> DisplayedItemClass;
+
+	UPROPERTY(Transient)
+	TSubclassOf<AItemBase> ThirdPersonDisplayedItemClass;
+
+	void SelectFirstSlot();
+	void SelectSecondSlot();
+	void SelectNextSlot();
+	void SelectPreviousSlot();
+	void SelectInventorySlot(int32 SlotIndex);
+
+public:
+	/** How long G must be held over the shotgun or shells before the wheel picks how many shells to drop */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Drop", meta = (ClampMin = 0, Units = "s"))
+	float ShellDropHoldTime = 0.3f;
+protected:
+	void RefreshLocalHeldItem();
+	void RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, UStaticMeshComponent* PartComponent, FTransform& PartBase,
+		USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& Offset, TSubclassOf<AItemBase> ItemClass,
+		TSubclassOf<AItemBase>& CachedClass, bool bFirstPerson);
+
+	/** Returns a point of the held item, given in the space of its moving part or else the item mesh, from the eyes along the look direction */
+	bool GetHeldPointFromEyes(USkeletalMeshComponent* PoseMesh, const FQuat& Look, const FVector& EyeOffset, const FVector& Point, bool bOnPart, FVector& OutFromEyes) const;
+
+	/** Opens the held barrels and moves the carried shells for the reload in progress */
+	void UpdateReloadVisuals(UStaticMeshComponent* PartComponent, const FTransform& PartBase,
+		const TArray<TObjectPtr<UStaticMeshComponent>>& Shells, const TArray<TObjectPtr<UStaticMeshComponent>>& EjectShells,
+		USkeletalMeshComponent* ArmMesh) const;
+
+	/** Returns the held item's moving part, or else the item mesh, from the eyes along the look direction */
+	bool GetHeldPartFromEyes(USkeletalMeshComponent* PoseMesh, const FQuat& Look, const FVector& EyeOffset, FTransform& OutFromEyes) const;
+
+	// 대상을 강제로 유지하지 않는 약한 참조입니다.
+	// 대상이 파괴되면 IsValid()로 확인할 수 있습니다.
+	UPROPERTY(Transient)
+	TWeakObjectPtr<AActor> FocusedInteractable;
+
+	// 카메라 앞을 검사하고 상호작용 대상을 갱신합니다.
+	void UpdateInteractionTarget();
+
+	// E키 입력 시 현재 대상을 다시 검사하고 서버에 상호작용을 요청합니다.
+	void InteractInput();
+
+	// Server: 이 함수의 본문은 서버에서 실행합니다.
+	// Reliable: 연결이 유지되는 동안 재전송을 통해 전달을 보장합니다.
+	//
+	// 클라이언트는 자신이 소유한 캐릭터를 통해 서버에 요청합니다.
+	UFUNCTION(Server, Reliable)
+	void ServerRequestInteract(AActor* Target);
+
+	/** Gives the price back to the owning player's own money when the server turned a shop purchase down */
+	UFUNCTION(Client, Reliable)
+	void ClientRefundPurchase(class AVendingMachineActor* Shop);
+	bool ProcessInteractionRequest(AActor* Target);
+
+	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.
+	// 샷건이나 탄약을 들고 G를 길게 누르면 휠로 버릴 탄 수를 고르고, 떼면 그만큼만 버립니다.
+	void DropItemInput();
+	void DropItemReleased();
+
+	/** Local: true while G is held */
+	bool bDropKeyHeld = false;
+
+	/** Local: when G was pressed */
+	double DropKeyDownTime = 0.0;
+
+	/** Local: true once holding G has turned into choosing how many shells to drop */
+	bool bChoosingShells = false;
+
+	/** Local: shells to drop when G is released */
+	int32 ShellDropCount = 1;
+
+	/** Local: the shell count panel while choosing */
+	UPROPERTY(Transient)
+	TObjectPtr<class UShellDropWidget> ShellDropWidget;
+
+	/** Local: starts choosing how many shells to drop, showing the panel */
+	void BeginChoosingShells();
+
+	/** Local: hides the shell count panel */
+	void EndChoosingShells();
+
+	/** Local: while G is held over shells, changes the count instead of the slot. Returns true if it did */
+	bool AdjustShellDrop(int32 Step);
+
+	// 좌클릭은 장착한 아이템 사용, R은 재장전입니다. 판정과 상태 변경은 아이템이 서버에서 처리합니다.
+	bool CanUseItemInput() const;
+	void UseItemPressed();
+	void UseItemReleased();
+	void ReloadItemInput();
+
+	bool bDisconnectDropPending = false;
+	float DisconnectDropRetrySeconds = 0.0f;
 
 protected:
 
@@ -80,7 +649,7 @@ protected:
 
 	/** Set up input action bindings */
 	virtual void SetupPlayerInputComponent(UInputComponent* InputComponent) override;
-	
+
 
 public:
 
@@ -90,5 +659,36 @@ public:
 	/** Returns first person camera component **/
 	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
 
-};
+	/** Kicks the held item back and up once, such as when the shotgun fires. Cosmetic, on the machine that calls it */
+	void PlayHeldRecoil();
 
+	/**
+	 *  World transform of a point on the held item's moving part, as this machine draws it: the owner's first person gun or the third person gun others see.
+	 *  The first person gun is drawn with its own field of view and scale, so its point is moved to where it appears on screen
+	 */
+	FTransform GetHeldPartViewTransform(const FTransform& PartOffset) const;
+
+	/** The held item's moving part this machine draws: the owner's first person part (bOutFirstPerson true) or the third person part others see */
+	UStaticMeshComponent* GetViewedHeldPart(bool& bOutFirstPerson) const;
+
+	/** Development only: switches the owner's view to an orbit camera around the third person body, or back. Mouse look turns the orbit */
+	void ToggleDebugOrbitCamera(float Distance);
+
+protected:
+
+	/** If true, the owner looks at the third person body through the orbit camera */
+	bool bDebugOrbit = false;
+
+	/** Orbit camera direction, distance from the character and the point it circles */
+	FRotator DebugOrbitRotation = FRotator(-10.0f, 180.0f, 0.0f);
+	float DebugOrbitDistance = 220.0f;
+
+	/** Places the orbit camera and keeps the third person body visible to the owner */
+	void UpdateDebugOrbitCamera();
+
+	/** Shows the owner's third person body and hides the first person arms, or the other way round */
+	void ApplyDebugOrbitVisibility();
+
+public:
+
+};
