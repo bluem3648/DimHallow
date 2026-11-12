@@ -177,16 +177,19 @@
 
 | 모듈 | 영역 수 | 위치 |
 |---|---|---|
-| `Lv_Cabin_S01` | 2 | 실내 책상 위, 마당 |
-| `Lv_Well_S01` | 2 | 우물 양옆 상자 위 |
-| `Lv_Junkyard_M01` | 3 | 쌓은 상자 위(남쪽), 컨테이너 옆 상자 위, 고물 더미 사이 빈 곳 |
-| `Lv_Logging_M01` | 3 | 작업장, 트레일러 옆, 그루터기 사이 |
-| `Lv_Generator_M01` | 1 | 창고 뒤 |
-| `Lv_Exit_L01` | 1 | 방호벽 안쪽, 해치 북서쪽 |
-| `Lv_Barn_L01` | 4 | 헛간 안 칸막이 속 상자 위 2, 울타리 우리, 트랙터 옆 쌓은 상자 위 |
-| `Lv_Church_L01` | 3 | 예배당 안, 묘지 2 |
-| `Lv_Clearing_S01` / `M01` / `L01` | 1 | 모닥불 자리 옆 (2.3m 떨어진 곳) |
+| `Lv_Cabin_S01` | 4 | 실내 책상 위, 마당 작업대 위(02), 작업대 옆 나무 통 위(03), 오두막 남동쪽 서랍장 위(04) |
+| `Lv_Well_S01` | 3 | 우물 양옆 상자 위, 북서쪽 나무 통 위(03) |
+| `Lv_Junkyard_M01` | 4 | 쌓은 상자 위(남쪽), 컨테이너 옆 상자 위, 동쪽 울타리 앞 작업대 위(03), 그 옆 나무 통 위(04) |
+| `Lv_Logging_M01` | 4 | 작업장 작업대 위(01), 트레일러 옆 상자 위(02), 그루터기 사이 나무 통 위(03), 작업대 옆 나무 통 위(04) |
+| `Lv_Generator_M01` | 2 | 창고 뒤 작업대 위(01), 타이어 더미 옆 상자 위(02) |
+| `Lv_Exit_L01` | 2 | 방호벽 안쪽 상자 위(01), 그 옆 나무 통 위(02) |
+| `Lv_Barn_L01` | 5 | 헛간 안 칸막이 속 상자 위 2, 울타리 우리 나무 통 위(03), 트랙터 옆 쌓은 상자 위, 우리 안 상자 위(05) |
+| `Lv_Church_L01` | 4 | 예배당 안, 묘지 상자 위(02), 묘지 나무 통 위(03), 그 옆 작은 상자 위(04) |
+| `Lv_Clearing_S01` / `M01` / `L01` | 1 | 모닥불 옆 상자 위 (2.3m 떨어진 곳) |
 | `Lv_Forest_*` | 0 | 없음 |
+
+- 건물 밖 맨바닥에는 영역을 두지 않는다. 밖에 영역이 필요하면 공용 소품(작업대, 나무 통, 상자 등)을 놓고 그 위에 둔다. 박스는 소품 윗면보다 15cm 아래에서 45cm 위까지(BoxExtent Z 30)
+- 상자(`SM_Prop_Crate_*`) 뚜껑은 판자 사이에 틈이 있어서 에디터의 복합 충돌 트레이스는 상자 안 바닥(7.6cm)에 닿지만, 게임의 배치 검사는 단순 충돌(UCX)을 쓰므로 뚜껑 높이에 놓인다
 
 - 배치 스크립트로 다시 만들 때는 각 모듈의 `ItemArea_*`를 지우고 새로 놓는다.
 - 기본 아이템 영역: `bStartingItems`를 켠 영역(에디터에서 파란 `Start Item` 라벨)은 무작위 추첨에서 빠지고, 디렉터의 `StartingItems`(팀당 한 세트)가 영역 이름 순서대로 하나씩 놓인다. 아이템이 영역보다 많으면 처음 영역부터 여러 개가 놓인다. 현재 `StartingItems`: 샷건, 손전등, 오르골(지도 아이템은 아직 없음)
@@ -202,7 +205,7 @@
 | `BP_Item_Valuable_Skull` | 13 | 5% |
 | `BP_Item_Valuable_Totem` | 12 | 5% |
 
-- 모듈 12개 안팎이면 한 판에 아이템이 대략 6~10개 놓인다. 표가 비어 있으면 경고 로그만 남기고 아무것도 놓지 않는다.
+- 모듈 12개 안팎이면 한 판에 영역이 17~27개쯤 들어오고 아이템은 대략 3~11개 놓인다(2026-11-12 세 판 확인). 표가 비어 있으면 경고 로그만 남기고 아무것도 놓지 않는다.
 
 ### 시작 모듈 `Lv_Start_M01` (올라온 리프트) [확정]
 
@@ -245,7 +248,7 @@
 | `SM_Exit_BeaconPole` | 경광등 기둥(꺼짐) |
 | `SM_Exit_Barrier` | 2m 콘크리트 방호벽. 반지름 약 9m에 12개를 끊어진 고리로 둘렀고 하나는 넘어져 있다 |
 
-- 새 머티리얼: `MI_Exit_PaintYellow`, `MI_Exit_LampOff`, `MI_Exit_Concrete`(방호벽, UV 기반). 기단 윗면은 `MI_Floor_Concrete`
+- 새 머티리얼: `MI_Exit_PaintYellow`, `MI_Exit_LampOff`, `MI_Exit_Concrete`(방호벽, UV 기반). 기단·계단 윗면은 `MI_Floor_Concrete`(`M_Concrete` 슬롯), 옆면·갱도 위쪽 벽·깨진 조각은 `MI_Exit_Concrete`(`M_ConcreteSide` 슬롯, 맨 끝에 추가해서 `Start_Pad`의 슬롯 2번 재정의가 그대로 맞는다). `MI_Floor_Concrete`는 위에서 내려 비추는 투영이라 세로 면에 쓰면 텍스처가 세로 줄무늬로 늘어난다(2026-11-12 수정). Blender 빌더 `box()`의 `side_mat`으로 윗면과 옆면 재질을 나눈다
 - 바닥 데칼: 기단 둘레 자갈 `GroundDecal_Apron`, +X 쪽에서 들어오는 진흙 길 `GroundDecal_Track`, 제어함 앞 `GroundDecal_Box`. 출구 메시들은 `bReceivesDecals = false`로 데칼이 묻지 않게 했다.
 - 고물상 소품 재사용: 드럼통 2, 팔레트 1, 타이어 1
 - 2026-11-12 변경: Landscape가 z=0에서 갱도를 막고 출구 위치는 매번 무작위라 지형 구멍을 미리 뚫을 수 없어서, 기단을 지면 위 165cm 단으로 올리고 ±Y 양쪽에 폭 3m 계단(8칸)을 붙였다. 갱도 바닥은 z=10, 리프트는 바닥판 윗면 z=30에 내려가 있다가 단 높이까지 135cm 올라온다. 리프트는 yaw 90으로 놓여 입구가 +Y(계단 쪽)를 본다. 해치 문은 z=165.
@@ -453,7 +456,7 @@
 | `SM_Forest_Broken_B` | 29m | 7.7k | 27m에서 부러진 꼭대기, 쪼개진 나무 조각. 8m부터 가지 |
 | `SM_Forest_Pine_C` | 40m | 4.6k | 아래 27m는 맨줄기, 위쪽만 가지(소나무형) |
 | `SM_Forest_Snag_D` | 22m | 2.1k | 아주 굵은 고사목(밑동 지름 약 2.2m), 가지 없이 그루터기만 |
-| `SM_Forest_Stump_E` | 3m | 0.2k | 부러진 그루터기 |
+| `SM_Forest_Stump_E` | 3m | 0.2k (V3 4.2k) | 부러진 그루터기. V3는 2026-11-12에 `build_stumps.py`의 썩은 그루터기로 바꿈(아래 "그루터기") |
 
 - 가지를 높이 달아서, 눈높이에서 올려다보면 가지와 꼭대기가 어둠과 안개에 묻혀 끝이 보이지 않는다. 손전등 범위(약 10m) 안에는 줄기와 마른 가지 그루터기만 들어온다.
 - 생성 스크립트: `SourceArt/MapGen/Forest/build_trees.py`. `TREES` 목록의 높이(H), 밑동 반지름(R0), 가지 시작 높이(br_from), 가지 길이(lmax)를 바꾸고 Blender에서 다시 실행하면 같은 모양으로 다시 만들어진다.
@@ -470,6 +473,14 @@
 - 껍질: `build_bark_v2()` → `T_Forest_BarkV2_BC/N/R`, `MI_Forest_BarkV2`(Tiling 0.55, 한 장 약 1.8m). 위로 길쭉한 비늘판이 붉은 갈색 틈으로 갈라진 침엽수 껍질
 - V3: V2 메시를 UE에서 복제한 `SM_Forest_*_V3`에 더 어두운 껍질 `MI_Forest_BarkV3`를 씌운 것. 노멀·러프니스는 V2와 같고 색만 `T_Forest_BarkV3_BC`(`build_bark_v2("BarkV3", 0.50, (0.30, 0.28, 0.26))`, 전체 밝기 0.72→0.50, 판 윗면의 바랜 회색도 어둡게)
 - 비교: `Lv_Modules`의 `Showcase/TreeCompare` (V1 Y=24000, V2 Y=26500, V3 Y=29000). `PCG_Forest`는 V3를 쓴다.
+
+#### 그루터기 (2026-11-12 다시 만듦)
+- 공용 생성기 `SourceArt/MapGen/Forest/build_stumps.py`의 `make_stump(name, seed, R, h, kind, bark, wood, flare, fungus)`. 숲 그루터기와 벌목장 그루터기가 함께 쓴다. 피벗은 지면 중심이고 줄기는 지면 아래 25cm부터 시작한다. 재질 슬롯은 껍질, 나무 2개뿐이라 UE 재질은 그대로다.
+- 공통: 뿌리 쪽으로 퍼지는 판근(4~6갈래), 판으로 갈라진 깊은 껍질 골, 껍질이 벗겨져 나무가 드러난 상처 1곳(가장자리가 뜯겨 위로 좁아짐), 단면보다 살짝 솟은 껍질 테, 판근에서 나와 땅을 기다 파고드는 뿌리(일부는 갈라짐), 선반 버섯(`fungus` 개수)
+- 잘린 모양(`kind`): `flat` 전기톱 벌목(받침 베기와 뒤 베기 사이 3~6cm 턱, 턱을 따라 찢긴 섬유), `slant` 비스듬히 잘림, `snap` 쓰러지며 부러짐(가운데로 낮아지는 거친 단면, 한쪽에 몰린 긴 가시, 테두리의 껍질 조각), `rotten` 오래 썩은 부러진 그루터기(톱니 같은 테두리, 속이 썩어 깊이 40~60cm 빈 구멍, 가시)
+- `SM_Log_StumpA/B/C`: `build_logging.py`의 `stump()`가 `make_stump`를 부른다(A flat R80 h60 버섯 1, B snap R100 h90, C slant R65 h70). 크기와 피벗은 예전 그대로라 배치는 바꾸지 않았다. 예전 함수 `stump_v1`도 먼저 돌리고 버리는데, 다른 벌목장 메시의 난수 순서를 예전과 똑같이 유지하기 위해서다. 삼각형 약 3.6~4k
+- `SM_Forest_Stump_E_V3`: `build_trees.py`의 `stump_v2()`(rotten, R75 h105, 버섯 2). FBX는 `SM_Forest_Stump_E_V2.fbx`이고 UE에서는 `_V3` 에셋에 넣는다(V1과 UE의 `_V2` 에셋은 예전 모양 그대로). Nanite, 삼각형 약 4.2k. 충돌은 몸통 UCX 1개(예전에는 4.8m 높이 박스였다)
+- 다시 넣는 법: UE에서 에셋을 지우고 같은 이름으로 가져온 뒤 재질·LightMapResolution·Nanite를 되돌린다. 참조하는 레벨과 `PCG_Forest`는 경로로 찾으므로 그대로 새 메시를 쓴다(그 패키지들이 열려 있지 않을 때 지울 것)
 
 ### 숲 바위 에셋
 - 숲에 흩뿌릴 화강암 바위 5종. Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Rocks.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
@@ -499,12 +510,17 @@
 | `SM_Prop_SupplyChest` | 110×55×48cm | 칠한 강철 장비함(시작 모듈 보급 상자). 앞면(−Y)에 걸쇠 2개와 열린 자물쇠, 양옆 손잡이, 뒤 경첩, 바닥 받침 2개. 뚜껑 윗면이 평평해서(48cm) 아이템을 올린다. 머티리얼 `MI_Prop_SupplyPaint`(올리브색), 철물은 `MI_Junk_Rust`. 생성 스크립트 `build_supply.py`(Blender 백그라운드 실행 가능). 충돌은 UCX 박스 1개 |
 | `SM_Prop_SellHopper` | 126×157×228cm (뚜껑을 연 높이, 테두리는 120cm) | 판매용 깔대기. `ASellMachineActor`가 이 메시를 쓰고, `Lv_Exit_L01`의 패드 동쪽(`Exit_SellHopper`, (770, 230), 패드를 바라봄)에 놓였다. 다리 4개로 선 아연도금 사각 호퍼, 뒤(+Y) 가장자리에 경첩으로 열린 뚜껑, 앞면(−Y)에 노란 표지판 자리. 아래 사각 목이 녹슨 관으로 이어져 바닥 플랜지 속으로 들어간다. 슬롯 `M_Galv`→`MI_Lib_Galv`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Hazard`→`MI_Exit_PaintYellow`, `M_Black`→`MI_Lib_Rubber`. 생성 스크립트 `build_hopper.py`. 충돌은 UCX 박스 2개(몸체, 열린 뚜껑) |
 | `SM_Prop_LampPole_Wood` | 202×180×745cm | 나무 전봇대 갓등. 살짝 기운 타르칠 전봇대, 애자 4개가 달린 가로대와 끊어진 전선, 발판, 분전함. 꺾인 철관 팔 끝에 녹색 법랑 갓과 전구가 +X 쪽으로 매달린다. 슬롯 `M_Wood`→`MI_Lib_WoodDark`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Paint`→`MI_Lib_PaintGreen`, `M_Glass`→`MI_Lib_PaintCream`, `M_Black`→`MI_Lib_Rubber`, `M_Bulb`→`MI_Lamp_BulbWarm`. 전구 위치(로컬) (150, 0, 560). 충돌은 기둥 UCX 1개 |
+| `SM_Prop_Chair` | 44×46×96cm | 나무 의자. 앞면 −Y, 등받이는 +Y로 6° 젖혀짐. 앉는 판 윗면 46cm가 평평하다. 슬롯 `M_Wood`→`MI_Lib_WoodDark`. 충돌 UCX 2개(몸체, 등받이) |
+| `SM_Prop_Dresser` | 92×55×84cm | 4단 서랍장. 앞면 −Y, 맨 아래 서랍이 9cm 열려 있고 황동 손잡이. 윗판 84cm가 평평하다. 슬롯 `M_Wood`→`MI_Lib_WoodDark`, `M_Brass`→`MI_Prop_Brass`. 충돌 UCX 1개 |
+| `SM_Prop_Workbench` | 160×104×140cm | 작업대. 두꺼운 상판(90cm, 평평), 아래 낮은 선반, 뒤(+Y) 공구걸이에 녹슨 공구, 앞 왼쪽 모서리에 바이스. 슬롯 `M_Wood`→`MI_Lib_Wood`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`. 충돌 UCX 2개(몸체, 공구걸이) |
+| `SM_Prop_BarrelWood` | 지름 58×86cm | 쇠테 4줄을 두른 나무 통. 뚜껑 86cm가 평평하다(위에 아무것도 없어야 아이템 겹침 검사에 걸리지 않는다). 슬롯 `M_Wood`→`MI_Lib_Wood`, `M_Iron`→`MI_Lib_Iron`. 충돌 UCX 1개 |
 | `SM_Prop_LampPost_Iron` | 230×48×512cm | 철제 가로등. 홈이 파인 받침, 가늘어지는 기둥, 휘어진 팔 끝의 코브라형 갓과 아래쪽 유리 덮개. 슬롯 `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Black`→`MI_Lib_Rubber`, `M_Bulb`→`MI_Lamp_Sodium`. 전구 위치(로컬) (175, 0, 488). 충돌은 UCX 2개(받침, 기둥) |
 
 - 피벗은 바닥 중앙. 모서리는 모두 0.35cm 베벨. 충돌은 UCX 박스 4개(상판, 서랍장, 다리 2).
 - 머티리얼: `MI_Prop_DeskWood`, `MI_Prop_DeskWoodInner`(서랍 안쪽, 조금 어둡게), `MI_Prop_Brass`. 모두 `M_MapGen_Horror` 기반이라 금속도가 없어 황동이 칠처럼 보인다.
 - 생성 스크립트: `SourceArt/MapGen/Props/build_desk.py` (`build_desk_textures()`, `build_desk()`). 나무 텍스처는 한 장이 1m.
 - 상자: 생성 스크립트 `SourceArt/MapGen/Props/build_crate.py` (`build_crate_textures()`, `build_crate(name, W, D, H, seed, broken)`). 텍스처는 거칠게 켠 바랜 소나무(`T_Prop_CratePine_*`, 한 장이 1m). 머티리얼 `MI_Prop_CratePine`, `MI_Prop_CratePineInner`, 못은 `MI_Junk_Rust`. 충돌은 상자 전체를 덮는 UCX 박스 1개
+- 가구(의자, 서랍장, 작업대, 나무 통): 생성 스크립트 `SourceArt/MapGen/Props/build_furniture.py`(Blender 백그라운드 실행 가능, `Props_Furniture.blend`도 저장). 텍스처 없이 `MI_Lib_*`를 쓴다. 아이템을 올리는 면은 틈 없는 한 면이다. 모듈마다 `ItemProps` 폴더에 놓였고, 아이템 영역을 올리기 위한 소품이다(아래 아이템 영역 표 참고).
 - 배치: `Lv_Cabin_S01`의 `Cabin_Desk`(창 아래, 의자와 마주봄). 상자는 `Lv_Junkyard_M01`에 5개, `Lv_Barn_L01`에 4개, `Lv_Well_S01`에 3개(`Props/Crates` 폴더, 라벨 `Crate_##`). 확인용으로 `Lv_Modules`의 `Showcase/Props` 폴더(X −3500, Y 23000)에 책상과 상자 3개, 판매 호퍼(`PropShow_SellHopper`), 가로등 2개(`PropShow_LampPole_Wood`, `PropShow_LampPost_Iron`)와 각 전구 아래 스포트라이트(`PropShow_SL_*`)
 
 ### 소품 재질 라이브러리 `MI_Lib_*`
@@ -552,6 +568,8 @@
 숲 오두막 로비는 폐기하고, 리프트 아래의 지하 대피소로 정했다. 멀티플레이 쪽이 쓰는 `/Game/Maps/L_Lobby`는 건드리지 않고 `/Game/MapGen/Level/Lv_Lobby`에 따로 만들었다.
 
 - 메시 생성: `SourceArt/MapGen/Lobby/build_lobby.py` → `/Game/MapGen/Lobby/Meshes/SM_Lobby_*` (Shell, Pipes, Rubble, Door, ShopCounter, Cot, Table, Stove, Locker, MapBoard, Lamp, FluoLamp, Shelf). 쉘은 world UV 상자이고 상자마다 UCX 1개라서 계단·구덩이도 그대로 걸어 다닌다. 배관(`SM_Lobby_Pipes`)은 UCX가 없어 UE가 홀 전체를 덮는 볼록 충돌체를 자동으로 만들므로 충돌을 지웠다(지우지 않으면 플레이어가 끼어 움직이지 못한다). 다시 가져오면 충돌을 다시 지울 것.
+- 천장 머티리얼은 `MI_Lobby_Ceiling`(`MI_Exit_Concrete`에서 Wetness만 0). 젖은 천장(0.7)은 반들거려서, 가까운 전등과 수직갱 빛이 반짝이는 물결처럼 비쳤다.
+- 수직갱 벽은 천장판 위(4.4m)부터 시작한다. 천장판 밑면(4.2m)부터 세우면 판과 겹친 면이 깜빡인다.
 - 재질은 기존 인스턴스를 쓴다: 벽 `MI_Wall_CMU`, 바닥 `MI_Floor_Concrete`, 천장 `MI_Exit_Concrete`, 경고 띠 `MI_Exit_PaintYellow`, 철물 `MI_Lib_Iron`, 간이침대 `MI_Lib_Canvas`/`MI_Lib_Cloth`(이번에 추가)
 - 배치 (원점 = 리프트 중심, 단위 cm)
 
@@ -565,6 +583,7 @@
 - 조명: 로비는 안전한 곳이라 밝고 따뜻하게 했다. 리프트 홀 벽등 2(3000K, 2000lm), 대기실 형광등 2(3800K, 3200/2800lm), 난로(1700K), 보급실 전구(2800K)와 형광등(3800K, 3000lm), 수직갱 틈만 차가운 햇빛(9000K). 모두 Movable, Lumens 단위
   - 색은 `Temperature`로 정한다. MCP `set_properties`로는 `LightColor`가 바뀌지 않는다.
 - 노출: `PPV_Lobby`(Unbound)가 EV100 3.5로 고정. 0으로 두면 하얗게 날아가고 Lumen 경고가 뜬다.
+- 화면 효과는 메인 맵 `PPV_Night`와 같다: 블룸 0.2, 비네트 0.6, 색수차·렌즈 플레어·필름 그레인·모션 블러 0. 노출만 로비 값(EV100 3.5)을 쓴다(메인 맵의 수동 노출 +2를 쓰면 로비가 하얗게 날아간다).
 - 리프트 연출은 아직 없다. 자리만 표시해 두었다(태그로 찾으면 된다). 상점은 자판기를 놓아 동작한다.
 
 | 액터 | 태그 | 용도 |
@@ -586,7 +605,7 @@
 
 ### 원칙
 - 태양, Sky Light, Sky Atmosphere를 두지 않는다.
-- **달빛은 들판(갈대밭)에만 내린다.** Directional Light `Moonlight`에 위치 마스크(Light Function)를 걸어, 숲 안쪽은 달빛이 차단돼 어둡고 가장자리 갈대밭만 하얗게 밝다. 숲 안에서는 손전등과 국소 광원만 빛이 된다.
+- **`Lv_MapGen_Main`에는 달빛이 없다.** 갈대밭만 밝히던 `Moonlight`(위치 마스크 Light Function)는 멀티플레이에서 마스크가 먹지 않고 맵 전체가 밝아져 2026-11-12에 지웠다. 맵 안의 빛은 손전등, 국소 광원, 플레이어 보조광뿐이다. (`Lv_NightPreview`의 마스크 달빛은 그대로 남아 있다)
 - 하늘에 달은 두지 않는다(검은 하늘 유지). 달빛만 들판에 내린다.
 - **가까운 곳은 손전등 없이도 보인다.** 플레이어 캐릭터에 그림자 없는 약한 보조광 `NearSightLight`(PointLight)가 있어 주변 약 7m가 희미하게 보이고, 그보다 멀리는 손전등이 있어야 보인다. 각자 자기 컴퓨터의 자기 캐릭터에서만 켜지고, `LightSourceComponent`가 없어 빛 괴물은 감지하지 않는다. 값은 캐릭터 블루프린트의 `Visibility|Near Sight`(`NearSightRadius` 700cm, `NearSightIntensity` 0.5, `NearSightFalloffExponent` 2, `NearSightHeight` 80cm). 세기가 너무 낮으면 로우파이 필터의 `BlackCut`에 걸려 다시 검게 보인다.
 - 모든 설정은 맵에 둔다. 플레이어 카메라의 포스트 프로세스는 건드리지 않는다.
@@ -595,7 +614,7 @@
 | 액터 | 핵심 설정 |
 |---|---|
 | 검은 하늘 (`SM_SkySphere` + `M_Sky_Black`) | Unlit 검정. 그림자와 충돌 끔. 맵 전체를 덮는 크기로 배치 |
-| 달빛 `Moonlight` (Directional Light) | 회전 (pitch -28, yaw 135), Movable. Light Function `MI_LF_FieldMask_Main`, DisabledBrightness 0, LightFunctionFadeDistance 3km. `Lv_NightPreview`는 4 lux 푸른빛 (0.62, 0.72, 1.0). **`Lv_MapGen_Main`은 갈대밭만 새하얗게 비추도록 5 lux, 흰빛(Temperature 6500K)** — 메인 맵에서 빠져 있던 것을 `Environment` 폴더에 다시 넣었다 |
+| 달빛 `Moonlight` (Directional Light) | 회전 (pitch -28, yaw 135), Movable. Light Function `MI_LF_FieldMask_Main`, DisabledBrightness 0, LightFunctionFadeDistance 3km. `Lv_NightPreview`는 4 lux 푸른빛 (0.62, 0.72, 1.0). **`Lv_MapGen_Main`에서는 지웠다**(멀티플레이에서 맵 전체가 밝아짐) |
 | Exponential Height Fog | Density 0.06, Height Falloff 0.05, Inscattering 약 (0.0015, 0.002, 0.0026), Start Distance 0, Max Opacity 1. 두 번째 층(땅안개): Density 0.12, Falloff 1.2, Offset 0. **Volumetric Fog 끔** |
 | Post Process Volume (Unbound) | 노출 Manual, Bias +2 / Motion Blur 0 / Lens Flare 0 / Bloom 0.2 / Vignette 0.6 / Film Grain 0 / Chromatic Aberration 0 / Blendables: `MI_PP_LoFi` (Weight 1) |
 
@@ -620,7 +639,7 @@
 ### 들판 달빛
 - 에셋 위치: `/Game/MapGen/Sky/`
 - **들판 마스크 `M_LF_FieldMask`(Light Function):** 사각형 박스 바깥만 밝게 한다. 밝기 = smoothstep(-Softness, Softness, 박스 경계까지 거리)
-  - `MI_LF_FieldMask_Main`: 중심 (0, 0), 반 크기 420m. 410~430m에서 서서히 밝아진다(갈대밭 안쪽 경계 420m 언저리부터 달빛)
+  - `MI_LF_FieldMask_Main`: 중심 (0, 0), 반 크기 420m. 410~430m에서 서서히 밝아진다. 메인 맵의 `Moonlight`를 지워서 지금은 쓰는 곳이 없다
   - `MI_LF_FieldMask_NightPreview`: 중심 (-15, 28.5)m, 반 크기 (85, 61.5)m. 숲·모듈 구역은 어둡고 남쪽 들판 시험 구간만 밝다
 - 레벨마다 들판 위치가 다르면 MI를 하나 더 만들어 박스만 바꾼다.
 
@@ -640,6 +659,7 @@
 - 시험 구간: `Lv_NightPreview`의 `EdgeFieldTest` 폴더(숲 샘플 남쪽, 한 변만).
 - **메인 맵 적용** (`Lv_MapGen_Main`의 `Boundary` 폴더)
   - 갈대: PCG 그래프 `/Game/MapGen/PCG/PCG_EdgeField`를 PCG 볼륨 4개(`PCG_EdgeField_N/S/E/W`. N/S는 중심 ±460m·스케일 (500,40,0.5), E/W는 중심 ±460m·스케일 (40,420,0.5))에 붙였다. 순서는 Volume Sampler(가로 1.7m 간격) → 점을 30m 올림 → 아래로 레이캐스트(50m, PCG가 만든 메시는 무시)해 땅 위에 놓기 → Perlin 노이즈를 Density에 기록 → Density 0.4 미만 제거(맨땅 빈자리) → 무작위 위치(±65cm)·회전·크기(0.85~1.15) → 갈대 무더기 3종(가중치 4:4:2, 35~45m에서 컬링, 충돌·그림자 없음).
+  - `GenerationTrigger`는 숲처럼 `GenerateOnDemand`다. 예전 `GenerateOnLoad`는 게임 시작 때 다시 생성하면서 지형 충돌이 준비되기 전에 레이캐스트가 빗나가, 멀티플레이에서 갈대가 제대로 놓이지 않았다. 볼륨을 고치면 에디터에서 Generate로 다시 만들고 레벨을 저장할 것.
   - `Lv_NightPreview`의 시험 구간도 같은 그래프를 쓰므로, 그 레벨에서 PCG를 다시 생성하면 갈대로 바뀐다(아직 다시 생성하지 않음).
   - 밀도를 바꾸려면 `Sampler` 노드의 voxelSize X/Y를, 맨땅 비율을 바꾸려면 `BareFilter`의 최소값을 조절한다.
   - PCG 볼륨은 높이를 얇게(±50cm) 둔다. 두꺼우면 여러 높이에 풀이 겹쳐 생긴다.

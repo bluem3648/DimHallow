@@ -17,6 +17,8 @@ import math
 import random
 
 OUT = r"D:\Unreal_Project\project-temp\SourceArt\MapGen\Logging"
+if "make_stump" not in globals():      # detailed stumps shared with the forest
+    exec(open(OUT + r"\..\Forest\build_stumps.py", encoding="utf-8").read())
 
 
 # ----------------------------------------------------------------------------------------------- shared parts
@@ -92,8 +94,18 @@ def split_wood(b, c, rot, L, R, arc, rnd):
 
 
 # ----------------------------------------------------------------------------------------------- stumps
-def stump(name, rnd, r, h, kind="flat", flare=0.5):
-    """Cut stump: furrowed trunk from below ground to h, flared root lobes and surface roots.
+def stump(name, rnd, r, h, kind="flat", flare=0.5, seed=0):
+    """Detailed stump from build_stumps.make_stump (2026-11-12). The first version (stump_v1) still runs first and is
+    thrown away, only so `rnd` advances exactly as before and the other logging meshes come out unchanged."""
+    stump_v1(name, rnd, r, h, kind, flare)
+    for o in [o for o in bpy.data.objects if o.name == name or o.name.startswith("UCX_" + name + "_")]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    return make_stump(name, seed, r, h, kind=kind, bark="M_Bark", wood="M_EndGrain", flare=flare,
+                      fungus=1 if kind == "flat" else 0)
+
+
+def stump_v1(name, rnd, r, h, kind="flat", flare=0.5):
+    """First version. Cut stump: furrowed trunk from below ground to h, flared root lobes and surface roots.
     kind: flat (chainsaw cut with a torn hinge strip), snap (broken while falling, tall splinters),
     slant (cut at an angle)."""
     b = Builder(name, ["M_Bark", "M_EndGrain"])
@@ -435,9 +447,9 @@ def build_all():
     rnd = random.Random(404)
     random.seed(404)
     # sized to match the forest trees (trunk radius 0.85-1.1 m)
-    made = [stump("SM_Log_StumpA", rnd, 80, 60),
-            stump("SM_Log_StumpB", rnd, 100, 90, kind="snap", flare=0.6),
-            stump("SM_Log_StumpC", rnd, 65, 70, kind="slant", flare=0.4),
+    made = [stump("SM_Log_StumpA", rnd, 80, 60, seed=1),
+            stump("SM_Log_StumpB", rnd, 100, 90, kind="snap", flare=0.6, seed=2),
+            stump("SM_Log_StumpC", rnd, 65, 70, kind="slant", flare=0.4, seed=3),
             long_log(rnd), log_pile(rnd), sawhorse(rnd), chop_block(rnd), shed(rnd), saw_table(rnd), sawdust(rnd), trailer(rnd)]
     x = 0.0
     for o in made:

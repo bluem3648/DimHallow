@@ -171,6 +171,14 @@ TREES = [
 ]
 
 
+def stump_v2(name, seed):
+    """V2 stump (UE: SM_Forest_Stump_E_V3) is the detailed rotten broken stump from build_stumps.py (2026-11-12):
+    jagged rim, hollow core, buttress roots, bark scar, shelf fungus. About the size of the old grow() stump."""
+    if "make_stump" not in globals():
+        exec(open(REPO + r"\SourceArt\MapGen\Forest\build_stumps.py", encoding="utf-8").read(), globals())
+    return make_stump(name, seed, R=75, h=105, kind="rotten", bark="M_Bark_V2", wood="M_Wood", flare=0.55, fungus=2)
+
+
 # V2: same trees (same seeds and sizes), rounder mesh and the realistic bark set below.
 TREES_V2 = [(n + "_V2", s, dict(kw, q=V2, bark="M_Bark_V2", wood="M_Wood")) for n, s, kw in TREES]
 
@@ -181,7 +189,7 @@ def build_all(version=1):
     names = {n for n, _, _ in trees}
     for o in [o for o in bpy.data.objects if o.name in names or o.name[4:-3] in names]:
         bpy.data.objects.remove(o, do_unlink=True)
-    made = [grow(n, s, **kw) for n, s, kw in trees]
+    made = [stump_v2(n, s) if version == 2 and n.startswith("SM_Forest_Stump") else grow(n, s, **kw) for n, s, kw in trees]
     x = 0.0
     for o in made:
         o.location = (x, 0 if version == 1 else -15, 0)  # V2 row behind V1

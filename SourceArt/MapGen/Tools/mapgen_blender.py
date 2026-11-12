@@ -73,10 +73,12 @@ class Builder:
     def _M(self, c, rot):
         return Matrix.Translation(Vector(c)) @ _rot(rot)
 
-    def box(self, c, d, mat, rot=None, world_uv=False):
+    def box(self, c, d, mat, rot=None, world_uv=False, side_mat=None):
         """Box centred at c with size d. UV grain follows the longest side.
         world_uv: UVs from the box's position in the mesh (side faces: u along the wall, v = height), with no random
-        offset, so neighbouring boxes of one wall line up. Used for brick/stone wall materials; ignores rot."""
+        offset, so neighbouring boxes of one wall line up. Used for brick/stone wall materials; ignores rot.
+        side_mat: material for the four sides and the bottom, `mat` stays on the top only. For floor materials that
+        project their texture from above (world XY) and would streak on vertical faces."""
         hx, hy, hz = d[0] / 2, d[1] / 2, d[2] / 2
         v = [(-hx, -hy, -hz), (hx, -hy, -hz), (hx, hy, -hz), (-hx, hy, -hz),
              (-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz)]
@@ -96,7 +98,8 @@ class Builder:
             else:
                 ua, va = rest
             uvs.append([(v[i][ua] / 100 + ou, v[i][va] / 100 + ov) for i in face])
-        self._add(v, f, uvs, [mat] * 6, self._M(c, rot))
+        mats = [mat] * 6 if side_mat is None else [side_mat, mat] + [side_mat] * 4
+        self._add(v, f, uvs, mats, self._M(c, rot))
 
     def cyl(self, c, r, L, axis, mat, seg=12, rot=None, taper=1.0, endmat=None, jitter=0.04, r2=None):
         """Cylinder along local axis X/Y/Z. Side UV: u along length, v around (metres)."""
