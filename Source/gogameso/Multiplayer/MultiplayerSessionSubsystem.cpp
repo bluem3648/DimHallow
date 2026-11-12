@@ -188,17 +188,19 @@ void UMultiplayerSessionSubsystem::CreateRoom()
     // Steam은 정원이 찬 로비를 검색에서 숨깁니다. 꽉 찬 방도 검색되도록 Steam 로비에는 한 자리를 더 열고,
     // 실제 정원은 서버 GameSession(GetRoomCapacity)과 참가 버튼에서 제한합니다.
     Settings.NumPublicConnections = NewRoomCapacity + 1;
-    Settings.bShouldAdvertise = true;
-    Settings.bAllowInvites = true;
+    // 방장이 로비 맵을 열고 접속을 받을 준비가 될 때까지는 검색·친구 참가·초대에 드러내지 않습니다(OpenRoomToJoiners).
+    // 만들자마자 드러내면 그 몇 초 사이에 들어온 첫 참가자가 아직 열리지 않은 서버에 연결하다 시간 초과로 튕깁니다.
+    Settings.bShouldAdvertise = false;
+    Settings.bAllowInvites = false;
     Settings.bUsesPresence = true;
-    Settings.bAllowJoinViaPresence = true;
+    Settings.bAllowJoinViaPresence = false;
     // 친구만 공개하면 Steam 친구 목록의 "게임 참가"도 친구에게만 열립니다.
     Settings.bAllowJoinViaPresenceFriendsOnly = NewRoomVisibility == ERoomVisibility::FriendsOnly;
     Settings.bUseLobbiesIfAvailable = true;
     // Steam OSS는 인원이 바뀔 때마다 로비 참가 가능 여부를 bAllowJoinInProgress로 다시 정합니다.
-    // false면 첫 참가자 이후 방이 검색·친구 참가에서 영구히 사라지므로 로비에서는 true로 둡니다.
+    // false면 첫 참가자 이후 방이 검색·친구 참가에서 영구히 사라지므로 로비가 열리면 true로 바꿉니다.
     // 게임 중 참가는 게임 시작 시 false로 바꾸고 PreLogin에서도 거부합니다.
-    Settings.bAllowJoinInProgress = true;
+    Settings.bAllowJoinInProgress = false;
     Settings.Set(FName(TEXT("PROJECT_ID")), FString(TEXT("gogameso")), EOnlineDataAdvertisementType::ViaOnlineService);
     Settings.Set(SETTING_MAPNAME, FString(LobbyMap), EOnlineDataAdvertisementType::ViaOnlineService);
     Settings.Set(RoomPlayerCountKey, 1, EOnlineDataAdvertisementType::ViaOnlineService);
@@ -501,6 +503,20 @@ void UMultiplayerSessionSubsystem::NotifyWorldReady(UWorld* World)
         bGameStarted = true;
         SetStatus(TEXT("게임이 시작되었습니다. Tab으로 메뉴를 열 수 있습니다."));
     }
+    // 방장이 로비에 도착해 접속을 받을 수 있게 된 순간에 방을 검색·참가·초대에 엽니다.
+    if (IsHost() && IsLobbyWorld()) OpenRoomToJoiners();
+}
+
+void UMultiplayerSessionSubsystem::OpenRoomToJoiners()
+{
+    FOnlineSessionSettings* Settings = SessionInterface.IsValid() ? SessionInterface->GetSessionSettings(NAME_GameSession) : nullptr;
+    if (!Settings || (Settings->bShouldAdvertise && Settings->bAllowJoinViaPresence && Settings->bAllowJoinInProgress)) return;
+    Settings->bShouldAdvertise = true;
+    Settings->bAllowInvites = true;
+    Settings->bAllowJoinViaPresence = true;
+    Settings->bAllowJoinInProgress = true;
+    SessionInterface->UpdateSession(NAME_GameSession, *Settings, true);
+    UE_LOG(LogTemp, Display, TEXT("[Multiplayer] Room opened to joiners"));
 }
 bool UMultiplayerSessionSubsystem::Tick(float DeltaTime)
 {
@@ -592,10 +608,7 @@ void UMultiplayerSessionSubsystem::OnEndSessionComplete(FName Name, bool bSucces
     if (SessionInterface.IsValid())
         if (auto* Settings = SessionInterface->GetSessionSettings(Name))
         {
-            Settings->bShouldAdvertise = true;
-            Settings->bAllowInvites = true;
-            Settings->bAllowJoinViaPresence = true;
-            Settings->bAllowJoinInProgress = true;
+            // 방은 로비에 도착해 접속을 받을 준비가 된 뒤 다시 엽니다(OpenRoomToJoiners). 이동 중에 들어온 사람이 튕기지 않게 합니다.
             Settings->Set(SETTING_MAPNAME, FString(LobbyMap), EOnlineDataAdvertisementType::ViaOnlineService);
             SessionInterface->UpdateSession(Name, *Settings, true);
         }
