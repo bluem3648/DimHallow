@@ -63,9 +63,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
 	float MaxTextureWait = 10.0f;
 
-	/** Longest wait for the whole map's navmesh to finish building on the server, so it doesn't drop the frame rate once play starts. */
+	/** Longest wait for the navmesh around monsters and players to finish building on the server, so it doesn't drop the frame rate once play starts. */
 	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
-	float MaxNavigationWait = 30.0f;
+	float MaxNavigationWait = 15.0f;
 
 	/** How long the navmesh build must stay idle before it counts as done. Monsters register their build areas over a few frames after spawning. */
 	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))

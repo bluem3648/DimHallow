@@ -80,9 +80,11 @@ AMonsterBase::AMonsterBase()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
-	// 괴물 주변 60m만 실행 중에 내비메시를 만들고, 80m 밖으로 멀어지면 지웁니다
+	// 괴물 주변 35m만 실행 중에 내비메시를 만들고, 50m 밖으로 멀어지면 지웁니다.
+	// 열두 마리가 한꺼번에 넓게 만들면 생성 직후 타일 생성이 몰려 프레임이 크게 떨어집니다. 시야(20m)와 배회 범위에는 이걸로 충분하고,
+	// 더 먼 목표는 가는 동안 앞쪽이 차례로 만들어집니다
 	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
-	NavInvoker->SetGenerationRadii(6000.0f, 8000.0f);
+	NavInvoker->SetGenerationRadii(3500.0f, 5000.0f);
 
 	// let a plain AI controller drive placed and spawned monsters
 	AIControllerClass = AAIController::StaticClass();
