@@ -29,6 +29,9 @@ public:
 	/** Read-only replicated stamina fraction for the local HUD. */
 	float GetStaminaFraction() const { return FMath::Clamp(SprintMeter / FMath::Max(SprintTime, 0.01f), 0.f, 1.f); }
 
+	/** True while stamina ran out and is filling back up; running is not possible until it is full */
+	bool IsRecoveringStamina() const { return bRecovering; }
+
 private:
 
 	/** Lets monsters hear the player running */

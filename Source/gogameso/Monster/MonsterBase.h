@@ -107,9 +107,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "cm"))
 	float SightRange = 2500.0f;
 
-	/** Half angle of the sight cone. 90 sees everything in front, 180 degrees across */
+	/** Half angle of the sight cone. 90 sees everything in front (180 degrees across), 130 sees 260 degrees across, leaving a blind spot behind */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, ClampMax = 180, Units = "deg"))
-	float SightHalfAngle = 90.0f;
+	float SightHalfAngle = 130.0f;
 
 	/** Time interval between sight, light and state updates */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))

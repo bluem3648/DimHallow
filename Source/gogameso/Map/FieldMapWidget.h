@@ -59,11 +59,11 @@ protected:
 
 	/** Colour of the forest wash */
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look")
-	FLinearColor ForestColor = FLinearColor::FromSRGBColor(FColor(128, 152, 92));
+	FLinearColor ForestColor = FLinearColor::FromSRGBColor(FColor(82, 92, 70));
 
 	/** How strongly the forest wash covers the paper, 0 to 1 */
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, ClampMax = 1))
-	float ForestOpacity = 0.55f;
+	float ForestOpacity = 0.6f;
 
 	/** How far the forest edge wanders in and out, so clearings and the field band have ragged natural edges */
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, Units = "cm"))

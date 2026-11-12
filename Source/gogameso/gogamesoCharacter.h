@@ -109,6 +109,10 @@ public:
 	AgogamesoCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	UFUNCTION(BlueprintPure, Category="Escape") bool HasEscaped() const { return bEscaped; }
 	UFUNCTION(BlueprintPure, Category="Downed") bool IsDowned() const { return bDowned; }
+	/** True once a downed player ran out of time; they stay downed and watch the others */
+	UFUNCTION(BlueprintPure, Category="Downed") bool IsDead() const { return bDead; }
+	/** Seconds a downed player has left before dying, or negative when not counting down */
+	float GetBleedOutRemaining() const;
 	/** Whether the right arm should hold the equipped item forward instead of swinging. */
 	bool ShouldHoldItemForward() const;
 	// 정상 플레이 제한 상태입니다. 기절 시 느린 이동만 별도로 허용합니다.
@@ -125,7 +129,7 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
 	// 서버: 기절한 플레이어를 ReviveHealthFraction 체력으로 일으킵니다. 구급상자가 호출합니다.
 	bool ReviveOnServer();
-	// 탈출한 로컬 플레이어의 관전 대상입니다. 기절 시에는 자기 시점을 유지합니다.
+	// 탈출했거나 죽은 로컬 플레이어의 관전 대상입니다. 기절 시에는 자기 시점을 유지합니다.
 	UFUNCTION(BlueprintPure, Category="Downed") AgogamesoCharacter* GetSpectateTarget() const { return SpectateTarget.Get(); }
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetRepairGenerator() const { return RepairGenerator; }
@@ -289,8 +293,21 @@ protected:
 	UFUNCTION() void OnRep_Escaped();
 	void EscapeOnServer();
 
-	// 체력이 0이 되면 서버가 켭니다. 출혈 타이머 없이 구급상자로 살릴 때까지 유지됩니다.
+	// 체력이 0이 되면 서버가 켭니다. BleedOutTime 안에 구급상자로 살리지 못하면 완전히 죽습니다(bDead).
 	UPROPERTY(ReplicatedUsing=OnRep_Downed) bool bDowned = false;
+	/** Set by the server when a downed player is not revived within BleedOutTime. Stays downed as well, so everything that counts
+	 *  downed players still does; a dead player cannot move or be revived and watches the others instead */
+	UPROPERTY(ReplicatedUsing=OnRep_Dead) bool bDead = false;
+	/** Server time the player went down, for the countdown every machine shows; negative while standing */
+	UPROPERTY(Replicated) double DownedServerTime = -1.0;
+	/** How long a downed player can wait for a medkit before dying. 0 never dies */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta=(ClampMin="0", Units="s"))
+	float BleedOutTime = 120.f;
+	/** Runs out when the downed player dies */
+	FTimerHandle BleedOutTimer;
+	/** Server: the downed player dies */
+	void DieOnServer();
+	UFUNCTION() void OnRep_Dead();
 	/** Slow movement while awaiting revival; animation may be added independently. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Movement", meta=(ClampMin="0", Units="cm/s"))
 	float DownedMoveSpeed = 45.f;

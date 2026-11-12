@@ -530,7 +530,7 @@ void ALightSeekerMonster::UpdatePerceivedLights(TArray<const ULightSourceCompone
 		// a light is perceived when it shines on our body or when we can see its origin
 		const bool bShiningOnUs = Light->IsActorLit(this);
 
-		if (!bShiningOnUs && !CanSeePoint(Light->GetSourceLocation(), Light->GetOwner(), false, LightSightRange))
+		if (!bShiningOnUs && !CanSeeLight(Light))
 		{
 			continue;
 		}
@@ -554,6 +554,31 @@ void ALightSeekerMonster::DropTargetLight()
 	FirstPerceivedTimes.Remove(TargetLight);
 
 	TargetLight = nullptr;
+}
+
+bool ALightSeekerMonster::CanSeeLight(const ULightSourceComponent* Light) const
+{
+	const FVector Source = Light->GetSourceLocation();
+	if (CanSeePoint(Source, Light->GetOwner(), false, LightSightRange))
+	{
+		return true;
+	}
+
+	// the light itself is hidden (a lamp shade, a shed): seeing where it shines counts too
+	if (FVector::DistSquared(Source, GetPawnViewLocation()) > FMath::Square(LightSightRange + Light->GlowSampleDistance))
+	{
+		return false;
+	}
+
+	for (const FVector& Glow : Light->GetGlowPoints())
+	{
+		if (CanSeePoint(Glow, Light->GetOwner(), false, LightSightRange))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool ALightSeekerMonster::IsLightSourceRelevant(const ULightSourceComponent* LightSource) const

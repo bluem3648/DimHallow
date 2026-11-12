@@ -904,8 +904,8 @@ bool AgogamesoCharacter::CanUseItemInput() const
 
 void AgogamesoCharacter::UseItemPressed()
 {
-	// 탈출한 플레이어만 좌클릭으로 관전 대상을 바꿉니다.
-	if (bEscaped)
+	// 탈출했거나 죽은 플레이어는 좌클릭으로 관전 대상을 바꿉니다.
+	if (bEscaped || bDead)
 	{
 		if (IsLocallyControlled()) CycleSpectateTarget(1);
 		return;
@@ -961,6 +961,8 @@ void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AgogamesoCharacter, bEscaped);
 	DOREPLIFETIME(AgogamesoCharacter, bDowned);
+	DOREPLIFETIME(AgogamesoCharacter, bDead);
+	DOREPLIFETIME(AgogamesoCharacter, DownedServerTime);
 	DOREPLIFETIME(AgogamesoCharacter, Executor);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, RepairGenerator, COND_OwnerOnly);
 	DOREPLIFETIME(AgogamesoCharacter, RepairPoseGenerator);
@@ -1924,16 +1926,51 @@ void AgogamesoCharacter::DownOnServer()
 	}
 	Inventory->SetLocked(true);
 	bDowned = true;
+	// BleedOutTime 안에 구조되지 않으면 완전히 죽습니다.
+	DownedServerTime = GetWorld()->GetGameState() ? GetWorld()->GetGameState()->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	if (BleedOutTime > 0.f) GetWorldTimerManager().SetTimer(BleedOutTimer, this, &AgogamesoCharacter::DieOnServer, BleedOutTime, false);
 	OnRep_Downed();
 	ForceNetUpdate();
 	UE_LOG(Loggogameso, Log, TEXT("[Downed][Server] Downed: %s"), *GetName());
 }
 
+void AgogamesoCharacter::DieOnServer()
+{
+	if (!HasAuthority() || !bDowned || bDead || bEscaped) return;
+	bDead = true;
+	OnRep_Dead();
+	ForceNetUpdate();
+	UE_LOG(Loggogameso, Log, TEXT("[Downed][Server] Died after %.0f s down: %s"), BleedOutTime, *GetName());
+}
+
+void AgogamesoCharacter::OnRep_Dead()
+{
+	// 몸은 그 자리에 쓰러진 채로 멈추고, 내 화면은 다른 플레이어 관전으로 넘어갑니다.
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	if (USkeletalMeshComponent* Body = GetMesh()) Body->SetPlayRate(0.f);
+	if (IsLocallyControlled())
+	{
+		SpectateTarget.Reset();
+		RefreshSpectateView();
+	}
+}
+
+float AgogamesoCharacter::GetBleedOutRemaining() const
+{
+	if (!bDowned || bDead || bEscaped || DownedServerTime < 0.0 || BleedOutTime <= 0.f) return -1.f;
+	const AGameStateBase* State = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	const double Now = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	return FMath::Max(0.f, BleedOutTime - static_cast<float>(Now - DownedServerTime));
+}
+
 bool AgogamesoCharacter::ReviveOnServer()
 {
-	if (!HasAuthority() || !ARoundState::IsPlaying(GetWorld()) || !bDowned || bDisconnectDropPending || IsActorBeingDestroyed()) return false;
+	if (!HasAuthority() || !ARoundState::IsPlaying(GetWorld()) || !bDowned || bDead || bDisconnectDropPending || IsActorBeingDestroyed()) return false;
 	UHealthComponent* Health = FindComponentByClass<UHealthComponent>();
 	if (!Health || !Health->Revive(ReviveHealthFraction)) return false;
+	GetWorldTimerManager().ClearTimer(BleedOutTimer);
+	DownedServerTime = -1.0;
 	bDowned = false;
 	Inventory->SetLocked(false);
 	OnRep_Downed();
@@ -2014,7 +2051,7 @@ void AgogamesoCharacter::RefreshSpectateView()
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC || !IsLocallyControlled()) return;
-	if (!bEscaped)
+	if (!bEscaped && !bDead)
 	{
 		SpectateTarget.Reset();
 		if (PC->GetViewTarget() != this) PC->SetViewTarget(this);
@@ -2026,7 +2063,7 @@ void AgogamesoCharacter::RefreshSpectateView()
 
 void AgogamesoCharacter::CycleSpectateTarget(int32 Step)
 {
-	if (!bEscaped) return;
+	if (!bEscaped && !bDead) return;
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	const AGameStateBase* State = GetWorld()->GetGameState();
 	if (!PC || !State) return;
@@ -2052,7 +2089,7 @@ void AgogamesoCharacter::CycleSpectateTarget(int32 Step)
 	PC->SetViewTargetWithBlend(Candidates[NextIndex], SpectateBlendTime);
 }
 
-// The latest branch has no bleedout timer: medkits restore depleted health.
+// Downed players die after BleedOutTime unless a medkit revives them first; the dead stay downed.
 bool AgogamesoCharacter::IsOutOfPlay() const
 {
     return bEscaped || bDowned || !ARoundState::IsPlaying(GetWorld());
@@ -2077,7 +2114,7 @@ bool AgogamesoCharacter::DownPlayer()
 bool AgogamesoCharacter::CanMoveInCurrentState() const
 {
 	// 발전기를 수리하는 동안은 제자리에 있습니다. 그만두려면 E를 다시 누릅니다.
-	return !bEscaped && !bDisconnectDropPending && !RepairGenerator && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
+	return !bEscaped && !bDead && !bDisconnectDropPending && !RepairGenerator && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
 }
 
 bool AgogamesoCharacter::CanJumpInternal_Implementation() const

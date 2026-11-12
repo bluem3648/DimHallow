@@ -11,6 +11,9 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/SoundSourceSubsystem.h"
+#include "Monster/LightSourceComponent.h"
+#include "Interaction/ExitAlarmSound.h"
+#include "Components/AudioComponent.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Components/PointLightComponent.h"
@@ -124,6 +127,13 @@ void AExitGateActor::FindLift()
         Glow->SetCastShadows(false);
         Glow->SetVisibility(false);
         FrameLights.Add(Glow);
+        // 깜빡이는 경고등은 빛 괴물이 보는 빛입니다. 괴물은 서버에만 있으므로 방장 컴퓨터의 것이 쓰입니다.
+        // (갱도 빛은 광원이 리프트 바닥판 밑에 있어 밖에서 보이지 않으므로 쓰지 않습니다)
+        ULightSourceComponent* Source = NewObject<ULightSourceComponent>(this);
+        Source->TargetLightName = Glow->GetFName();
+        Source->GlowSampleDistance = LampGlowDistance;
+        Source->RegisterComponent();
+        FrameLightSources.Add(Source);
     }
     ShaftLight = NewObject<USpotLightComponent>(this);
     ShaftLight->SetupAttachment(GetRootComponent());
@@ -225,6 +235,7 @@ void AExitGateActor::UpdateLift()
     const float Press = ButtonPressedAt >= 0.0 && Now - ButtonPressedAt < 0.35 ? 1.5f : 0.0f;
     const FTransform Lift = LiftActor->GetActorTransform();
     LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(-176.0f - Press, 0.0f, 110.0f)), Lift.GetRotation());
+    UpdateAlarm(Now);
     if (GetNetMode() == NM_DedicatedServer) return;
     // 문이 열리기 시작하면 틀의 경고등이 깜빡이며 켜지고, 갱도에서 빛이 올라옵니다.
     const bool bLit = OpenStartTime >= 0.0;
@@ -248,6 +259,47 @@ void AExitGateActor::UpdateLift()
             bFadedOut = true;
         }
     }
+}
+
+void AExitGateActor::UpdateAlarm(double Now)
+{
+    // 해치가 열리기 시작하면 사이렌이 울리고, 해치가 젖혀지는 동안 모터가 갈리는 소리가 납니다.
+    const double Since = OpenStartTime >= 0.0 ? Now - OpenStartTime : -1.0;
+    const bool bSiren = Since >= 0.0 && Since < SirenDuration && DepartTime < 0.0;
+    const bool bHatch = Since >= HatchDelay && Since < HatchDelay + HatchOpenTime;
+    // 서버: 울리는 동안 주기적으로 괴물에게 알려서, 근처 소리 괴물이 몰려오게 합니다.
+    if (HasAuthority() && (bSiren || bHatch) && SirenNoiseRadius > 0.0f && Now - LastAlarmNoiseTime >= SirenNoiseInterval)
+    {
+        LastAlarmNoiseTime = Now;
+        if (USoundSourceSubsystem* Sounds = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
+            Sounds->ReportSound(LiftStart.GetLocation() + FVector(0, 0, 150), SirenNoiseRadius, this);
+    }
+    if (GetNetMode() == NM_DedicatedServer) return;
+    auto Drive = [this](TObjectPtr<UAudioComponent>& Audio, bool bOn, UClass* SoundClass, float Volume)
+    {
+        if (bOn && !Audio)
+        {
+            Audio = NewObject<UAudioComponent>(this);
+            Audio->SetupAttachment(GetRootComponent());
+            Audio->SetUsingAbsoluteLocation(true);
+            Audio->bAutoActivate = false;
+            Audio->bOverrideAttenuation = true;
+            Audio->AttenuationOverrides = USoundSourceSubsystem::MakeAttenuation(SirenSoundRadius);
+            Audio->RegisterComponent();
+            Audio->SetWorldLocation(LiftStart.GetLocation() + FVector(0, 0, 150));
+            Audio->SetSound(NewObject<USoundBase>(this, SoundClass));
+            Audio->SetVolumeMultiplier(Volume);
+            Audio->Play();
+        }
+        else if (!bOn && Audio)
+        {
+            Audio->Stop();
+            Audio->DestroyComponent();
+            Audio = nullptr;
+        }
+    };
+    Drive(SirenAudio, bSiren, UExitSirenSound::StaticClass(), SirenVolume);
+    Drive(HatchAudio, bHatch, UExitHatchSound::StaticClass(), 1.0f);
 }
 
 void AExitGateActor::FinishDeparture()

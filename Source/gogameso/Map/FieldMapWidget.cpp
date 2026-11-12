@@ -13,7 +13,7 @@ namespace FieldMap
 	const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(52, 50, 44));
 	const FLinearColor Red = FLinearColor::FromSRGBColor(FColor(150, 38, 30));
 	const FLinearColor Green = FLinearColor::FromSRGBColor(FColor(52, 104, 44));
-	const FLinearColor Pine = FLinearColor::FromSRGBColor(FColor(62, 84, 52));
+	const FLinearColor Pine = FLinearColor::FromSRGBColor(FColor(40, 46, 36));
 	const FLinearColor PaperInk = FLinearColor::FromSRGBColor(FColor(206, 202, 188));
 
 	FLinearColor Alpha(const FLinearColor& Color, float A) { FLinearColor C = Color; C.A *= A; return C; }

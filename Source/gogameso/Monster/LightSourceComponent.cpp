@@ -184,6 +184,55 @@ bool ULightSourceComponent::IsPointLit(const FVector& Point, const AActor* Ignor
 	return !GetWorld()->LineTraceTestByChannel(Source, Point, OcclusionChannel, QueryParams);
 }
 
+const TArray<FVector>& ULightSourceComponent::GetGlowPoints() const
+{
+	const FVector Source = GetSourceLocation();
+	const FVector Direction = GetSourceDirection();
+	// 빛이 거의 그대로면 지난번 지점을 씁니다. 손전등처럼 움직이면 다시 구합니다.
+	if (FVector::DistSquared(Source, GlowPointsOrigin) < FMath::Square(30.0f) && FVector::DotProduct(Direction, GlowPointsDirection) > 0.98f) return GlowPoints;
+	GlowPointsOrigin = Source;
+	GlowPointsDirection = Direction;
+	GlowPoints.Reset();
+	const float Reach = FMath::Min(GlowSampleDistance, GetLightRadius());
+	if (Reach <= 0.0f || !GetWorld()) return GlowPoints;
+
+	// 빛이 나가는 방향들로 선을 쏴서, 처음 닿는 곳(또는 그 거리 끝)을 빛이 비추는 지점으로 씁니다.
+	// 원뿔 빛은 원뿔 안쪽만, 둥근 빛은 사방(아래쪽을 조금 더)으로 쏩니다.
+	float HalfAngle = 0.0f;
+	const bool bCone = GetConeHalfAngle(HalfAngle) && HalfAngle < 90.0f;
+	TArray<FVector> Directions;
+	if (bCone)
+	{
+		const FQuat Frame = Direction.ToOrientationQuat();
+		const float Spread = FMath::DegreesToRadians(HalfAngle * 0.8f);
+		Directions.Add(Direction);
+		for (int32 i = 0; i < 8; ++i)
+		{
+			const float Around = 2.0f * PI * i / 8;
+			Directions.Add(Frame.RotateVector(FVector(FMath::Cos(Spread), FMath::Sin(Spread) * FMath::Cos(Around), FMath::Sin(Spread) * FMath::Sin(Around))));
+		}
+	}
+	else
+	{
+		for (const float Pitch : { -60.0f, -20.0f, 20.0f })
+			for (int32 i = 0; i < 6; ++i)
+				Directions.Add(FRotator(Pitch, i * 60.0f + (Pitch > 0.0f ? 30.0f : 0.0f), 0.0f).Vector());
+		Directions.Add(FVector::DownVector);
+		Directions.Add(FVector::UpVector);
+	}
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(LightSourceGlow), false);
+	QueryParams.AddIgnoredActor(GetOwner());
+	for (const FVector& Dir : Directions)
+	{
+		FHitResult Hit;
+		const FVector End = Source + Dir * Reach;
+		// 표면에서 조금 띄워서, 괴물이 그 지점을 볼 때 표면 자체에 걸리지 않게 합니다.
+		GlowPoints.Add(GetWorld()->LineTraceSingleByChannel(Hit, Source, End, OcclusionChannel, QueryParams) ? Hit.ImpactPoint + Hit.ImpactNormal * 15.0f : End);
+	}
+	return GlowPoints;
+}
+
 bool ULightSourceComponent::IsActorLit(const AActor* Actor) const
 {
 	if (!Actor || !IsLightOn())
