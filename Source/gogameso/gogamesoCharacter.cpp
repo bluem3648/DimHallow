@@ -46,6 +46,8 @@
 AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	// 플레이어는 최대 4명이라 거리와 상관없이 항상 모두에게 복제합니다. 죽거나 탈출한 사람이 멀리 있는 동료를 관전할 수 있어야 합니다.
+	bAlwaysRelevant = true;
 	// 슬롯 변경은 서버의 인벤토리 컴포넌트만 수행합니다.
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
 	// 플레이어 주변 40m는 실행 중에 내비메시를 만들어, 괴물이 근처에 나타나고 다가올 수 있게 합니다
@@ -2090,7 +2092,8 @@ void AgogamesoCharacter::UpdateDownedAnimation()
 
 bool AgogamesoCharacter::CanBeSpectated() const
 {
-	return CanPlay();
+	// 아직 판에 남아 있는 동료(기절해 기어가는 사람 포함)를 관전합니다. 탈출했거나 죽었거나 나가는 중이면 뺍니다.
+	return !bEscaped && !bDead && !bDisconnectDropPending && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
 }
 
 void AgogamesoCharacter::RefreshSpectateView()
