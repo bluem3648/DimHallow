@@ -24,6 +24,12 @@ ARoundState* ARoundState::Find(const UWorld* World)
     if (World) for (TActorIterator<ARoundState> It(World); It; ++It) return *It;
     return nullptr;
 }
+void ARoundState::AddSoldValue(int32 Amount)
+{
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing || Amount <= 0) return;
+    SoldValue += Amount;
+    ForceNetUpdate();
+}
 bool ARoundState::IsPlaying(const UWorld* World)
 {
     const auto* Round = Find(World);
@@ -115,4 +121,5 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, bAllPlayersLoaded);
     DOREPLIFETIME(ARoundState, LoadedPlayers);
     DOREPLIFETIME(ARoundState, ExpectedPlayers);
+    DOREPLIFETIME(ARoundState, SoldValue);
 }

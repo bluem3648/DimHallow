@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 빛을 따라오는 괴물 | `ALightSeekerMonster` | 빛 안에 있는 플레이어만 볼 수 있음. 손전등처럼 들고 있는 빛은 원점까지 달려가 공격. 발전기·맵 조명처럼 설치된 빛은 가서 그 빛 안에 있는 플레이어를 추격. 불붙은 조명탄은 미끼라 보이는 순간 플레이어든 다른 빛이든 다 버리고 꺼질 때까지 조명탄만 계속 공격하며, 조명탄 빛 속의 플레이어는 보지 못함. 빛을 직접 맞으면 더 빨라짐. 공격·처형·빛 발견 연출은 아래 "라이트 시커 연출" 참고 | 설치된 빛에 아무도 없으면 공격 없이 서성이다 떠남. 쫓던 플레이어가 어둠으로 나가면 마지막 위치를 찾아본 뒤 서성이다 배회로 복귀 |
 | 빛을 피하는 괴물 | `ALightFearMonster` | 시야에 먼저 들어온 플레이어를 추격·공격 | 빛을 비추면 공격 중이어도 취소하고 도주 |
-| 소리에 반응하는 괴물 | `ASoundSeekerMonster` | 들은 소리 위치로 가서 공격. 시야는 쓰지 않음 | 오르골(진정 소리) 범위 안에서는 공격성을 잃고 배회. 걸으면 들리지 않음 |
+| 소리에 반응하는 괴물 | `ASoundSeekerMonster` | 들은 소리 위치로 가서 공격. 시야는 쓰지 않음. 거미 모습이고 가끔 나무 줄기나 벽에 매달려 있다가 소리를 들으면 떨어져 덮침. 아래 "사운드 시커 연출" 참고 | 오르골(진정 소리) 범위 안에서는 공격성을 잃고 배회. 걸으면 들리지 않음 |
 | 총을 무서워하는 괴물 | `AShotFearMonster` | 시야에 먼저 들어온 플레이어를 포효 없이 조용히 추격·공격. 이동 소리 없음. 사슴 모습이며 아래 "샷 피어 연출" 참고 | 피격되면 0.5초 움찔한 뒤 쏜 사람 반대쪽으로 멀리 도주 |
 
 공통 규칙:
@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | 배회 / 추격 속도 | 150 / 900 cm/s | `MonsterBase` |
 | 빛 괴물이 빛을 맞았을 때 추격 속도 | 900 cm/s | `LightSeekerMonster` |
-| 시야 거리 / 반각 | 2000 cm / 60° | `MonsterBase` |
+| 시야 거리 / 반각 | 2000 cm / 90° (전방 180°, 소리 괴물은 시야를 쓰지 않음) | `MonsterBase` |
 | 빛 괴물이 빛의 원점을 알아보는 거리 | 4000 cm (시야 반각은 같음) | `LightSeekerMonster` |
 | 빛 괴물 몸 크기 | 1.37배 | `LightSeekerMonster` |
 | 공격 피해 / 범위 / 반각 | 25 / 250 cm / 60° | `MonsterBase` |
@@ -62,11 +62,31 @@
 - **눈 빛남:** 사냥 중(포효 이후·추격·공격·처형)에는 텍스처의 붉은 눈이 새빨갛게 빛나고(`M_LightSeeker`의 `EyeGlow`, 마스크 `T_LightSeeker_EyeMask`), 눈 앞의 약한 붉은 빛이 주변을 비춥니다. 사냥이 끝나면 서서히 꺼집니다. 이 빛은 괴물이 감지하지 않습니다. 수치는 `Monster|Alert`의 `EyeGlowIntensity`, `EyeGlowColor`, `EyeLightIntensity`, `EyeLightRadius`.
 - 공격·처형 중에는 머리가 정면을 응시하고, 몸 전체를 앞으로 기울이며, 발은 다리 IK로 발끝을 바닥에 붙입니다(`Monster|Animation|Attack`).
 
+### 사운드 시커 연출
+
+모델은 Meshy 거미(귀가 박힌 살덩이 + 사람 팔 다리 8개), 뼈대와 모션은 Mixall 거미(`Content/Monster/SoundSeeker/`)입니다. 크기 2.5배(키 약 113 cm, 다리 폭 약 235 cm). 가져온 피부가 너무 창백해 손전등에 하얗게 날아가서, 텍스처를 `SkinTint`(0.15)로 어둡게 하는 `M_SoundSeekerSkin`을 생성자에서 입힙니다.
+
+- **모션:** 배회·추격 모두 걷기(`SoundSeekerwalk`). 걷기는 느리게 재생하고 어깨·팔꿈치 스윙을 `StrideScale`(1.8배)만큼 넓혀 큰 보폭으로 걷습니다. 머리·턱·척추 뼈가 없어 몸통 뼈(`body_018`) 하나와 다리만 다룹니다.
+- **추격 (`Monster|Animation|Chase`):** 보폭이 `ChaseStrideScale`(2.4배)로 커지고 걸음도 빨라집니다. 맨 앞 두 팔(`ClawHands`)은 걷기에서 빠져 앞쪽 허공을 번갈아 움켜쥐고(`ClawReach`, `ClawSweep`, `ClawRate`), 몸통이 0.3~1초마다 다리는 그대로 둔 채 홱 비틀립니다(`TwistAngles` 좌우 50°·앞뒤 20°·옆 35°).
+- **벽 넘기·지붕 (`Monster|Climb`):** 추격 중 4 m 안에 폭 2 m 이상, 높이 4.5 m 이하의 벽이 있고 반대편에 내려설 곳이 있으며 길찾기로 돌아가는 길이 직선의 1.4배를 넘으면, 서버가 트레이스로 벽→위→반대편 표면 경로를 만들어 복제하고 모든 컴퓨터가 몸을 면에 붙여 기어 넘습니다(`ClimbSpeed` 380 cm/s). 나무처럼 좁은 것은 돌아갑니다. 소리가 지붕 아래(실내)에서 나면 벽을 타고 지붕으로 올라가 소리 위를 돌아다니고, 밖에서 소리가 나면 내려가 쫓으며, `RoofGiveUpTime`(8초) 동안 소리가 없으면 올라온 길로 내려와 추격을 끝냅니다.
+- **처형 (`Monster|Execution`):** 닿거나 덮친 플레이어를 붙잡아 약 3초 동안:
+  1. 몸통 앞을 들며 덮치고, 팔 6개(`WrapHands`)가 차례로 허벅지→위팔→옆머리를 자기 쪽에서 움켜쥡니다. 뼈 이름의 L/R은 실제와 반대라 "_L_" 팔이 거미 오른쪽입니다.
+  2. 플레이어를 몸 쪽으로 끌어당겨 들어 올리고 몸통을 숙입니다.
+  3. 1.5초부터 팔들이 뒷다리로 몸을 일으키며(`FaceRiseHeight` 70 cm) 차례로 얼굴 앞으로 와서, 잡힌 사람 화면을 손바닥으로 덮습니다. 손마다 화면 칸(`FaceCoverSlots`), 거리(`FaceCoverDepths`), 기울기(`FaceCoverTilts`)가 달라 불규칙하게 겹치고, 손바닥 방향(`WrapPalmNormals`)은 메시에서 잰 값입니다. 시선은 아래로 `FaceLookDown`(25°) 숙여 몸통이 보입니다. 마지막 손이 덮으면 화면이 까매지고 기절합니다.
+  - 손이 하나 붙을 때마다 질척한 소리(`SW_SpiderSquelch_01`, 합성음, 음높이 ±15%)가 나고 잡힌 사람 화면에 핏자국이 번집니다(`GetVictimHurtFlash`).
+- **손목·팔:** 손마다 아래쪽(매달렸을 때는 몸 쪽도)으로 트레이스해서 실제 표면을 찾고, 어깨·팔꿈치 2관절 IK로 손목을 그 표면 위에 놓습니다. 둥근 줄기에서는 옆 다리가 줄기를 감싸고, 경사·바위에서도 손이 붙습니다(`bHandsOnSurface`, 화면에 보일 때만, 데디케이티드 서버 제외). 짚은 손은 손바닥이 그 표면에 평평하게 붙고, 든 손은 팔뚝에서 땅 쪽으로 `HandHangAngle`(55°) 처집니다. `Monster|Animation|Hand`.
+- **매달리기 (`Monster|Perch`):** 배회하다 멈춰 있을 때 `PerchCheckInterval`(4초)마다 `PerchChance`(30%) 확률로 `PerchSearchRadius`(15 m) 안의 나무 줄기나 벽을 찾습니다. `PerchMinHeight`(2 m) 높이에서 수평 트레이스(삼각형 충돌까지)를 쏴서 거의 수직인 면을 찾고, 바닥부터 50 cm 간격으로 면이 끊김 없이 이어지는 높이를 잽니다. 붙는 높이는 매번 `PerchHeightRange`(345~690 cm) 안에서 무작위로 정하되, 면이 그보다 낮으면 면 꼭대기에서 `PerchSurfaceAbove`(60 cm) 아래에 붙습니다(최소 2 m). 붙을 지점 양옆으로 `PerchMinWidth`(80 cm) 폭만큼 면이 이어져야 해서 얇은 벽 끝면이나 가는 나무에는 붙지 않습니다. 나무와 벽을 구분하지 않아 어떤 맵에서든 동작합니다.
+  1. 면 앞(`PerchStandOff` 70 cm)까지 걸어가서 면을 보고, 줄기를 타고 올라가 끝에 반 바퀴 돌아 머리를 아래로 매달립니다(`ClimbUpTime` 1.4초, `ClimbReferenceHeight` 345 cm 기준이고 높을수록 비례해서 길어짐).
+  2. `PerchDuration`(20~60초) 동안 대기 모션으로 버팁니다. 오르골 소리 안에서는 내려오지 않습니다.
+  3. 소리를 들으면 손을 놓고 소리 쪽으로 몸을 틀며 떨어져(`DropTime` 0.45초) 바로 추격합니다. 시간이 다 되면 머리부터 기어 내려옵니다(`ClimbDownTime` 1.1초). 내려온 뒤 `PerchCooldown`(30초) 동안은 다시 붙지 않습니다.
+  - 캡슐은 바닥에 그대로 두고 보이는 몸만 `PerchPivot`으로 옮깁니다. 매달린 동안은 캡슐이 플레이어와 부딪히지 않고, 닿으면 공격하는 판정도 꺼집니다. 단계(`Perch`)와 붙은 지점만 복제하고 몸 움직임은 각 컴퓨터가 계산합니다.
+
 ### 샷 피어 연출
 
 모델은 Meshy 사슴(`Content/Monster/ShotFear/`), 뼈대와 모션은 Animal Variety Pack(PROTOFACTOR, 무료)의 수사슴입니다.
 
 - **뼈대:** `SK_ShotFear`는 팩의 `SK_DeerStag_Skeleton`을 같이 씁니다. 관절을 Meshy 사슴 비율(1.25배)에 맞게 옮기고 턱뼈 `STAG_-Jaw`를 머리 밑에 추가했습니다. 팩 스켈레톤에도 턱뼈가 들어가 있습니다.
+- **추격 중 기괴한 움직임:** 플레이어를 쫓는 동안(`Chase`)에만 서서히 바뀌고 평소 배회는 그대로입니다. ① 끊기며 돌진: `ChaseStutterCycle`(0.55초)마다 끝에서 `ChaseHitchTime`(0.08~0.2초) 동안 속도를 `ChaseHitchSpeed`(25%)로 떨어뜨리고 달리기 모션을 얼렸다가, 나머지 동안 더 빨리 달려 평균 속도는 `ChaseSpeed` 그대로입니다. 멈칫하는 순간은 서버 시간과 복제되는 시드(`StutterSeed`)로 계산해서 모든 화면이 같습니다. ② 머리 고정: 몸이 출렁여도 머리는 쫓는 플레이어 쪽을 향한 채 흔들리지 않습니다(`ChaseHeadLockMaxAngle` 80°까지). ③ 고개 꺾기: `ChaseHeadTiltInterval`(2~4.5초)마다 고개가 옆으로 `ChaseHeadTiltAngle`(80°) 확 꺾였다가 `ChaseHeadTiltHold`(0.5~1.2초) 버티고 홱 돌아옵니다. ④ 목(가슴과 머리 사이) 꺾임: 목뼈 3개가 박자를 조금씩 밀어 뱀처럼 좌우·위아래로 `ChaseNeckSwayAngle`(45°) 꿈틀대고(`ChaseNeckSwayRate` 초당 2.2번), `ChaseNeckJerkInterval`(0.35~1초)마다 목 전체가 마디마다 반대 방향으로 `ChaseNeckJerkAngle`(75°)씩 꺾여 지그재그로 부러진 것처럼 접혔다가 `ChaseNeckJerkHold`(0.15~0.45초) 버티고 돌아옵니다(위아래·옆·비스듬히 중 무작위). 목이 움직여도 머리는 플레이어에 고정됩니다. 뼈를 늘리지 않고 회전만 씁니다.
 - **모션:** `Anim/A_ShotFear_*`는 수사슴 모션을 복제해 뼈 길이만 이 몸에 맞게 다시 구운 것입니다(걷기·달리기·둘러보기·뿔 공격·피격·죽음 등).
 - **공격:** 뿔 공격(`A_ShotFear_AntlersAttack`)을 `STAG_-Spine1`부터 앞쪽 몸에만 입혀 뒷다리는 계속 달리면서 들이받습니다. 캡슐은 길찾기 메시에 맞춰 반경 35, 반높이 100 cm이고, 몸이 긴 만큼 닿으면 공격 여유 거리를 60 cm로 늘렸습니다. 달리기(갤럽)가 공중에 뜨는 모션이라 추격 중 벽이나 다른 괴물에 막혀 멈추면 달리기를 정지하지 않고 대기 모션으로 바꿉니다(`bIdleWhenStoppedHunting`).
 - **처형 (뿔로 꿰어 들어 올리기):** 휘두르기에 맞거나 몸에 닿으면 처형에 들어갑니다. 약 2.6초.
@@ -86,6 +106,11 @@
 - **눈·입 연기:** 사냥 중에는 눈 6개와 입(`WispSources`)에서 초록 연기 조각(`M_ShotFearWisp`, 카메라를 향하는 스프라이트)이 피어올라 커지면서 흩어집니다. 머리의 이동과 회전을 `WispFollow`(0.95)만큼 그대로 따라가서 눈·입 주변에 머물고, 생기자마자 보인 뒤 천천히(`WispRiseSpeed` 10 cm/s) 올라갑니다. 연기 모양은 `T_SmokePuffLight_EOO_Loop` 플립북입니다. 수치는 `Monster|Aura`의 `WispRate`(초당 30), `WispLifetime`(1.3초), `WispStartSize`/`WispEndSize`(5→18 cm), `WispRiseSpeed`, `WispDriftSpeed`, `WispMaxCount`(64). 그리는 컴퓨터에서만 만들고 서버에는 없습니다.
 - **사냥 자세:** 사냥 중에는 고개를 `HuntHeadDip`(18°)만큼 숙입니다. 절반은 목뼈(`HuntNeckBones`)가, 절반은 머리가 숙입니다.
 - 턱은 `JawHingeAxis`(이 몸은 뼈의 Z축)를 중심으로 열립니다.
+
+### 처형 화면 효과 (공용)
+
+- **핏자국:** 괴물의 `GetVictimHurtFlash`(사슴은 뿔이 박힐 때·흔들 때, 거미는 손이 붙을 때) 세기만큼 잡힌 사람 화면 가장자리에 반투명 핏자국(`UBloodOverlayWidget`, `Content/UI/Textures/T_BloodVignette`)이 번지고, 새로 다칠 때마다 화면 전체가 같은 검붉은 색으로 잠깐 물듭니다(`BloodWashOpacity`, `BloodWashFadeSpeed`). 세질수록 안쪽까지 번지고 천천히 마릅니다(`BloodFadeSpeed`).
+- **깨어나기:** 처형이 끝나 까만 화면이 걷히면 약 4초 동안 색이 빠지고 어둡고 흐릿한 화면이 심장 박동처럼 맥박치며 돌아옵니다(`ExecutionWake*`). 괴물이 준 피해에는 빨간 피격 테두리(`HitEffectComponent`)를 띄우지 않습니다.
 
 ## 2. 감지 시스템
 
@@ -184,15 +209,25 @@
 | `Monster.ShowLightSources 1` | 괴물이 인식하는 빛 범위 표시 |
 | `Monster.ToggleCalmingSounds` | 오르골 켜기/끄기 (호스트에서 실행) |
 
-괴물 머리 위에는 `종류: 상태`가 표시되고, 몸통 색·시야 원뿔·목표 지점 선이 상태에 맞춰 그려집니다. 괴물 개체의 `bShowDebug`로 끌 수 있습니다.
+괴물 머리 위에는 `종류: 상태`가 표시되고, 몸통 색·시야 원뿔·목표 지점 선이 상태에 맞춰 그려집니다. 괴물 개체의 `bShowDebug`(기본 꺼짐)로 켤 수 있습니다. 이름만 띄우려면 `bShowName`을 켭니다.
 
 ## 5. 기획과 다른 점·정해야 할 것
 
 - **오르골 효과:** README에는 "괴물 반응을 유발"로만 되어 있습니다. 현재 구현은 소리 괴물을 진정시키는 효과입니다.
-- **미구현:** 괴물 스폰·디스폰(플레이어 근처 생성, 멀어지면 제거), 스턴, 라이트 시커 외 3종의 실제 메시·애니메이션(지금은 임시 실린더), 숨소리·발소리·공격음 같은 괴물 소리.
+- **내비게이션:** 괴물마다 `NavInvoker`(Navigation Invoker)가 있어 주변 60m만 실행 중에 내비메시를 만들고 80m 밖은 지운다. 플레이어 주변 40m도 만든다. 프로젝트 설정은 `RuntimeGeneration=Dynamic`, `bGenerateNavigationOnlyAroundNavigationInvokers=True`라서 맵에 내비메시를 미리 구워 둘 필요가 없고, 맵에는 범위(`NavMeshBoundsVolume`)만 있으면 된다.
+- **생성:** 생성 맵(`Lv_MapGen_Main`)에서는 `AMapGenDirector`가 판 시작 때 12마리(모듈 근처 8, 아무 데나 4)를 놓고 판 내내 항상 활성으로 둔다(자세한 규칙은 `docs/MAP_GENERATION.md`). 플레이어 근처에서만 활성화하는 방식은 필요해지면 추가한다.
+- **미구현:** 스턴, 라이트 시커 외 3종의 실제 메시·애니메이션(지금은 임시 실린더), 숨소리·발소리·공격음 같은 괴물 소리.
 
 ## 6. 확인하지 못한 것
 
 - 멀티플레이: 라이트 시커의 처형(잡힌 사람 시점·암전·옆에서 보는 화면)은 에디터 2인 PIE로 확인했습니다. 실제 두 PC(Steam) 환경과 소리 괴물·총 피격 괴물은 2인 이상으로 돌려 보지 않았습니다.
 - `MusicBox_Test`는 리플리케이트되지 않는 일반 큐브라, 클라이언트 화면에서는 `Monster.ToggleCalmingSounds`로 켜도 음악이 들리지 않습니다. 괴물 반응은 서버 기준으로 정상입니다.
 - 발소리(달리기 `SW_Footstep`, 걷기 `SW_FootstepWalk`)와 오르골은 직접 합성한 임시 사운드입니다. 발소리는 숲 바닥을 조용히 밟는 느낌으로 맞췄고 에셋 `Volume`은 0.25입니다. 라이트 시커 포효(`SW_LightSeekerRoar`)도 임시 합성음입니다. 원본 wav는 `SourceAssets/Audio/Monster/`에 있습니다.
+
+## 내비메시 검사 테스트
+
+- `GameMap.MonsterNavigation`: 실제 게임 맵(`Lv_MapGen_Main`)을 PIE로 띄워, 괴물이 전부 내비메시 위에 서는지 확인합니다(보통 15초 안쪽, 최대 90초).
+- 실행: `UnrealEditor-Cmd.exe gogameso.uproject -ExecCmds="Automation RunTests GameMap;Quit" -unattended -nopause -NullRHI`
+- `gogameso` 묶음과 따로 돌립니다. 묶음 안에서 돌리면 앞선 테스트들이 남긴 임시 월드 때문에 맵을 불러오다 에디터가 크래시합니다.
+- 내비메시는 괴물·플레이어 주변만 만듭니다(인보커 35/50m). 맵 전체 빌드는 지형 충돌이 준비되기 전에 돌아 지형에 내비메시가 깔리지 않으므로 쓰지 않습니다. 이 테스트가 그 경우를 잡아냅니다.
+

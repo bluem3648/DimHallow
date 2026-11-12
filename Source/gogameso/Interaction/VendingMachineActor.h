@@ -8,7 +8,9 @@
 class AItemBase;
 class AgogamesoCharacter;
 class UMaterialInterface;
+class UBoxComponent;
 class UPointLightComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 class UWidgetComponent;
 
@@ -18,7 +20,7 @@ class UWidgetComponent;
  *  Each player pays from the money saved on their own computer (UWalletSubsystem), then the server only records
  *  the bought item in the buyer's bought items. Nothing goes into the inventory: bought items are laid out in
  *  front of the player at the start of the next round.
- *  The cabinet is built from basic shapes as a placeholder until a real model is made
+ *  The cabinet is a model with an open window (CabinetModel). Without a model it is built from basic shapes
  */
 UCLASS(Blueprintable)
 class GOGAMESO_API AVendingMachineActor : public AActor, public IInteractable
@@ -35,6 +37,10 @@ protected:
 	/** Money taken from the buyer for one item */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (ClampMin = 0))
 	int32 Price = 50;
+
+	/** Coins dropping when the local player pays. Only the buyer hears it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop")
+	TObjectPtr<class USoundBase> PurchaseSound;
 
 	/** Longest side of the item shown in the window. The item's mesh is scaled to fit it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Display", meta = (ClampMin = 1, Units = "cm"))
@@ -56,6 +62,37 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look")
 	TObjectPtr<UMaterialInterface> ShapeMaterial;
 
+	/**
+	 *  Cabinet model. Its front faces +Y and it stands on its own bounds' bottom. When set, the placeholder boxes
+	 *  are hidden and the window, sign and glass below are placed on the model. Clear it to go back to the boxes
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look")
+	TObjectPtr<UStaticMesh> CabinetModel;
+
+	/** Scale of the cabinet model */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look", meta = (ClampMin = 0.01))
+	float CabinetModelScale = 2.0f;
+
+	/** Center of the model's window opening on its front face, from the actor's floor center (front is +X) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look", meta = (Units = "cm"))
+	FVector WindowCenter = FVector(47.0f, 12.2f, 108.4f);
+
+	/** Depth (X), width (Y) and height (Z) of the space behind the model's window */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look", meta = (Units = "cm"))
+	FVector WindowSize = FVector(60.0f, 80.0f, 92.0f);
+
+	/** Center of the blank panel on the model where the name and price are written (front is +X) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look", meta = (Units = "cm"))
+	FVector SignCenter = FVector(47.6f, 1.0f, 183.0f);
+
+	/** Width and height of the blank panel the name and price are written on */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look", meta = (Units = "cm"))
+	FVector2D SignSize = FVector2D(108.0f, 19.0f);
+
+	/** See-through pane over the model's window */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look")
+	TObjectPtr<UMaterialInterface> GlassMaterial;
+
 	/** Floor of the actor, at the bottom center of the cabinet */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<USceneComponent> Root;
@@ -68,6 +105,18 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<UStaticMeshComponent> WindowBack;
 
+	/** Cabinet model. Only for looks, the box below blocks players */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
+	TObjectPtr<UStaticMeshComponent> CabinetMesh;
+
+	/** Blocks players and interaction traces around the cabinet model */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
+	TObjectPtr<UBoxComponent> CabinetCollision;
+
+	/** Glass over the model's window */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
+	TObjectPtr<UStaticMeshComponent> Glass;
+
 	/** Round stand the item turns above */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<UStaticMeshComponent> Pedestal;
@@ -79,6 +128,10 @@ protected:
 	/** Copy of the sold item's mesh. Only for looks, so it has no collision */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<UStaticMeshComponent> DisplayMesh;
+
+	/** Copies of the other meshes attached to the sold item's mesh, such as a shotgun's barrels. Made again on every rebuild */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> DisplayParts;
 
 	/** Glow under the item */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
@@ -136,4 +189,7 @@ protected:
 
 	/** Colors the placeholder cabinet */
 	void RefreshColors();
+
+	/** Shows the cabinet model and moves the window, sign and glass onto it, or shows the placeholder boxes */
+	void RefreshCabinet();
 };

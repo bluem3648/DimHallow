@@ -40,6 +40,7 @@ class AgogamesoCharacter : public ACharacter
 	friend class FSellMachineTest;
 	friend class FPurchaseCarryOverTest;
 	friend class AExitGateActor;
+	friend class AgogamesoPlayerController;
 
 	/** Pawn mesh: first person view (arms; seen only by self) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -91,6 +92,8 @@ public:
 	bool CanMoveInCurrentState() const;
 	/** Speed cap used by server and autonomous movement prediction. */
 	float GetDownedMoveSpeed() const { return DownedMoveSpeed; }
+	/** Speed cap while the player holds the field map up to read it, or a negative value while not reading */
+	float GetMapReadingMoveSpeed() const;
 	/** Rejects jumping in movement simulation as well as at the input boundary. */
 	virtual bool CanJumpInternal_Implementation() const override;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
@@ -106,6 +109,12 @@ public:
 	void BeginRepairOnServer(AGeneratorActor* Generator);
 	void ClearRepairOnServer();
 	void StopRepairOnServer();
+
+	/** Generator this player is seen repairing, on every machine, so others see them lean in with their hands on it */
+	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetRepairPoseGenerator() const { return RepairPoseGenerator; }
+
+	/** Server, for tests: starts repairing the generator as if the player pressed E at it. Returns false if it can't be repaired from here */
+	UFUNCTION(BlueprintCallable, Category="Generator|Debug") bool DebugStartRepair(AGeneratorActor* Generator);
 
 	/** Server: a monster grabs this player. Input is locked and the view turns to the monster's head until EndExecutionOnServer */
 	void BeginExecutionOnServer(AActor* Monster);
@@ -127,6 +136,60 @@ public:
 	/** How long the screen takes to come back once the player is let go and downed */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "s"))
 	float ExecutionRecoverFadeTime = 0.8f;
+
+	/** How long it takes to come round after an execution: the view starts drained of colour, dark at the edges and blurred, and clears */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0.1, Units = "s"))
+	float ExecutionWakeTime = 4.0f;
+
+	/** How much colour is left in the view at the start of coming round. 0 is grey */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, ClampMax = 1))
+	float ExecutionWakeSaturation = 0.15f;
+
+	/** How dark the edges of the view are at the start of coming round */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, ClampMax = 2))
+	float ExecutionWakeVignette = 1.4f;
+
+	/** How dim the whole view is at the start of coming round. 1 is not dimmed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, ClampMax = 1))
+	float ExecutionWakeBrightness = 0.45f;
+
+	/** How blurred the view is at the start of coming round, as a depth of field blur size */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "Percent"))
+	float ExecutionWakeBlur = 2.0f;
+
+	/** Heartbeats felt while coming round: each one pulses the dark edges in */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0))
+	int32 ExecutionWakeHeartbeats = 3;
+
+	/** How fast blood over the view fades once the monster stops hurting, in full strength per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0))
+	float BloodFadeSpeed = 0.9f;
+
+	/** Blood over the edges of this machine's own view, made the first time it's needed */
+	UPROPERTY(Transient)
+	TObjectPtr<class UBloodOverlayWidget> BloodOverlay;
+
+	/** How strongly the whole view is washed red at a new wound, at full blood */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, ClampMax = 1))
+	float BloodWashOpacity = 0.45f;
+
+	/** How fast the red wash clears, in full strength per second. Faster than the blood itself, so the view clears first */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0))
+	float BloodWashFadeSpeed = 2.2f;
+
+	/** How strong the monster wants the blood this frame, how strong it is on screen, and how red the whole view is */
+	float BloodTarget = 0.0f;
+	float BloodAmount = 0.0f;
+	float BloodWash = 0.0f;
+
+	/** Moves the blood on screen towards what the monster wants: up at once, down slowly. Local player only */
+	void UpdateBlood(float DeltaSeconds);
+
+	/** World time at which this machine's player started coming round, or a negative number when they aren't */
+	float ExecutionWakeStartTime = -1.0f;
+
+	/** Drains, darkens and blurs the view while coming round after an execution, clearing as it goes. Local player only */
+	void UpdateExecutionWake();
 
 	/** If true, this player's screen is blacked out by an execution */
 	bool bExecutionBlackout = false;
@@ -260,7 +323,11 @@ protected:
 	void CycleSpectateTarget(int32 Step);
 
 	UPROPERTY(Replicated) TObjectPtr<AGeneratorActor> RepairGenerator;
+	/** RepairGenerator for everyone: the pose is drawn on every machine, the skill checks stay the owner's */
+	UPROPERTY(Replicated) TObjectPtr<AGeneratorActor> RepairPoseGenerator;
 	UPROPERTY(Replicated) FRepairSkillCheck SkillCheck;
+	/** Puts the owner's view at the repair spot, facing the generator, so the server's move doesn't snap it back */
+	UFUNCTION(Client, Reliable) void ClientFaceRepairSpot(FVector Location, FRotator Facing);
 	double NextSkillCheckTime = 0;
 	int32 LastSubmittedSkillId = INDEX_NONE;
 	UFUNCTION(Server, Reliable) void ServerStopRepair();
@@ -275,6 +342,10 @@ protected:
 	// 캐릭터는 입력 연결과 손에 든 아이템 외형만 담당합니다.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
 	TObjectPtr<UInventoryComponent> Inventory;
+
+	/** Builds the navmesh around the player while the game runs, so monsters can be placed and move near players. Tile radii are set on the component */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Navigation")
+	TObjectPtr<class UNavigationInvokerComponent> NavInvoker;
 
 	// 인벤토리가 바뀌면 손에 든 아이템 외형을 바로 맞춥니다.
 	UFUNCTION()
@@ -507,6 +578,95 @@ protected:
 
 	/** How far the hold pose is applied right now, 0 (arm swings freely) to 1 (holding forward). */
 	float HoldPoseAlpha = 0.0f;
+
+	/** How fast the repair pose blends in and out, in full blends per second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0.1))
+	float RepairPoseBlendSpeed = 4.0f;
+
+	/** How far other players see the repairer lean over the engine */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, ClampMax = 60, Units = "Degrees"))
+	float RepairLean = 22.0f;
+
+	/** How far the hands work back and forth on the engine while repairing, and how many times a second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairHandRub = 1.8f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0))
+	float RepairRubRate = 1.3f;
+
+	/** On a failed skill check the hands snap back off the engine this far, for this long, and the view jolts up this much */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairFlinchPull = 22.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0.05, Units = "s"))
+	float RepairFlinchTime = 0.45f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "Degrees"))
+	float RepairFlinchKick = 2.0f;
+
+	/** Each hand's turn for an arm pointing straight ahead with a straight wrist. The hand is then turned along the forearm, so the wrist stays straight */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
+	FRotator RepairHandRotationRight = FRotator(0.0f, 180.0f, 90.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
+	FRotator RepairHandRotationLeft = FRotator(0.0f, 0.0f, -90.0f);
+
+	/** Where each shoulder sits from the eyes (X forward, Y right, Z up); the hand is turned along the line from it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
+	FVector RepairShoulderOffset = FVector(-8.0f, 18.0f, -22.0f);
+
+	/** How far the wrists bend the hands down onto the engine */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = -60, ClampMax = 60, Units = "Degrees"))
+	float RepairWristDrop = 12.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
+	FVector RepairElbowHintRight = FVector(-6.0f, 45.0f, -67.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose")
+	FVector RepairElbowHintLeft = FVector(-6.0f, -45.0f, -67.0f);
+
+	/** The hands take turns working inside the engine: one reaches in and twists like turning a wrench while the other holds the rim.
+	 *  One full turn of both hands takes this long */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0.5, Units = "s"))
+	float RepairWorkCycle = 2.2f;
+
+	/** How far the working hand reaches past the rim into the engine, and how far down */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairReachIn = 22.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairReachDown = 6.0f;
+
+	/** Each time a hand reaches in it works at a different spot along the engine, up to this far either side of where it rests.
+	 *  Both hands also drift slowly sideways along the rim by RepairSway */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairSlide = 15.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, Units = "cm"))
+	float RepairSway = 6.0f;
+
+	/** How far the working hand's wrist twists each way, and how many twists a second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "Degrees"))
+	float RepairTwistAngle = 45.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0))
+	float RepairTwistRate = 2.2f;
+
+	/** How far the fingers bend over the edge they hold */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "Degrees"))
+	float RepairFingerCurl = 30.0f;
+
+	/** Blend of the repair pose, the held item being hidden for it, and the view jolt of a failure already applied */
+	float RepairPoseAlpha = 0.0f;
+	bool bRepairHidesItem = false;
+	double RepairFlinchSeen = -1.0;
+	float RepairKickApplied = 0.0f;
+
+	/** Puts both hands on the generator. Called from ApplyBodyPose */
+	void ApplyRepairArms(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha);
+
+	/** Blends the repair pose and jolts the owner's view on a failure */
+	void UpdateRepairPose(float DeltaSeconds);
 	/** How far the left hand supports a two-handed item right now, 0 to 1. */
 	float TwoHandAlpha = 0.0f;
 	/** Bone-finalized callbacks on the body and first-person meshes that apply the code poses. */
@@ -530,6 +690,12 @@ protected:
 	void SelectNextSlot();
 	void SelectPreviousSlot();
 	void SelectInventorySlot(int32 SlotIndex);
+
+public:
+	/** How long G must be held over the shotgun or shells before the wheel picks how many shells to drop */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Drop", meta = (ClampMin = 0, Units = "s"))
+	float ShellDropHoldTime = 0.3f;
+protected:
 	void RefreshLocalHeldItem();
 	void RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, UStaticMeshComponent* PartComponent, FTransform& PartBase,
 		USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& Offset, TSubclassOf<AItemBase> ItemClass,
@@ -570,7 +736,34 @@ protected:
 	bool ProcessInteractionRequest(AActor* Target);
 
 	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.
+	// 샷건이나 탄약을 들고 G를 길게 누르면 휠로 버릴 탄 수를 고르고, 떼면 그만큼만 버립니다.
 	void DropItemInput();
+	void DropItemReleased();
+
+	/** Local: true while G is held */
+	bool bDropKeyHeld = false;
+
+	/** Local: when G was pressed */
+	double DropKeyDownTime = 0.0;
+
+	/** Local: true once holding G has turned into choosing how many shells to drop */
+	bool bChoosingShells = false;
+
+	/** Local: shells to drop when G is released */
+	int32 ShellDropCount = 1;
+
+	/** Local: the shell count panel while choosing */
+	UPROPERTY(Transient)
+	TObjectPtr<class UShellDropWidget> ShellDropWidget;
+
+	/** Local: starts choosing how many shells to drop, showing the panel */
+	void BeginChoosingShells();
+
+	/** Local: hides the shell count panel */
+	void EndChoosingShells();
+
+	/** Local: while G is held over shells, changes the count instead of the slot. Returns true if it did */
+	bool AdjustShellDrop(int32 Step);
 
 	// 좌클릭은 장착한 아이템 사용, R은 재장전입니다. 판정과 상태 변경은 아이템이 서버에서 처리합니다.
 	bool CanUseItemInput() const;

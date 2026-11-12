@@ -25,10 +25,13 @@
 #include "Voice/MicrophoneIndicatorWidget.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Multiplayer/GameSettingsWidget.h"
+#include "Multiplayer/EscapeMenuWidget.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Components/InputComponent.h"
 #include "GameFramework/PlayerState.h"
+#include "gogamesoPlayerState.h"
+#include "Interaction/GeneratorActor.h"
 
 AgogamesoPlayerController::AgogamesoPlayerController()
 {
@@ -75,7 +78,7 @@ void AgogamesoPlayerController::BeginPlay()
 		{
 			LobbyHUD = CreateWidget<ULobbyHUDWidget>(this, ULobbyHUDWidget::StaticClass());
 			if (LobbyHUD) LobbyHUD->AddToPlayerScreen(10);
-			// 화면 위쪽 가운데에 내 돈과 구매 목록을 보여 주는 임시 위젯입니다.
+			// 화면 위쪽 띠에 방 이름·팀원 수·내 돈·구매 요약을 보여 줍니다. TAB 메뉴는 같은 자리에서 아래로 펼쳐집니다.
 			ShopStatus = CreateWidget<UShopStatusWidget>(this, UShopStatusWidget::StaticClass());
 			if (ShopStatus) ShopStatus->AddToPlayerScreen(10);
 			// 게임 맵과 같은 자리(화면 가운데 아래)에 마이크 표시를 둡니다. 방에 들어가 있을 때만 보입니다.
@@ -141,6 +144,7 @@ void AgogamesoPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ThisClass::ToggleMultiplayerMenu);
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ThisClass::HandleEscapePressed);
 
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
@@ -168,7 +172,7 @@ void AgogamesoPlayerController::SetupInputComponent()
 
 void AgogamesoPlayerController::OpenSettings()
 {
-	if (!IsLocalPlayerController() || !bMultiplayerMenuOpen) return;
+	if (!IsLocalPlayerController() || !(bMultiplayerMenuOpen || bEscapeMenuOpen)) return;
 	if (!SettingsPopup)
 	{
 		SettingsPopup = CreateWidget<UGameSettingsWidget>(this, UGameSettingsWidget::StaticClass());
@@ -189,14 +193,61 @@ void AgogamesoPlayerController::CloseSettings()
 {
 	if (!SettingsPopup || !SettingsPopup->IsInViewport()) return;
 	SettingsPopup->RemoveFromParent();
-	if (bMultiplayerMenuOpen && MultiplayerMenu)
+	UUserWidget* Menu = bMultiplayerMenuOpen ? static_cast<UUserWidget*>(MultiplayerMenu) : bEscapeMenuOpen ? static_cast<UUserWidget*>(EscapeMenu) : nullptr;
+	if (Menu)
 	{
 		FInputModeGameAndUI Mode;
-		Mode.SetWidgetToFocus(MultiplayerMenu->TakeWidget());
+		Mode.SetWidgetToFocus(Menu->TakeWidget());
 		Mode.SetHideCursorDuringCapture(false);
 		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		SetInputMode(Mode);
 	}
+}
+
+void AgogamesoPlayerController::HandleEscapePressed()
+{
+	// Tab 메뉴가 열려 있으면 Esc는 그 메뉴를 닫기만 합니다. 설정 창은 Esc를 스스로 받아 닫습니다.
+	if (bMultiplayerMenuOpen) { ToggleMultiplayerMenu(); return; }
+	ToggleEscapeMenu();
+}
+
+void AgogamesoPlayerController::ToggleEscapeMenu()
+{
+	if (!IsLocalPlayerController()) return;
+	if (!EscapeMenu)
+	{
+		EscapeMenu = CreateWidget<UEscapeMenuWidget>(this, UEscapeMenuWidget::StaticClass());
+		if (!EscapeMenu) return;
+		// Tab 메뉴(100) 위, 설정 창(110) 아래에 둡니다.
+		EscapeMenu->AddToPlayerScreen(105);
+		EscapeMenu->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	bEscapeMenuOpen = !bEscapeMenuOpen;
+	if (!bEscapeMenuOpen) CloseSettings();
+	else if (AgogamesoCharacter* PawnCharacter = Cast<AgogamesoCharacter>(GetPawn())) PawnCharacter->CancelRepair();
+	EscapeMenu->SetVisibility(bEscapeMenuOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (bEscapeMenuOpen) EscapeMenu->RefreshMenu();
+	ApplyMenuInput(bEscapeMenuOpen ? EscapeMenu.Get() : nullptr);
+	// 서버도 메뉴가 열린 동안 수리·아이템 사용을 멈춥니다. 여러 플레이어가 하는 게임이라 시간은 멈추지 않습니다.
+	ServerSetMenuOpen(bMultiplayerMenuOpen || bEscapeMenuOpen);
+}
+
+void AgogamesoPlayerController::ApplyMenuInput(UUserWidget* Focus)
+{
+	bShowMouseCursor = Focus != nullptr;
+	// UI를 조작하는 동안 뒤에서 캐릭터가 움직이거나 회전하지 않게 합니다. 엔진이 횟수로 세므로 열고 닫을 때 한 번씩만 부릅니다.
+	SetIgnoreMoveInput(Focus != nullptr);
+	SetIgnoreLookInput(Focus != nullptr);
+	if (!Focus)
+	{
+		SetInputMode(FInputModeGameOnly());
+		return;
+	}
+	FInputModeGameAndUI Mode;
+	Mode.SetWidgetToFocus(Focus->TakeWidget());
+	Mode.SetHideCursorDuringCapture(false);
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(Mode);
 }
 
 void AgogamesoPlayerController::ProcessPlayerInput(const float DeltaTime, const bool bGamePaused)
@@ -221,11 +272,15 @@ bool AgogamesoPlayerController::ShouldUseTouchControls() const
 void AgogamesoPlayerController::ToggleMultiplayerMenu()
 {
 	if (!IsLocalPlayerController() || !MultiplayerMenu) return;
+	// Esc 메뉴가 열려 있으면 Tab은 그 메뉴를 닫기만 합니다.
+	if (bEscapeMenuOpen) { ToggleEscapeMenu(); return; }
 	bMultiplayerMenuOpen = !bMultiplayerMenuOpen;
 	if (!bMultiplayerMenuOpen) CloseSettings();
 	if (bMultiplayerMenuOpen)
 		if (AgogamesoCharacter* PawnCharacter = Cast<AgogamesoCharacter>(GetPawn())) PawnCharacter->CancelRepair();
 	MultiplayerMenu->SetVisibility(bMultiplayerMenuOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	// 펼쳐진 메뉴 판이 위쪽 띠 자리를 덮으므로, 열려 있는 동안 띠는 숨깁니다.
+	if (ShopStatus) ShopStatus->SetVisibility(bMultiplayerMenuOpen ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	bShowMouseCursor = bMultiplayerMenuOpen;
 	// UI를 조작하는 동안 뒤에서 캐릭터가 움직이거나 회전하지 않게 합니다.
 	SetIgnoreMoveInput(bMultiplayerMenuOpen);
@@ -247,6 +302,9 @@ void AgogamesoPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 {
 	// 레벨 이동 시 이전 월드의 메뉴와 콜백이 남지 않게 제거합니다.
 	if (MultiplayerMenu) MultiplayerMenu->RemoveFromParent();
+	if (EscapeMenu) EscapeMenu->RemoveFromParent();
+	EscapeMenu = nullptr;
+	bEscapeMenuOpen = false;
 	if (SettingsPopup) SettingsPopup->RemoveFromParent();
 	SettingsPopup = nullptr;
 	if (GeneratorRepairUI) GeneratorRepairUI->RemoveFromParent();
@@ -296,7 +354,9 @@ void AgogamesoPlayerController::ServerTestGiveItem_Implementation(const FString&
 	auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
 	UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
 	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
-	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path);
+	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn);
+	// 블루프린트 없이 코드로만 있는 아이템(예: Map → AMapItem)도 줄 수 있게 합니다.
+	if (!ItemClass) ItemClass = LoadClass<AItemBase>(nullptr, *FString::Printf(TEXT("/Script/gogameso.%sItem"), *ItemName), nullptr, LOAD_Quiet | LOAD_NoWarn);
 	if (!Inventory || !ItemClass)
 	{
 		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestGiveItem: %s not found"), *Path);
@@ -340,6 +400,119 @@ void AgogamesoPlayerController::TestOpenSettings()
 	OpenSettings();
 #endif
 }
+void AgogamesoPlayerController::TestUseItem()
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
+	if (AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr) { Item->RequestStartUse(); Item->RequestStopUse(); }
+#endif
+}
+
+void AgogamesoPlayerController::TestEscapeMenu()
+{
+#if !UE_BUILD_SHIPPING
+	HandleEscapePressed();
+#endif
+}
+void AgogamesoPlayerController::TestInteract()
+{
+#if !UE_BUILD_SHIPPING
+	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->InteractInput();
+#endif
+}
+
+void AgogamesoPlayerController::TestBuy(const FString& ItemName, int32 Count)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestBuy(ItemName, Count);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestBuy_Implementation(const FString& ItemName, int32 Count)
+{
+#if !UE_BUILD_SHIPPING
+	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
+	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path);
+	auto* State = GetPlayerState<AgogamesoPlayerState>();
+	if (!ItemClass || !State)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestBuy: %s not found"), *Path);
+		return;
+	}
+	State->AddPurchase(ItemClass, FMath::Max(1, Count));
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestBuy: %s x%d"), *ItemName, FMath::Max(1, Count));
+#endif
+}
+
+void AgogamesoPlayerController::TestPowerGenerators()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestPowerGenerators();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestPowerGenerators_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	// 수리 미니게임의 "아주 좋음" 결과를 발전기가 다 켜질 때까지 넣습니다
+	int32 Count = 0;
+	for (TActorIterator<AGeneratorActor> It(GetWorld()); It; ++It)
+	{
+		for (int32 Guard = 0; Guard < 100 && !It->IsPowered(); ++Guard) It->ApplySkillResult(2);
+		++Count;
+	}
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestPowerGenerators: %d generators"), Count);
+#endif
+}
+
+void AgogamesoPlayerController::TestRepairGenerator()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestRepairGenerator();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestRepairGenerator_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	// 아직 꺼져 있는 가장 가까운 발전기의 수리 자리 앞으로 옮긴 뒤, 그 자리에서 E를 누른 것처럼 수리를 시작합니다
+	auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	if (!PlayerPawn) return;
+	AGeneratorActor* Nearest = nullptr;
+	for (TActorIterator<AGeneratorActor> It(GetWorld()); It; ++It)
+		if (!It->IsPowered() && (!Nearest || FVector::DistSquared(It->GetActorLocation(), PlayerPawn->GetActorLocation())
+			< FVector::DistSquared(Nearest->GetActorLocation(), PlayerPawn->GetActorLocation()))) Nearest = *It;
+	if (!Nearest)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestRepairGenerator: no generator left to repair"));
+		return;
+	}
+	const FTransform Spot = Nearest->GetRepairSpot();
+	PlayerPawn->TeleportTo(Spot.GetLocation() - Spot.GetRotation().GetForwardVector() * 40.0f + FVector(0, 0, PlayerPawn->GetSimpleCollisionHalfHeight() + 5.0f),
+		FRotator(0, Spot.Rotator().Yaw, 0));
+	SetControlRotation(FRotator(-25.0f, Spot.Rotator().Yaw, 0));
+	const bool bStarted = PlayerPawn->DebugStartRepair(Nearest);
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestRepairGenerator: %s %s"), *Nearest->GetName(), bStarted ? TEXT("started") : TEXT("could not start"));
+#endif
+}
+
+void AgogamesoPlayerController::TestFailGenerator()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestFailGenerator();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestFailGenerator_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	if (AGeneratorActor* Generator = PlayerPawn ? PlayerPawn->GetRepairGenerator() : nullptr) Generator->DebugFailCheck();
+	else UE_LOG(Loggogameso, Warning, TEXT("[Test] TestFailGenerator: not repairing a generator"));
+#endif
+}
+
 void AgogamesoPlayerController::ServerTestDown_Implementation()
 {
 #if !UE_BUILD_SHIPPING

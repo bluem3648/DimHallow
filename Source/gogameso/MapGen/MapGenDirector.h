@@ -96,6 +96,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
 	float StartMinExitDistance = 40000.0f;
 
+	/** Half size of the whole play area around the director, edge field included. The field map draws this area */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Field Map", meta = (Units = "cm"))
+	FVector2D MapHalfSize = FVector2D(50000.0f, 50000.0f);
+
+	/** Width of the open field along the edge of the play area, dotted on the field map */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Field Map", meta = (ClampMin = 0, Units = "cm"))
+	float MapFieldBand = 4000.0f;
+
+	/** Name written on the field map's title ribbon */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Field Map")
+	FText MapName = NSLOCTEXT("FieldMap", "DefaultMapName", "어두운 숲");
+
+	/** Name of a placed module on the field map, or empty if it is left off (forest, clearing). See FMapGenModuleEntry::MapLabel */
+	FText GetModuleMapLabel(const FMapGenSlotAssignment& Assignment) const;
+
 	/** If true, the server generates on BeginPlay and clients follow the replicated seed */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen")
 	bool bGenerateOnBeginPlay = true;
@@ -111,6 +126,42 @@ public:
 	/** One set of starting equipment for the whole team, spread over the start module's bStartingItems areas */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
 	TArray<TSubclassOf<AItemBase>> StartingItems;
+
+	/** Monster kinds to pick from. Every kind appears at least once (if MonsterCount allows), the rest are random with repeats */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters")
+	TArray<TSubclassOf<class AMonsterBase>> MonsterClasses;
+
+	/** Monsters the server puts on the map once it is ready. They stay for the whole round */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
+	int32 MonsterCount = 12;
+
+	/** How many of them are put near a placed module (not the start), one module each in random order; the rest go anywhere */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
+	int32 ModuleMonsterCount = 8;
+
+	/** How far outside a module's edge a monster near it is put, from nearest to farthest */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (Units = "cm"))
+	FVector2D ModuleMonsterGap = FVector2D(500.0f, 3000.0f);
+
+	/** Monsters are never put closer than this to the start module */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
+	float MonsterMinStartDistance = 15000.0f;
+
+	/** Monsters are kept at least this far apart */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
+	float MonsterMinSpacing = 3000.0f;
+
+	/** Half size of the square, around the map centre, where monsters anywhere may be put (inside the edge field) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
+	float MonsterAreaHalfSize = 46000.0f;
+
+	/** A spot is used only if the body can move this far in at least 6 of 8 directions, so monsters do not start wedged between trees or walls */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
+	float MonsterClearance = 200.0f;
+
+		/** Random spots tried per monster before giving up on it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 1))
+	int32 MonsterSpawnTries = 30;
 
 protected:
 
@@ -218,6 +269,9 @@ protected:
 	/** Server: draws from ItemTable (with EmptyWeight for nothing) for every item area of the placed modules, and lays out StartingItems */
 	void SpawnItems();
 
+	/** Server: puts MonsterCount monsters on the map, ModuleMonsterCount of them near placed modules, none near the start */
+	void SpawnMonsters();
+
 	/** Server: lays out StartingItems over the bStartingItems areas */
 	void SpawnStartingItems(const TArray<class AMapGenItemArea*>& Areas);
 
@@ -226,6 +280,9 @@ protected:
 
 	/** Server: moves one player pawn onto the next start point. Returns false if there is no start point */
 	bool MovePlayerToStart(APawn* Pawn);
+
+	/** Server: has the game mode lay out the player's bought items in front of their pawn, once it stands at its start */
+	void GrantBoughtItems(APawn* Pawn) const;
 
 	/** Server: catches player pawns that spawn after the map is ready */
 	void HandleActorSpawned(AActor* Actor);

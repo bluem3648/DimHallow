@@ -28,6 +28,10 @@ public:
     // 로딩 화면 진행률용: 로딩을 마친 인원과 이번 판에 들어올 전체 인원
     UPROPERTY(Replicated, BlueprintReadOnly) int32 LoadedPlayers = 0;
     UPROPERTY(Replicated, BlueprintReadOnly) int32 ExpectedPlayers = 0;
+    // 이번 판에 판매기에 판 상품 값의 합. 클리어하면 정산 때 살아서 탈출한 모두가 이 금액을 각각 받습니다.
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 SoldValue = 0;
+    // 서버: 판매한 상품 값을 이번 판 판매 수익에 더합니다.
+    void AddSoldValue(int32 Amount);
 private:
     // 서버: 맵에 도착한 모든 플레이어가 로딩 완료를 알렸는지 확인합니다.
     void UpdatePlayersLoaded();

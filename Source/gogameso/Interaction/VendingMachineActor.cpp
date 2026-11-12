@@ -5,6 +5,7 @@
 #include "gogamesoCharacter.h"
 #include "gogamesoPlayerState.h"
 #include "gogameso.h"
+#include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
@@ -12,6 +13,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 AVendingMachineActor::AVendingMachineActor()
 {
@@ -22,6 +25,9 @@ AVendingMachineActor::AVendingMachineActor()
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPurchase(TEXT("/Game/Audio/Interaction/Item_Buy.Item_Buy"));
+	if (DefaultPurchase.Succeeded()) PurchaseSound = DefaultPurchase.Object;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -86,12 +92,36 @@ AVendingMachineActor::AVendingMachineActor()
 	Sign->SetRelativeLocation(FVector(40.5f, 0, 180));
 	Sign->SetRelativeScale3D(FVector(0.5f));
 	Sign->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	// 실제 자판기 모델. 진열창 자리가 뚫려 있어서 안의 받침대와 상품이 보입니다.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Model(TEXT("/Game/MapGen/Props/VendingMachine/SM_Prop_VendingMachine.SM_Prop_VendingMachine"));
+	if (Model.Succeeded()) CabinetModel = Model.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GlassFinder(TEXT("/Game/MapGen/Props/VendingMachine/M_Prop_VendingGlass.M_Prop_VendingGlass"));
+	if (GlassFinder.Succeeded()) GlassMaterial = GlassFinder.Object;
+
+	CabinetMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CabinetMesh"));
+	CabinetMesh->SetupAttachment(Root);
+	CabinetMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	CabinetCollision = CreateDefaultSubobject<UBoxComponent>(TEXT("CabinetCollision"));
+	CabinetCollision->SetupAttachment(Root);
+	CabinetCollision->SetCollisionProfileName(TEXT("BlockAll"));
+
+	Glass = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Glass"));
+	Glass->SetupAttachment(Root);
+	if (CubeMesh) Glass->SetStaticMesh(CubeMesh);
+	Glass->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Glass->SetCastShadow(false);
+
+	// 위젯 크기는 생성자에서 정해 두어야 에디터에서도 바로 맞게 보입니다.
+	if (CabinetModel) RefreshCabinet();
 }
 
 void AVendingMachineActor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	RefreshColors();
+	RefreshCabinet();
 	RefreshDisplay();
 	RefreshSign();
 }
@@ -133,6 +163,7 @@ bool AVendingMachineActor::TryPayLocally() const
 		return false;
 	}
 	UE_LOG(Loggogameso, Log, TEXT("[Shop] Paid %d for %s / Money left: %d"), Price, *GetNameSafe(ItemClass), Wallet->GetMoney());
+	if (PurchaseSound && GetNetMode() != NM_DedicatedServer) UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation());
 	return true;
 }
 
@@ -164,6 +195,11 @@ const AItemBase* AVendingMachineActor::GetItemDefaults() const
 
 void AVendingMachineActor::RefreshDisplay()
 {
+	// 지난번에 만든 부품 복사본을 지웁니다.
+	for (UStaticMeshComponent* Part : DisplayParts)
+		if (Part) Part->DestroyComponent();
+	DisplayParts.Reset();
+
 	const AItemBase* Item = GetItemDefaults();
 	const UStaticMeshComponent* Source = Item ? Item->GetItemMesh() : nullptr;
 	UStaticMesh* Mesh = Source ? Source->GetStaticMesh() : nullptr;
@@ -173,10 +209,40 @@ void AVendingMachineActor::RefreshDisplay()
 	for (int32 Index = 0; Index < Source->GetNumMaterials(); ++Index)
 		DisplayMesh->SetMaterial(Index, Source->GetMaterial(Index));
 
+	// 아이템 메시에 붙은 다른 메시(샷건 총열 등)도 같은 자리에 복사합니다. 크기 맞춤에도 포함합니다.
+	FBox Bounds = Mesh->GetBoundingBox();
+	TInlineComponentArray<UStaticMeshComponent*> ItemParts(Item);
+	for (const UStaticMeshComponent* ItemPart : ItemParts)
+	{
+		if (ItemPart == Source || !ItemPart->GetStaticMesh()) continue;
+		// 아이템 메시 기준 위치를 부모를 따라 올라가며 구합니다. 아이템 메시 밑에 없는 메시는 건너뜁니다.
+		FTransform ToSource = ItemPart->GetRelativeTransform();
+		const USceneComponent* Parent = ItemPart->GetAttachParent();
+		while (Parent && Parent != Source)
+		{
+			ToSource = ToSource * Parent->GetRelativeTransform();
+			Parent = Parent->GetAttachParent();
+		}
+		if (Parent != Source) continue;
+
+		UStaticMeshComponent* Copy = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+		// 에디터에서 구성을 다시 돌릴 때 엔진이 함께 지우도록 구성 단계에서 만든 컴포넌트로 표시합니다.
+		Copy->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+		Copy->SetStaticMesh(ItemPart->GetStaticMesh());
+		for (int32 Index = 0; Index < ItemPart->GetNumMaterials(); ++Index)
+			Copy->SetMaterial(Index, ItemPart->GetMaterial(Index));
+		Copy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Copy->SetCastShadow(false);
+		Copy->SetupAttachment(DisplayMesh);
+		Copy->SetRelativeTransform(ToSource);
+		Copy->RegisterComponent();
+		DisplayParts.Add(Copy);
+		Bounds += ItemPart->GetStaticMesh()->GetBoundingBox().TransformBy(ToSource);
+	}
+
 	// 아이템의 비율은 그대로 두고 가장 긴 변을 DisplaySize에 맞춥니다.
 	// 메시 중심을 회전축에 두어 제자리에서 돌게 합니다.
 	const FVector ItemScale = Source->GetRelativeScale3D();
-	const FBox Bounds = Mesh->GetBoundingBox();
 	const float Longest = (Bounds.GetSize() * ItemScale.GetAbs()).GetMax();
 	const FVector Scale = ItemScale * (Longest > KINDA_SMALL_NUMBER ? DisplaySize / Longest : 1.0f);
 	DisplayMesh->SetRelativeScale3D(Scale);
@@ -189,6 +255,7 @@ void AVendingMachineActor::RefreshSign()
 	Sign->InitWidget();
 	if (auto* Widget = Cast<UVendingSignWidget>(Sign->GetUserWidgetObject()))
 	{
+		Widget->SetPainted(CabinetModel != nullptr);
 		const AItemBase* Item = GetItemDefaults();
 		Widget->SetLines(Item ? Item->GetDisplayName() : FText::GetEmpty(),
 			FText::Format(NSLOCTEXT("Shop", "SignPrice", "${0}"), FText::AsNumber(Price)));
@@ -209,5 +276,62 @@ void AVendingMachineActor::RefreshColors()
 	};
 	for (UStaticMeshComponent* Part : CabinetParts) Paint(Part, CabinetColor);
 	Paint(WindowBack, WindowColor);
-	Paint(Pedestal, FLinearColor(0.35f, 0.75f, 1.0f));
+	// 모델 안에서는 녹슨 쇠처럼 어둡게, 임시 상자에서는 빛나는 하늘색으로 칠합니다.
+	Paint(Pedestal, CabinetModel ? FLinearColor(0.06f, 0.065f, 0.06f) : FLinearColor(0.35f, 0.75f, 1.0f));
+}
+
+void AVendingMachineActor::RefreshCabinet()
+{
+	const bool bModel = CabinetModel != nullptr;
+	for (UStaticMeshComponent* Part : CabinetParts)
+	{
+		Part->SetVisibility(!bModel);
+		Part->SetCollisionEnabled(bModel ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+	}
+	WindowBack->SetVisibility(!bModel);
+	WindowBack->SetCollisionEnabled(bModel ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+	CabinetMesh->SetStaticMesh(CabinetModel);
+	CabinetMesh->SetVisibility(bModel);
+	Glass->SetVisibility(bModel && GlassMaterial);
+	CabinetCollision->SetCollisionEnabled(bModel ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+
+	if (!bModel)
+	{
+		// 임시 상자 캐비닛의 자리입니다.
+		Pedestal->SetRelativeLocation(FVector(5, 0, 82));
+		DisplayPivot->SetRelativeLocation(FVector(5, 0, 115));
+		DisplayLight->SetRelativeLocation(FVector(10, 0, 95));
+		Sign->SetRelativeLocation(FVector(40.5f, 0, 180));
+		Sign->SetRelativeScale3D(FVector(0.5f));
+		Sign->SetDrawSize(FVector2D(180, 76));
+		return;
+	}
+
+	// 모델은 앞이 +Y라서 액터 앞(+X)으로 돌리고, 바닥이 액터 바닥에 닿게 올립니다.
+	const FBox Bounds = CabinetModel->GetBoundingBox();
+	CabinetMesh->SetRelativeRotation(FRotator(0, -90, 0));
+	CabinetMesh->SetRelativeScale3D(FVector(CabinetModelScale));
+	CabinetMesh->SetRelativeLocation(FVector(0, 0, -Bounds.Min.Z * CabinetModelScale));
+	// 모델 크기 상자: 모델 X(폭)는 액터 Y, 모델 Y(깊이)는 액터 X가 됩니다.
+	const FVector Size = Bounds.GetSize() * CabinetModelScale;
+	const FVector Center = Bounds.GetCenter() * CabinetModelScale;
+	CabinetCollision->SetBoxExtent(FVector(Size.Y, Size.X, Size.Z) * 0.5f);
+	CabinetCollision->SetRelativeLocation(FVector(Center.Y, -Center.X, Size.Z * 0.5f));
+
+	// 받침대는 진열창 안 바닥 가운데, 상품은 그 위에서 돕니다.
+	const FVector Inside(WindowCenter.X - WindowSize.X * 0.5f, WindowCenter.Y, WindowCenter.Z - WindowSize.Z * 0.5f);
+	Pedestal->SetRelativeLocation(Inside + FVector(0, 0, 2));
+	DisplayPivot->SetRelativeLocation(Inside + FVector(0, 0, 4 + DisplaySize * 0.75f));
+	DisplayLight->SetRelativeLocation(Inside + FVector(WindowSize.X * 0.25f, 0, 15));
+
+	// 유리는 진열창 앞면을 살짝 안쪽에서 덮습니다.
+	Glass->SetRelativeLocation(FVector(WindowCenter.X - 1.0f, WindowCenter.Y, WindowCenter.Z));
+	Glass->SetRelativeScale3D(FVector(0.5f, WindowSize.Y, WindowSize.Z) / 100.0f);
+	if (GlassMaterial) Glass->SetMaterial(0, GlassMaterial);
+
+	// 이름과 가격은 위쪽 흰 판에 바로 쓰여 있는 것처럼 보이게 합니다.
+	constexpr float SignScale = 0.25f;
+	Sign->SetRelativeLocation(SignCenter);
+	Sign->SetRelativeScale3D(FVector(SignScale));
+	Sign->SetDrawSize(SignSize / SignScale);
 }

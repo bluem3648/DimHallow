@@ -16,9 +16,13 @@ class GOGAMESO_API AAmmoItem : public AItemBase
 
 protected:
 
-	/** Shells this pickup holds */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Ammo", meta = (ClampMin = 1))
+	/** Shells this pickup holds. Synced to all players so the slot label shows the right count after boxes are merged */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, ReplicatedUsing = OnRep_ShellCount, Category="Item|Ammo", meta = (ClampMin = 1))
 	int32 ShellCount = 1;
+
+	/** Refreshes the holder's inventory display when the count changes */
+	UFUNCTION()
+	void OnRep_ShellCount();
 
 public:
 
@@ -31,4 +35,16 @@ public:
 
 	/** Adds the shell count to the slot label */
 	virtual FText GetSlotLabel() const override;
+
+	/** Adds the shell count to the pick up prompt, such as "샷건탄 (3발) 줍기" */
+	virtual FText GetInteractionText_Implementation() const override;
+
+	/** Server: adds shells to this pickup, such as when another box is merged into it */
+	void AddShells(int32 Count);
+
+	/** Server: sets how many shells this pickup holds, at least one */
+	void SetShellCount(int32 Count);
+
+	/** Replicated properties */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 };

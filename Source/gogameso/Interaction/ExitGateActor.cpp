@@ -9,6 +9,14 @@
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Kismet/GameplayStatics.h"
+#include "Monster/SoundSourceSubsystem.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
+#include "Components/PointLightComponent.h"
+#include "Engine/Level.h"
+#include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 AExitGateActor::AExitGateActor()
 {
@@ -27,7 +35,75 @@ AExitGateActor::AExitGateActor()
     Sign->SetRelativeRotation(FRotator(0, 180, 0));
     Sign->SetHorizontalAlignment(EHTA_Center);
     Sign->SetWorldSize(24);
+    static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOpen(TEXT("/Game/Audio/Interaction/Door_Open.Door_Open"));
+    if (DefaultOpen.Succeeded()) OpenSound = DefaultOpen.Object;
     OnRep_Objectives();
+}
+
+void AExitGateActor::BeginPlay()
+{
+    Super::BeginPlay();
+    if (GetNetMode() != NM_DedicatedServer) PlaceIndicatorLamps();
+}
+
+void AExitGateActor::PlaceIndicatorLamps()
+{
+    // 탈출구 모듈의 제어함(SM_Exit_ControlBox) 정면에 있는 표시등 세 개 위에 발광 덮개를 씌웁니다. 제어함 정면은 +X이고,
+    // 표시등은 높이 152cm에 좌우 -20, 0, 20cm에 있습니다.
+    const ULevel* Level = GetLevel();
+    const AStaticMeshActor* Box = nullptr;
+    if (Level)
+        for (AActor* Actor : Level->Actors)
+            if (const AStaticMeshActor* Mesh = Cast<AStaticMeshActor>(Actor))
+                if (const UStaticMesh* Asset = Mesh->GetStaticMeshComponent()->GetStaticMesh(); Asset && Asset->GetName() == TEXT("SM_Exit_ControlBox")) { Box = Mesh; break; }
+    if (!Box) return;
+    UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+    UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/MapGen/Materials/M_MapGen_Emissive.M_MapGen_Emissive"));
+    if (!Sphere || !Emissive) return;
+    const FTransform BoxTransform = Box->GetActorTransform();
+    const float LampY[] = { -20.0f, 0.0f, 20.0f };
+    for (int32 Index = 0; Index < 3; ++Index)
+    {
+        UStaticMeshComponent* Lamp = NewObject<UStaticMeshComponent>(this);
+        Lamp->SetStaticMesh(Sphere);
+        Lamp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Lamp->SetCastShadow(false);
+        Lamp->SetupAttachment(GetRootComponent());
+        Lamp->SetUsingAbsoluteLocation(true);
+        Lamp->SetUsingAbsoluteRotation(true);
+        Lamp->SetUsingAbsoluteScale(true);
+        Lamp->RegisterComponent();
+        Lamp->SetWorldLocationAndRotation(BoxTransform.TransformPosition(FVector(21.0f, LampY[Index], 152.0f)), BoxTransform.GetRotation());
+        Lamp->SetWorldScale3D(FVector(0.06f, 0.1f, 0.1f));
+        UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Emissive, this);
+        Lamp->SetMaterial(0, Material);
+        IndicatorLamps.Add(Lamp);
+        IndicatorMaterials.Add(Material);
+        if (IndicatorLightIntensity <= 0.0f) continue;
+        UPointLightComponent* Glow = NewObject<UPointLightComponent>(this);
+        Glow->SetupAttachment(GetRootComponent());
+        Glow->SetUsingAbsoluteLocation(true);
+        Glow->RegisterComponent();
+        Glow->SetWorldLocation(BoxTransform.TransformPosition(FVector(30.0f, LampY[Index], 152.0f)));
+        Glow->SetIntensityUnits(ELightUnits::Candelas);
+        Glow->SetIntensity(IndicatorLightIntensity);
+        Glow->SetAttenuationRadius(140.f);
+        Glow->SetLightColor(IndicatorOnColor);
+        Glow->SetCastShadows(false);
+        IndicatorLights.Add(Glow);
+    }
+    RefreshIndicatorLamps();
+}
+
+void AExitGateActor::RefreshIndicatorLamps()
+{
+    for (int32 Index = 0; Index < IndicatorMaterials.Num(); ++Index)
+    {
+        const bool bLit = Index < PoweredCount;
+        IndicatorMaterials[Index]->SetVectorParameterValue(TEXT("Color"), bLit ? IndicatorOnColor : IndicatorOffColor);
+        IndicatorMaterials[Index]->SetScalarParameterValue(TEXT("Intensity"), bLit ? 25.0f : 0.6f);
+        if (IndicatorLights.IsValidIndex(Index)) IndicatorLights[Index]->SetVisibility(bLit);
+    }
 }
 
 void AExitGateActor::RefreshObjectives()
@@ -98,6 +174,16 @@ void AExitGateActor::OnRep_Objectives()
     // 엔진 기본 폰트로도 보이도록 월드 표지판은 영문, HUD 안내는 한국어입니다.
     Sign->SetText(FText::FromString(bUnlocked ? TEXT("EXIT - OPEN\n[E] ESCAPE") : FString::Printf(TEXT("EXIT - LOCKED\n%d / %d"), PoweredCount, RequiredCount)));
     Sign->SetTextRenderColor(bUnlocked ? FColor::Green : FColor::Red);
+    RefreshIndicatorLamps();
+    // 시작 전에 받은 상태(나중에 들어온 플레이어)는 소리 없이 기록만 합니다.
+    const bool bJustOpened = bUnlocked && !bShownUnlocked;
+    bShownUnlocked = bUnlocked;
+    if (bJustOpened && OpenSound && HasActorBegunPlay() && GetNetMode() != NM_DedicatedServer)
+    {
+        USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+        Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(OpenSoundRadius);
+        UGameplayStatics::SpawnSoundAtLocation(this, OpenSound, GetActorLocation(), FRotator::ZeroRotator, 1.f, 1.f, 0.f, Attenuation);
+    }
 }
 void AExitGateActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {

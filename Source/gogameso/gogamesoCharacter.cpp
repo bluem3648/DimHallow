@@ -10,6 +10,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
+#include "Variant_Horror/UI/BloodOverlayWidget.h"
 #include "Components/CapsuleComponent.h"
 #include "PlayerBodyPose.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -26,23 +27,29 @@
 #include "InputCoreTypes.h"
 #include "Items/ItemBase.h"
 #include "Items/ShotgunItem.h"
+#include "Items/MapItem.h"
 #include "Items/FlashlightItem.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimTypes.h"
 #include "Interaction/GeneratorActor.h"
 #include "Inventory/InventoryComponent.h"
+#include "Inventory/ShellDropWidget.h"
 #include "Multiplayer/PlayerOptions.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/MonsterBase.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "UObject/ConstructorHelpers.h"
+#include "NavigationInvokerComponent.h"
 
 AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	// 슬롯 변경은 서버의 인벤토리 컴포넌트만 수행합니다.
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
+	// 플레이어 주변 40m는 실행 중에 내비메시를 만들어, 괴물이 근처에 나타나고 다가올 수 있게 합니다
+	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
+	NavInvoker->SetGenerationRadii(4000.0f, 6000.0f);
 	// Tick에서 바라보는 대상을 계속 갱신할 수 있도록 합니다.
 	PrimaryActorTick.bCanEverTick = true;
 
@@ -256,6 +263,7 @@ void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		PlayerInputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AgogamesoCharacter::SelectPreviousSlot);
 		PlayerInputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AgogamesoCharacter::SelectNextSlot);
 		PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &AgogamesoCharacter::DropItemInput);
+		PlayerInputComponent->BindKey(EKeys::G, IE_Released, this, &AgogamesoCharacter::DropItemReleased);
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AgogamesoCharacter::UseItemPressed);
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AgogamesoCharacter::UseItemReleased);
 		PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, this, &AgogamesoCharacter::ReloadItemInput);
@@ -339,15 +347,116 @@ void AgogamesoCharacter::DoJumpEnd()
 	StopJumping();
 }
 
+void AgogamesoCharacter::UpdateExecutionWake()
+{
+	if (ExecutionWakeStartTime < 0.0f || !FirstPersonCameraComponent)
+	{
+		return;
+	}
+
+	FPostProcessSettings& Settings = FirstPersonCameraComponent->PostProcessSettings;
+	const float Time = (GetWorld()->GetTimeSeconds() - ExecutionWakeStartTime) / FMath::Max(ExecutionWakeTime, 0.1f);
+	if (Time >= 1.0f || IsBeingExecuted())
+	{
+		// clear: hand the view back as it was
+		ExecutionWakeStartTime = -1.0f;
+		Settings.bOverride_ColorSaturation = false;
+		Settings.bOverride_ColorGain = false;
+		Settings.bOverride_VignetteIntensity = false;
+		Settings.bOverride_DepthOfFieldFocalDistance = false;
+		Settings.bOverride_DepthOfFieldDepthBlurRadius = false;
+		Settings.bOverride_DepthOfFieldDepthBlurAmount = false;
+		Settings.bOverride_DepthOfFieldFstop = false;
+		return;
+	}
+
+	// strongest at first, easing off. Each heartbeat pulses the dark edges in and the colour out a little
+	const float Left = 1.0f - FMath::SmoothStep(0.0f, 1.0f, Time);
+	const float Beat = ExecutionWakeHeartbeats > 0 ? FMath::Pow(FMath::Max(FMath::Sin(Time * ExecutionWakeHeartbeats * UE_PI), 0.0f), 6.0f) : 0.0f;
+	const float Strength = FMath::Clamp(Left + Beat * 0.35f * Left, 0.0f, 1.0f);
+
+	const float Saturation = FMath::Lerp(1.0f, ExecutionWakeSaturation, Strength);
+	const float Gain = FMath::Lerp(1.0f, ExecutionWakeBrightness, Strength);
+	Settings.bOverride_ColorSaturation = true;
+	Settings.ColorSaturation = FVector4(Saturation, Saturation, Saturation, 1.0f);
+	Settings.bOverride_ColorGain = true;
+	Settings.ColorGain = FVector4(Gain, Gain, Gain, 1.0f);
+	Settings.bOverride_VignetteIntensity = true;
+	Settings.VignetteIntensity = FMath::Lerp(0.4f, ExecutionWakeVignette, Strength);
+
+	// out of focus: everything past a hand's length is blurred, sharpening as it clears
+	Settings.bOverride_DepthOfFieldFocalDistance = true;
+	Settings.DepthOfFieldFocalDistance = FMath::Lerp(10000.0f, 30.0f, Strength);
+	Settings.bOverride_DepthOfFieldFstop = true;
+	Settings.DepthOfFieldFstop = FMath::Lerp(32.0f, 1.2f, Strength);
+	Settings.bOverride_DepthOfFieldDepthBlurRadius = true;
+	Settings.DepthOfFieldDepthBlurRadius = ExecutionWakeBlur * Strength;
+	Settings.bOverride_DepthOfFieldDepthBlurAmount = true;
+	Settings.DepthOfFieldDepthBlurAmount = 1.0f;
+	FirstPersonCameraComponent->PostProcessBlendWeight = 1.0f;
+}
+
+void AgogamesoCharacter::UpdateBlood(float DeltaSeconds)
+{
+	const float Target = BloodTarget;
+	BloodTarget = 0.0f;
+
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !PC->IsLocalController())
+	{
+		return;
+	}
+
+	// a new wound shows at once; the blood then dries away slowly
+	const bool bNewWound = Target > BloodAmount + 0.05f;
+	BloodAmount = Target >= BloodAmount ? Target : FMath::Max(Target, BloodAmount - BloodFadeSpeed * DeltaSeconds);
+
+	// a new wound washes the whole view red, which clears quickly, easing off as it goes, while the blood stays on the edges
+	BloodWash = bNewWound ? FMath::Max(BloodWash, Target) : FMath::Max(0.0f, BloodWash - BloodWashFadeSpeed * DeltaSeconds * FMath::Max(BloodWash, 0.25f));
+
+	if (!BloodOverlay && (BloodAmount > KINDA_SMALL_NUMBER || BloodWash > KINDA_SMALL_NUMBER))
+	{
+		BloodOverlay = CreateWidget<UBloodOverlayWidget>(PC, UBloodOverlayWidget::StaticClass());
+		if (BloodOverlay)
+		{
+			BloodOverlay->SetVisibility(ESlateVisibility::HitTestInvisible);
+			BloodOverlay->AddToPlayerScreen(90);
+		}
+	}
+	if (BloodOverlay)
+	{
+		BloodOverlay->SetAmount(BloodAmount);
+		BloodOverlay->SetWash(BloodWash * BloodWashOpacity);
+	}
+}
+
 void AgogamesoCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+	UpdateExecutionWake();
+	UpdateBlood(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
 	if (bDebugOrbit) UpdateDebugOrbitCamera();
+	UpdateRepairPose(DeltaSeconds);
 	UpdateDownedAnimation();
+	if (bDropKeyHeld && IsLocallyControlled())
+	{
+		// G를 일정 시간 이상 누르고 있고 샷건이나 탄약을 들고 있으면 탄 수 고르기로 바뀝니다
+		const int32 Held = Inventory->GetDroppableShells();
+		if (!bChoosingShells && Held > 0 && FPlatformTime::Seconds() - DropKeyDownTime >= ShellDropHoldTime) BeginChoosingShells();
+		if (bChoosingShells)
+		{
+			ShellDropCount = FMath::Clamp(ShellDropCount, 0, Held);
+			if (ShellDropWidget) ShellDropWidget->SetCounts(ShellDropCount, Held);
+		}
+	}
+	else if (bChoosingShells)
+	{
+		EndChoosingShells();
+	}
 	// 처형당하는 동안 내 시선은 괴물 머리를 향합니다.
 	if (Executor && IsLocallyControlled())
 	{
@@ -378,13 +487,8 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 				}
 				PC->SetControlRotation(Now);
 				bExecutionLookSnapped = true;
-				// 뿔이 박히는 순간과 흔들릴 때 화면이 붉게 번쩍입니다
-				const float Flash = Monster ? Monster->GetVictimHurtFlash() : 0.0f;
-				if (PC->PlayerCameraManager && (Flash > KINDA_SMALL_NUMBER || bHurtFlashing))
-				{
-					PC->PlayerCameraManager->SetManualCameraFade(Flash, FLinearColor(0.45f, 0.0f, 0.0f), false);
-					bHurtFlashing = Flash > KINDA_SMALL_NUMBER;
-				}
+				// 뿔이 박히는 순간과 흔들릴 때, 거미 손이 붙잡을 때 화면 가장자리에 피가 번집니다
+				BloodTarget = FMath::Max(BloodTarget, Monster ? Monster->GetVictimHurtFlash() : 0.0f);
 			}
 			// 괴물마다 정한 순간에 화면을 까맣게 바꿉니다(빛 괴물은 입이 머리를 덮기 직전, 사슴은 바닥에 떨어지는 순간).
 			// 괴물 몸속이 보이기 전에 가립니다.
@@ -711,7 +815,49 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 void AgogamesoCharacter::DropItemInput()
 {
 	if (IsOutOfPlay()) return;
-	Inventory->RequestDropSelected();
+	// 바로 버리지 않고 뗄 때 결정합니다. 짧게 누르면 지금처럼 통째로 버리고, 길게 누르면 탄 수를 고릅니다
+	bDropKeyHeld = true;
+	DropKeyDownTime = FPlatformTime::Seconds();
+	bChoosingShells = false;
+	ShellDropCount = 1;
+}
+
+void AgogamesoCharacter::DropItemReleased()
+{
+	if (!bDropKeyHeld) return;
+	bDropKeyHeld = false;
+	if (bChoosingShells)
+	{
+		EndChoosingShells();
+		if (ShellDropCount > 0 && !IsOutOfPlay()) Inventory->RequestDropShells(ShellDropCount);
+		return;
+	}
+	if (!IsOutOfPlay()) Inventory->RequestDropSelected();
+}
+
+void AgogamesoCharacter::BeginChoosingShells()
+{
+	if (bChoosingShells) return;
+	bChoosingShells = true;
+	ShellDropCount = FMath::Clamp(ShellDropCount, 1, FMath::Max(1, Inventory->GetDroppableShells()));
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!ShellDropWidget && PC) ShellDropWidget = CreateWidget<UShellDropWidget>(PC, UShellDropWidget::StaticClass());
+	if (ShellDropWidget && !ShellDropWidget->IsInViewport()) ShellDropWidget->AddToViewport(20);
+}
+
+void AgogamesoCharacter::EndChoosingShells()
+{
+	bChoosingShells = false;
+	if (ShellDropWidget) ShellDropWidget->RemoveFromParent();
+}
+
+bool AgogamesoCharacter::AdjustShellDrop(int32 Step)
+{
+	const int32 Held = Inventory->GetDroppableShells();
+	if (!bDropKeyHeld || Held <= 0) return false;
+	BeginChoosingShells();
+	ShellDropCount = FMath::Clamp(ShellDropCount + Step, 0, Held);
+	return true;
 }
 
 bool AgogamesoCharacter::CanUseItemInput() const
@@ -781,6 +927,7 @@ void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AgogamesoCharacter, bDowned);
 	DOREPLIFETIME(AgogamesoCharacter, Executor);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, RepairGenerator, COND_OwnerOnly);
+	DOREPLIFETIME(AgogamesoCharacter, RepairPoseGenerator);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, SkillCheck, COND_OwnerOnly);
 }
 
@@ -824,8 +971,9 @@ bool AgogamesoCharacter::IsInventorySlotSelected(int32 SlotIndex) const
 void AgogamesoCharacter::SelectFirstSlot() { SelectInventorySlot(0); }
 void AgogamesoCharacter::SelectSecondSlot() { SelectInventorySlot(1); }
 // 휠을 아래로 굴리면 다음 칸, 위로 굴리면 이전 칸이며 양 끝에서 반대편으로 넘어갑니다.
-void AgogamesoCharacter::SelectNextSlot() { Inventory->RequestCycleSlot(1); }
-void AgogamesoCharacter::SelectPreviousSlot() { Inventory->RequestCycleSlot(-1); }
+// G를 누르고 있는 동안 휠은 슬롯 대신 버릴 탄 수를 바꿉니다(위로 늘리고 아래로 줄임)
+void AgogamesoCharacter::SelectNextSlot() { if (!AdjustShellDrop(-1)) Inventory->RequestCycleSlot(1); }
+void AgogamesoCharacter::SelectPreviousSlot() { if (!AdjustShellDrop(1)) Inventory->RequestCycleSlot(-1); }
 
 void AgogamesoCharacter::SelectInventorySlot(int32 SlotIndex)
 {
@@ -861,6 +1009,31 @@ void AgogamesoCharacter::BeginRepairOnServer(AGeneratorActor* Generator)
 {
 	if (!HasAuthority() || !IsValid(Generator) || bDisconnectDropPending) return;
 	RepairGenerator = Generator;
+	RepairPoseGenerator = Generator;
+	// 수리 자리가 비어 있으면 그 자리로 붙어 헤드를 바라봅니다. 다른 사람이 쓰고 있으면 선 자리에서 발전기를 향합니다.
+	const FTransform Spot = Generator->GetRepairSpot();
+	bool bTaken = false;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const AgogamesoCharacter* Other = It->Get() ? Cast<AgogamesoCharacter>(It->Get()->GetPawn()) : nullptr;
+		if (Other && Other != this && Other->RepairPoseGenerator == Generator
+			&& FVector::Dist2D(Other->GetActorLocation(), Spot.GetLocation()) < 60.0f) bTaken = true;
+	}
+	FVector Where = GetActorLocation();
+	FRotator Facing = (Generator->GetActorLocation() - Where).Rotation();
+	if (!bTaken)
+	{
+		// 발전기 반대편에서 눌러도 몸이 발전기에 걸리지 않게 순간 이동합니다. 그 자리가 막혀 있으면 가까운 빈자리로 옮겨집니다.
+		Where = FVector(Spot.GetLocation().X, Spot.GetLocation().Y, GetActorLocation().Z);
+		TeleportTo(Where, FRotator(0.0f, Spot.Rotator().Yaw, 0.0f));
+		Where = GetActorLocation();
+		Facing = Spot.Rotator();
+	}
+	GetCharacterMovement()->StopMovementImmediately();
+	Facing = FRotator(-25.0f, Facing.Yaw, 0.0f);
+	SetActorRotation(FRotator(0.0f, Facing.Yaw, 0.0f));
+	if (AController* PC = GetController()) PC->SetControlRotation(Facing);
+	if (!IsLocallyControlled()) ClientFaceRepairSpot(Where, Facing);
 	SkillCheck.bActive = false;
 	SkillCheck.Result = 0;
 	NextSkillCheckTime = GetRepairClock() + FMath::FRandRange(2.0f, 4.0f);
@@ -871,6 +1044,7 @@ void AgogamesoCharacter::ClearRepairOnServer()
 {
 	if (!HasAuthority()) return;
 	RepairGenerator = nullptr;
+	RepairPoseGenerator = nullptr;
 	SkillCheck.bActive = false;
 	ForceNetUpdate();
 }
@@ -883,6 +1057,114 @@ void AgogamesoCharacter::StopRepairOnServer()
 }
 
 void AgogamesoCharacter::CancelRepair() { if (IsLocallyControlled()) ServerStopRepair(); }
+
+void AgogamesoCharacter::ClientFaceRepairSpot_Implementation(FVector Location, FRotator Facing)
+{
+	SetActorLocation(Location);
+	GetCharacterMovement()->StopMovementImmediately();
+	if (AController* PC = GetController()) PC->SetControlRotation(Facing);
+}
+
+bool AgogamesoCharacter::DebugStartRepair(AGeneratorActor* Generator)
+{
+	return HasAuthority() && IsValid(Generator) && Generator->HandleInteractionRequest(this);
+}
+
+void AgogamesoCharacter::UpdateRepairPose(float DeltaSeconds)
+{
+	const bool bPosing = RepairPoseGenerator && !IsDowned() && !HasEscaped();
+	RepairPoseAlpha = FMath::FInterpConstantTo(RepairPoseAlpha, bPosing ? 1.0f : 0.0f, DeltaSeconds, RepairPoseBlendSpeed);
+	// 손이 발전기에 가 있는 동안 들고 있던 아이템은 숨깁니다.
+	const bool bHide = RepairPoseAlpha > 0.0f;
+	if (bHide != bRepairHidesItem)
+	{
+		bRepairHidesItem = bHide;
+		ApplyDebugOrbitVisibility();
+	}
+	// 실패하면 내 화면이 움찔 들렸다가 돌아옵니다. 들린 만큼 다시 내려 시선은 제자리입니다.
+	if (!IsLocallyControlled() || !GetController()) return;
+	const double Fail = RepairPoseGenerator ? RepairPoseGenerator->GetLastFailTime() : -1.0;
+	if (Fail >= 0.0 && Fail != RepairFlinchSeen && GetWorld()->GetTimeSeconds() - Fail < RepairFlinchTime) RepairFlinchSeen = Fail;
+	const float Since = RepairFlinchSeen >= 0.0 ? static_cast<float>(GetWorld()->GetTimeSeconds() - RepairFlinchSeen) : 100.0f;
+	const float Kick = Since < RepairFlinchTime ? RepairFlinchKick * FMath::Sin(PI * Since / RepairFlinchTime) : 0.0f;
+	if (!FMath::IsNearlyEqual(Kick, RepairKickApplied))
+	{
+		FRotator View = GetController()->GetControlRotation();
+		View.Pitch += Kick - RepairKickApplied;
+		GetController()->SetControlRotation(View);
+		RepairKickApplied = Kick;
+	}
+}
+
+void AgogamesoCharacter::ApplyRepairArms(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha)
+{
+	const int32 Head = PoseMesh->GetBoneIndex(TEXT("head"));
+	if (!RepairPoseGenerator || !PoseMesh->GetComponentSpaceTransforms().IsValidIndex(Head)) return;
+	// 두 손을 엔진 헤드 테두리 위에 올립니다. 손 자리는 눈에서 시선 방향 기준으로 잡아, 고개를 돌려도 손은 발전기에 남습니다.
+	const FVector EyeOffset = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetRelativeLocation() : FVector::ZeroVector;
+	const FVector Eye = PoseMesh->GetComponentSpaceTransforms()[Head].TransformPosition(EyeOffset);
+	auto FromEyes = [&](const FVector& World) { return Look.UnrotateVector(PoseMesh->GetComponentTransform().InverseTransformPosition(World) - Eye); };
+	FVector WorldLeft, WorldRight;
+	RepairPoseGenerator->GetRepairHandTargets(WorldLeft, WorldRight);
+	const float Time = GetWorld()->GetTimeSeconds();
+	const double Fail = RepairPoseGenerator->GetLastFailTime();
+	const float SinceFail = Fail >= 0.0 ? static_cast<float>(Time - Fail) : 100.0f;
+	const float Flinch = SinceFail < RepairFlinchTime ? FMath::Sin(PI * FMath::Min(1.0f, SinceFail / (RepairFlinchTime * 0.5f)) * 0.5f)
+		* (1.0f - FMath::SmoothStep(0.5f, 1.0f, SinceFail / RepairFlinchTime)) : 0.0f;
+	const FVector EyeOffsetForArms = EyeOffset;
+	// 1인칭 팔은 다른 시야각으로 그려져 실제 자리보다 화면 가장자리 쪽에 보입니다.
+	// 손이 화면에서 발전기 위에 보이도록, 시선에서 벗어난 만큼을 그 비율로 줄인 자리로 손을 보냅니다.
+	const bool bFirstPersonArms = PoseMesh == FirstPersonMesh && FirstPersonCameraComponent;
+	const FTransform View = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentTransform() : FTransform::Identity;
+	const float Spread = bFirstPersonArms && FirstPersonCameraComponent->bEnableFirstPersonFieldOfView
+		? FMath::Tan(FMath::DegreesToRadians(FirstPersonCameraComponent->FieldOfView * 0.5f))
+			/ FMath::Tan(FMath::DegreesToRadians(FirstPersonCameraComponent->FirstPersonFieldOfView * 0.5f)) : 1.0f;
+	auto ToFirstPersonSpace = [&](const FVector& World)
+	{
+		FVector Local = View.InverseTransformPositionNoScale(World);
+		Local.Y /= Spread;
+		Local.Z /= Spread;
+		return View.TransformPositionNoScale(Local);
+	};
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const bool bLeft = Side == 0;
+		// 두 손이 번갈아 일합니다. 한 손이 헤드 안으로 들어가 렌치를 돌리듯 손목을 비트는 동안, 다른 손은 테두리를 붙잡고 있습니다.
+		const float Cycle = FMath::Fmod(Time / FMath::Max(RepairWorkCycle, 0.5f) + (bLeft ? 0.5f : 0.0f), 1.0f);
+		// 한 손이 반 주기 동안 일합니다: 헤드 안으로 들어가고, 비틀고, 다시 테두리로 나옵니다
+		const float Work = Cycle < 0.5f ? FMath::SmoothStep(0.0f, 0.1f, Cycle) * (1.0f - FMath::SmoothStep(0.4f, 0.5f, Cycle)) : 0.0f;
+		const FVector Rim = bLeft ? WorldLeft : WorldRight;
+		// 손을 넣을 때마다 엔진을 따라 다른 자리(다른 로커암)를 만집니다. 붙잡은 손도 테두리를 따라 천천히 옮겨 다닙니다.
+		static const float Spots[] = { -1.0f, 0.55f, -0.25f, 1.0f, -0.7f, 0.3f };
+		const int32 Turn = FMath::FloorToInt(Time / FMath::Max(RepairWorkCycle, 0.5f) + (bLeft ? 0.5f : 0.0f));
+		const float Slide = Spots[(Turn * 2 + (bLeft ? 1 : 0)) % UE_ARRAY_COUNT(Spots)] * RepairSlide * Work;
+		const float Sway = FMath::Sin(Time * 0.37f * UE_TWO_PI + (bLeft ? 1.7f : 0.0f)) * RepairSway;
+		const FVector Inside = Rim + (RepairPoseGenerator->GetActorRightVector() * RepairReachIn - FVector::UpVector * RepairReachDown) * Work
+			+ RepairPoseGenerator->GetActorForwardVector() * (Slide + Sway);
+		FVector Hand = FromEyes(bFirstPersonArms ? ToFirstPersonSpace(Inside) : Inside);
+		// 붙잡은 손은 조금씩 고쳐 잡고, 일하는 손은 비틀 때마다 살짝 밀었다 당깁니다.
+		const float Phase = Time * RepairRubRate * UE_TWO_PI + (bLeft ? PI : 0.0f);
+		const float Twist = FMath::Sin(Time * RepairTwistRate * UE_TWO_PI) * RepairTwistAngle * Work;
+		Hand += FVector(FMath::Sin(Phase) * RepairHandRub * (1.0f - Work), 0.0f, FMath::Max(0.0f, FMath::Cos(Phase)) * RepairHandRub * 0.6f * (1.0f - Work));
+		Hand += FVector(FMath::Sin(Time * RepairTwistRate * UE_TWO_PI * 2.0f) * 1.5f, 0.0f, 0.0f) * Work;
+		Hand += FVector(-RepairFlinchPull, 0.0f, RepairFlinchPull * 0.35f) * Flinch;
+		PlayerBodyPose::FArmSettings Arm;
+		Arm.bLeft = bLeft;
+		Arm.EyeOffset = EyeOffsetForArms;
+		Arm.HandOffset = Hand;
+		Arm.ElbowHint = bLeft ? RepairElbowHintLeft : RepairElbowHintRight;
+		// 손은 어깨에서 손으로 가는 팔뚝 방향을 그대로 이어, 손목이 꺾이지 않게 합니다. 손끝만 살짝 내려 발전기를 짚습니다.
+		const FVector Shoulder(RepairShoulderOffset.X, bLeft ? -RepairShoulderOffset.Y : RepairShoulderOffset.Y, RepairShoulderOffset.Z);
+		const FVector Reach = Hand - Shoulder;
+		const FRotator Along(FMath::RadiansToDegrees(FMath::Atan2(Reach.Z, Reach.Size2D())) - RepairWristDrop,
+			FMath::RadiansToDegrees(FMath::Atan2(Reach.Y, Reach.X)), Twist);
+		Arm.HandRotation = Along.Quaternion() * (bLeft ? RepairHandRotationLeft : RepairHandRotationRight).Quaternion();
+		Arm.FingerCurl = RepairFingerCurl;
+		Arm.ThumbCurl = RepairFingerCurl * 0.5f;
+		Arm.MaxStretch = bFirstPersonArms ? 1.4f : 1.25f;
+		PlayerBodyPose::ApplyArm(PoseMesh, Look, Arm, Alpha);
+	}
+}
 void AgogamesoCharacter::ServerStopRepair_Implementation() { StopRepairOnServer(); }
 
 void AgogamesoCharacter::TickRepairOnServer()
@@ -976,8 +1258,16 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		PlayerBodyPose::KeepChestForward(PoseMesh, LookBendSpineBones.Num() > 0 ? LookBendSpineBones.Last() : NAME_None, LookBendSpineBones);
 		// 걷기 애니메이션은 몸이 돌 때 고개를 반대로 돌려 두므로, 머리도 목에서 정면으로 맞춥니다.
 		PlayerBodyPose::KeepChestForward(PoseMesh, TEXT("head"), { TEXT("neck_01"), TEXT("neck_02") });
-		const FQuat Bend = MeshToActor * FRotator(FMath::Clamp(Pitch, -LookBendMaxPitch, LookBendMaxPitch), 0.0f, 0.0f).Quaternion() * MeshToActor.Inverse();
+		const float Lean = RepairLean * RepairPoseAlpha;
+		const FQuat Bend = MeshToActor * FRotator(FMath::Clamp(Pitch - Lean, -LookBendMaxPitch, LookBendMaxPitch), 0.0f, 0.0f).Quaternion() * MeshToActor.Inverse();
 		PlayerBodyPose::BendSpine(PoseMesh, Bend, LookBendSpineBones);
+	}
+
+	// 수리하는 동안은 두 손이 발전기에 가 있습니다.
+	if (RepairPoseAlpha > 0.0f && RepairPoseGenerator)
+	{
+		ApplyRepairArms(PoseMesh, Look, RepairPoseAlpha);
+		return;
 	}
 
 	if (HoldPoseAlpha <= 0.0f) return;
@@ -1164,11 +1454,13 @@ void AgogamesoCharacter::ApplyDebugOrbitVisibility()
 	{
 		Part->SetOwnerNoSee(!bDebugOrbit);
 		Part->SetFirstPersonPrimitiveType(BodyType);
+		// 발전기를 수리하는 동안 손에 든 아이템은 보이지 않습니다.
+		if (Part != GetMesh()) Part->SetHiddenInGame(bRepairHidesItem);
 	}
 	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh };
 	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
 	// 기어가는 동안에는 1인칭 몸의 상체가 낮아진 카메라 앞을 가리므로 숨깁니다.
-	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit || bPlayingCrawl);
+	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit || bPlayingCrawl || (Part != FirstPersonMesh && bRepairHidesItem));
 }
 
 void AgogamesoCharacter::PlayHeldRecoil()
@@ -1551,7 +1843,12 @@ void AgogamesoCharacter::OnRep_Executor()
 	{
 		bExecutionBlackout = false;
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
-			if (PC->IsLocalController() && PC->PlayerCameraManager) PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, ExecutionRecoverFadeTime, FLinearColor::Black, false, false);
+			if (PC->IsLocalController() && PC->PlayerCameraManager)
+			{
+				PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, ExecutionRecoverFadeTime, FLinearColor::Black, false, false);
+				// out of the dark into a grey, dim, blurred view that clears slowly, like coming round
+				ExecutionWakeStartTime = GetWorld()->GetTimeSeconds();
+			}
 	}
 	// 잡힌 사람 화면에서만 괴물 얼굴을 비춥니다. 다른 플레이어 화면에는 이 빛이 없습니다.
 	if (IsLocallyControlled())
@@ -1623,6 +1920,13 @@ void AgogamesoCharacter::OnRep_Downed()
 	}
 	UpdateDownedAnimation();
 	OnDownedChanged(bDowned);
+}
+
+float AgogamesoCharacter::GetMapReadingMoveSpeed() const
+{
+	// 지도를 펼쳐 보는 동안은 천천히 걷기만 됩니다. 펼친 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
+	const AMapItem* Map = Cast<AMapItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
+	return Map && Map->IsOpen() ? Map->GetReadingMoveSpeed() : -1.0f;
 }
 
 void AgogamesoCharacter::UpdateDownedAnimation()
@@ -1728,7 +2032,8 @@ bool AgogamesoCharacter::DownPlayer()
 
 bool AgogamesoCharacter::CanMoveInCurrentState() const
 {
-	return !bEscaped && !bDisconnectDropPending && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
+	// 발전기를 수리하는 동안은 제자리에 있습니다. 그만두려면 E를 다시 누릅니다.
+	return !bEscaped && !bDisconnectDropPending && !RepairGenerator && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
 }
 
 bool AgogamesoCharacter::CanJumpInternal_Implementation() const

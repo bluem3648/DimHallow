@@ -8,6 +8,8 @@ float UPlayerMovementComponent::GetMaxSpeed() const
 	{
 		if (!Player->CanMoveInCurrentState()) return 0.f;
 		if (Player->IsDowned()) return Player->GetDownedMoveSpeed();
+		const float Reading = Player->GetMapReadingMoveSpeed();
+		if (Reading >= 0.f) return FMath::Min(Reading, Super::GetMaxSpeed());
 	}
 	return Super::GetMaxSpeed();
 }

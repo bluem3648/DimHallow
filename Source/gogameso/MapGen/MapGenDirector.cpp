@@ -15,6 +15,15 @@
 #include "LevelInstance/LevelInstanceActor.h"
 #include "Net/UnrealNetwork.h"
 #include "gogameso.h"
+#include "gogamesoGameMode.h"
+#include "Monster/MonsterBase.h"
+#include "Monster/LightSeekerMonster.h"
+#include "Monster/LightFearMonster.h"
+#include "Monster/SoundSeekerMonster.h"
+#include "Monster/ShotFearMonster.h"
+#include "Components/CapsuleComponent.h"
+#include "LandscapeProxy.h"
+#include "Misc/Paths.h"
 
 namespace MapGen
 {
@@ -64,6 +73,9 @@ AMapGenDirector::AMapGenDirector()
 	// clients need the seed to build the same layout
 	bReplicates = true;
 	bAlwaysRelevant = true;
+
+	// 괴물 4종을 기본 후보로 둡니다
+	MonsterClasses = { ALightSeekerMonster::StaticClass(), ALightFearMonster::StaticClass(), ASoundSeekerMonster::StaticClass(), AShotFearMonster::StaticClass() };
 }
 
 TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) const
@@ -278,6 +290,7 @@ void AMapGenDirector::CheckReady()
 	if (HasAuthority() && GetWorld()->IsGameWorld())
 	{
 		SpawnItems();
+		SpawnMonsters();
 		MovePlayersToStart();
 
 		// pawns of players who arrive later still begin at the start module
@@ -391,6 +404,11 @@ void AMapGenDirector::SpawnItems()
 	TArray<AMapGenItemArea*> StartAreas;
 	for (TActorIterator<AMapGenItemArea> It(World); It; ++It)
 	{
+		// the bought item table is filled by the game mode, not by the draw
+		if (It->bBoughtItems)
+		{
+			continue;
+		}
 		(It->bStartingItems ? StartAreas : Areas).Add(*It);
 	}
 	SpawnStartingItems(StartAreas);
@@ -505,6 +523,113 @@ void AMapGenDirector::SpawnStartingItems(const TArray<AMapGenItemArea*>& Areas)
 	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: laid out %d of %d starting items in %d areas"), Spawned, StartingItems.Num(), Sorted.Num());
 }
 
+void AMapGenDirector::SpawnMonsters()
+{
+	UWorld* World = GetWorld();
+	TArray<TSubclassOf<AMonsterBase>> Kinds = MonsterClasses.FilterByPredicate([](const TSubclassOf<AMonsterBase>& Kind) { return Kind != nullptr; });
+	if (!World || Kinds.Num() == 0 || MonsterCount <= 0)
+	{
+		return;
+	}
+
+	// 같은 시드면 같은 배치가 나오도록 시드에서 뽑습니다. 괴물 자체는 서버가 만들어 모두에게 복제합니다
+	const FRandomStream Rng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(FName(TEXT("Monsters")))));
+
+	FVector StartAt = FVector::ZeroVector;
+	bool bHasStart = false;
+	for (TActorIterator<AMapGenStartPoint> It(World); It; ++It)
+	{
+		StartAt = It->GetActorLocation();
+		bHasStart = true;
+		break;
+	}
+
+	// 시작 모듈을 뺀 모듈을 섞어서, 모듈 근처 괴물은 서로 다른 모듈에 한 마리씩 둡니다
+	TArray<const FMapGenSlotAssignment*> Modules;
+	for (const FMapGenSlotAssignment& Entry : Assignments)
+	{
+		if (Entry.Role != EMapGenModuleRole::Start)
+		{
+			Modules.Add(&Entry);
+		}
+	}
+	MapGen::Shuffle(Modules, Rng);
+
+	// 종류마다 최소 한 마리는 나오도록 먼저 한 마리씩 넣고, 나머지는 무작위로 채운 뒤 순서를 섞습니다.
+	// 섞기 때문에 어느 종류가 모듈 근처에 갈지도 무작위입니다
+	TArray<TSubclassOf<AMonsterBase>> Picks;
+	for (int32 Index = 0; Index < MonsterCount; ++Index)
+	{
+		Picks.Add(Index < Kinds.Num() ? Kinds[Index] : Kinds[Rng.RandRange(0, Kinds.Num() - 1)]);
+	}
+	MapGen::Shuffle(Picks, Rng);
+
+	TArray<FVector> Placed;
+	TMap<FName, int32> KindCounts;
+	for (int32 Index = 0; Index < MonsterCount; ++Index)
+	{
+		const bool bNearModule = Index < ModuleMonsterCount && Modules.Num() > 0;
+		const TSubclassOf<AMonsterBase> Kind = Picks[Index];
+		const float HalfHeight = Kind->GetDefaultObject<AMonsterBase>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const float Radius = Kind->GetDefaultObject<AMonsterBase>()->GetCapsuleComponent()->GetScaledCapsuleRadius();
+
+		bool bDone = false;
+		for (int32 Try = 0; Try < MonsterSpawnTries && !bDone; ++Try)
+		{
+			FVector Candidate;
+			if (bNearModule)
+			{
+				// 모듈 가장자리 밖으로 ModuleMonsterGap만큼 떨어진 둘레 어딘가
+				const FMapGenSlotAssignment& Module = *Modules[Index % Modules.Num()];
+				const float Angle = Rng.FRandRange(0.0f, 2.0f * PI);
+				const float Distance = AMapGenAnchorSlot::GetHalfExtentCm(Module.Size) + Rng.FRandRange(ModuleMonsterGap.X, ModuleMonsterGap.Y);
+				Candidate = Module.Transform.GetLocation() + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * Distance;
+			}
+			else
+			{
+				Candidate = GetActorLocation() * FVector(1, 1, 0) + FVector(Rng.FRandRange(-MonsterAreaHalfSize, MonsterAreaHalfSize), Rng.FRandRange(-MonsterAreaHalfSize, MonsterAreaHalfSize), 0.0f);
+			}
+
+			if (bHasStart && FVector::Dist2D(Candidate, StartAt) < MonsterMinStartDistance) continue;
+			if (Placed.ContainsByPredicate([&](const FVector& Other) { return FVector::Dist2D(Other, Candidate) < MonsterMinSpacing; })) continue;
+
+			// 위에서 아래로 땅을 찾고, 평평하고 몸이 들어갈 자리일 때만 놓습니다
+			FHitResult Ground;
+			FCollisionQueryParams Query(SCENE_QUERY_STAT(MonsterSpawnGround), false, this);
+			const FVector Top(Candidate.X, Candidate.Y, 100000.0f);
+			if (!World->LineTraceSingleByChannel(Ground, Top, FVector(Candidate.X, Candidate.Y, -100000.0f), ECC_Visibility, Query) || Ground.ImpactNormal.Z < 0.8f) continue;
+			// 지형(랜드스케이프) 위에만 놓습니다. 건물 지붕이나 소품 위에 올라가 갇히지 않게 합니다
+			if (!Cast<ALandscapeProxy>(Ground.GetActor())) continue;
+			const FVector Location = Ground.ImpactPoint + FVector(0.0f, 0.0f, HalfHeight + 5.0f);
+			if (World->OverlapBlockingTestByChannel(Location, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight), Query)) continue;
+
+			// 둘레 8방향으로 몸 굵기만큼 밀어 보고, 막힌 방향이 많으면(나무·벽 사이 좁은 틈) 버립니다
+			int32 Open = 0;
+			for (int32 Dir = 0; Dir < 8; ++Dir)
+			{
+				const FVector Out = FVector(1.0f, 0.0f, 0.0f).RotateAngleAxis(Dir * 45.0f, FVector::UpVector) * MonsterClearance;
+				FHitResult Block;
+				if (!World->SweepSingleByChannel(Block, Location, Location + Out, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight * 0.8f), Query)) ++Open;
+			}
+			if (Open < 6) continue;
+
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+			if (AMonsterBase* Monster = World->SpawnActor<AMonsterBase>(Kind, Location, FRotator(0.0f, Rng.FRandRange(0.0f, 360.0f), 0.0f), Params))
+			{
+				Placed.Add(Location);
+				KindCounts.FindOrAdd(Kind->GetFName())++;
+				bDone = true;
+			}
+		}
+	}
+
+	FString Summary;
+	for (const TPair<FName, int32>& Pair : KindCounts) Summary += FString::Printf(TEXT(" %s x%d"), *Pair.Key.ToString(), Pair.Value);
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: placed %d of %d monsters (%d near modules):%s"), Placed.Num(), MonsterCount,
+		FMath::Min(ModuleMonsterCount, Modules.Num() > 0 ? MonsterCount : 0), *Summary);
+}
+
 void AMapGenDirector::MovePlayersToStart()
 {
 	int32 Moved = 0;
@@ -533,7 +658,8 @@ bool AMapGenDirector::MovePlayerToStart(APawn* Pawn)
 	}
 	if (Points.Num() == 0)
 	{
-		// maps without a start module keep the PlayerStart spawn
+		// maps without a start module keep the PlayerStart spawn, and the bought items go in front of it
+		GrantBoughtItems(Pawn);
 		return false;
 	}
 	Points.Sort([](const AMapGenStartPoint& A, const AMapGenStartPoint& B)
@@ -553,7 +679,18 @@ bool AMapGenDirector::MovePlayerToStart(APawn* Pawn)
 	}
 
 	StartedPlayers.Add(Pawn);
+	GrantBoughtItems(Pawn);
 	return true;
+}
+
+void AMapGenDirector::GrantBoughtItems(APawn* Pawn) const
+{
+	// the game mode skips this on generated maps, so the shop items appear at the start module instead of where the pawn first spawned
+	AgogamesoGameMode* GameMode = GetWorld()->GetAuthGameMode<AgogamesoGameMode>();
+	if (GameMode && Pawn)
+	{
+		GameMode->GrantRoundItems(Pawn->GetController());
+	}
 }
 
 void AMapGenDirector::HandleActorSpawned(AActor* Actor)
@@ -614,4 +751,24 @@ void AMapGenDirector::OnRep_ActiveSeed()
 	{
 		Generate(ActiveSeed);
 	}
+}
+
+FText AMapGenDirector::GetModuleMapLabel(const FMapGenSlotAssignment& Assignment) const
+{
+	if (!ModuleSet || !ModuleSet->Modules.IsValidIndex(Assignment.ModuleIndex)) return FText::GetEmpty();
+	const FMapGenModuleEntry& Entry = ModuleSet->Modules[Assignment.ModuleIndex];
+	if (!Entry.MapLabel.IsEmpty()) return Entry.MapLabel;
+	// 이름을 따로 적지 않은 모듈은 레벨 폴더 이름(/Game/MapGen/Modules/Cabin/...)으로 정합니다. 숲·공터는 지도에 그리지 않습니다.
+	const FString Path = Entry.Level.ToSoftObjectPath().GetLongPackageName();
+	FString Folder = FPaths::GetPathLeaf(FPaths::GetPath(Path));
+	static const TMap<FString, FText> Names = {
+		{ TEXT("Cabin"), NSLOCTEXT("FieldMap", "Cabin", "오두막") },
+		{ TEXT("Barn"), NSLOCTEXT("FieldMap", "Barn", "헛간") },
+		{ TEXT("Church"), NSLOCTEXT("FieldMap", "Church", "교회") },
+		{ TEXT("Junkyard"), NSLOCTEXT("FieldMap", "Junkyard", "쓰레기장") },
+		{ TEXT("Logging"), NSLOCTEXT("FieldMap", "Logging", "벌목장") },
+		{ TEXT("Well"), NSLOCTEXT("FieldMap", "Well", "우물") },
+	};
+	if (const FText* Name = Names.Find(Folder)) return *Name;
+	return FText::GetEmpty();
 }

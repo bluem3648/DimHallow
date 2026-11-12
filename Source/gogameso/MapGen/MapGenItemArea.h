@@ -7,6 +7,7 @@
 #include "MapGenItemArea.generated.h"
 
 class AItemBase;
+class UStaticMesh;
 class UBillboardComponent;
 class UBoxComponent;
 class UTextRenderComponent;
@@ -44,6 +45,26 @@ public:
 	/** If true this area holds the team's starting equipment (AMapGenDirector::StartingItems) instead of a random draw */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area")
 	bool bStartingItems = false;
+
+	/**
+	 *  If true this area is one player's table for the items they bought at the shop. The game mode gives each player
+	 *  the next free one by TableOrder, puts TableMesh on the ground under it and lays their items on top.
+	 *  Skipped by the random draw
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area")
+	bool bBoughtItems = false;
+
+	/** Order in which bought item tables are handed out to players */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area", meta = (EditCondition = "bBoughtItems"))
+	int32 TableOrder = 0;
+
+	/** Table put on the ground under this area when a player gets it. None leaves the area as it is */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area", meta = (EditCondition = "bBoughtItems"))
+	TObjectPtr<UStaticMesh> TableMesh;
+
+	/** Scale of the table put under this area */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area", meta = (EditCondition = "bBoughtItems"))
+	FVector TableScale = FVector::OneVector;
 
 	/** Random spots tried before giving up when there is no free floor */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item Area", meta = (ClampMin = 1))

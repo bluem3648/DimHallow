@@ -11,6 +11,7 @@ class GOGAMESO_API AExitGateActor : public AActor, public IInteractable
     GENERATED_BODY()
 public:
     AExitGateActor();
+    virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     virtual FText GetInteractionText_Implementation() const override;
@@ -34,5 +35,23 @@ protected:
     UPROPERTY(Replicated) int32 EscapedPlayers = 0;
     UPROPERTY(Replicated) int32 TotalPlayers = 0;
     UPROPERTY(Replicated) int32 DownedPlayers = 0;
+    /** Played at the gate when the last generator unlocks it, loud enough to carry across much of the map. */
+    UPROPERTY(EditDefaultsOnly, Category="Escape|Sound") TObjectPtr<class USoundBase> OpenSound;
+    UPROPERTY(EditDefaultsOnly, Category="Escape|Sound", meta=(ClampMin="1", Units="cm")) float OpenSoundRadius = 6000.f;
+    /** Indicator lamps on the exit's control box, one per generator. Each turns green as a generator comes on.
+     *  Placed over the three lamps of the module's SM_Exit_ControlBox; nothing shows if the module has none */
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escape|Lamps") TArray<TObjectPtr<class UStaticMeshComponent>> IndicatorLamps;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escape|Lamps") TArray<TObjectPtr<class UPointLightComponent>> IndicatorLights;
+    /** Lit and dark lamp colours, and the light a lit lamp throws on the box (0 for none: the lamps only glow) */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lamps") FLinearColor IndicatorOnColor = FLinearColor(0.15f, 1.0f, 0.2f);
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lamps") FLinearColor IndicatorOffColor = FLinearColor(0.35f, 0.02f, 0.01f);
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Lamps", meta=(ClampMin="0", Units="cd")) float IndicatorLightIntensity = 0.f;
+    UPROPERTY(Transient) TArray<TObjectPtr<class UMaterialInstanceDynamic>> IndicatorMaterials;
+    /** Finds the control box in this module and puts the lamps over it */
+    void PlaceIndicatorLamps();
+    /** Lights as many lamps as generators are running */
+    void RefreshIndicatorLamps();
+    /** Unlock state this machine last showed, so the sound plays once per unlock and not for players joining later. */
+    bool bShownUnlocked = false;
     UFUNCTION() void OnRep_Objectives();
 };

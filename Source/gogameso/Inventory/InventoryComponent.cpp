@@ -2,6 +2,7 @@
 #include "Items/ItemBase.h"
 #include "Items/AmmoItem.h"
 #include "Items/ShotgunItem.h"
+#include "Shop/ShopSettings.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -77,6 +78,21 @@ int32 UInventoryComponent::TryAddItem(AItemBase* Item)
 			UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s loaded %d shells into the shotgun / reserve: %d"),
 				*GetNameSafe(GetOwner()), Count, ReserveShells);
 			return ShotgunSlot;
+		}
+
+		// 총이 없으면 이미 탄약이 있는 칸에 탄 수를 더하고 새 상자는 없앱니다. 탄약은 한 칸만 차지합니다
+		for (int32 Index = 0; Index < Slots.Num(); ++Index)
+		{
+			if (AAmmoItem* SlotAmmo = Cast<AAmmoItem>(Slots[Index]))
+			{
+				const int32 Count = Ammo->GetShellCount();
+				SlotAmmo->AddShells(Count);
+				Ammo->Destroy();
+				CommitSlotsChange();
+				UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s stacked %d shells in slot %d: %d"),
+					*GetNameSafe(GetOwner()), Count, Index + 1, SlotAmmo->GetShellCount());
+				return Index;
+			}
 		}
 	}
 
@@ -194,11 +210,74 @@ void UInventoryComponent::ServerDropSelected_Implementation()
 	TryDropSlot(SelectedSlotIndex, false);
 }
 
+int32 UInventoryComponent::GetDroppableShells() const
+{
+	const AItemBase* Held = Slots.IsValidIndex(SelectedSlotIndex) ? Slots[SelectedSlotIndex].Get() : nullptr;
+	if (Cast<AShotgunItem>(Held)) return ReserveShells;
+	if (const AAmmoItem* Ammo = Cast<AAmmoItem>(Held)) return Ammo->GetShellCount();
+	return 0;
+}
+
+void UInventoryComponent::RequestDropShells(int32 Count)
+{
+	const APawn* Pawn = GetOwnerPawn();
+	if (!Pawn || !Pawn->IsLocallyControlled() || !CanOwnerUseInventory() || Count <= 0) return;
+	ServerDropShells(Count);
+}
+
+void UInventoryComponent::ServerDropShells_Implementation(int32 Count)
+{
+	if (bLocked || !CanOwnerUseInventory() || !Slots.IsValidIndex(SelectedSlotIndex) || !Slots[SelectedSlotIndex]) return;
+	AItemBase* Held = Slots[SelectedSlotIndex];
+	AAmmoItem* HeldAmmo = Cast<AAmmoItem>(Held);
+	const bool bFromShotgun = Held->IsA<AShotgunItem>();
+	const int32 Available = bFromShotgun ? ReserveShells : HeldAmmo ? HeldAmmo->GetShellCount() : 0;
+	Count = FMath::Min(Count, Available);
+	if (Count <= 0) return;
+
+	// 들고 있는 탄약 상자를 전부 버리는 거면 평소처럼 상자째 내려놓습니다
+	if (HeldAmmo && Count >= Available)
+	{
+		TryDropSlot(SelectedSlotIndex, false);
+		return;
+	}
+
+	// 고른 수만큼 담은 새 탄약 상자를 발밑에 놓고, 놓였을 때만 들고 있던 쪽에서 뺍니다
+	UClass* AmmoClass = HeldAmmo ? HeldAmmo->GetClass() : UShopSettings::Get()->AmmoItemClass.LoadSynchronous();
+	if (!AmmoClass) return;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AAmmoItem* Box = GetWorld()->SpawnActor<AAmmoItem>(AmmoClass, GetOwner()->GetActorTransform(), Params);
+	if (!Box) return;
+	Box->SetShellCount(Count);
+	if (!PlaceOnFloor(Box, false))
+	{
+		Box->Destroy();
+		return;
+	}
+	if (bFromShotgun) ReserveShells -= Count;
+	else HeldAmmo->SetShellCount(Available - Count);
+	CommitSlotsChange();
+	UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s dropped %d shells, %d left"), *GetNameSafe(GetOwner()), Count, Available - Count);
+}
+
 bool UInventoryComponent::TryDropSlot(int32 SlotIndex, bool bAllowStacking)
 {
 	APawn* Pawn = GetOwnerPawn();
 	if (!Pawn || !Pawn->HasAuthority() || !Slots.IsValidIndex(SlotIndex) || !Slots[SlotIndex]) return false;
 	AItemBase* Item = Slots[SlotIndex];
+	if (!PlaceOnFloor(Item, bAllowStacking)) return false;
+	Slots[SlotIndex] = nullptr;
+	CommitSlotsChange();
+	UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s dropped slot: %d / actor: %s"),
+		*Pawn->GetName(), SlotIndex + 1, *Item->GetName());
+	return true;
+}
+
+bool UInventoryComponent::PlaceOnFloor(AItemBase* Item, bool bAllowStacking)
+{
+	APawn* Pawn = GetOwnerPawn();
+	if (!Pawn || !Pawn->HasAuthority() || !IsValid(Item)) return false;
 	const UStaticMeshComponent* ItemMesh = Item->GetItemMesh();
 	if (!ItemMesh || !ItemMesh->GetStaticMesh()) return false;
 
@@ -235,11 +314,7 @@ bool UInventoryComponent::TryDropSlot(int32 SlotIndex, bool bAllowStacking)
 	}
 
 	// 검사한 메시 중심을 액터 원점으로 환산해 그 자리에 다시 보이게 합니다.
-	Slots[SlotIndex] = nullptr;
 	Item->OnDropped(Center - DropQuat.RotateVector(Bounds.Origin), DropRotation);
-	CommitSlotsChange();
-	UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] %s dropped slot: %d / actor: %s"),
-		*Pawn->GetName(), SlotIndex + 1, *Item->GetName());
 	return true;
 }
 

@@ -149,8 +149,15 @@ protected:
 	UPROPERTY(Replicated)
 	int32 EjectedShells = 0;
 
+	/** How long before the shells go in the reload sound starts */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shotgun|Reload", meta = (ClampMin = 0, Units = "s"))
+	float ReloadSoundLeadTime = 0.5f;
+
 	/** Ends the reload in progress */
 	FTimerHandle ReloadTimer;
+
+	/** Plays the reload sound shortly before the reload ends */
+	FTimerHandle ReloadSoundTimer;
 
 	/** Server time of the last shot */
 	double LastFireTime = -1000.0;
@@ -213,6 +220,9 @@ protected:
 
 	/** Server: puts the shells in once the reload has played out */
 	void FinishReload();
+
+	/** Server: plays one of the reload sounds to everyone, a little before the shells go in */
+	void PlayReloadSound();
 
 	/** Server: stops the reload in progress without loading anything */
 	void CancelReload();

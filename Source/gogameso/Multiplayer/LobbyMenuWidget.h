@@ -80,7 +80,40 @@ private:
     UPROPERTY(Transient) TObjectPtr<UTextBlock> VoiceEmptyText;
     /** Players the voice rows were last built for. */
     FString LastVoiceSignature;
+    /**
+     *  Lobby map only: wide panel across the top of the screen, opened down from the top band (UShopStatusWidget).
+     *  Holds the team and voice column and the purchase column; the menu panel sits in its right end. Created in code
+     */
+    UPROPERTY(Transient) TObjectPtr<class UBorder> SheetPanel;
+    /** "2 / 4" beside the team heading of the sheet. */
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> TeamCountText;
+    /** The local player's money in the sheet. */
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> SheetMoneyText;
+    /** Bought item kinds of the sheet, filled top to bottom and then into the next column. */
+    UPROPERTY(Transient) TObjectPtr<class UGridPanel> PurchaseGrid;
+    /** Shown in the sheet while nobody has bought anything. */
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> PurchaseEmptyText;
+    /** Money and purchases the sheet was last filled with. */
+    FString LastPurchaseSignature;
+    /** Builds SheetPanel on Canvas, behind the menu panel. */
+    void BuildSheet(class UCanvasPanel* Canvas, int32 MenuZOrder);
+    /** Refills the purchase column when the money or the bought items changed. */
+    void RefreshPurchases();
 protected:
+    /** Heading of the team and voice column of the lobby sheet. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText TeamHeading = NSLOCTEXT("LobbyUI", "TeamHeading", "팀원 · 음성");
+    /** Heading of the purchase column of the lobby sheet. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PurchaseHeading = NSLOCTEXT("LobbyUI", "PurchaseHeading", "구매 현황");
+    /** Shown in the purchase column while nobody has bought anything. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PurchaseEmptyLabel = NSLOCTEXT("LobbyUI", "PurchaseEmpty", "아직 산 물건이 없습니다.");
+    /** Small note under the purchase table explaining its two numbers. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PurchaseLegend = NSLOCTEXT("LobbyUI", "PurchaseLegend", "숫자: 나 / 팀");
+    /** Caption beside the money in the sheet. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText WalletCaption = NSLOCTEXT("LobbyUI", "WalletCaption", "내 지갑");
+    /** Item kinds per column of the purchase table before it starts a new column. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Look", meta = (ClampMin = 1, ClampMax = 20)) int32 PurchaseRowsPerColumn = 6;
+    /** Width of the team and voice column of the sheet. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Look", meta = (ClampMin = 200)) float TeamColumnWidth = 350.f;
     /** Heading of the voice panel. */
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText VoiceHeading = NSLOCTEXT("LobbyUI", "VoiceHeading", "플레이어 음성");
     /** Shown in the voice panel when no one else is in the room. */

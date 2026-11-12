@@ -50,7 +50,8 @@ struct GOGAMESO_API FShopRules
 
 	/**
 	 *  Server: settles a finished round. Replaces every player's bought items by the round's result, and on a victory
-	 *  gives the victory reward to every player who escaped. Call once when the round result is decided
+	 *  gives every player who escaped the victory reward plus everything the team sold to the sell machine this round.
+	 *  Call once when the round result is decided
 	 */
 	static void SettleRound(UWorld* World, ERoundOutcome Outcome);
 
@@ -59,6 +60,15 @@ struct GOGAMESO_API FShopRules
 	 *  Returns the spawned items
 	 */
 	static TArray<AItemBase*> SpawnItemsInFront(UWorld* World, const FTransform& Start, const TArray<TSubclassOf<AItemBase>>& Items);
+
+	/** Server: moves already spawned items onto the floor in rows in front of a transform, the same way as SpawnItemsInFront */
+	static void LayOutItemsInFront(UWorld* World, const FTransform& Start, const TArray<AItemBase*>& Items);
+
+	/**
+	 *  Server: spawns items, but all shotgun shells as one box holding every shell, so a big ammo order takes one spot.
+	 *  Items are spawned at Where and still need to be laid out
+	 */
+	static TArray<AItemBase*> SpawnMergingAmmo(UWorld* World, const FTransform& Where, const TArray<TSubclassOf<AItemBase>>& Items);
 
 	/** Expands item counts into one entry per item, such as for SpawnItemsInFront */
 	static TArray<TSubclassOf<AItemBase>> ExpandCounts(const FItemCounts& Counts);

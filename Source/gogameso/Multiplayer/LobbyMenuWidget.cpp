@@ -23,10 +23,23 @@
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "Shop/ShopStatusWidget.h"
+#include "Components/GridPanel.h"
+#include "Components/GridSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/SizeBox.h"
+
+namespace
+{
+	/** Height of the lobby sheet; the in-room menu panel is the same height. */
+	constexpr float SheetHeight = 305.f;
+}
 
 void ULobbyMenuWidget::NativeConstruct()
 {
     Super::NativeConstruct();
+    Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
 	SilentFog::ApplyTypography(WidgetTree);
 	FSlateFontInfo TitleFont = SilentFog::Font(21); TitleFont.LetterSpacing = 60;
 	TitleText->SetFont(TitleFont);
@@ -109,9 +122,22 @@ void ULobbyMenuWidget::NativeConstruct()
 	if (auto* Frame = Cast<UBorder>(GetWidgetFromName(TEXT("MenuBackground"))))
 	{
 		Frame->SetBrush(SilentFog::PanelBrush(0.94f));
-		// 플레이어 음성 판은 블루프린트를 고치지 않도록 코드에서 메뉴 판 왼쪽에 붙입니다.
-		if (!VoicePanel)
-			if (auto* Canvas = Cast<UCanvasPanel>(Frame->GetParent()))
+		auto* FrameCanvas = Cast<UCanvasPanel>(Frame->GetParent());
+		// 로비 맵에서는 위쪽 띠가 아래로 펼쳐진 넓은 판(팀원·음성 / 구매 현황)을 만들고, 메뉴 판은 바탕 없이 그 오른쪽 칸이 됩니다.
+		if (FrameCanvas && Sessions && Sessions->IsLobbyWorld())
+		{
+			if (!SheetPanel)
+			{
+				const auto* FrameSlot = Cast<UCanvasPanelSlot>(Frame->Slot);
+				BuildSheet(FrameCanvas, FrameSlot ? FrameSlot->GetZOrder() : 0);
+			}
+			FSlateBrush NoFill;
+			NoFill.DrawAs = ESlateBrushDrawType::NoDrawType;
+			Frame->SetBrush(NoFill);
+		}
+		// 게임 맵에서는 플레이어 음성 판을 블루프린트를 고치지 않도록 코드에서 메뉴 판 왼쪽에 붙입니다.
+		else if (!VoicePanel)
+			if (auto* Canvas = FrameCanvas)
 			{
 				VoicePanel = WidgetTree->ConstructWidget<UBorder>();
 				VoicePanel->SetBrush(SilentFog::PanelBrush(0.94f));
@@ -141,7 +167,6 @@ void ULobbyMenuWidget::NativeConstruct()
 			}
 	}
     SetIsFocusable(true);
-    Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
     CreateRoomButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleCreate);
     FindRoomsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleFind);
     InviteFriendsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleInvite);
@@ -171,9 +196,10 @@ void ULobbyMenuWidget::RefreshMenu()
 		{
 			PanelSlot->SetAnchors(FAnchors(1.f, 0.f));
 			PanelSlot->SetAlignment(FVector2D(1.f, 0.f));
-			PanelSlot->SetPosition(FVector2D(-32.f, 120.f));
+			// 로비 맵에서는 위쪽 넓은 판의 오른쪽 칸 자리에 맞춥니다.
+			PanelSlot->SetPosition(FVector2D(-32.f, SheetPanel ? 24.f : 120.f));
 			// 방 안에서는 초대·시작·설정·나가기 네 줄, 방 밖(로비 맵을 바로 연 경우)에서는 설정·타이틀·닫기 세 줄입니다.
-			PanelSlot->SetSize(FVector2D(290.f, bInRoom ? 305.f : 260.f));
+			PanelSlot->SetSize(FVector2D(290.f, bInRoom ? SheetHeight : 260.f));
 		}
 	InviteFriendsButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	StartGameButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -252,8 +278,76 @@ void ULobbyMenuWidget::RefreshMenu()
             }
     }
 
-    // 방에 있는 다른 플레이어마다 음성 볼륨 막대를 둡니다. 방장과 참가자 모두 자기 화면에서만 적용됩니다.
-    if (VoicePanel)
+    // 로비 판의 팀원 칸: 나는 이름만, 다른 플레이어는 음성 볼륨 막대와 함께 적습니다. 방 밖이어도 나는 보입니다.
+    if (SheetPanel)
+    {
+        TArray<APlayerState*> Team;
+        FString TeamSignature = HostId;
+        if (const AGameStateBase* State = GetWorld()->GetGameState())
+            for (APlayerState* Player : State->PlayerArray)
+                if (Player && !Player->IsOnlyASpectator())
+                {
+                    Team.Add(Player);
+                    TeamSignature += FString::Printf(TEXT("|%s|%s;"), *Player->GetPathName(), *Player->GetPlayerName());
+                }
+        TeamCountText->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), Team.Num(), Sessions->GetRoomCapacity())));
+        if (TeamSignature != LastVoiceSignature)
+        {
+            LastVoiceSignature = TeamSignature;
+            VoiceRows->ClearChildren();
+            const APlayerState* Self = GetOwningPlayer() ? GetOwningPlayer()->PlayerState.Get() : nullptr;
+            auto AddBadge = [this](UHorizontalBox* Row, const TCHAR* Label)
+            {
+                auto* Frame = WidgetTree->ConstructWidget<UBorder>();
+                Frame->SetBrush(FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f, SilentFog::Ember.CopyWithNewOpacity(0.3f), 1.f));
+                Frame->SetPadding(FMargin(5, 0));
+                auto* Text = WidgetTree->ConstructWidget<UTextBlock>();
+                FSlateFontInfo BadgeFont = SilentFog::Font(12); BadgeFont.LetterSpacing = 120;
+                Text->SetFont(BadgeFont);
+                Text->SetColorAndOpacity(SilentFog::Ember.CopyWithNewOpacity(0.75f));
+                Text->SetText(FText::FromString(Label));
+                Frame->SetContent(Text);
+                auto* BadgeSlot = Row->AddChildToHorizontalBox(Frame);
+                BadgeSlot->SetVerticalAlignment(VAlign_Center);
+                BadgeSlot->SetPadding(FMargin(8, 0, 0, 0));
+            };
+            for (APlayerState* Player : Team)
+            {
+                auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+                VoiceRows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 3));
+                auto* Dot = WidgetTree->ConstructWidget<UBorder>();
+                Dot->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.55f, 0.72f, 0.50f), 4.f));
+                auto* DotSize = WidgetTree->ConstructWidget<USizeBox>();
+                DotSize->SetWidthOverride(6); DotSize->SetHeightOverride(6); DotSize->SetContent(Dot);
+                auto* DotSlot = Row->AddChildToHorizontalBox(DotSize);
+                DotSlot->SetVerticalAlignment(VAlign_Center); DotSlot->SetPadding(FMargin(4, 0, 12, 0));
+                if (Player == Self)
+                {
+                    // 음성 막대 행의 이름 칸과 같은 폭으로 맞춥니다.
+                    auto* Name = WidgetTree->ConstructWidget<UTextBlock>();
+                    Name->SetFont(SilentFog::Font(15));
+                    Name->SetColorAndOpacity(SilentFog::Ivory);
+                    Name->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+                    Name->SetClipping(EWidgetClipping::ClipToBounds);
+                    Name->SetText(FText::FromString(Player->GetPlayerName()));
+                    auto* NameSize = WidgetTree->ConstructWidget<USizeBox>();
+                    NameSize->SetWidthOverride(110); NameSize->SetContent(Name);
+                    Row->AddChildToHorizontalBox(NameSize)->SetVerticalAlignment(VAlign_Center);
+                }
+                else if (auto* Voice = CreateWidget<UPlayerVoiceRowWidget>(GetOwningPlayer(), UPlayerVoiceRowWidget::StaticClass()))
+                {
+                    Voice->Setup(Player);
+                    Row->AddChildToHorizontalBox(Voice)->SetVerticalAlignment(VAlign_Center);
+                }
+                if (Player->GetUniqueId().IsValid() && Player->GetUniqueId().ToString() == HostId) AddBadge(Row, TEXT("방장"));
+                if (Player == Self) AddBadge(Row, TEXT("나"));
+            }
+        }
+        VoiceEmptyText->SetVisibility(Team.Num() <= 1 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        RefreshPurchases();
+    }
+    // 게임 맵에서는 방에 있는 다른 플레이어마다 음성 볼륨 막대를 둡니다. 방장과 참가자 모두 자기 화면에서만 적용됩니다.
+    else if (VoicePanel)
     {
         VoicePanel->SetVisibility(bInRoom ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
         TArray<APlayerState*> Others;
@@ -279,6 +373,127 @@ void ULobbyMenuWidget::RefreshMenu()
         VoiceEmptyText->SetVisibility(Others.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     }
 }
+void ULobbyMenuWidget::BuildSheet(UCanvasPanel* Canvas, int32 MenuZOrder)
+{
+	SheetPanel = WidgetTree->ConstructWidget<UBorder>();
+	SheetPanel->SetBrush(SilentFog::PanelBrush(0.94f));
+	// 오른쪽 끝(폭 290)은 바탕 없는 메뉴 판이 차지하므로 그만큼 비워 둡니다.
+	SheetPanel->SetPadding(FMargin(28, 22, 290 + 28, 18));
+	auto* SheetSlot = Canvas->AddChildToCanvas(SheetPanel);
+	SheetSlot->SetAnchors(FAnchors(0, 0, 1, 0));
+	SheetSlot->SetOffsets(FMargin(32, 24, 32, SheetHeight));
+	SheetSlot->SetZOrder(MenuZOrder - 1);
+
+	auto* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
+	SheetPanel->SetContent(Columns);
+	auto MakeText = [this](const FSlateFontInfo& Font, const FLinearColor& Color)
+	{
+		auto* Text = WidgetTree->ConstructWidget<UTextBlock>();
+		Text->SetFont(Font);
+		Text->SetColorAndOpacity(Color);
+		Text->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.85f));
+		Text->SetShadowOffset(FVector2D(1, 1));
+		return Text;
+	};
+	// 설정 창과 같은 구역 제목: 작은 양피지색 글씨, 옆의 숫자, 남은 폭을 채우는 가는 선
+	auto AddHeading = [this, &MakeText](UVerticalBox* Column, const FText& Label)
+	{
+		auto* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Column->AddChildToVerticalBox(Line)->SetPadding(FMargin(0, 0, 0, 8));
+		FSlateFontInfo HeadingFont = SilentFog::Font(13); HeadingFont.LetterSpacing = 200;
+		auto* Heading = MakeText(HeadingFont, SilentFog::Ember);
+		Heading->SetText(Label);
+		Line->AddChildToHorizontalBox(Heading)->SetVerticalAlignment(VAlign_Center);
+		auto* Count = MakeText(SilentFog::LatinFont(15), SilentFog::Ember.CopyWithNewOpacity(0.7f));
+		auto* CountSlot = Line->AddChildToHorizontalBox(Count);
+		CountSlot->SetVerticalAlignment(VAlign_Center); CountSlot->SetPadding(FMargin(8, 0, 0, 0));
+		auto* Rule = WidgetTree->ConstructWidget<UBorder>();
+		Rule->SetBrushColor(SilentFog::Ember.CopyWithNewOpacity(0.15f));
+		auto* RuleSize = WidgetTree->ConstructWidget<USizeBox>();
+		RuleSize->SetHeightOverride(1); RuleSize->SetContent(Rule);
+		auto* RuleSlot = Line->AddChildToHorizontalBox(RuleSize);
+		RuleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		RuleSlot->SetVerticalAlignment(VAlign_Center); RuleSlot->SetPadding(FMargin(10, 0, 0, 0));
+		return Count;
+	};
+
+	// 왼쪽 칸: 팀원과 음성 볼륨
+	auto* TeamColumn = WidgetTree->ConstructWidget<UVerticalBox>();
+	auto* TeamSize = WidgetTree->ConstructWidget<USizeBox>();
+	TeamSize->SetWidthOverride(TeamColumnWidth); TeamSize->SetContent(TeamColumn);
+	Columns->AddChildToHorizontalBox(TeamSize);
+	TeamCountText = AddHeading(TeamColumn, TeamHeading);
+	VoiceRows = WidgetTree->ConstructWidget<UVerticalBox>();
+	TeamColumn->AddChildToVerticalBox(VoiceRows);
+	VoiceEmptyText = MakeText(SilentFog::Font(14), SilentFog::Ivory.CopyWithNewOpacity(0.45f));
+	VoiceEmptyText->SetText(VoiceEmptyLabel);
+	TeamColumn->AddChildToVerticalBox(VoiceEmptyText)->SetPadding(FMargin(0, 6, 0, 0));
+
+	// 가운데 칸: 내 돈과 구매 현황(나 / 팀)
+	auto* ShopColumn = WidgetTree->ConstructWidget<UVerticalBox>();
+	auto* ShopSlot = Columns->AddChildToHorizontalBox(ShopColumn);
+	ShopSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	ShopSlot->SetPadding(FMargin(40, 0, 0, 0));
+	AddHeading(ShopColumn, PurchaseHeading)->SetVisibility(ESlateVisibility::Collapsed);
+	auto* MoneyRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	ShopColumn->AddChildToVerticalBox(MoneyRow)->SetPadding(FMargin(0, 0, 0, 8));
+	SheetMoneyText = MakeText(SilentFog::LatinFont(30), SilentFog::Ivory);
+	MoneyRow->AddChildToHorizontalBox(SheetMoneyText)->SetVerticalAlignment(VAlign_Bottom);
+	auto* Wallet = MakeText(SilentFog::Font(13), SilentFog::Ivory.CopyWithNewOpacity(0.55f));
+	Wallet->SetText(WalletCaption);
+	auto* WalletSlot = MoneyRow->AddChildToHorizontalBox(Wallet);
+	WalletSlot->SetVerticalAlignment(VAlign_Bottom); WalletSlot->SetPadding(FMargin(10, 0, 0, 5));
+	PurchaseGrid = WidgetTree->ConstructWidget<UGridPanel>();
+	ShopColumn->AddChildToVerticalBox(PurchaseGrid);
+	PurchaseEmptyText = MakeText(SilentFog::Font(13), SilentFog::Ivory.CopyWithNewOpacity(0.45f));
+	ShopColumn->AddChildToVerticalBox(PurchaseEmptyText)->SetPadding(FMargin(0, 6, 0, 0));
+
+	LastVoiceSignature.Reset();
+	LastPurchaseSignature.Reset();
+}
+
+void ULobbyMenuWidget::RefreshPurchases()
+{
+	if (!PurchaseGrid) return;
+	TArray<FShopStatusLine> Lines;
+	const int32 Money = UShopStatusWidget::GatherPurchases(GetOwningPlayer(), Lines);
+	FString Signature = FString::FromInt(Money);
+	for (const FShopStatusLine& Line : Lines) Signature += FString::Printf(TEXT("|%s:%d:%d"), *Line.Name.ToString(), Line.Mine, Line.Team);
+	if (Signature == LastPurchaseSignature) return;
+	LastPurchaseSignature = Signature;
+
+	SheetMoneyText->SetText(FText::Format(NSLOCTEXT("Shop", "StatusMoney", "${0}"), FText::AsNumber(Money)));
+	PurchaseGrid->ClearChildren();
+	auto AddCell = [this](UHorizontalBox* Cell, const FText& Text, const FSlateFontInfo& Font, const FLinearColor& Color, float Width, ETextJustify::Type Justify)
+	{
+		auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
+		Label->SetFont(Font);
+		Label->SetColorAndOpacity(Color);
+		Label->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.85f));
+		Label->SetShadowOffset(FVector2D(1, 1));
+		Label->SetJustification(Justify);
+		Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+		Label->SetClipping(EWidgetClipping::ClipToBounds);
+		Label->SetText(Text);
+		auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+		Size->SetWidthOverride(Width); Size->SetContent(Label);
+		Cell->AddChildToHorizontalBox(Size)->SetVerticalAlignment(VAlign_Center);
+	};
+	// 한 칸에 PurchaseRowsPerColumn줄씩 위에서 아래로 채우고 다음 칸으로 넘어갑니다. 숫자는 나 / 팀입니다.
+	const int32 Rows = FMath::Max(1, PurchaseRowsPerColumn);
+	for (int32 Index = 0; Index < Lines.Num(); ++Index)
+	{
+		const FShopStatusLine& Line = Lines[Index];
+		auto* Cell = WidgetTree->ConstructWidget<UHorizontalBox>();
+		AddCell(Cell, Line.Name, SilentFog::Font(15), SilentFog::Ivory, 120.f, ETextJustify::Left);
+		AddCell(Cell, FText::AsNumber(Line.Mine), SilentFog::LatinFont(17),
+			Line.Mine > 0 ? SilentFog::Ivory : SilentFog::Ivory.CopyWithNewOpacity(0.25f), 26.f, ETextJustify::Right);
+		AddCell(Cell, FText::AsNumber(Line.Team), SilentFog::LatinFont(17), SilentFog::Ember, 30.f, ETextJustify::Right);
+		PurchaseGrid->AddChildToGrid(Cell, Index % Rows, Index / Rows)->SetPadding(FMargin(0, 1, 36, 1));
+	}
+	PurchaseEmptyText->SetText(Lines.IsEmpty() ? PurchaseEmptyLabel : PurchaseLegend);
+}
+
 void ULobbyMenuWidget::HandleCreate() { if (Sessions) Sessions->CreateRoom(); RefreshMenu(); }
 void ULobbyMenuWidget::HandleFind() { if (Sessions) Sessions->FindRooms(); RefreshMenu(); }
 void ULobbyMenuWidget::HandleInvite() { if (Sessions) Sessions->InviteFriends(); RefreshMenu(); }
@@ -371,7 +586,14 @@ int32 ULobbyMenuWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo
     // 판 네 모서리의 꺾쇠
     FVector2D PanelPos, PanelSize;
     const bool bPanel = LocalRect(GetWidgetFromName(TEXT("MenuBackground")), PanelPos, PanelSize);
-    if (bPanel) SilentFog::DrawCornerMarks(Elements, Top, Geometry, PanelPos - FVector2D(4, 4), PanelSize + FVector2D(8, 8), 12.f, SilentFog::Ember * Tint);
+    // 로비 판이 있으면 꺾쇠는 넓은 판에 두르고, 메뉴 칸과의 사이에 가는 세로선을 긋습니다.
+    FVector2D SheetPos, SheetSize;
+    if (LocalRect(SheetPanel, SheetPos, SheetSize))
+    {
+        SilentFog::DrawCornerMarks(Elements, Top, Geometry, SheetPos - FVector2D(4, 4), SheetSize + FVector2D(8, 8), 12.f, SilentFog::Ember * Tint);
+        if (bPanel) Line(FVector2D(PanelPos.X - 4, SheetPos.Y + 22), FVector2D(PanelPos.X - 4, SheetPos.Y + SheetSize.Y - 22), SilentFog::Ember.CopyWithNewOpacity(0.12f), 1.f);
+    }
+    else if (bPanel) SilentFog::DrawCornerMarks(Elements, Top, Geometry, PanelPos - FVector2D(4, 4), PanelSize + FVector2D(8, 8), 12.f, SilentFog::Ember * Tint);
     if (LocalRect(VoicePanel, Pos, Size)) SilentFog::DrawCornerMarks(Elements, Top, Geometry, Pos - FVector2D(4, 4), Size + FVector2D(8, 8), 12.f, SilentFog::Ember * Tint);
 
     // 제목 아래 긁힌 밑줄과 오른쪽 영문 부제

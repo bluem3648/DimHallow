@@ -36,6 +36,7 @@ class GOGAMESO_API AMonsterBase : public ACharacter
 	GENERATED_BODY()
 	friend class FMonsterCombatSafetyTest;
 	friend class FDeerExecutionTest;
+	friend class FSpiderExecutionTest;
 
 	/** Temporary body shape until a real mesh is available */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -44,6 +45,13 @@ class GOGAMESO_API AMonsterBase : public ACharacter
 	/** Hidden copy of the body that plays the attack swing, so the upper body can swing while the legs keep walking or running */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	USkeletalMeshComponent* SwingPoseMesh;
+
+	/**
+	 *  Builds the navmesh around the monster while the game runs (the generated map is too big to build all of it,
+	 *  and its modules only arrive at runtime). Tile radii are set on the component
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	class UNavigationInvokerComponent* NavInvoker;
 
 protected:
 
@@ -99,9 +107,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "cm"))
 	float SightRange = 2000.0f;
 
-	/** Half angle of the sight cone */
+	/** Half angle of the sight cone. 90 sees everything in front, 180 degrees across */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, ClampMax = 180, Units = "deg"))
-	float SightHalfAngle = 60.0f;
+	float SightHalfAngle = 90.0f;
 
 	/** Time interval between sight, light and state updates */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
@@ -178,6 +186,26 @@ protected:
 	/** Radius at which players stop hearing the roar */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 1, Units = "cm"))
 	float AlertSoundRadius = 3500.0f;
+
+	/** Footsteps looped while the monster moves. Left empty for a monster that moves without a sound */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> MoveSound;
+
+	/** Radius at which players stop hearing the footsteps */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))
+	float MoveSoundRadius = 2000.0f;
+
+	/** Volume of the footsteps */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, ClampMax = 1))
+	float MoveSoundVolume = 0.39f;
+
+	/** Slowest movement that makes footsteps */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "cm/s"))
+	float MoveSoundMinSpeed = 50.0f;
+
+	/** Plays the footsteps on this machine, made the first time the monster moves */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> MoveAudio;
 
 	/** If true, the body's material has an EyeGlow parameter that lights the eyes up while hunting */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert")
@@ -554,11 +582,11 @@ protected:
 
 	/** If true, draws the current state, the sight cone, a line to the current target and the damage arc of each attack */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Debug")
-	bool bShowDebug = true;
+	bool bShowDebug = false;
 
 	/** If true, draws the monster type above the head even while the rest of the debug info is hidden. Not drawn in shipping builds */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Debug")
-	bool bShowName = true;
+	bool bShowName = false;
 
 	/** Current behavior state */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category="Monster")
@@ -612,6 +640,13 @@ private:
 
 	/** Matches the move animation's play rate to the current speed */
 	void UpdateMoveAnimation();
+
+	/** Starts the footsteps when the monster moves and fades them out when it stops */
+	void UpdateMoveSound();
+
+	/** Plays the footsteps again from the start while the monster keeps moving, so the sound need not be a looping asset */
+	UFUNCTION()
+	void OnMoveAudioFinished();
 
 	/** Runs ApplyBodyPose, ApplyHeadPose and ApplyMouthPose on the animated pose, in that order */
 	void ApplyFacePose();
@@ -778,6 +813,24 @@ protected:
 
 	/** Poses the body for the execution on every machine, after the animation. The base version is the bite (ApplyChewPose) */
 	virtual void ApplyExecutionPose(TArray<FTransform>& Pose) { ApplyChewPose(Pose); }
+
+	/** Extra pose on top of everything else while not executing, such as a monster that moves strangely while chasing. Runs on every machine */
+	virtual void ApplyChasePose(TArray<FTransform>& Pose) {}
+
+	/** Multiplies the move animation's play rate, such as to freeze it for a stutter. 1 leaves it as the speed sets it */
+	virtual float GetMoveAnimationRateScale() const { return 1.0f; }
+
+	/** Animation that takes over from idling, walking and running while it returns one, such as climbing. Runs on every machine */
+	virtual UAnimSequence* GetPostureAnimation(float& OutPlayRate) const { return nullptr; }
+
+	/** Returns false while players touching the body shouldn't be attacked, such as while the body is somewhere the capsule isn't */
+	virtual bool CanTouchAttack() const { return true; }
+
+	/** Moves every bone below Bone the same way Bone moved, from Before to where it is now in a component-space pose */
+	static void CarryPoseChildren(const FReferenceSkeleton& Skeleton, TArray<FTransform>& Pose, int32 Bone, const FTransform& Before);
+
+	/** Component-space rest transform of a bone, from the reference pose */
+	static FTransform GetRestComponentTransform(const FReferenceSkeleton& Skeleton, int32 Bone);
 
 	/** Time into the execution at which the execution animation stops and holds its pose */
 	virtual float GetExecuteFreezeTime() const { return GetExecuteEngulfedTime(); }

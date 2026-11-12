@@ -1,4 +1,5 @@
 #include "Monster/MonsterBase.h"
+#include "NavigationInvokerComponent.h"
 #include "Components/PointLightComponent.h"
 #include "gogamesoCharacter.h"
 #include "Match/RoundState.h"
@@ -27,6 +28,7 @@
 #include "TimerManager.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Sound/SoundAttenuation.h"
+#include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "EngineUtils.h"
@@ -78,6 +80,12 @@ AMonsterBase::AMonsterBase()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
+	// 괴물 주변 35m만 실행 중에 내비메시를 만들고, 50m 밖으로 멀어지면 지웁니다.
+	// 열두 마리가 한꺼번에 넓게 만들면 생성 직후 타일 생성이 몰려 프레임이 크게 떨어집니다. 시야(20m)와 배회 범위에는 이걸로 충분하고,
+	// 더 먼 목표는 가는 동안 앞쪽이 차례로 만들어집니다
+	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
+	NavInvoker->SetGenerationRadii(3500.0f, 5000.0f);
+
 	// let a plain AI controller drive placed and spawned monsters
 	AIControllerClass = AAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
@@ -116,6 +124,12 @@ AMonsterBase::AMonsterBase()
 		const float Radius = GetCapsuleComponent()->GetUnscaledCapsuleRadius();
 		const float HalfHeight = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
 		PlaceholderMesh->SetRelativeScale3D(FVector(Radius / 50.0f, Radius / 50.0f, HalfHeight / 50.0f));
+	}
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> Footsteps(TEXT("/Game/Audio/Monster/Monster_Footstep.Monster_Footstep"));
+	if (Footsteps.Succeeded())
+	{
+		MoveSound = Footsteps.Object;
 	}
 }
 
@@ -210,6 +224,12 @@ void AMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	GetMesh()->UnregisterOnBoneTransformsFinalizedDelegate(MouthPoseHandle);
 
+	// a sound stopped while the monster is torn down must not start again
+	if (MoveAudio)
+	{
+		MoveAudio->OnAudioFinished.RemoveAll(this);
+	}
+
 	GetWorld()->GetTimerManager().ClearTimer(PerceptionTimer);
 	GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
 }
@@ -219,6 +239,7 @@ void AMonsterBase::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	UpdateMoveAnimation();
+	UpdateMoveSound();
 	UpdateEyes(DeltaTime);
 	UpdateExecutionHold();
 	CheckTouchAttack();
@@ -331,6 +352,55 @@ bool AMonsterBase::HasAnimatedBody() const
 	return MoveAnimation && GetMesh()->GetSkeletalMeshAsset();
 }
 
+void AMonsterBase::UpdateMoveSound()
+{
+	if (!MoveSound || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// every machine hears it from the replicated movement, so the sound needs no networking
+	const bool bMoving = GetVelocity().SizeSquared2D() >= FMath::Square(MoveSoundMinSpeed);
+
+	if (!MoveAudio)
+	{
+		if (!bMoving)
+		{
+			return;
+		}
+
+		MoveAudio = USoundSourceSubsystem::CreateAudioComponent(this, MoveSound, MoveSoundRadius);
+
+		if (!MoveAudio)
+		{
+			return;
+		}
+
+		MoveAudio->OnAudioFinished.AddDynamic(this, &AMonsterBase::OnMoveAudioFinished);
+		MoveAudio->SetVolumeMultiplier(MoveSoundVolume);
+	}
+
+	// a fading sound still counts as playing, so a monster that moves again right away keeps the steps it has
+	if (bMoving && !MoveAudio->IsPlaying())
+	{
+		// start somewhere in the recording so monsters nearby don't step in time with each other
+		const float Duration = MoveSound->GetDuration();
+		MoveAudio->Play(Duration > 0.0f && Duration < INDEFINITELY_LOOPING_DURATION ? FMath::FRandRange(0.0f, Duration * 0.8f) : 0.0f);
+	}
+	else if (!bMoving && MoveAudio->IsPlaying())
+	{
+		MoveAudio->FadeOut(0.3f, 0.0f);
+	}
+}
+
+void AMonsterBase::OnMoveAudioFinished()
+{
+	if (MoveAudio && GetVelocity().SizeSquared2D() >= FMath::Square(MoveSoundMinSpeed))
+	{
+		MoveAudio->Play();
+	}
+}
+
 void AMonsterBase::UpdateMoveAnimation()
 {
 	if (!HasAnimatedBody())
@@ -347,9 +417,12 @@ void AMonsterBase::UpdateMoveAnimation()
 	const bool bWalk = WalkAnimation && bCalm && Speed <= WalkMaxSpeed;
 	// a flinch takes over the whole body for a moment
 	const bool bHitReact = IsHitReacting();
-	bWalking = (bIdle || bWalk) && !bHitReact;
-	bIdling = bIdle && !bHitReact;
-	UAnimSequence* Wanted = bHitReact ? HitReactAnimation.Get() : bIdle ? IdleAnimation.Get() : bWalk ? WalkAnimation.Get() : MoveAnimation.Get();
+	// a posture such as climbing takes over from everything that follows the speed
+	float PostureRate = 1.0f;
+	UAnimSequence* Posture = bHitReact ? nullptr : GetPostureAnimation(PostureRate);
+	bWalking = (bIdle || bWalk) && !bHitReact && !Posture;
+	bIdling = bIdle && !bHitReact && !Posture;
+	UAnimSequence* Wanted = bHitReact ? HitReactAnimation.Get() : Posture ? Posture : bIdle ? IdleAnimation.Get() : bWalk ? WalkAnimation.Get() : MoveAnimation.Get();
 
 	// the swing plays out on its own while attacking; walking and running take over again once the attack is done
 	// the attack count can arrive a moment before the state does, so a freshly started swing counts even before the state catches up
@@ -436,6 +509,10 @@ void AMonsterBase::UpdateMoveAnimation()
 	{
 		GetMesh()->SetPlayRate(HitReactRate);
 	}
+	else if (Posture)
+	{
+		GetMesh()->SetPlayRate(PostureRate);
+	}
 	else if (bIdle)
 	{
 		GetMesh()->SetPlayRate(1.0f);
@@ -443,7 +520,7 @@ void AMonsterBase::UpdateMoveAnimation()
 	else
 	{
 		const float AnimationSpeed = bWalk ? WalkAnimationSpeed : MoveAnimationSpeed;
-		GetMesh()->SetPlayRate(Speed >= MoveAnimationMinSpeed ? Speed / AnimationSpeed : 0.0f);
+		GetMesh()->SetPlayRate(Speed >= MoveAnimationMinSpeed ? Speed / AnimationSpeed * GetMoveAnimationRateScale() : 0.0f);
 	}
 
 	// State is replicated, so every machine opens the jaw for the attack, and a little for the roar
@@ -491,6 +568,21 @@ void AMonsterBase::UpdateMoveAnimation()
 	}
 }
 
+void AMonsterBase::CarryPoseChildren(const FReferenceSkeleton& Skeleton, TArray<FTransform>& Pose, int32 Bone, const FTransform& Before)
+{
+	CarryChildren(Skeleton, Pose, Bone, Before);
+}
+
+FTransform AMonsterBase::GetRestComponentTransform(const FReferenceSkeleton& Skeleton, int32 Bone)
+{
+	FTransform Rest = FTransform::Identity;
+	for (; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone))
+	{
+		Rest = Rest * Skeleton.GetRefBonePose()[Bone];
+	}
+	return Rest;
+}
+
 void AMonsterBase::ApplyFacePose()
 {
 	// the engine hands these out read-only, but changing them right after the animation finishes still draws this frame
@@ -500,6 +592,10 @@ void AMonsterBase::ApplyFacePose()
 	ApplyHeadPose(Pose);
 	ApplyAlertHead(Pose);
 	ApplyMouthPose(Pose);
+	if (!ExecuteVictim)
+	{
+		ApplyChasePose(Pose);
+	}
 	if (ExecuteVictim)
 	{
 		ApplyExecutionPose(Pose);
@@ -1527,7 +1623,7 @@ void AMonsterBase::ApplyAlertHead(TArray<FTransform>& Pose)
 void AMonsterBase::CheckTouchAttack()
 {
 	// a monster mid-execution is busy; one without an execution waits for its attack to finish
-	if (!HasAuthority() || ExecuteVictim || !ARoundState::IsPlaying(GetWorld()) || (bAttacking && !ExecuteAnimation))
+	if (!HasAuthority() || ExecuteVictim || !ARoundState::IsPlaying(GetWorld()) || (bAttacking && !ExecuteAnimation) || !CanTouchAttack())
 	{
 		return;
 	}

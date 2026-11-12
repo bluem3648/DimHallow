@@ -494,7 +494,7 @@
 | `SM_Prop_Crate_A` | 80×60×62cm | 틀을 짠 나무 운송 상자. 틈이 있는 가로 판자, 바깥쪽 테두리 각재와 면마다 대각선 보강재, 못 머리, 바닥에 받침목 2개. 뚜껑 판자가 평평해서(62cm) 아이템을 올리거나 다른 상자를 쌓을 수 있다 |
 | `SM_Prop_Crate_B` | 60×45×46cm | 작은 상자. 앞면(−Y) 판자 하나가 부서져 안이 보인다 |
 | `SM_Prop_SupplyChest` | 110×55×48cm | 칠한 강철 장비함(시작 모듈 보급 상자). 앞면(−Y)에 걸쇠 2개와 열린 자물쇠, 양옆 손잡이, 뒤 경첩, 바닥 받침 2개. 뚜껑 윗면이 평평해서(48cm) 아이템을 올린다. 머티리얼 `MI_Prop_SupplyPaint`(올리브색), 철물은 `MI_Junk_Rust`. 생성 스크립트 `build_supply.py`(Blender 백그라운드 실행 가능). 충돌은 UCX 박스 1개 |
-| `SM_Prop_SellHopper` | 126×157×228cm (뚜껑을 연 높이, 테두리는 120cm) | 판매용 깔대기(장식만, 판매 기능은 `ASellMachineActor`). 다리 4개로 선 아연도금 사각 호퍼, 뒤(+Y) 가장자리에 경첩으로 열린 뚜껑, 앞면(−Y)에 노란 표지판 자리. 아래 사각 목이 녹슨 관으로 이어져 바닥 플랜지 속으로 들어간다. 슬롯 `M_Galv`→`MI_Lib_Galv`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Hazard`→`MI_Exit_PaintYellow`, `M_Black`→`MI_Lib_Rubber`. 생성 스크립트 `build_hopper.py`. 충돌은 UCX 박스 2개(몸체, 열린 뚜껑) |
+| `SM_Prop_SellHopper` | 126×157×228cm (뚜껑을 연 높이, 테두리는 120cm) | 판매용 깔대기. `ASellMachineActor`가 이 메시를 쓰고, `Lv_Exit_L01`의 패드 동쪽(`Exit_SellHopper`, (770, 230), 패드를 바라봄)에 놓였다. 다리 4개로 선 아연도금 사각 호퍼, 뒤(+Y) 가장자리에 경첩으로 열린 뚜껑, 앞면(−Y)에 노란 표지판 자리. 아래 사각 목이 녹슨 관으로 이어져 바닥 플랜지 속으로 들어간다. 슬롯 `M_Galv`→`MI_Lib_Galv`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Hazard`→`MI_Exit_PaintYellow`, `M_Black`→`MI_Lib_Rubber`. 생성 스크립트 `build_hopper.py`. 충돌은 UCX 박스 2개(몸체, 열린 뚜껑) |
 | `SM_Prop_LampPole_Wood` | 202×180×745cm | 나무 전봇대 갓등. 살짝 기운 타르칠 전봇대, 애자 4개가 달린 가로대와 끊어진 전선, 발판, 분전함. 꺾인 철관 팔 끝에 녹색 법랑 갓과 전구가 +X 쪽으로 매달린다. 슬롯 `M_Wood`→`MI_Lib_WoodDark`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Paint`→`MI_Lib_PaintGreen`, `M_Glass`→`MI_Lib_PaintCream`, `M_Black`→`MI_Lib_Rubber`, `M_Bulb`→`MI_Lamp_BulbWarm`. 전구 위치(로컬) (150, 0, 560). 충돌은 기둥 UCX 1개 |
 | `SM_Prop_LampPost_Iron` | 230×48×512cm | 철제 가로등. 홈이 파인 받침, 가늘어지는 기둥, 휘어진 팔 끝의 코브라형 갓과 아래쪽 유리 덮개. 슬롯 `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Black`→`MI_Lib_Rubber`, `M_Bulb`→`MI_Lamp_Sodium`. 전구 위치(로컬) (175, 0, 488). 충돌은 UCX 2개(받침, 기둥) |
 
@@ -572,7 +572,7 @@
 | `Lift_Panel`, `Lift_ControlBox` | `LobbyLiftPanel` | 출발 버튼(상호작용) 자리 |
 | `VM_*` 자판기 7대 | `LobbyShop` | 상점(자판기에 가서 상호작용으로 구매) |
 
-- 나중에 `L_Lobby`를 이 레벨로 바꿀 때 옮겨야 할 것: `L_Lobby`의 레벨 블루프린트(H/F/J 단축키), 월드 세팅의 GameMode 오버라이드, 프로젝트 설정의 로비 맵 경로
+- 2026-11-12부터 실제 로비로 쓴다(`UMultiplayerSessionSubsystem::LobbyMap`). `L_Lobby`의 H/F/J 테스트 단축키는 로비 메뉴 위젯이 대신해서 옮기지 않았고, GameMode는 프로젝트 기본값과 같아 오버라이드가 필요 없다
 - 바닥 데칼이 없는 레벨이라 소품의 `Receives Decals`는 기본값 그대로다.
 
 ---
@@ -657,7 +657,11 @@
 6. 로딩 화면(`ULoadingScreenSubsystem::IsWorldReady`)은 월드에 Director가 있으면 `IsMapReady()`까지 기다린다. 그래서 서버의 모든 플레이어 로딩 완료 판정도 맵 생성 이후가 된다. `MaxPlayerWait`(60초)를 넘기면 경고를 남기고 진행한다.
 - 자동화 테스트: `gogameso.MapGen.Assignment`(`Source/gogameso/Tests/MapGenDirectorTest.cpp`). 같은 시드면 같은 배치, 시드가 다르면 다른 배치, 탈출구·발전기 수, 등급 일치, MaxCount를 시드 50개로 검사한다.
 - 시작 위치와 장비: 시작 모듈과 보급 상자(5장 "시작 모듈" 참고). `BP_MultiplayerTestCharacter`의 `StartingItemClass`(플레이어마다 손전등 1개)는 아직 그대로 켜져 있다.
-- 아직 연결하지 않은 것: 모듈 안의 `BP_Generator`·`BP_ExitGate`, 맵 생성 후 탈출문 `RefreshObjectives` 호출, 리프트 올라오는 연출
+- 발전기·탈출문 연결: `Lv_Generator_M01`에 `BP_Generator`(`Generator_Interact`), `Lv_Exit_L01`의 제어함에 `BP_ExitGate`(`ExitGate_Interact`)를 넣었다. 둘 다 그레이박스 모형을 감싸는 크기로 키우고 상자 모양만 숨겨서(충돌은 그대로) 모형을 보고 상호작용하면 작동한다. 탈출문은 0.25초마다 발전기 수를 다시 세므로 모듈이 스트리밍된 뒤 자동으로 `0 / 3`이 된다.
+- 상점 구매 아이템: 생성 맵에서는 게임 모드가 처음 스폰 자리에 놓지 않고, 디렉터가 플레이어를 시작 모듈로 옮긴 직후 놓는다. 시작 모듈의 보급 상자 뒤에 구매 테이블 자리 `ItemArea_BoughtTable_0~3`(`bBoughtItems`, `TableOrder` 순서)이 한 줄로 있고, 플레이어가 아이템을 받을 때마다 다음 자리를 하나 맡아 그 아래 땅에 나무 보급 테이블 `SM_Prop_SupplyTable`(Meshy 생성, `TableScale`로 1.6×0.8m, 원본 `SourceArt/MapGen/Props/SupplyTable`)을 서버에서 만들어(`ABoughtItemTable`) 모두에게 복제한다. 그래서 테이블은 사람 수만큼만 생긴다. 테이블 앞 가로대에는 크림색 판(`MI_Lib_PaintCream`)을 덧대고 주인의 스팀 이름을 한글 UI 글꼴로 적는다(긴 이름은 판에 맞게 줄어듦). 산 아이템은 자기 테이블 위 빈 자리에 놓이고, 탄약은 산 개수만큼의 탄을 담은 상자 하나로 합쳐진다. 자리가 모자라면 남은 것만 플레이어 앞 바닥에 놓는다. 이 자리들은 랜덤 아이템 추첨에서 빠진다. 시작 조명 `Start_Light`는 시작 지점·보급 상자·테이블 줄까지만 비춘다.
+- 내비메시: 메인 맵 전체(1km)를 `NavMeshBounds_Map`이 덮고, 내비메시는 실행 중에 만든다(`RuntimeGeneration=Dynamic`). 1km를 다 굽지 않도록 괴물(반경 60m, 80m 밖에서 지움)과 플레이어(반경 40m) 주변만 만든다(`bGenerateNavigationOnlyAroundNavigationInvokers`, 각자의 `NavInvoker` 컴포넌트). 모듈이 스트리밍된 뒤 붙은 건물·소품도 그대로 반영된다.
+- 괴물 배치: 맵이 준비되면 서버의 디렉터가 괴물 `MonsterCount`(12)마리를 4종(`MonsterClasses`)이 각각 최소 한 마리씩 나오게 하고 나머지는 무작위(중복 허용)로 골라 놓고, 판이 끝날 때까지 그대로 둔다(항상 활성). `ModuleMonsterCount`(8)마리는 시작 모듈을 뺀 모듈을 섞어 한 곳에 한 마리씩, 모듈 가장자리 밖 `ModuleMonsterGap`(5~30m) 둘레에 두고, 나머지는 맵 안쪽(`MonsterAreaHalfSize` 460m) 아무 데나 둔다. 시작 지점에서 `MonsterMinStartDistance`(150m) 안, 다른 괴물과 `MonsterMinSpacing`(30m) 안은 피하고, 지형(랜드스케이프) 위의 평평한 땅이면서 몸이 들어가고, 둘레 8방향 중 6방향 이상으로 `MonsterClearance`(2m)만큼 움직일 수 있는 자리만 쓴다(건물 지붕·소품 위, 나무·벽 사이 틈 제외). 시드에서 뽑아서 같은 시드면 같은 배치다.
+- 아직 연결하지 않은 것: 리프트 올라오는 연출
 
 ---
 

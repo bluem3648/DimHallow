@@ -23,7 +23,8 @@ public class gogameso : ModuleRules
 			"UMG",
 			"Slate",
 			"SlateCore",
-			"PCG"
+			"PCG",
+			"Landscape" // 괴물을 지형 위에만 놓을 때 땅이 랜드스케이프인지 확인
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -48,6 +49,7 @@ public class gogameso : ModuleRules
 			"gogameso/Interaction",
 			"gogameso/Inventory",
 			"gogameso/Items",
+			"gogameso/Map",
 			"gogameso/MapGen",
 			"gogameso/Match",
 			"gogameso/Monster",
@@ -62,6 +64,11 @@ public class gogameso : ModuleRules
 			"gogameso/Variant_Shooter/Weapons",
 			"gogameso/Voice"
 		});
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd"); // 자동 테스트가 게임 맵을 에디터에서 플레이(PIE)해 보기
+		}
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{

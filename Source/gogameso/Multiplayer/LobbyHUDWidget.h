@@ -3,20 +3,15 @@
 #include "Blueprint/UserWidget.h"
 #include "LobbyHUDWidget.generated.h"
 
-/** Read-only lobby overlay; never captures input or owns session state. */
+/**
+ *  Read-only lobby overlay with the key hints at the bottom left; never captures input or owns session state.
+ *  The room title and player count live in the top band (UShopStatusWidget)
+ */
 UCLASS()
 class GOGAMESO_API ULobbyHUDWidget : public UUserWidget
 {
 	GENERATED_BODY()
 protected:
-	/** Builds the unobtrusive roster and movement hints. */
+	/** Builds the movement and menu key hints. */
 	virtual TSharedRef<SWidget> RebuildWidget() override;
-	/** Reads replicated player names, including joins and disconnects. */
-	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
-	/** Compact roster at the top left. */
-	UPROPERTY(Transient) TObjectPtr<class UTextBlock> Roster;
-	/** Individual name rows with the reference's pale green connected dot. */
-	UPROPERTY(Transient) TObjectPtr<class UVerticalBox> NamesColumn;
-	/** Avoids invalidating layout when the roster is unchanged. */
-	FString LastRoster;
 };

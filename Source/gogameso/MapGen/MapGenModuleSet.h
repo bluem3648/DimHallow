@@ -49,6 +49,13 @@ struct FMapGenModuleEntry
 	/** Relative chance when several modules fit the same slot */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module", meta = (ClampMin = 0))
 	float Weight = 1.0f;
+
+	/**
+	 *  Name written beside the module on the field map, such as "오두막". Empty uses a name picked from the level's folder
+	 *  (Cabin, Barn, ...); forest and clearing modules, and folders without a known name, are left off the map
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module")
+	FText MapLabel;
 };
 
 /**

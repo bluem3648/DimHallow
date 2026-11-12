@@ -63,6 +63,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
 	float MaxTextureWait = 10.0f;
 
+	/** Longest wait for the navmesh around monsters and players to finish building on the server, so it doesn't drop the frame rate once play starts. */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
+	float MaxNavigationWait = 15.0f;
+
+	/** How long the navmesh build must stay idle before it counts as done. Monsters register their build areas over a few frames after spawning. */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
+	float NavigationSettleTime = 0.5f;
+
 	/**
 	 *  How long every loaded effect plays once in front of the camera, hidden behind the screen, before it is removed.
 	 *  This builds what the renderer needs the first time an effect is drawn, so the first shot doesn't stall. 0 turns it off
@@ -164,7 +172,9 @@ private:
 	/** Map being loaded in the background by seamless travel, whose load percentage feeds the bar. */
 	FString AsyncLoadingMap;
 	/** Most shader and texture work seen since the map loaded, so the remaining work can be shown as a fraction. */
-	int64 ShaderWorkPeak = 0, TextureWorkPeak = 0;
+	int64 ShaderWorkPeak = 0, TextureWorkPeak = 0, NavigationWorkPeak = 0;
+	/** Time since the map loaded at which the navmesh build was last seen idle, or a negative number while it's busy. */
+	double NavigationIdleSince = -1.0;
 	/** Effects asked to compile on this loading screen, so each is asked only once. */
 	TSet<TWeakObjectPtr<class UNiagaraSystem>> EffectsCompiling;
 	/** Effects that couldn't start compiling, left to compile when first played. */

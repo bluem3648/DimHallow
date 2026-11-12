@@ -35,7 +35,7 @@ namespace SilentFog
 	inline void ApplyButtonSounds(FButtonStyle& Style, bool bHoverTick = true)
 	{
 		// 스타일이 사운드를 잡고 있으므로 매번 찾아도 처음 한 번만 실제로 불러옵니다.
-		if (USoundBase* Click = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/UI/SW_UIClick.SW_UIClick")))
+		if (USoundBase* Click = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/UI/UI_Click.UI_Click")))
 			Style.PressedSlateSound.SetResourceObject(Click);
 		if (bHoverTick)
 			if (USoundBase* Hover = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/UI/SW_UIHover.SW_UIHover")))
@@ -71,6 +71,14 @@ namespace SilentFog
 	{
 		static TSharedPtr<const FCompositeFont> Typeface = MakeShared<FCompositeFont>(FName(TEXT("Regular")),
 			FPaths::ProjectContentDir() / TEXT("UI/Fonts/CormorantGaramond.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+		return FSlateFontInfo(Typeface, Size);
+	}
+
+	/** Latin-only old map serif (IM Fell English), for the field map's compass, grid letters and scale. */
+	inline FSlateFontInfo OldMapFont(int32 Size)
+	{
+		static TSharedPtr<const FCompositeFont> Typeface = MakeShared<FCompositeFont>(FName(TEXT("Regular")),
+			FPaths::ProjectContentDir() / TEXT("UI/Fonts/IMFellEnglish-Regular.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
 		return FSlateFontInfo(Typeface, Size);
 	}
 

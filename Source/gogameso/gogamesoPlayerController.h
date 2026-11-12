@@ -27,21 +27,42 @@ public:
     UFUNCTION(Server, Reliable) void ServerTestDown();
 	/** Development only: opens the Tab menu and the settings popup, for checking the layout. */
 	UFUNCTION(Exec) void TestOpenSettings();
+	/** Development only: opens or closes the Esc menu, since Esc ends play in the editor. */
+	UFUNCTION(Exec) void TestEscapeMenu();
 	/** Development only: puts an item, such as Shotgun for BP_Item_Shotgun, in the player's hands. */
 	UFUNCTION(Exec) void TestGiveItem(const FString& ItemName);
 	UFUNCTION(Server, Reliable) void ServerTestGiveItem(const FString& ItemName);
 	/** Development only: reloads the item in the player's hands, like pressing R. */
 	UFUNCTION(Exec) void TestReload();
+	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
+	UFUNCTION(Exec) void TestUseItem();
 	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional number sets the distance in cm. */
 	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f);
+	/** Development only: interacts with whatever you are looking at, like pressing E. */
+	UFUNCTION(Exec) void TestInteract();
+	/** Development only: adds an item to your bought items, such as Radio for BP_Item_Radio, as if bought at the shop. It appears from the next start of a game map */
+	UFUNCTION(Exec) void TestBuy(const FString& ItemName, int32 Count = 1);
+	UFUNCTION(Server, Reliable) void ServerTestBuy(const FString& ItemName, int32 Count);
+	/** Development only: powers up every generator on the map. */
+	UFUNCTION(Exec) void TestPowerGenerators();
+	UFUNCTION(Server, Reliable) void ServerTestPowerGenerators();
+	/** Development only: moves you to the nearest generator that isn't running yet and starts repairing it, like pressing E there. */
+	UFUNCTION(Exec) void TestRepairGenerator();
+	UFUNCTION(Server, Reliable) void ServerTestRepairGenerator();
+	/** Development only: fails a skill check on the generator you are repairing, to see the sparks and the flinch. */
+	UFUNCTION(Exec) void TestFailGenerator();
+	UFUNCTION(Server, Reliable) void ServerTestFailGenerator();
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();
 	UFUNCTION(Server, Reliable) void ServerSetMenuOpen(bool bOpen);
 
-	/** Opens the screen and graphics settings over the Tab menu. */
+	/** Opens or closes the Esc menu (resume, settings, leave). Esc closes the Tab menu instead while it is open */
+	void ToggleEscapeMenu();
+
+	/** Opens the screen and graphics settings over the Tab or Esc menu. */
 	void OpenSettings();
-	/** Closes the settings popup and gives focus back to the Tab menu if it is open. */
+	/** Closes the settings popup and gives focus back to the Tab or Esc menu if one is open. */
 	void CloseSettings();
 
 	/** Tells the server once that this player finished loading the current map. */
@@ -90,7 +111,15 @@ protected:
 	/** Local health, stamina and microphone presentation in gameplay maps. */
 	UPROPERTY(Transient) TObjectPtr<class USurvivalHUDWidget> SurvivalHUD;
 	bool bMultiplayerMenuOpen = false;
-	/** Settings popup opened from the Tab menu. */
+	/** Menu opened with Esc, created the first time it opens. */
+	UPROPERTY(Transient) TObjectPtr<class UEscapeMenuWidget> EscapeMenu;
+	/** Whether the Esc menu is open. */
+	bool bEscapeMenuOpen = false;
+	/** Shows the mouse, stops the character from moving or turning, and focuses Focus while a menu is open; gives control back otherwise. */
+	void ApplyMenuInput(class UUserWidget* Focus);
+	/** Pressing Esc: closes the Tab menu if it is open, otherwise toggles the Esc menu. */
+	void HandleEscapePressed();
+	/** Settings popup opened from the Tab or Esc menu. */
 	UPROPERTY(Transient) TObjectPtr<class UGameSettingsWidget> SettingsPopup;
 	/** Server: set when the owning player reports that loading finished. */
 	bool bLoadingReady = false;

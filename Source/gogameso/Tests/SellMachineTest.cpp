@@ -7,6 +7,9 @@
 #include "Inventory/InventoryComponent.h"
 #include "Interaction/SellMachineActor.h"
 #include "Items/ValuableItem.h"
+#include "Match/RoundState.h"
+#include "Shop/ShopRules.h"
+#include "Shop/ShopSettings.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -70,11 +73,30 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Prompt shows the price the totem sells for"), Prompt.Contains(FText::AsNumber(Totem->GetPrice()).ToString()));
 
 	const int32 TotemPrice = Totem->GetPrice();
+	// 판매 대금은 이번 판 정산에 들어가므로, 판이 없으면 팔리지 않습니다.
+	TestFalse(TEXT("Nothing is bought outside a round"), Character->ProcessInteractionRequest(Shop));
+	TestTrue(TEXT("Totem is kept outside a round"), Inventory->GetEquippedItem() == Totem);
+
+	ARoundState* Round = World->SpawnActor<ARoundState>();
 	TestTrue(TEXT("Valuable in hand is bought"), Character->ProcessInteractionRequest(Shop));
-	TestEqual(TEXT("Totem's price is paid"), Wallet->GetMoney(), StartMoney + TotemPrice);
+	TestEqual(TEXT("Nobody is paid on the spot"), Wallet->GetMoney(), StartMoney);
+	TestEqual(TEXT("Totem's price goes to the round's takings"), Round->SoldValue, TotemPrice);
 	TestTrue(TEXT("Sold totem is gone"), !IsValid(Totem) || Totem->IsActorBeingDestroyed());
 	TestNull(TEXT("Totem's slot is empty"), Inventory->GetSlotItem(0));
 	TestTrue(TEXT("Skull in the other slot is kept"), Inventory->GetSlotItem(1) == Skull);
+
+	// 동전(해골 아이템)도 팔면 판매 수익이 쌓입니다.
+	const int32 SkullPrice = Skull->GetPrice();
+	Inventory->ServerSelectSlot_Implementation(1);
+	TestTrue(TEXT("Coin is in hand"), Inventory->GetEquippedItem() == Skull);
+	TestTrue(TEXT("Coin in hand is bought"), Character->ProcessInteractionRequest(Shop));
+	TestEqual(TEXT("Takings add up"), Round->SoldValue, TotemPrice + SkullPrice);
+
+	// 클리어 정산: 살아서 탈출한 사람이 승리 보상과 판매 수익 전부를 받습니다.
+	Character->EscapeOnServer();
+	FShopRules::SettleRound(World, ERoundOutcome::Victory);
+	TestEqual(TEXT("Escaped player gets the reward and the takings"), Wallet->GetMoney(),
+		StartMoney + UShopSettings::Get()->VictoryReward + TotemPrice + SkullPrice);
 
 	UWalletSubsystem::TestWallet.Reset();
 	UGameplayStatics::DeleteGameInSlot(UPlayerWallet::MakeSlotName(TestId), 0);
