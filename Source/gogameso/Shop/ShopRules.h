@@ -50,7 +50,8 @@ struct GOGAMESO_API FShopRules
 
 	/**
 	 *  Server: settles a finished round. Replaces every player's bought items by the round's result, and on a victory
-	 *  gives the victory reward to every player who escaped. Call once when the round result is decided
+	 *  gives every player who escaped the victory reward plus everything the team sold to the sell machine this round.
+	 *  Call once when the round result is decided
 	 */
 	static void SettleRound(UWorld* World, ERoundOutcome Outcome);
 

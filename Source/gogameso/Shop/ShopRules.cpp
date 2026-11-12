@@ -96,13 +96,16 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	}
 
 	const TArray<FItemCounts> Next = ComputeNextPurchases(Outcome, Players, GetTeamStartingItems());
-	const int32 Reward = UShopSettings::Get()->VictoryReward;
+	// 판매기에 판 상품 값은 누가 팔았든 팀 전체 몫입니다. 클리어하면 살아서 탈출한 사람마다 그 합을 받습니다.
+	const ARoundState* Round = ARoundState::Find(World);
+	const int32 Sold = Round ? Round->SoldValue : 0;
+	const int32 Reward = UShopSettings::Get()->VictoryReward + Sold;
 	for (int32 Index = 0; Index < States.Num(); ++Index)
 	{
 		States[Index]->SetPurchases(Next[Index]);
 		if (Outcome == ERoundOutcome::Victory && Players[Index].bEscaped) States[Index]->GiveMoneyOnServer(Reward);
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Round settled for %s: escaped=%d, kinds kept=%d"),
-			*States[Index]->GetPlayerName(), Players[Index].bEscaped ? 1 : 0, Next[Index].Num());
+		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Round settled for %s: escaped=%d, kinds kept=%d, sold value=%d"),
+			*States[Index]->GetPlayerName(), Players[Index].bEscaped ? 1 : 0, Next[Index].Num(), Sold);
 	}
 }
 

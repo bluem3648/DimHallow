@@ -7,16 +7,15 @@
 
 class AgogamesoCharacter;
 class AValuableItem;
-class UMaterialInterface;
 class UStaticMeshComponent;
 class UWidgetComponent;
 
 /**
- *  Shop machine that buys valuables, such as skulls and totems, from players.
- *  Any item made from AValuableItem can be sold. The player sells the item in their hands and gets its price.
- *  Selling runs on the server: the item is taken out of the seller's inventory and destroyed, and its price
- *  is sent to the seller's own computer and added to their saved money (AgogamesoPlayerState::GiveMoneyOnServer).
- *  The cabinet is built from basic shapes as a placeholder until a real model is made
+ *  Sell hopper by the exit that buys valuables, such as coins (skulls) and totems, from players.
+ *  Any item made from AValuableItem can be sold. The player drops the item in their hands into the hopper.
+ *  Selling runs on the server: the item is taken out of the seller's inventory and destroyed, and its price is added
+ *  to the round's takings (ARoundState::SoldValue). Nobody is paid on the spot: if the round is cleared, every player
+ *  who escaped alive gets the whole takings at the settlement, whoever sold. Nothing can be sold outside a round
  */
 UCLASS(Blueprintable)
 class GOGAMESO_API ASellMachineActor : public AActor, public IInteractable
@@ -25,31 +24,15 @@ class GOGAMESO_API ASellMachineActor : public AActor, public IInteractable
 
 protected:
 
-	/** Color of the cabinet */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look")
-	FLinearColor CabinetColor = FLinearColor(0.45f, 0.18f, 0.10f);
-
-	/** Color of the slot items are put into */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look")
-	FLinearColor SlotColor = FLinearColor(0.02f, 0.02f, 0.02f);
-
-	/** Material the placeholder cabinet is painted with. Needs a "Color" vector parameter */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Look")
-	TObjectPtr<UMaterialInterface> ShapeMaterial;
-
-	/** Floor of the actor, at the bottom center of the cabinet */
+	/** Floor of the actor, at the bottom center of the hopper. Its front faces +X */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<USceneComponent> Root;
 
-	/** Placeholder cabinet */
+	/** The hopper valuables are dropped into */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
-	TObjectPtr<UStaticMeshComponent> Cabinet;
+	TObjectPtr<UStaticMeshComponent> Hopper;
 
-	/** Dark slot on the front of the cabinet */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
-	TObjectPtr<UStaticMeshComponent> SlotPanel;
-
-	/** Sign above the slot that tells players what the machine does */
+	/** Sign on the front of the hopper that tells players what it does */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<UWidgetComponent> Sign;
 
@@ -58,16 +41,16 @@ public:
 	/** Constructor */
 	ASellMachineActor();
 
-	/** Colors the cabinet and fills the sign, also while editing the level */
+	/** Fills the sign, also while editing the level */
 	virtual void OnConstruction(const FTransform& Transform) override;
 
 	/** Fills the sign once the game starts */
 	virtual void BeginPlay() override;
 
-	/** Returns the name of the item in the local player's hands and the money it sells for */
+	/** Returns the name of the item in the local player's hands and what it adds to the round's takings */
 	virtual FText GetInteractionText_Implementation() const override;
 
-	/** Server: buys the valuable in the character's hands. Returns false if nothing was sold */
+	/** Server: buys the valuable in the character's hands for the round's takings. Returns false if nothing was sold */
 	bool TrySell(AgogamesoCharacter* Seller);
 
 	/** Returns the valuable in the character's hands, or null when they hold nothing that can be sold */
@@ -77,7 +60,4 @@ protected:
 
 	/** Writes what the machine does on the sign */
 	void RefreshSign();
-
-	/** Colors the placeholder cabinet */
-	void RefreshColors();
 };
