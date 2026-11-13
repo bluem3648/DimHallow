@@ -119,6 +119,48 @@ void AFaceClingerMonster::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void AFaceClingerMonster::PlaceMaskOnVictim()
+{
+	if (!ClingVictim)
+	{
+		return;
+	}
+	MaskMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	// the mask's back (-Y) faces the face it's on; its top (+Z) stays up
+	bMaskOnCamera = ClingVictim->IsLocallyControlled() && !ClingVictim->IsShowingOwnBody() && ClingVictim->GetFirstPersonCameraComponent();
+	if (bMaskOnCamera)
+	{
+		// on the victim's own screen it sits just in front of the eyes, its inner face filling the view.
+		// The camera looks along +X, so the mask's +Y points ahead
+		MaskMesh->AttachToComponent(ClingVictim->GetFirstPersonCameraComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		MaskMesh->SetRelativeLocationAndRotation(FVector(ViewDistance, 0.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f));
+	}
+	else if (USkeletalMeshComponent* Body = ClingVictim->GetMesh())
+	{
+		// others see it over the victim's face, held on by the head. The place on the head is worked out from the rest pose,
+		// so it sits the same however the head happens to be turned when the mask goes on (or the view switches)
+		const int32 HeadIndex = Body->GetBoneIndex(TEXT("head"));
+		if (HeadIndex == INDEX_NONE || !Body->GetSkeletalMeshAsset())
+		{
+			const FVector Forward = ClingVictim->GetActorForwardVector();
+			MaskMesh->SetWorldLocationAndRotation(ClingVictim->GetPawnViewLocation() + Forward * FaceOffset, FRotationMatrix::MakeFromYZ(Forward, FVector::UpVector).Rotator());
+			MaskMesh->AttachToComponent(Body, FAttachmentTransformRules::KeepWorldTransform);
+			return;
+		}
+		const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+		FTransform HeadRest = FTransform::Identity;
+		for (int32 Bone = HeadIndex; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone)) HeadRest = HeadRest * Skeleton.GetRefBonePose()[Bone];
+		// in the body mesh's space the face looks along the actor's forward and up is up
+		const FTransform MeshToActor = Body->GetComponentTransform().GetRelativeTransform(ClingVictim->GetActorTransform());
+		const FVector Ahead = MeshToActor.InverseTransformVectorNoScale(FVector::ForwardVector);
+		const FVector Up = MeshToActor.InverseTransformVectorNoScale(FVector::UpVector);
+		const FTransform OnFace(FRotationMatrix::MakeFromYZ(Ahead, Up).ToQuat(), HeadRest.GetLocation() + Ahead * (FaceOffset / FMath::Max(Body->GetComponentScale().X, KINDA_SMALL_NUMBER)));
+		const FTransform OnHead = OnFace.GetRelativeTransform(HeadRest);
+		MaskMesh->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Body->GetBoneName(HeadIndex));
+		MaskMesh->SetRelativeLocationAndRotation(OnHead.GetLocation(), OnHead.GetRotation());
+	}
+}
+
 void AFaceClingerMonster::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -133,6 +175,11 @@ void AFaceClingerMonster::Tick(float DeltaTime)
 		UpdateGiggle();
 		if (ClingVictim)
 		{
+			// the victim switching between their own eyes and a view of their body (third person, spectating) moves the mask between the camera and the head
+			if (ClingVictim->IsLocallyControlled() && bMaskOnCamera == ClingVictim->IsShowingOwnBody())
+			{
+				PlaceMaskOnVictim();
+			}
 			UpdateMaskPose(DeltaTime);
 		}
 	}
@@ -408,24 +455,7 @@ void AFaceClingerMonster::OnRep_ClingVictim()
 
 	LatchLocalTime = GetWorld()->GetTimeSeconds();
 	MaskMesh->SetVisibility(true);
-	// the mask's back (-Y) faces the face it's on; its top (+Z) stays up
-	if (ClingVictim->IsLocallyControlled() && ClingVictim->GetFirstPersonCameraComponent())
-	{
-		// on the victim's own screen it sits just in front of the eyes, its inner face filling the view.
-		// The camera looks along +X, so the mask's +Y points ahead
-		MaskMesh->AttachToComponent(ClingVictim->GetFirstPersonCameraComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-		MaskMesh->SetRelativeLocationAndRotation(FVector(ViewDistance, 0.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f));
-	}
-	else if (USkeletalMeshComponent* Body = ClingVictim->GetMesh())
-	{
-		// others see it over the victim's face, held on by the head
-		const FName Head = Body->GetBoneIndex(TEXT("head")) != INDEX_NONE ? FName(TEXT("head")) : NAME_None;
-		const FVector Forward = ClingVictim->GetActorForwardVector();
-		const FVector HeadAt = Head != NAME_None ? Body->GetSocketLocation(Head) : ClingVictim->GetPawnViewLocation();
-		const FRotator Facing = FRotationMatrix::MakeFromYZ(Forward, FVector::UpVector).Rotator();
-		MaskMesh->SetWorldLocationAndRotation(HeadAt + Forward * FaceOffset, Facing);
-		MaskMesh->AttachToComponent(Body, FAttachmentTransformRules::KeepWorldTransform, Head);
-	}
+	PlaceMaskOnVictim();
 	NextGiggleTime = GetWorld()->GetTimeSeconds() + 0.3f;
 }
 

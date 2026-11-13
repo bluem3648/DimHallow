@@ -58,6 +58,7 @@ namespace
 			{ EKeys::G, TEXT("아이템 버리기") },
 			{ EKeys::LeftMouseButton, TEXT("아이템 사용") },
 			{ EKeys::R, TEXT("재장전") },
+			{ EKeys::X, TEXT("맨손") },
 			{ EKeys::Tab, TEXT("메뉴") },
 			{ EKeys::Escape, TEXT("메뉴 닫기") },
 		};

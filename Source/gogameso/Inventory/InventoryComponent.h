@@ -21,6 +21,7 @@ class GOGAMESO_API UInventoryComponent : public UActorComponent
 {
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
+	friend class FHolsterTest;
 	friend class FGeneratorInteractionTest;
 	friend class FItemUseTest;
 	friend class FVendingMachineTest;

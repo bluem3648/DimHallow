@@ -194,9 +194,9 @@
 
 ## 4. 테스트 방법
 
-레벨: `/Game/Levels/Monster_test` (괴물 4종, 오르골 대용 큐브 `MusicBox_Test`, 괴물이 인식하는 스폿/포인트 라이트 배치)
+동작 확인은 실제 게임 맵 `/Game/MapGen/Level/Lv_MapGen_Main`에서 합니다. 테스트 전용 맵에서는 헛간·작업등 갓에 빛이 가리는 것처럼 실제 맵에서만 생기는 문제를 못 찾기 때문입니다. `/Game/Levels/Monster_test`는 사운드 시커 1마리만 남아 있는 예전 레벨입니다.
 
-손전등·샷건·오르골은 아이템을 주워서 사용합니다 (E 줍기, 1·2 슬롯 전환, 좌클릭 사용, R 샷건 재장전, G 버리기). 오르골은 좌클릭을 누르고 있는 동안 재생됩니다.
+아이템은 주워서 사용합니다(E 줍기, 1~4 슬롯 전환, 좌클릭 사용, R 샷건 재장전, G 버리기). 오르골은 좌클릭을 누르고 있는 동안 재생됩니다.
 
 | 키 | 동작 |
 | --- | --- |
@@ -209,21 +209,27 @@
 | `Monster.ShowSoundSources 1` | 발소리·소리 발생원 범위 표시 |
 | `Monster.ShowLightSources 1` | 괴물이 인식하는 빛 범위 표시 |
 | `Monster.ToggleCalmingSounds` | 오르골 켜기/끄기 (호스트에서 실행) |
+| `TestSpawnMonster 종류 [거리cm] [1]` | 내 앞에 괴물 소환. 종류는 `LightSeeker`·`LightFear`·`SoundSeeker`·`ShotFear`·`FaceClinger`, 거리 기본 1500, 마지막에 1을 주면 나머지 괴물을 모두 지움. `TestSpawnSoundSeeker` 등 종류별 명령도 있음 |
+| `TestClearMonsters` | 맵의 괴물 모두 지우기 |
+| `TestClingMask [1]` / `TestPullMask 1·0` | 가면 괴물을 내 얼굴(1이면 가장 가까운 동료)에 붙이기 / 가장 가까운 동료의 가면 떼기 시작·중지 |
+| `TestDown` | 내 캐릭터 기절 |
+| `TestGiveItem 이름` | 아이템 받기 |
 
 괴물 머리 위에는 `종류: 상태`가 표시되고, 몸통 색·시야 원뿔·목표 지점 선이 상태에 맞춰 그려집니다. 괴물 개체의 `bShowDebug`(기본 꺼짐)로 켤 수 있습니다. 이름만 띄우려면 `bShowName`을 켭니다.
 
 ## 5. 기획과 다른 점·정해야 할 것
 
 - **오르골 효과:** README에는 "괴물 반응을 유발"로만 되어 있습니다. 현재 구현은 소리 괴물을 진정시키는 효과입니다.
-- **내비게이션:** 괴물마다 `NavInvoker`(Navigation Invoker)가 있어 주변 60m만 실행 중에 내비메시를 만들고 80m 밖은 지운다. 플레이어 주변 40m도 만든다. 프로젝트 설정은 `RuntimeGeneration=Dynamic`, `bGenerateNavigationOnlyAroundNavigationInvokers=True`라서 맵에 내비메시를 미리 구워 둘 필요가 없고, 맵에는 범위(`NavMeshBoundsVolume`)만 있으면 된다.
-- **생성:** 생성 맵(`Lv_MapGen_Main`)에서는 `AMapGenDirector`가 판 시작 때 12마리(모듈 근처 8, 아무 데나 4)를 놓고 판 내내 항상 활성으로 둔다(자세한 규칙은 `docs/MAP_GENERATION.md`). 플레이어 근처에서만 활성화하는 방식은 필요해지면 추가한다.
-- **미구현:** 스턴, 라이트 시커 외 3종의 실제 메시·애니메이션(지금은 임시 실린더), 숨소리·발소리·공격음 같은 괴물 소리.
+- **내비게이션:** 괴물마다 `NavInvoker`(Navigation Invoker)가 있어 주변 35m만 실행 중에 내비메시를 만들고 50m 밖은 지운다. 플레이어 주변은 40/60m. 프로젝트 설정은 `RuntimeGeneration=Dynamic`, `bGenerateNavigationOnlyAroundNavigationInvokers=True`, 지오메트리 수집은 워커 스레드(`bDoFullyAsyncNavDataGathering`)라서 맵에 내비메시를 미리 구워 둘 필요가 없고, 맵에는 범위(`NavMeshBoundsVolume`)만 있으면 된다. 게임 맵 로딩 화면은 첫 내비메시 작업이 끝날 때까지 기다린다(최대 15초). 맵 전체 빌드는 지형 충돌이 준비되기 전에 돌아 지형에 내비메시가 깔리지 않으므로 쓰지 않는다(아래 "내비메시 검사 테스트").
+- **생성:** 생성 맵(`Lv_MapGen_Main`)에서는 `AMapGenDirector`가 판 시작 때 5종 20마리(종류마다 최소 2, 모듈 근처 8, 시작 지점 근처 제외)를 놓고 판 내내 항상 활성으로 둔다(자세한 규칙은 `docs/MAP_GENERATION.md`). 플레이어 근처에서만 활성화하는 방식은 필요해지면 추가한다.
+- **스턴:** 사슴이 총에 맞을 때 일어서는 것만 있습니다. 다른 괴물의 샷건·조명탄 피격 스턴은 넣지 않기로 했습니다.
+- **미구현:** 괴물별 숨소리·울음·공격음(지금은 공용 이동 소리 `Monster_Footstep`, 빛 괴물 포효 `ghost`, 거미 처형 질척 소리, 가면 괴물 임시 키득 소리뿐).
 
 ## 6. 확인하지 못한 것
 
 - 멀티플레이: 라이트 시커의 처형(잡힌 사람 시점·암전·옆에서 보는 화면)은 에디터 2인 PIE로 확인했습니다. 실제 두 PC(Steam) 환경과 소리 괴물·총 피격 괴물은 2인 이상으로 돌려 보지 않았습니다.
-- `MusicBox_Test`는 리플리케이트되지 않는 일반 큐브라, 클라이언트 화면에서는 `Monster.ToggleCalmingSounds`로 켜도 음악이 들리지 않습니다. 괴물 반응은 서버 기준으로 정상입니다.
-- 발소리(달리기 `SW_Footstep`, 걷기 `SW_FootstepWalk`)와 오르골은 직접 합성한 임시 사운드입니다. 발소리는 숲 바닥을 조용히 밟는 느낌으로 맞췄고 에셋 `Volume`은 0.25입니다. 라이트 시커 포효(`SW_LightSeekerRoar`)도 임시 합성음입니다. 원본 wav는 `SourceAssets/Audio/Monster/`에 있습니다.
+- 멀티(2인 이상) 확인은 팀원들이 모일 때 한 번에 하기로 했습니다. 가면 괴물이 다른 사람 머리에 붙은 모습도 그때 확인합니다.
+- 플레이어 발소리는 `Footstep_Grass`(사운드 담당 팀원 교체), 오르골은 직접 합성한 `SW_MusicBox`입니다. 예전 합성음 원본 wav는 `SourceAssets/Audio/`에 있습니다.
 
 ## 내비메시 검사 테스트
 
@@ -239,6 +245,7 @@
 - **뼈:** `eye_0`~`eye_3`, `jaw`, `leg_00_1`~`leg_23_3`(다리마다 3마디). 언리얼 컴포넌트 기준 뒷면(얼굴에 닿는 쪽)이 -Y, 위가 +Z입니다.
 - **포즈:** 애니메이션 없이 `UPoseableMeshComponent`(`MaskMesh`)의 뼈를 코드로 돌립니다. 붙어 있는 동안 다리는 머리를 감싸며 꿈틀대고 가끔 경련, 눈알은 각자 8방향·가운데로 확 움직였다 부르르, 턱은 이빨 딱딱과 부르르를 번갈아 합니다. 수치는 `Monster|Cling|Pose`.
 - **붙은 모습:** 붙은 사람 화면에서는 1인칭 카메라 앞 `ViewDistance`에, 다른 사람에게는 몸의 `head` 뼈 앞 `FaceOffset`에 붙습니다.
+- **붙은 사람 몸짓:** 다른 사람 눈에는 붙은 사람이 양손으로 가면을 감싸 쥐고 허리를 숙였다 펴며 몸부림칩니다. Meshy 모션 Head Hold in Pain을 플레이어 모델에 리깅해 뽑아 블렌더에서 마네킹 뼈대로 옮긴 `A_Player_MaskHeadHold`(3.7초 반복)를 `spine_01`부터 위 상체에만 덮고(`AgogamesoCharacter::ApplyMaskClawPose`), 다리는 걷기 그대로입니다. 원래 모션은 손이 머리 위를 잡아서, 위팔을 아래로 `MaskClawShoulderDrop`(40°) 내리고 팔꿈치를 `MaskClawElbowBend`(40°, 쥐어뜯듯 ±`MaskClawScratch` 8°) 더 굽히고 손끝을 얼굴 쪽으로 `MaskClawWristTurn`(30°) 돌립니다. 0.3초에 걸쳐 들어가고 빠지며(`Mask|Animation`), 머리를 숙이면 가면도 머리를 따라갑니다. 붙어 있는 동안은 손에 든 아이템이 안 보이고(맨손) 손전등도 꺼집니다.
 - **텍스처:** 가면 텍스처는 작은 조각이 많아 낮은 밉에서 번지므로 NeverStream·밉 없음으로 둡니다. 재질은 양면입니다.
 - **소리:** 키득거리는 소리는 임시로 합성한 `S_FaceClinger_Giggle_01` 하나를 씁니다(`GiggleSounds`, 나중에 교체).
 - **테스트 명령:** `TestClingMask`(내 얼굴에 바로 붙이기), `TestPullMask 1/0`(가장 가까운 붙은 동료의 가면 떼기 시작/중지), `TestSpawnFaceClinger`는 없고 `TestSpawnMonster FaceClinger 거리 1`을 씁니다.

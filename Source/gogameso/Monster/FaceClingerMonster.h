@@ -214,6 +214,12 @@ protected:
 	/** Plays the giggle now and then while it stalks or clings */
 	void UpdateGiggle();
 
+	/** Puts the mask on the victim: just in front of their camera on their own screen in first person, on their head everywhere else */
+	void PlaceMaskOnVictim();
+
+	/** Whether the mask last went in front of the victim's camera rather than on their head */
+	bool bMaskOnCamera = false;
+
 	/** Server: player it is circling, if any */
 	TWeakObjectPtr<AgogamesoCharacter> StalkTarget;
 

@@ -30,6 +30,7 @@ class AgogamesoCharacter : public ACharacter
 {
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
+	friend class FHolsterTest;
 	friend class FGeneratorInteractionTest;
 	friend class FItemUseTest;
 	friend class FGeneratorRepairTest;
@@ -165,6 +166,9 @@ public:
 
 	/** The face clinger on this player's face, on every machine, or nullptr */
 	AActor* GetClingingMask() const { return ClingingMask; }
+
+	/** True while this machine shows this character's own third-person body rather than its first-person view: the orbit test camera, or spectating someone else */
+	bool IsShowingOwnBody() const;
 
 	/** Speed cap while a face clinger is on, or a negative value while nothing is */
 	float GetClingMoveSpeed() const { return ClingingMask ? ClingMoveSpeed : -1.0f; }
@@ -337,6 +341,30 @@ protected:
 	/** Slow movement while awaiting revival; animation may be added independently. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Movement", meta=(ClampMin="0", Units="cm/s"))
 	float DownedMoveSpeed = 45.f;
+	/** Looping motion laid over the upper body while a face clinger mask is on the face: both hands clawing at the face. The legs keep walking */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation")
+	TObjectPtr<UAnimSequenceBase> MaskClawAnimation;
+	/** Bone the mask motion takes over from, with everything above it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation")
+	FName MaskClawRootBone = TEXT("spine_01");
+	/** How far the arms swing down from the shoulders on top of the mask motion, whose hands grip above the head, so they come down to the face */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(Units="deg"))
+	float MaskClawShoulderDrop = 40.0f;
+	/** How much further the elbows bend on top of the mask motion */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(Units="deg"))
+	float MaskClawElbowBend = 40.0f;
+	/** Most the wrists turn the fingertips toward the face on top of the mask motion */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(ClampMin="0", ClampMax="90", Units="deg"))
+	float MaskClawWristTurn = 30.0f;
+	/** How far the elbows flex back and forth as the hands claw at the mask */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(ClampMin="0", Units="deg"))
+	float MaskClawScratch = 8.0f;
+	/** How many times a second the hands claw */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(ClampMin="0", Units="Hz"))
+	float MaskClawScratchRate = 2.5f;
+	/** How long the upper body takes to blend into the mask motion and back out of it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(ClampMin="0.01", Units="s"))
+	float MaskClawBlendTime = 0.3f;
 	/** Looping in-place crawl the body plays instead of its animation blueprint while downed. Paused while not moving */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation")
 	TObjectPtr<UAnimSequenceBase> DownedCrawlAnimation;
@@ -764,6 +792,22 @@ protected:
 	 *  Only the mesh this machine actually shows is posed: the first-person arms for the own player, the body for others
 	 */
 	void ApplyBodyPose(USkeletalMeshComponent* PoseMesh);
+
+	/** Hidden copy of the body playing MaskClawAnimation, read by ApplyMaskClawPose. Made on first use, never on a dedicated server */
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> MaskClawPoseMesh;
+
+	/** How much of the upper body follows the mask motion, 0 to 1 */
+	float MaskClawAlpha = 0.0f;
+
+	/** Whether the held item was last drawn hidden for a mask on the face, so the hands are refreshed when that changes */
+	bool bMaskEmptiedHands = false;
+
+	/** Blends the mask motion in while a mask is on the face and out once it's gone */
+	void UpdateMaskClaw(float DeltaSeconds);
+
+	/** Lays the mask motion over the third-person body's upper body. Called last from ApplyBodyPose */
+	void ApplyMaskClawPose(USkeletalMeshComponent* PoseMesh);
 	/** Whether the equipped item is held with both hands. */
 	bool IsHoldingTwoHanded() const;
 
@@ -780,6 +824,9 @@ protected:
 	/** Number keys 3 and 4 pick the third and fourth inventory slots */
 	void SelectThirdSlot();
 	void SelectFourthSlot();
+
+	/** Puts the item away and holds nothing, even with every slot full. Bound to X */
+	void HolsterInput();
 	void SelectNextSlot();
 	void SelectPreviousSlot();
 	void SelectInventorySlot(int32 SlotIndex);

@@ -163,7 +163,8 @@ void UInventoryComponent::AddReserveShells(int32 Count)
 void UInventoryComponent::RequestSelectSlot(int32 SlotIndex)
 {
 	const APawn* Pawn = GetOwnerPawn();
-	if (!Pawn || !Pawn->IsLocallyControlled() || !CanOwnerUseInventory() || !Slots.IsValidIndex(SlotIndex)) return;
+	// INDEX_NONE은 맨손(아무 칸도 고르지 않음)입니다
+	if (!Pawn || !Pawn->IsLocallyControlled() || !CanOwnerUseInventory() || (SlotIndex != INDEX_NONE && !Slots.IsValidIndex(SlotIndex))) return;
 	// 로컬에서 먼저 바꾸지 않습니다. 서버 응답이 UI와 외형에 반영됩니다.
 	ServerSelectSlot(SlotIndex);
 }
@@ -179,13 +180,19 @@ void UInventoryComponent::RequestCycleSlot(int32 Step)
 void UInventoryComponent::ServerCycleSlot_Implementation(int32 Step)
 {
 	if (Slots.IsEmpty()) return;
+	// 맨손에서 굴리면 앞으로는 첫 칸, 뒤로는 마지막 칸부터 고릅니다
+	if (!Slots.IsValidIndex(SelectedSlotIndex))
+	{
+		ServerSelectSlot_Implementation(Step > 0 ? 0 : Slots.Num() - 1);
+		return;
+	}
 	ServerSelectSlot_Implementation((SelectedSlotIndex + FMath::Sign(Step) + Slots.Num()) % Slots.Num());
 }
 
 void UInventoryComponent::ServerSelectSlot_Implementation(int32 SlotIndex)
 {
 	if (bLocked && !bDropWhileLocked) return;
-	if (!CanOwnerUseInventory() || !Slots.IsValidIndex(SlotIndex))
+	if (!CanOwnerUseInventory() || (SlotIndex != INDEX_NONE && !Slots.IsValidIndex(SlotIndex)))
 	{
 		UE_LOG(Loggogameso, Warning, TEXT("[Equipment][Server] %s rejected slot: %d"), *GetNameSafe(GetOwner()), SlotIndex);
 		return;
