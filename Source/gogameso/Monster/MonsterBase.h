@@ -139,6 +139,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation", meta = (ClampMin = 0, Units = "s"))
 	float AnimationBlendTime = 0.3f;
 
+	/** If true, the clips play exactly as made: none of the code-driven posture on top (hunch, steadied walk, head look-around and twitches, chase arm reach, jaw, alert head turn). The attack clip still blends onto the upper body */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation")
+	bool bPlayClipsAsMade = false;
+
 	/** Looping walk for moving slowly while not chasing. MoveAnimation takes over when chasing or above WalkMaxSpeed. Leave empty to always use MoveAnimation */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk")
 	TObjectPtr<UAnimSequence> WalkAnimation;
@@ -246,6 +250,10 @@ protected:
 	/** Bone the attack swing takes over from, with everything above it. The legs below keep walking or running */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack")
 	FName AttackUpperBodyBone = TEXT("spine_01");
+
+	/** If true, the attack clip plays on the whole body for its full length instead of being blended onto the upper body over the walk or run, and the body stays where it is while it plays. For a clip whose legs and hips are part of the move, such as a pounce */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack")
+	bool bFullBodyAttackAnimation = false;
 
 	/** How long the upper body takes to blend into and out of the swing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = 0.01, Units = "s"))
@@ -771,6 +779,9 @@ protected:
 
 	/** World time at which the current swing started */
 	float AttackAnimationStartTime = -100.0f;
+
+	/** Start time of the swing the body is already playing, so a full body attack restarts for each new swing */
+	float PlayedSwingStartTime = -100.0f;
 
 	/** Player being executed. Replicated so every machine plays the grab and the bite on the right player */
 	UPROPERTY(ReplicatedUsing = OnRep_ExecuteVictim)
