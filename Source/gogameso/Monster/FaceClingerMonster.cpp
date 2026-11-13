@@ -13,6 +13,7 @@
 #include "Monster/SoundSourceSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 AFaceClingerMonster::AFaceClingerMonster()
@@ -35,6 +36,9 @@ AFaceClingerMonster::AFaceClingerMonster()
 
 	// it moves without footsteps; only the giggle gives it away
 	MoveSound = nullptr;
+	// a stand-in giggle made up for now, until the real ones are recorded
+	static ConstructorHelpers::FObjectFinder<USoundBase> Giggle(TEXT("/Game/Monster/FaceClinger/S_FaceClinger_Giggle_01.S_FaceClinger_Giggle_01"));
+	if (Giggle.Succeeded()) GiggleSounds.Add(Giggle.Object);
 
 	WanderSpeed = CrawlSpeed;
 	ChaseSpeed = StalkSpeed;
@@ -434,6 +438,7 @@ void AFaceClingerMonster::UpdateGiggle()
 		return;
 	}
 	NextGiggleTime = Now + FMath::FRandRange(GiggleInterval.X, GiggleInterval.Y);
+	USoundBase* GiggleSound = GiggleSounds.Num() > 0 ? GiggleSounds[FMath::RandRange(0, GiggleSounds.Num() - 1)].Get() : nullptr;
 	if (GiggleSound)
 	{
 		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());

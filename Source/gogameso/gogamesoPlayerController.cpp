@@ -805,17 +805,24 @@ void AgogamesoPlayerController::ServerTestSpawnMonster_Implementation(const FStr
 #endif
 }
 
-void AgogamesoPlayerController::TestClingMask()
+void AgogamesoPlayerController::TestClingMask(int32 bOnOther)
 {
 #if !UE_BUILD_SHIPPING
-	ServerTestClingMask();
+	ServerTestClingMask(bOnOther != 0);
 #endif
 }
 
-void AgogamesoPlayerController::ServerTestClingMask_Implementation()
+void AgogamesoPlayerController::ServerTestClingMask_Implementation(bool bOnOther)
 {
 #if !UE_BUILD_SHIPPING
 	AgogamesoCharacter* Me = Cast<AgogamesoCharacter>(GetPawn());
+	if (Me && bOnOther)
+	{
+		AgogamesoCharacter* Other = nullptr;
+		for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+			if (*It != Me && (!Other || It->GetDistanceTo(Me) < Other->GetDistanceTo(Me))) Other = *It;
+		Me = Other;
+	}
 	if (!Me || Me->GetClingingMask()) return;
 	AFaceClingerMonster* Mask = nullptr;
 	for (TActorIterator<AFaceClingerMonster> It(GetWorld()); It; ++It)

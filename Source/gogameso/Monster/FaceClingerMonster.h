@@ -114,9 +114,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (Units = "cm"))
 	float FaceOffset = 11.0f;
 
-	/** Giggle heard around it while it stalks or clings. Empty for now */
+	/** Giggles heard around it while it stalks or clings, one picked at random each time */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling")
-	TObjectPtr<class USoundBase> GiggleSound;
+	TArray<TObjectPtr<class USoundBase>> GiggleSounds;
 
 	/** How far away the giggle can be heard */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 1, Units = "cm"))

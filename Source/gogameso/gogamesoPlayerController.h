@@ -74,9 +74,9 @@ public:
 	UFUNCTION(Exec) void TestSpawnSoundSeeker(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("SoundSeeker"), Distance, bRemoveOthers); }
 	/** Development only: removes every monster from the map */
 	UFUNCTION(Exec) void TestClearMonsters() { TestSpawnMonster(TEXT("__none__"), 0.0f, true); }
-	/** Development only: puts a face clinger on your face at once, making one next to you if there is none */
-	UFUNCTION(Exec) void TestClingMask();
-	UFUNCTION(Server, Reliable) void ServerTestClingMask();
+	/** Development only: puts a face clinger on your face at once (1: on the nearest other player instead), making one next to you if there is none */
+	UFUNCTION(Exec) void TestClingMask(int32 bOnOther = 0);
+	UFUNCTION(Server, Reliable) void ServerTestClingMask(bool bOnOther);
 	/** Development only: starts pulling the face clinger off the nearest teammate wearing one, or with 0 lets go, like holding and releasing E */
 	UFUNCTION(Exec) void TestPullMask(int32 bHold = 1);
 	UFUNCTION(Server, Reliable) void ServerTestSpawnMonster(const FString& Kind, float Distance, bool bRemoveOthers);

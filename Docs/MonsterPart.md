@@ -240,5 +240,5 @@
 - **포즈:** 애니메이션 없이 `UPoseableMeshComponent`(`MaskMesh`)의 뼈를 코드로 돌립니다. 붙어 있는 동안 다리는 머리를 감싸며 꿈틀대고 가끔 경련, 눈알은 각자 8방향·가운데로 확 움직였다 부르르, 턱은 이빨 딱딱과 부르르를 번갈아 합니다. 수치는 `Monster|Cling|Pose`.
 - **붙은 모습:** 붙은 사람 화면에서는 1인칭 카메라 앞 `ViewDistance`에, 다른 사람에게는 몸의 `head` 뼈 앞 `FaceOffset`에 붙습니다.
 - **텍스처:** 가면 텍스처는 작은 조각이 많아 낮은 밉에서 번지므로 NeverStream·밉 없음으로 둡니다. 재질은 양면입니다.
-- **소리:** 키득거리는 소리 `GiggleSound`는 아직 비어 있습니다.
+- **소리:** 키득거리는 소리는 임시로 합성한 `S_FaceClinger_Giggle_01` 하나를 씁니다(`GiggleSounds`, 나중에 교체).
 - **테스트 명령:** `TestClingMask`(내 얼굴에 바로 붙이기), `TestPullMask 1/0`(가장 가까운 붙은 동료의 가면 떼기 시작/중지), `TestSpawnFaceClinger`는 없고 `TestSpawnMonster FaceClinger 거리 1`을 씁니다.
