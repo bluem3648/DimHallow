@@ -80,7 +80,7 @@ protected:
 
 	/** How long it stays on a face before the player goes down */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 1, Units = "s"))
-	float ClingDownTime = 60.0f;
+	float ClingDownTime = 30.0f;
 
 	/** How long a teammate holds E to pull it off */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0.1, Units = "s"))
