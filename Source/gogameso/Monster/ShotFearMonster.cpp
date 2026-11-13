@@ -122,6 +122,9 @@ AShotFearMonster::AShotFearMonster()
 
 	// the stag's run and walk cover this much ground per second at a play rate of 1
 	MoveAnimationSpeed = 650.0f;
+
+	// charges 1.3 times as fast as the other monsters
+	ChaseSpeed = 1170.0f;
 	WalkAnimationSpeed = 170.0f;
 
 	HitReactDuration = 0.5f;

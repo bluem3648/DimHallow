@@ -157,6 +157,26 @@ public:
 	/** Returns true while a monster is executing this player */
 	bool IsBeingExecuted() const { return Executor != nullptr; }
 
+	/** Development only: like holding E on the teammate's face clinger (nullptr lets go) */
+	void TestPullMask(AgogamesoCharacter* Victim) { bPullingMask = Victim != nullptr; ServerPullMask(Victim); }
+
+	/** Server: the face clinger jumps onto this player's face, or comes off it with nullptr. Walking only, no items, until it comes off */
+	void SetClingingMaskOnServer(AActor* Mask);
+
+	/** The face clinger on this player's face, on every machine, or nullptr */
+	AActor* GetClingingMask() const { return ClingingMask; }
+
+	/** Speed cap while a face clinger is on, or a negative value while nothing is */
+	float GetClingMoveSpeed() const { return ClingingMask ? ClingMoveSpeed : -1.0f; }
+
+	/** Walking speed with a face clinger on */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, Units = "cm/s"))
+	float ClingMoveSpeed = 160.0f;
+
+	/** How strong the blood at the edges of the view is while a face clinger is on, pulsing a little around it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, ClampMax = 1))
+	float ClingBlood = 0.55f;
+
 	/** The grabbed player's screen goes black once the monster's mouth is this close to their eyes, just before it closes over them */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "cm"))
 	float ExecutionBlackoutDistance = 28.0f;
@@ -349,6 +369,8 @@ protected:
 
 	/** Monster holding this player in an execution. Replicated so the victim's own machine can lock its view on the monster */
 	UPROPERTY(ReplicatedUsing=OnRep_Executor) TObjectPtr<AActor> Executor;
+	/** Face clinger on this player's face. Replicated so the owner's movement prediction slows down too */
+	UPROPERTY(Replicated) TObjectPtr<AActor> ClingingMask;
 
 	/** Locks or unlocks input on the victim's own machine */
 	UFUNCTION() void OnRep_Executor();
@@ -793,6 +815,19 @@ protected:
 
 	// E키 입력 시 현재 대상을 다시 검사하고 서버에 상호작용을 요청합니다.
 	void InteractInput();
+
+	/** E let go: stops pulling a face clinger off a teammate */
+	void InteractReleased();
+
+	/** Teammate within reach, roughly in view, with a face clinger on, or nullptr. Local */
+	AgogamesoCharacter* FindClingedTeammate() const;
+
+	/** True while this machine's player holds E on a teammate's face clinger */
+	bool bPullingMask = false;
+
+	/** Starts (or with nullptr stops) pulling the face clinger off a teammate */
+	UFUNCTION(Server, Reliable)
+	void ServerPullMask(AgogamesoCharacter* Victim);
 
 	// Server: 이 함수의 본문은 서버에서 실행합니다.
 	// Reliable: 연결이 유지되는 동안 재전송을 통해 전달을 보장합니다.

@@ -1,0 +1,267 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "MonsterBase.h"
+#include "FaceClingerMonster.generated.h"
+
+class AgogamesoCharacter;
+class UPoseableMeshComponent;
+
+/**
+ *  Living mask that clings to a player's face
+ *  Invisible while it crawls about. Once it spots a player it hangs around them giggling, and every few seconds
+ *  may leap onto their face. The player then sees only the mask's inner face, walks slowly and can't use items,
+ *  until a teammate pulls it off (it may jump onto them instead) or a minute passes and the player goes down.
+ *  Then it turns invisible again, runs off and leaves everyone alone for a while
+ */
+UCLASS()
+class GOGAMESO_API AFaceClingerMonster : public AMonsterBase
+{
+	GENERATED_BODY()
+
+	/** The mask itself, posed bone by bone: eyes, jaw and legs. Hidden while it crawls about */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UPoseableMeshComponent> MaskMesh;
+
+public:
+
+	AFaceClingerMonster();
+
+	/** Server: a teammate starts pulling the mask off its victim */
+	void StartPullOnServer(AgogamesoCharacter* Helper);
+
+	/** Server: that teammate lets go of the mask */
+	void StopPullOnServer(AgogamesoCharacter* Helper);
+
+	/** Player whose face the mask is on, on every machine */
+	AgogamesoCharacter* GetClingVictim() const { return ClingVictim; }
+
+	/** Teammate pulling the mask off right now, on every machine */
+	AgogamesoCharacter* GetPuller() const { return Puller; }
+
+	/** How far the pull has got, 0 to 1, on every machine */
+	float GetPullProgress() const;
+
+	/** How long a teammate has to hold E to pull the mask off */
+	float GetPullTime() const { return PullTime; }
+
+	/** Server, for tests: jumps onto this player's face right away */
+	void LatchForTest(AgogamesoCharacter* Victim) { LatchOnServer(Victim); }
+
+protected:
+
+	/** Crawling speed while it wanders about unseen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, Units = "cm/s"))
+	float CrawlSpeed = 220.0f;
+
+	/** Speed while it circles a player it has spotted */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, Units = "cm/s"))
+	float StalkSpeed = 320.0f;
+
+	/** How near and how far from the player it circles while giggling */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (Units = "cm"))
+	FVector2D StalkDistance = FVector2D(250.0f, 450.0f);
+
+	/** Time between tries at jumping onto the face, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (Units = "s"))
+	FVector2D LeapInterval = FVector2D(3.0f, 5.0f);
+
+	/** Chance that each try ends in a leap onto the face */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, ClampMax = 1))
+	float LeapChance = 0.5f;
+
+	/** Farthest it leaps from */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, Units = "cm"))
+	float LeapRange = 650.0f;
+
+	/** How long the leap through the air takes, as seen on screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0.05, Units = "s"))
+	float LeapTime = 0.3f;
+
+	/** How long it stays on a face before the player goes down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 1, Units = "s"))
+	float ClingDownTime = 60.0f;
+
+	/** How long a teammate holds E to pull it off */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0.1, Units = "s"))
+	float PullTime = 5.0f;
+
+	/** Farthest a teammate can be while pulling */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, Units = "cm"))
+	float PullReach = 330.0f;
+
+	/** Chance that, pulled off, it jumps onto the teammate who pulled it instead */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, ClampMax = 1))
+	float JumpToPullerChance = 0.3f;
+
+	/** How long it leaves everyone alone once it comes off a face */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, Units = "s"))
+	float RestTime = 60.0f;
+
+	/** Run speed while getting away after coming off a face */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, Units = "cm/s"))
+	float FleeSpeed = 650.0f;
+
+	/** How far it runs off after coming off a face */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, Units = "cm"))
+	float FleeDistance = 4000.0f;
+
+	/** How far in front of the victim's eyes the mask sits on their own screen. Further leaves gaps at the sides to peek through */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 5, Units = "cm"))
+	float ViewDistance = 17.0f;
+
+	/** How far in front of the head the mask sits as others see it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (Units = "cm"))
+	float FaceOffset = 11.0f;
+
+	/** Giggle heard around it while it stalks or clings. Empty for now */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling")
+	TObjectPtr<class USoundBase> GiggleSound;
+
+	/** How far away the giggle can be heard */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 1, Units = "cm"))
+	float GiggleRadius = 1200.0f;
+
+	/** Time between giggles, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (Units = "s"))
+	FVector2D GiggleInterval = FVector2D(1.5f, 3.5f);
+
+	/** How far the eyes dart from the middle */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0, ClampMax = 80, Units = "deg"))
+	float EyeDartAngle = 38.0f;
+
+	/** How long an eye holds each place, trembling, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (Units = "s"))
+	FVector2D EyeHoldTime = FVector2D(0.35f, 1.1f);
+
+	/** How hard the eyes tremble while holding */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0, ClampMax = 20, Units = "deg"))
+	float EyeTremble = 3.0f;
+
+	/** Chance that an eye goes back to the middle rather than darting to a side */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0, ClampMax = 1))
+	float EyeCentreChance = 0.2f;
+
+	/** How wide the jaw opens when the teeth chatter */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0, ClampMax = 45, Units = "deg"))
+	float JawChatterAngle = 16.0f;
+
+	/** Teeth clacks per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0))
+	float JawChatterRate = 8.0f;
+
+	/** How hard the jaw trembles between bouts of chattering */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0, ClampMax = 20, Units = "deg"))
+	float JawTremble = 3.0f;
+
+	/** How far the legs curl in to grip the head while clinging */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float LegGripCurl = 22.0f;
+
+	/** How far the legs writhe */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float LegWrithe = 18.0f;
+
+	/** Writhes per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0))
+	float LegWritheRate = 2.6f;
+
+	/** How hard a leg jerks now and then */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float LegTwitch = 30.0f;
+
+	//~Begin AMonsterBase interface
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void Tick(float DeltaTime) override;
+	virtual void UpdateState() override;
+	virtual bool CanTouchAttack() const override { return false; }
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	//~End AMonsterBase interface
+
+	/** Player whose face it is on */
+	UPROPERTY(ReplicatedUsing = OnRep_ClingVictim)
+	TObjectPtr<AgogamesoCharacter> ClingVictim;
+
+	/** Where it leapt from, so every machine shows the leap */
+	UPROPERTY(Replicated)
+	FVector_NetQuantize LeapFrom;
+
+	/** Teammate pulling it off */
+	UPROPERTY(Replicated)
+	TObjectPtr<AgogamesoCharacter> Puller;
+
+	/** Server world time the pull started, on every machine */
+	UPROPERTY(Replicated)
+	double PullStartServerTime = 0.0;
+
+	/** Puts the mask on the victim's face on this machine, or takes it off */
+	UFUNCTION()
+	void OnRep_ClingVictim();
+
+	/** Server: jumps onto the player's face */
+	void LatchOnServer(AgogamesoCharacter* Victim);
+
+	/** Server: comes off the face. With bRunOff it runs away and rests; without, it is about to jump onto someone else */
+	void ReleaseOnServer(bool bRunOff);
+
+	/** Server: the cling and the pull, checked every frame */
+	void TickClingOnServer();
+
+	/** Lays the eyes, jaw and legs out on the mask for this frame */
+	void UpdateMaskPose(float DeltaTime);
+
+	/** Plays the giggle now and then while it stalks or clings */
+	void UpdateGiggle();
+
+	/** Server: player it is circling, if any */
+	TWeakObjectPtr<AgogamesoCharacter> StalkTarget;
+
+	/** Server: world time of the next try at leaping */
+	float NextLeapRollTime = 0.0f;
+
+	/** Server: world time of the next new spot to circle to */
+	float NextStalkMoveTime = 0.0f;
+
+	/** Server: world time until which it leaves everyone alone */
+	float RestUntil = -1.0f;
+
+	/** Server: world time it went onto the current face */
+	float ClingStartTime = 0.0f;
+
+	/** Local world time the mask landed on the current face, for the leap */
+	float LatchLocalTime = -100.0f;
+
+	/** Local world time of the next giggle */
+	float NextGiggleTime = 0.0f;
+
+	/** Rest pose of every bone in component space */
+	TArray<FTransform> RestPose;
+
+	/** Per eye: where it is looking (yaw, pitch), where it is darting to, and when it moves next */
+	struct FEyeState
+	{
+		FVector2D Look = FVector2D::ZeroVector;
+		FVector2D Target = FVector2D::ZeroVector;
+		float NextMoveTime = 0.0f;
+		int32 Bone = INDEX_NONE;
+	};
+	TArray<FEyeState> Eyes;
+
+	/** Per leg: its three bones, the axis it curls about, and its own timing */
+	struct FLegState
+	{
+		int32 Bones[3] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+		FVector CurlAxis = FVector::XAxisVector;
+		FVector SwayAxis = FVector::ZAxisVector;
+		float Phase = 0.0f;
+		float TwitchStart = -100.0f;
+		float NextTwitchTime = 0.0f;
+	};
+	TArray<FLegState> Legs;
+
+	/** Jaw bone, and whether it is chattering or trembling until when */
+	int32 JawBone = INDEX_NONE;
+	bool bJawChattering = false;
+	float JawModeUntil = 0.0f;
+};

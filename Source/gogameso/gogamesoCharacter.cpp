@@ -40,6 +40,8 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Monster/FaceClingerMonster.h"
+#include "EngineUtils.h"
 #include "NavigationInvokerComponent.h"
 #include "Components/PointLightComponent.h"
 
@@ -293,6 +295,7 @@ void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		// 누르는 순간 한 번만 실행합니다. 키를 누르고 있어도 매 프레임 요청하지 않습니다.
 		// EnhancedInputComponent는 직접 BindKey 호출을 숨기므로 기본 입력 인터페이스를 사용합니다.
 		PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &AgogamesoCharacter::InteractInput);
+		PlayerInputComponent->BindKey(EKeys::E, IE_Released, this, &AgogamesoCharacter::InteractReleased);
 		PlayerInputComponent->BindKey(EKeys::One, IE_Pressed, this, &AgogamesoCharacter::SelectFirstSlot);
 		PlayerInputComponent->BindKey(EKeys::Two, IE_Pressed, this, &AgogamesoCharacter::SelectSecondSlot);
 	PlayerInputComponent->BindKey(EKeys::Three, IE_Pressed, this, &AgogamesoCharacter::SelectThirdSlot);
@@ -471,6 +474,9 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 	UpdateExecutionWake();
+	// 가면 괴물이 얼굴에 붙어 있는 동안 화면 가장자리 피가 계속 맥박치듯 번집니다
+	if (ClingingMask && IsLocallyControlled())
+		BloodTarget = FMath::Max(BloodTarget, ClingBlood * (0.85f + 0.15f * FMath::Sin(GetWorld()->GetTimeSeconds() * 3.0f)));
 	UpdateBlood(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
@@ -688,6 +694,13 @@ void AgogamesoCharacter::InteractInput()
 	}
 
 	if (RepairGenerator) { CancelRepair(); return; }
+	// 얼굴에 가면 괴물이 붙은 동료가 가까이 있으면 E를 누르고 있는 동안 떼어 냅니다
+	if (AgogamesoCharacter* Victim = FindClingedTeammate())
+	{
+		bPullingMask = true;
+		ServerPullMask(Victim);
+		return;
+	}
 	// 이전 프레임의 대상을 신뢰하지 않고, 키를 누른 시점의 거리와 시선을 재검사합니다.
 	UpdateInteractionTarget();
 	AActor* Target = FocusedInteractable.Get();
@@ -727,6 +740,13 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 
 	/** The repair panel already shows controls while repairing. */
 	if (RepairGenerator) return FText::GetEmpty();
+	if (const AgogamesoCharacter* Victim = FindClingedTeammate())
+	{
+		const AFaceClingerMonster* Mask = Cast<AFaceClingerMonster>(Victim->GetClingingMask());
+		if (Mask && Mask->GetPuller() == this)
+			return FText::Format(NSLOCTEXT("Interaction", "PullingMask", "가면 떼는 중 {0}%"), FText::AsNumber(FMath::RoundToInt(Mask->GetPullProgress() * 100.0f)));
+		return NSLOCTEXT("Interaction", "PullMaskPrompt", "E 꾹: 가면 떼기");
+	}
 	AActor* Target = FocusedInteractable.Get();
 	// 발전기를 바라볼 때는 조준점 둘레 원이 "E 수리 시작"을 따로 보여 주므로, 겹치는 일반 안내("E: 발전기 수리")는 띄우지 않습니다.
 	if (Cast<AGeneratorActor>(Target)) return FText::GetEmpty();
@@ -753,6 +773,66 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 		NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"),
 		ActionText
 	);
+}
+
+void AgogamesoCharacter::InteractReleased()
+{
+	if (!bPullingMask || !IsLocallyControlled()) return;
+	bPullingMask = false;
+	ServerPullMask(nullptr);
+}
+
+AgogamesoCharacter* AgogamesoCharacter::FindClingedTeammate() const
+{
+	if (IsOutOfPlay() || ClingingMask) return nullptr;
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || PC->IsLookInputIgnored()) return nullptr;
+	FVector ViewLocation;
+	FRotator ViewRotation;
+	PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
+	// 상호작용 거리 안에서 시선에 가장 가까운, 얼굴에 가면 괴물이 붙은 동료
+	AgogamesoCharacter* Best = nullptr;
+	float BestDot = 0.5f;
+	for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+	{
+		AgogamesoCharacter* Other = *It;
+		if (Other == this || !Other->GetClingingMask()) continue;
+		const FVector ToHead = Other->GetPawnViewLocation() - ViewLocation;
+		if (ToHead.Size() > InteractionDistance + 60.0f) continue;
+		const float Dot = FVector::DotProduct(ToHead.GetSafeNormal(), ViewRotation.Vector());
+		if (Dot > BestDot) { BestDot = Dot; Best = Other; }
+	}
+	return Best;
+}
+
+void AgogamesoCharacter::ServerPullMask_Implementation(AgogamesoCharacter* Victim)
+{
+	// 손을 떼면 붙잡고 있던 가면을 놓습니다
+	if (!Victim)
+	{
+		for (TActorIterator<AFaceClingerMonster> It(GetWorld()); It; ++It) It->StopPullOnServer(this);
+		return;
+	}
+	if (IsOutOfPlay() || Victim == this || !IsValid(Victim)) return;
+	if (AFaceClingerMonster* Mask = Cast<AFaceClingerMonster>(Victim->GetClingingMask())) Mask->StartPullOnServer(this);
+}
+
+void AgogamesoCharacter::SetClingingMaskOnServer(AActor* Mask)
+{
+	if (!HasAuthority() || ClingingMask == Mask) return;
+	ClingingMask = Mask;
+	if (Mask)
+	{
+		// 붙어 있는 동안은 천천히 걷기만 됩니다: 수리를 멈추고 쓰던 아이템을 내려놓고 인벤토리를 잠급니다
+		StopRepairOnServer();
+		if (AItemBase* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+		Inventory->SetLocked(true);
+	}
+	else if (!bDowned && !bDead && !Executor)
+	{
+		Inventory->SetLocked(false);
+	}
+	ForceNetUpdate();
 }
 
 void AgogamesoCharacter::ServerRequestInteract_Implementation(AActor* Target)
@@ -976,6 +1056,7 @@ void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AgogamesoCharacter, bDead);
 	DOREPLIFETIME(AgogamesoCharacter, DownedServerTime);
 	DOREPLIFETIME(AgogamesoCharacter, Executor);
+	DOREPLIFETIME(AgogamesoCharacter, ClingingMask);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, RepairGenerator, COND_OwnerOnly);
 	DOREPLIFETIME(AgogamesoCharacter, RepairPoseGenerator);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, SkillCheck, COND_OwnerOnly);

@@ -36,6 +36,7 @@
 #include "Interaction/GeneratorActor.h"
 #include "Interaction/ExitGateActor.h"
 #include "Monster/MonsterBase.h"
+#include "Monster/FaceClingerMonster.h"
 #include "UObject/UObjectIterator.h"
 #include "Match/RoundResultsWidget.h"
 
@@ -801,6 +802,44 @@ void AgogamesoPlayerController::ServerTestSpawnMonster_Implementation(const FStr
 		}
 	}
 	UE_LOG(Loggogameso, Log, TEXT("[Test] TestSpawnMonster: %s %s %.0f cm ahead"), *MonsterClass->GetName(), Monster ? TEXT("placed") : TEXT("failed"), Distance);
+#endif
+}
+
+void AgogamesoPlayerController::TestClingMask()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestClingMask();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestClingMask_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	AgogamesoCharacter* Me = Cast<AgogamesoCharacter>(GetPawn());
+	if (!Me || Me->GetClingingMask()) return;
+	AFaceClingerMonster* Mask = nullptr;
+	for (TActorIterator<AFaceClingerMonster> It(GetWorld()); It; ++It)
+		if (!It->GetClingVictim() && (!Mask || It->GetDistanceTo(Me) < Mask->GetDistanceTo(Me))) Mask = *It;
+	if (!Mask)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		Mask = GetWorld()->SpawnActor<AFaceClingerMonster>(AFaceClingerMonster::StaticClass(), Me->GetActorLocation() + Me->GetActorForwardVector() * 300.0f, FRotator::ZeroRotator, Params);
+	}
+	if (Mask) Mask->LatchForTest(Me);
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestClingMask: %s"), Mask ? *Mask->GetName() : TEXT("no mask"));
+#endif
+}
+
+void AgogamesoPlayerController::TestPullMask(int32 bHold)
+{
+#if !UE_BUILD_SHIPPING
+	AgogamesoCharacter* Me = Cast<AgogamesoCharacter>(GetPawn());
+	if (!Me) return;
+	AgogamesoCharacter* Victim = nullptr;
+	for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+		if (*It != Me && It->GetClingingMask() && (!Victim || It->GetDistanceTo(Me) < Victim->GetDistanceTo(Me))) Victim = *It;
+	Me->TestPullMask(bHold != 0 ? Victim : nullptr);
 #endif
 }
 
