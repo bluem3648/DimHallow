@@ -72,6 +72,9 @@ ALightSeekerMonster::ALightSeekerMonster()
 
 	BodyScale = 1.37f;
 
+	// the face light during the execution read too bright through the screen shader, so it is a little dimmer than the default
+	ExecuteFaceLightIntensity = 15.0f;
+
 	// the body came with a bone chain from the neck through the skull and down the tongue
 	HeadBone = TEXT("Bone_023");
 

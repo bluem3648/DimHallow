@@ -136,7 +136,7 @@ public:
 
 	/** Monsters the server puts on the map once it is ready. They stay for the whole round */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
-	int32 MonsterCount = 16;
+	int32 MonsterCount = 20;
 
 	/** Monsters of every kind always placed; the rest of MonsterCount are random kinds */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
