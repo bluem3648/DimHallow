@@ -91,6 +91,18 @@ void PlayerBodyPose::ApplyArm(USkeletalMeshComponent* Mesh, const FQuat& Look, c
 	const FQuat ThumbCurl(FVector::UpVector, -FMath::DegreesToRadians(Settings.ThumbCurl * Alpha));
 	for (const int32 Bone : Fingers) if (Bone != INDEX_NONE) Curls.Add(Bone, FingerCurl);
 	for (const int32 Bone : Thumbs) if (Bone != INDEX_NONE) Curls.Add(Bone, ThumbCurl);
+	// 네 손가락 뿌리를 가운뎃손가락 쪽으로 모으거나 벌립니다. 검지는 한쪽, 약지·새끼는 반대쪽으로 돌립니다(엄지는 그대로)
+	if (!FMath::IsNearlyZero(Settings.FingerSpread))
+	{
+		const TPair<const TCHAR*, float> Fans[] = { { TEXT("index"), 1.0f }, { TEXT("ring"), -1.0f }, { TEXT("pinky"), -2.0f } };
+		for (const TPair<const TCHAR*, float>& Fan : Fans)
+		{
+			const int32 Root = Mesh->GetBoneIndex(FName(*FString::Printf(TEXT("%s_01_%s"), Fan.Key, Side)));
+			if (Root == INDEX_NONE) continue;
+			const FQuat Spread(FVector::RightVector, FMath::DegreesToRadians(Settings.FingerSpread * Fan.Value * Alpha));
+			Curls.Add(Root, Curls.Contains(Root) ? Curls[Root] * Spread : Spread);
+		}
+	}
 	// 엄지 뿌리를 돌려 긴 물건을 따라 눕지 않고 가로질러 감싸게 합니다.
 	const int32 ThumbRoot = Mesh->GetBoneIndex(FName(*FString::Printf(TEXT("thumb_01_%s"), Side)));
 	if (ThumbRoot != INDEX_NONE && !Settings.ThumbRootRotation.IsIdentity())

@@ -61,6 +61,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
 	float HandThumbCurl = 15.0f;
 
+	/** How far the holder's four fingers fan apart from the middle finger. Negative closes them together. The thumb is left alone */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -30, ClampMax = 30, Units = "deg"))
+	float HandFingerSpread = 0.0f;
+
 	/** Turn of the thumb's root joint, so the thumb can lie across the item instead of along it */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
 	FRotator HandThumbRotation = FRotator::ZeroRotator;
@@ -163,6 +167,9 @@ public:
 
 	/** Returns how far the holder's thumb bends over the item */
 	float GetHandThumbCurl() const { return HandThumbCurl; }
+
+	/** How far the holder's four fingers fan apart */
+	float GetHandFingerSpread() const { return HandFingerSpread; }
 
 	/** Returns the turn of the thumb's root joint */
 	FRotator GetHandThumbRotation() const { return HandThumbRotation; }

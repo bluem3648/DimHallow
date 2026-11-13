@@ -1345,6 +1345,7 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	// 얇은 물건은 더 감싸 쥐고 넓은 물건은 덜 쥡니다.
 	Right.FingerCurl = HeldDefaults ? HeldDefaults->GetHandFingerCurl() : HeldFingerCurl;
 	Right.ThumbCurl = HeldDefaults ? HeldDefaults->GetHandThumbCurl() : HeldThumbCurl;
+	Right.FingerSpread = HeldDefaults ? HeldDefaults->GetHandFingerSpread() : 0.0f;
 	if (HeldDefaults) Right.ThumbRootRotation = HeldDefaults->GetHandThumbRotation().Quaternion();
 	// 장전하는 동안 총을 들어 올렸다가, 총열이 열려 있는 동안 약실이 눈을 향하게 숙이고, 튕겨 올려 닫습니다.
 	const bool bReloading = ReloadProgress >= 0.0f;
