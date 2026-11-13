@@ -24,19 +24,78 @@ def profile(y):
     return KNEE_Z + (KNEE_Y - a) / KNEE_Y * (RIDGE - KNEE_Z)
 
 
+DMG = random.Random(9)   # damage details; kept apart from `rnd` so the other barn meshes keep their random sequence
+
+
+def plank_piece(b, axis, fixed, c, wd, z0, z1, bot_jag=None, top_jag=None, lean=0.0):
+    """One plank between z0 and z1. A jagged end is drawn as two half-width hulls whose ends sit at different
+    heights and slope across the half, so the break reads as splintered teeth instead of a clean cut.
+    bot_jag/top_jag: (dz_left, dz_right) height offsets of the two halves at that end."""
+    def put(cc, ww, a0, a1, b0, b1):
+        # a half plank: bottom edge from a0 (left) to a1 (right), top edge from b0 to b1
+        pts = []
+        for u, zb, zt in ((cc - ww / 2, a0, b0), (cc + ww / 2, a1, b1)):
+            for t in (-2, 2):
+                pts += [(u, t, zb), (u, t, zt)]
+        if axis == "x":
+            pts = [(u, fixed + t, z) for u, t, z in pts]
+        else:
+            pts = [(fixed + t, u, z) for u, t, z in pts]
+        b.hull(pts, "M_BarnWall", rot=None)
+    if not bot_jag and not top_jag:
+        if axis == "x":
+            b.box((c, fixed, (z0 + z1) / 2), (wd, 4, z1 - z0), "M_BarnWall", rot=(lean, 0, 0) if lean else None)
+        else:
+            b.box((fixed, c, (z0 + z1) / 2), (4, wd, z1 - z0), "M_BarnWall", rot=(0, lean, 0) if lean else None)
+        return
+    bl, br = bot_jag or (0, 0)
+    tl, tr = top_jag or (0, 0)
+    h = wd / 2
+    # left half slopes between its outer edge and the middle, right half the other way: a V or a tooth
+    put(c - h / 2, h, z0 + bl, z0 + (bl + br) / 2 if bot_jag else z0, z1 + tl, z1 + (tl + tr) / 2 if top_jag else z1)
+    put(c + h / 2, h, z0 + (bl + br) / 2 if bot_jag else z0, z0 + br, z1 + (tl + tr) / 2 if top_jag else z1, z1 + tr)
+
+
+def _jag():
+    """random splintered end: two teeth heights (cm), one clearly longer than the other"""
+    a, bb = DMG.uniform(4, 22), DMG.uniform(-6, 6)
+    return (a, bb) if DMG.random() < 0.5 else (bb, a)
+
+
+def frame_opening(b, axis, fixed, o0, o1, z0, z1, sill=True):
+    """trim boards round a window or door opening, standing proud of the planks on the outside"""
+    out = 4 if fixed > 0 else -4
+    t = 9
+    for zc, hh in (((z1 + t / 2), t),) + ((((z0 - t / 2), t),) if sill and z0 > FLOOR else ()):
+        if axis == "x":
+            b.box(((o0 + o1) / 2, fixed + out, zc), (o1 - o0 + 2 * t + 6, 3, hh), "M_BarnTrim")
+        else:
+            b.box((fixed + out, (o0 + o1) / 2, zc), (3, o1 - o0 + 2 * t + 6, hh), "M_BarnTrim")
+    for a in (o0 - t / 2, o1 + t / 2):
+        zc, hh = (max(z0, FLOOR) + z1) / 2, z1 - max(z0, FLOOR)
+        if axis == "x":
+            b.box((a, fixed + out, zc), (t, 3, hh), "M_BarnTrim")
+        else:
+            b.box((fixed + out, a, zc), (3, t, hh), "M_BarnTrim")
+
+
 def plank_run(b, axis, fixed, lo, hi, top_fn, openings, rnd, missing=0.06):
     """Vertical board-and-batten planks along one wall.
     axis 'x': wall runs along X at y=fixed; 'y': wall runs along Y at x=fixed.
-    openings: list of (a0, a1, z0, z1) holes in wall coordinates."""
+    openings: list of (a0, a1, z0, z1) holes in wall coordinates.
+    Damage (2026-11-12): a damaged plank is rarely gone whole. Usually it is broken: the lower part kicked in
+    (a short splintered stub stays on the sill), a piece missing from the middle, or the top torn off under the
+    eaves, each with splintered ends. Openings get trim boards. `rnd` is drawn exactly as before."""
     w = 30
     a = lo
+    for o in openings:
+        if o[1] - o[0] < 300:          # the big sliding-door opening has its own posts and header
+            frame_opening(b, axis, fixed, *o)
     while a < hi:
         a1 = min(a + w, hi)
         c = (a + a1) / 2
         top = top_fn(c)
-        if rnd.random() < missing:
-            a += w
-            continue
+        damaged = rnd.random() < missing
         # cut the plank around openings
         segs = [(FLOOR, top)]
         for o0, o1, z0, z1 in openings:
@@ -51,18 +110,50 @@ def plank_run(b, axis, fixed, lo, hi, top_fn, openings, rnd, missing=0.06):
                     if z1 < s1:
                         new.append((z1, s1))
                 segs = new
-        for s0, s1 in segs:
-            if rnd.random() < 0.05 and s0 == FLOOR:
-                s0 += rnd.uniform(30, 90)  # rotted bottom
-            if s1 - s0 < 8:
-                continue
-            zc, h = (s0 + s1) / 2, s1 - s0
+        wd = a1 - a - 1.5
+
+        def piece(z0, z1, bj=None, tj=None):
+            if z1 - z0 < 8:
+                return
+            plank_piece(b, axis, fixed, c, wd, z0, z1, bj, tj)
+            # the batten over the joint keeps to the solid part of the plank
+            zb0, zb1 = z0 + (max(bj) if bj else 0), z1 + (min(tj) if tj else 0)
+            if zb1 - zb0 < 8:
+                return
+            zc, h = (zb0 + zb1) / 2, zb1 - zb0
             if axis == "x":
-                b.box((c, fixed, zc), (a1 - a - 1.5, 4, h), "M_BarnWall")
                 b.box((a1, fixed + (3 if fixed > 0 else -3), zc), (7, 3, h), "M_BarnWall")
             else:
-                b.box((fixed, c, zc), (4, a1 - a - 1.5, h), "M_BarnWall")
                 b.box((fixed + (3 if fixed > 0 else -3), a1, zc), (3, 7, h), "M_BarnWall")
+
+        if damaged:
+            # the old version left the whole plank out here and drew nothing from `rnd`; details come from DMG
+            for k, (s0, s1) in enumerate(segs):
+                L = s1 - s0
+                mode = DMG.random()
+                if L < 70:
+                    continue                                           # short bits (under a window) just go
+                if mode < 0.55 and s0 == FLOOR:                        # lower part kicked in, stub on the sill
+                    zb = s0 + DMG.uniform(50, min(170, L - 40))
+                    piece(s0, s0 + DMG.uniform(10, 35), tj=_jag())
+                    piece(zb, s1, bj=_jag())
+                elif mode < 0.85 and L > 200:                          # a piece out of the middle
+                    g0 = DMG.uniform(s0 + 40, s1 - 150)
+                    g1 = g0 + DMG.uniform(35, 120)
+                    piece(s0, g0, tj=_jag())
+                    piece(g1, s1, bj=_jag())
+                elif s1 == top:                                        # top torn off under the eaves
+                    piece(s0, s1 - DMG.uniform(50, min(180, L - 30)), tj=_jag())
+                else:
+                    piece(s0, s1 - DMG.uniform(20, L * 0.5), tj=_jag())
+            a += w
+            continue
+        for s0, s1 in segs:
+            if rnd.random() < 0.05 and s0 == FLOOR:
+                s0 += rnd.uniform(30, 90)  # rotted bottom: ragged, not cut straight
+                piece(s0, s1, bj=_jag())
+                continue
+            piece(s0, s1)
         a += w
 
 
@@ -84,8 +175,10 @@ def roof_panel(b, p0, p1, length, rnd, skip=0.08, side_sign=1):
 
 
 def build_barn(rnd):
-    b = Builder("SM_Barn_Main", ["M_BarnWall", "M_BarnTrim", "M_RoofMetal", "M_Concrete"])
-    b.box((0, 0, FLOOR / 2), (2 * HX + 40, 2 * HY + 40, FLOOR), "M_Concrete")
+    # M_ConcreteSide (UV-mapped concrete) on the slab's edges: the floor material projects from above and streaks
+    # down vertical faces. Appended last so Barn_01's slot 3 override (M_Concrete) still lines up.
+    b = Builder("SM_Barn_Main", ["M_BarnWall", "M_BarnTrim", "M_RoofMetal", "M_Concrete", "M_ConcreteSide"])
+    b.box((0, 0, FLOOR / 2), (2 * HX + 40, 2 * HY + 40, FLOOR), "M_Concrete", side_mat="M_ConcreteSide")
     # side walls with two small windows each
     win = [(-500, -420, 280, 360), (300, 380, 280, 360)]
     plank_run(b, "x", HY, -HX, HX, lambda c: EAVE, win, rnd)
@@ -128,14 +221,16 @@ def build_barn(rnd):
                 b.box((x, s * 425, z), (6, 350, 18), "M_BarnTrim", rot=(rnd.uniform(-1.5, 1.5), 0, 0))
             b.box((x, s * 250, 80), (14, 14, 160), "M_BarnTrim")
     # back stall gates, some swung open
+    gates = []
     for x in range(-700, 451, 300):
         for s in (-1, 1):
             ang = rnd.choice([0, 0, 35, 70])
+            off = 75
+            cx = x + off * math.cos(math.radians(ang))
+            cy = s * 250 + s * off * math.sin(math.radians(ang))
             for z in (60, 110):
-                off = 75
-                cx = x + off * math.cos(math.radians(ang))
-                cy = s * 250 + s * off * math.sin(math.radians(ang))
                 b.box((cx, cy, z), (150, 5, 14), "M_BarnTrim", rot=(0, s * ang, 0))
+            gates.append(((cx, cy, 70), (150, 8, 100), (0, s * ang, 0)))
     o = b.finish()
     # collision
     ucx("SM_Barn_Main", 0, (0, 0, FLOOR / 2), (2 * HX + 40, 2 * HY + 40, FLOOR))
@@ -154,6 +249,14 @@ def build_barn(rnd):
     for x in range(-850, 451, 300):
         for s in (-1, 1):
             ucx("SM_Barn_Main", n, (x, s * 425, 80), (8, 350, 160))
+            n += 1
+    # stall gates and the posts at the aisle end of each partition (they had no collision before 2026-11-12)
+    for c, d, r in gates:
+        ucx("SM_Barn_Main", n, c, d, rot=r)
+        n += 1
+    for x in range(-850, 451, 300):
+        for s in (-1, 1):
+            ucx("SM_Barn_Main", n, (x, s * 250, 80), (14, 14, 160))
             n += 1
     return o
 
