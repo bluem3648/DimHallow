@@ -61,6 +61,20 @@ public:
 	UFUNCTION(Exec) void TestEscape();
 	UFUNCTION(Server, Reliable) void ServerTestEscape();
 	UFUNCTION(Server, Reliable) void ServerTestGoToExit();
+	/** Development only: brings a monster, such as ShotFear, LightFear, LightSeeker or SoundSeeker, to the ground the given distance in front of you in cm,
+	 *  facing you. 1 for bRemoveOthers clears every other monster away */
+	UFUNCTION(Exec) void TestSpawnMonster(const FString& Kind, float Distance = 1500.0f, bool bRemoveOthers = false);
+	/** Development only: TestSpawnMonster for the deer */
+	UFUNCTION(Exec) void TestSpawnShotFear(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("ShotFear"), Distance, bRemoveOthers); }
+	/** Development only: TestSpawnMonster for the light fearing monster */
+	UFUNCTION(Exec) void TestSpawnLightFear(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("LightFear"), Distance, bRemoveOthers); }
+	/** Development only: TestSpawnMonster for the light seeking monster */
+	UFUNCTION(Exec) void TestSpawnLightSeeker(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("LightSeeker"), Distance, bRemoveOthers); }
+	/** Development only: TestSpawnMonster for the spider */
+	UFUNCTION(Exec) void TestSpawnSoundSeeker(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("SoundSeeker"), Distance, bRemoveOthers); }
+	/** Development only: removes every monster from the map */
+	UFUNCTION(Exec) void TestClearMonsters() { TestSpawnMonster(TEXT("__none__"), 0.0f, true); }
+	UFUNCTION(Server, Reliable) void ServerTestSpawnMonster(const FString& Kind, float Distance, bool bRemoveOthers);
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();

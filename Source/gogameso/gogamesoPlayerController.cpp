@@ -35,6 +35,8 @@
 #include "gogamesoPlayerState.h"
 #include "Interaction/GeneratorActor.h"
 #include "Interaction/ExitGateActor.h"
+#include "Monster/MonsterBase.h"
+#include "UObject/UObjectIterator.h"
 #include "Match/RoundResultsWidget.h"
 
 AgogamesoPlayerController::AgogamesoPlayerController()
@@ -737,6 +739,68 @@ void AgogamesoPlayerController::ServerTestGoToExit_Implementation()
 	ClientSetRotation(View);
 	UE_LOG(Loggogameso, Log, TEXT("[Test] TestGoToExit: %s %s, unlocked %d, on lift %d"), *Gate->GetName(), bMoved ? TEXT("moved") : TEXT("blocked"),
 		Gate->IsUnlocked(), Gate->IsOnLift(PlayerPawn));
+#endif
+}
+
+void AgogamesoPlayerController::TestSpawnMonster(const FString& Kind, float Distance, bool bRemoveOthers)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestSpawnMonster(Kind, Distance, bRemoveOthers);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestSpawnMonster_Implementation(const FString& Kind, float Distance, bool bRemoveOthers)
+{
+#if !UE_BUILD_SHIPPING
+	// 이름에 Kind가 들어간 괴물 종류를 찾아 앞에 새로 만듭니다
+	const APawn* PlayerPawn = GetPawn();
+	if (!PlayerPawn) return;
+	UClass* MonsterClass = nullptr;
+	for (TObjectIterator<UClass> It; It; ++It)
+	{
+		if (It->IsChildOf(AMonsterBase::StaticClass()) && !It->HasAnyClassFlags(CLASS_Abstract) && It->GetName().Contains(Kind)
+			&& !It->GetName().StartsWith(TEXT("SKEL_")) && !It->GetName().StartsWith(TEXT("REINST_")))
+		{
+			// 같은 이름이면 C++ 클래스보다 블루프린트를 고릅니다
+			if (!MonsterClass || MonsterClass->IsNative()) MonsterClass = *It;
+		}
+	}
+	if (!MonsterClass && bRemoveOthers)
+	{
+		// TestClearMonsters: 아무것도 만들지 않고 전부 치웁니다
+		int32 Removed = 0;
+		for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It, ++Removed) It->Destroy();
+		UE_LOG(Loggogameso, Log, TEXT("[Test] TestClearMonsters: removed %d"), Removed);
+		return;
+	}
+	if (!MonsterClass)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestSpawnMonster: no monster kind matches '%s'. Try ShotFear, LightFear, LightSeeker or SoundSeeker"), *Kind);
+		return;
+	}
+
+	FRotator View = GetControlRotation();
+	View.Pitch = 0.0f;
+	FVector Spot = PlayerPawn->GetActorLocation() + View.Vector() * Distance;
+	FHitResult Ground;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(TestSpawnMonster), false, PlayerPawn);
+	if (GetWorld()->LineTraceSingleByChannel(Ground, Spot + FVector(0, 0, 5000), Spot - FVector(0, 0, 20000), ECC_Visibility, Query)) Spot = Ground.ImpactPoint;
+	const FRotator Facing(0.0f, (PlayerPawn->GetActorLocation() - Spot).Rotation().Yaw, 0.0f);
+
+	const float HalfHeight = MonsterClass->GetDefaultObject<AMonsterBase>()->GetSimpleCollisionHalfHeight();
+	const FVector Location = Spot + FVector(0, 0, HalfHeight + 10.0f);
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	AMonsterBase* Monster = GetWorld()->SpawnActor<AMonsterBase>(MonsterClass, Location, Facing, Params);
+
+	if (bRemoveOthers)
+	{
+		for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It)
+		{
+			if (*It != Monster) It->Destroy();
+		}
+	}
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestSpawnMonster: %s %s %.0f cm ahead"), *MonsterClass->GetName(), Monster ? TEXT("placed") : TEXT("failed"), Distance);
 #endif
 }
 
