@@ -858,7 +858,7 @@ public:
 	FVector GetMouthLocation() const;
 
 	/** Seconds since the current execution started on this machine, or a negative number when there is none */
-	float GetExecuteTime() const { return ExecuteVictim ? GetWorld()->GetTimeSeconds() - ExecuteStartTime : -1.0f; }
+	virtual float GetExecuteTime() const { return ExecuteVictim ? GetWorld()->GetTimeSeconds() - ExecuteStartTime : -1.0f; }
 
 	/** Time into the execution when the mouth starts coming down over the player's head */
 	float GetExecuteDescendTime() const { return ExecuteBiteStart + ExecuteRearTime; }
@@ -1027,6 +1027,22 @@ protected:
 
 	/** Returns false to make this monster blind to a light source, both when it shines on us and when we see it */
 	virtual bool IsLightSourceRelevant(const ULightSourceComponent* LightSource) const { return true; }
+
+	/** Server: the attack caught this player. Return true to deal with them here instead of hurting them, the way the Kidnapper carries them off */
+	virtual bool TakeAttackVictim(class AgogamesoCharacter* Player) { return false; }
+
+public:
+
+	/** If true, a player held by this monster watches it from a spectator camera instead of having their view locked to its head */
+	virtual bool SpectatesWhileHeld() const { return false; }
+
+	/** Point the held player's spectator camera turns around */
+	virtual FVector GetSpectatePivot() const { return GetActorLocation(); }
+
+	/** How much of the hold this player is in is still to run, 1 at the grab down to 0 when it ends. Negative when nothing is holding anyone */
+	virtual float GetHeldProgress() const { return -1.0f; }
+
+protected:
 
 protected:
 

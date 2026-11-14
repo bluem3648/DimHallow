@@ -57,13 +57,14 @@ def move_pelvis(offset):
 	upd()
 
 
-def leg(side, y, z, pitch, max_reach=0.97):
-	"""Two-bone IK: ankle at its rest spot + (0, y, z), toes pitched down by `pitch` deg.
+def leg(side, y, z, pitch, max_reach=0.97, x=0.0):
+	"""Two-bone IK: ankle at its rest spot + (x, y, z), toes pitched down by `pitch` deg.
 
+	`x` widens the stance, away from the body on each side.
 	Out of reach (a long trailing step): the heel comes up and the foot rolls
 	onto the toes instead of the leg locking straight in the air.
 	"""
-	ankle = REST_ANKLE[side] + Vector((0, y, z))
+	ankle = REST_ANKLE[side] + Vector(((x if side == "l" else -x), y, z))
 	hip = P["thigh_" + side].head
 	d = ankle - hip
 	reach_max = (THIGH + SHIN) * max_reach

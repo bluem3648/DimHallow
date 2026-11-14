@@ -2084,6 +2084,12 @@ void AMonsterBase::DealAttackDamage()
 			continue;
 		}
 
+		// a monster that takes players rather than hurting them deals with this one itself
+		if (Player && TakeAttackVictim(const_cast<AgogamesoCharacter*>(Player)))
+		{
+			continue;
+		}
+
 		UGameplayStatics::ApplyDamage(HitActor, AttackDamage, GetController(), this, UDamageType::StaticClass());
 	}
 
