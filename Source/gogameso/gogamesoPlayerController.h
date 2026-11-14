@@ -38,8 +38,9 @@ public:
 	UFUNCTION(Exec) void TestReload();
 	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
 	UFUNCTION(Exec) void TestUseItem();
-	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional number sets the distance in cm. */
-	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f);
+	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional numbers set the distance in cm
+	 *  and where the camera starts round the body (180 in front, 90 or 270 at the side) */
+	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f, float Yaw = 180.0f);
 	/** Development only: interacts with whatever you are looking at, like pressing E. */
 	UFUNCTION(Exec) void TestInteract();
 	/** Development only: adds an item to your bought items, such as Radio for BP_Item_Radio, as if bought at the shop. It appears from the next start of a game map */
@@ -77,7 +78,8 @@ public:
 	/** Development only: puts a face clinger on your face at once (1: on the nearest other player instead), making one next to you if there is none */
 	UFUNCTION(Exec) void TestClingMask(int32 bOnOther = 0);
 	UFUNCTION(Server, Reliable) void ServerTestClingMask(bool bOnOther);
-	/** Development only: starts pulling the face clinger off the nearest teammate wearing one, or with 0 lets go, like holding and releasing E */
+	/** Development only: starts pulling the face clinger off the nearest teammate wearing one, or with 0 lets go, like holding and releasing E.
+	 *  With 2, on the host, the nearest teammate starts pulling the mask off the host's own face instead */
 	UFUNCTION(Exec) void TestPullMask(int32 bHold = 1);
 	UFUNCTION(Server, Reliable) void ServerTestSpawnMonster(const FString& Kind, float Distance, bool bRemoveOthers);
 

@@ -39,6 +39,7 @@ class AgogamesoCharacter : public ACharacter
 	friend class FPlayerLifeTest;
 	friend class FVendingMachineTest;
 	friend class FSellMachineTest;
+	friend class FFaceClingerPullTest;
 	friend class FPurchaseCarryOverTest;
 	friend class AExitGateActor;
 	friend class AgogamesoPlayerController;
@@ -365,6 +366,57 @@ protected:
 	/** How long the upper body takes to blend into the mask motion and back out of it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(ClampMin="0.01", Units="s"))
 	float MaskClawBlendTime = 0.3f;
+	/** How fast the puller slides into place face to face with the victim when the pull starts */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="1", Units="cm/s"))
+	float MaskPullStepSpeed = 350.0f;
+	/** How quickly the puller's view, and the victim's, turn to face each other during the pull */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0"))
+	float MaskPullTurnSpeed = 8.0f;
+	/** How far the puller leans back at the height of each yank, in degrees */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", ClampMax="45", Units="deg"))
+	float MaskPullLeanBack = 10.0f;
+	/** How far the fingers turn in from the reach towards the mask to wrap round its edges, as a share of the reach direction */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", ClampMax="2"))
+	float MaskPullFingerWrap = 0.0f;
+	/** How far the player having the mask pulled lifts their head, chin up, from the neck */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", ClampMax="60", Units="deg"))
+	float MaskPulledHeadLift = 22.0f;
+	/** Bend of each thumb joint while gripping. The thumb stays on the mask's front while the four fingers curl in behind it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="-30", ClampMax="90", Units="deg"))
+	float MaskPullThumbCurl = 0.0f;
+	/** Turn of each thumb's root joint in its own space. The default spreads the thumb up away from the fingers, so it shows above the mask's side */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FRotator MaskPullThumbRootRight = FRotator(0.0f, 35.0f, 0.0f);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FRotator MaskPullThumbRootLeft = FRotator(0.0f, 35.0f, 0.0f);
+	/** Extra turn of each hand in its own bone space on top of the grip (fingers forward, palms facing each other). Zero normally */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FRotator MaskPullHandRotationRight = FRotator::ZeroRotator;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FRotator MaskPullHandRotationLeft = FRotator::ZeroRotator;
+	/** Points the elbows bend toward while gripping, from the eyes along the look direction */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FVector MaskPullElbowHintRight = FVector(-10.0f, 50.0f, -55.0f);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FVector MaskPullElbowHintLeft = FVector(-10.0f, -50.0f, -55.0f);
+	/** Bend of the four fingers (not the thumb) while gripping, per joint: X the knuckle, Y the middle joint, Z the tip, in degrees.
+	 *  The knuckle hooks them round the mask's side edge and the rest curl in behind the mask, out of sight */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FVector MaskPullFingerJointCurl = FVector(38.0f, 28.0f, 12.0f);
+	/** How much further every finger joint bends at the height of each yank */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", ClampMax="45", Units="deg"))
+	float MaskPullYankTighten = 6.0f;
+	/** First person: how far the hands are drawn back towards the body, so the elbows bend */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", Units="cm"))
+	float MaskPullArmPullBack = 0.0f;
+	/** Once it comes off: how long the hands fly back with it, and how far */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0.05", Units="s"))
+	float MaskPullRipTime = 0.7f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", Units="cm"))
+	float MaskPullRipDistance = 45.0f;
+	/** Letting go before it comes off: how long the hands take to drop back to the sides */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0.05", Units="s"))
+	float MaskPullLetGoTime = 0.3f;
 	/** Looping in-place crawl the body plays instead of its animation blueprint while downed. Paused while not moving */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation")
 	TObjectPtr<UAnimSequenceBase> DownedCrawlAnimation;
@@ -808,6 +860,47 @@ protected:
 
 	/** Lays the mask motion over the third-person body's upper body. Called last from ApplyBodyPose */
 	void ApplyMaskClawPose(USkeletalMeshComponent* PoseMesh);
+
+	/** Face clinger this character is pulling off a teammate, on every machine, refreshed every tick */
+	TWeakObjectPtr<class AFaceClingerMonster> PulledMask;
+
+	/** How much the hands are on the mask, 0 to 1: reaching out at the start, gone again after it comes off or is let go */
+	float MaskPullAlpha = 0.0f;
+
+	/** How far the upper body leans back right now for the yanks, in degrees */
+	float MaskPullLean = 0.0f;
+
+	/** Teammate whose body this character's capsule passes through while pulling the mask off them */
+	TWeakObjectPtr<AgogamesoCharacter> MaskPullIgnoredVictim;
+
+	/** The camera's own first-person scale, kept while pulling a mask turns it off so the fingers can go behind the mask. Negative until read */
+	float DefaultFirstPersonScale = -1.0f;
+	float DefaultFirstPersonFieldOfView = 70.0f;
+
+	/** How far this player's bent-over clawing body has been straightened by a teammate pulling the mask, 0 to 1 */
+	float MaskPulledUpright = 0.0f;
+
+	/** Where the hands last gripped (left, right) and how far the pull had got, for the hands flying back when it ends */
+	FVector MaskPullLastGrip[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	/** The mask's front and across directions in the world when last seen, which the hands are turned by */
+	FVector MaskPullLastAxes[2] = { FVector::YAxisVector, FVector::XAxisVector };
+	float MaskPullLastProgress = 0.0f;
+
+	/** World time the last pull ended on this machine, and whether the mask came off then rather than being let go */
+	float MaskPullEndTime = -100.0f;
+	bool bMaskPullRipped = false;
+
+	/** True while a teammate is pulling the mask off this player's face, or while this player pulls one off someone */
+	bool IsHeldByMaskPull() const;
+
+	/** Follows the pull: finds the mask being pulled, steps the puller into place, turns both to face each other and blends the hands */
+	void UpdateMaskPull(float DeltaSeconds);
+
+	/** Puts both hands on the mask's edges, or flings them back once it ends. Called from ApplyBodyPose */
+	void ApplyMaskPullArms(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha);
+
+	/** Hand bone rotation, in PoseMesh's look space, that points the fingers along FingerWant and turns the palm toward PalmToward. False if the hand bones are missing */
+	static bool MakeGripRotation(const USkeletalMeshComponent* PoseMesh, bool bLeft, const FVector& FingerWant, const FVector& PalmToward, FQuat& OutRotation);
 	/** Whether the equipped item is held with both hands. */
 	bool IsHoldingTwoHanded() const;
 
@@ -977,8 +1070,9 @@ public:
 	/** The held item's moving part this machine draws: the owner's first person part (bOutFirstPerson true) or the third person part others see */
 	UStaticMeshComponent* GetViewedHeldPart(bool& bOutFirstPerson) const;
 
-	/** Development only: switches the owner's view to an orbit camera around the third person body, or back. Mouse look turns the orbit */
-	void ToggleDebugOrbitCamera(float Distance);
+	/** Development only: switches the owner's view to an orbit camera around the third person body, or back. Mouse look turns the orbit.
+	 *  Yaw is where the camera starts round the body, in degrees from its back: 180 looks at the face, 90 or 270 from the side */
+	void ToggleDebugOrbitCamera(float Distance, float Yaw = 180.0f);
 
 protected:
 

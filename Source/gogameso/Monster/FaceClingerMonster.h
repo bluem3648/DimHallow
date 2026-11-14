@@ -18,6 +18,7 @@ UCLASS()
 class GOGAMESO_API AFaceClingerMonster : public AMonsterBase
 {
 	GENERATED_BODY()
+	friend class FFaceClingerPullTest;
 
 	/** The mask itself, posed bone by bone: eyes, jaw and legs. Hidden while it crawls about */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -44,6 +45,27 @@ public:
 
 	/** How long a teammate has to hold E to pull the mask off */
 	float GetPullTime() const { return PullTime; }
+
+	/** How long the puller's hands take to reach the mask and grip it */
+	float GetPullGripTime() const { return PullGripTime; }
+
+	/** Seconds since the current pull started, on every machine, or 0 with nobody pulling */
+	float GetPullElapsed() const;
+
+	/** How hard the puller is yanking right now, 0 to 1: rhythmic tugs that grow stronger as the pull goes on */
+	float GetPullTug() const;
+
+	/** How far the mask is lifted off the face right now by the pull, in cm */
+	float GetPullLift() const;
+
+	/** Where the puller stands while pulling, set when the pull starts */
+	FVector GetPullSpot() const { return FVector(PullSpot); }
+
+	/** World points on the mask's two side edges where the puller's hands grip, following the mask as it lifts. False while it's not on a face */
+	bool GetGripPoints(FVector& OutA, FVector& OutB) const;
+
+	/** The mask's own directions in the world: out of its front (away from the face), across to its +X side, and up. False while it's not on a face */
+	bool GetMaskAxes(FVector& OutFront, FVector& OutAcross, FVector& OutUp) const;
 
 	/** Server, for tests: jumps onto this player's face right away */
 	void LatchForTest(AgogamesoCharacter* Victim) { LatchOnServer(Victim); }
@@ -89,6 +111,39 @@ protected:
 	/** Farthest a teammate can be while pulling */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, Units = "cm"))
 	float PullReach = 330.0f;
+
+	/** How far in front of the victim the puller stands while pulling, from the victim's middle */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 20, Units = "cm"))
+	float PullStanceDistance = 35.0f;
+
+	/** How long the puller's hands take to reach the mask and grip it, at the start of the pull. Fixed whatever PullTime is */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0.05, Units = "s"))
+	float PullGripTime = 0.4f;
+
+	/** Yanks per second while pulling. A longer PullTime simply means more yanks */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0.1, Units = "Hz"))
+	float PullTugRate = 1.4f;
+
+	/** Strength of the yanks at the start of the pull, as a share of their strength at the end */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0, ClampMax = 1))
+	float PullTugStartStrength = 0.35f;
+
+	/** How far the mask has peeled off the face by the end of the pull */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0, Units = "cm"))
+	float PullLift = 7.0f;
+
+	/** How much further each full-strength yank lifts the mask for a moment */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0, Units = "cm"))
+	float PullTugLift = 5.0f;
+
+	/** How much further the legs curl back round the head as the mask is lifted to its full PullLift, to keep their hold */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float PullLegClutch = 28.0f;
+
+	/** Where the puller's right wrist goes, in the mask mesh's space (X across, +Y out from the face, Z up): at the mask's side edge and set back behind its front,
+	 *  so the back of the hand sits behind the mask's outline, the four fingers lie inside the mask and only the thumb shows. The left mirrors X */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull")
+	FVector PullGripPoint = FVector(14.0f, -7.0f, 0.0f);
 
 	/** Chance that, pulled off, it jumps onto the teammate who pulled it instead */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, ClampMax = 1))
@@ -210,6 +265,10 @@ protected:
 	/** Server world time the pull started, on every machine */
 	UPROPERTY(Replicated)
 	double PullStartServerTime = 0.0;
+
+	/** Where the puller stands for the current pull, on every machine */
+	UPROPERTY(Replicated)
+	FVector_NetQuantize PullSpot;
 
 	/** Puts the mask on the victim's face on this machine, or takes it off */
 	UFUNCTION()

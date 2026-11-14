@@ -450,10 +450,10 @@ void AgogamesoPlayerController::ServerTestGiveItem_Implementation(const FString&
 #endif
 }
 
-void AgogamesoPlayerController::TestThirdPerson(float Distance)
+void AgogamesoPlayerController::TestThirdPerson(float Distance, float Yaw)
 {
 #if !UE_BUILD_SHIPPING
-	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->ToggleDebugOrbitCamera(Distance);
+	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->ToggleDebugOrbitCamera(Distance, Yaw);
 #endif
 }
 
@@ -843,6 +843,17 @@ void AgogamesoPlayerController::TestPullMask(int32 bHold)
 #if !UE_BUILD_SHIPPING
 	AgogamesoCharacter* Me = Cast<AgogamesoCharacter>(GetPawn());
 	if (!Me) return;
+	// 2: 거꾸로, 가장 가까운 동료가 내 얼굴의 가면을 떼기 시작합니다(방장에서만). 떼는 사람의 앞모습을 내 화면에서 보는 용도입니다
+	if (bHold == 2)
+	{
+		AFaceClingerMonster* MyMask = Cast<AFaceClingerMonster>(Me->GetClingingMask());
+		if (!HasAuthority() || !MyMask) return;
+		AgogamesoCharacter* Helper = nullptr;
+		for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+			if (*It != Me && (!Helper || It->GetDistanceTo(Me) < Helper->GetDistanceTo(Me))) Helper = *It;
+		if (Helper) MyMask->StartPullOnServer(Helper);
+		return;
+	}
 	AgogamesoCharacter* Victim = nullptr;
 	for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
 		if (*It != Me && It->GetClingingMask() && (!Victim || It->GetDistanceTo(Me) < Victim->GetDistanceTo(Me))) Victim = *It;

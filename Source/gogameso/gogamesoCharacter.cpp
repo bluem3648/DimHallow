@@ -489,6 +489,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
 	if (bDebugOrbit) UpdateDebugOrbitCamera();
+	UpdateMaskPull(DeltaSeconds);
 	UpdateRepairPose(DeltaSeconds);
 	UpdateDownedAnimation();
 	if (bDropKeyHeld && IsLocallyControlled())
@@ -1002,7 +1003,8 @@ bool AgogamesoCharacter::AdjustShellDrop(int32 Step)
 bool AgogamesoCharacter::CanUseItemInput() const
 {
 	const APlayerController* PC = Cast<APlayerController>(GetController());
-	return IsLocallyControlled() && PC && !PC->IsLookInputIgnored() && !IsOutOfPlay();
+	// 두 손으로 동료의 가면을 떼는 동안은 아이템을 쓰지 않습니다.
+	return IsLocallyControlled() && PC && !PC->IsLookInputIgnored() && !IsOutOfPlay() && !PulledMask.IsValid();
 }
 
 void AgogamesoCharacter::UseItemPressed()
@@ -1221,8 +1223,8 @@ void AgogamesoCharacter::UpdateRepairPose(float DeltaSeconds)
 {
 	const bool bPosing = RepairPoseGenerator && !IsDowned() && !HasEscaped();
 	RepairPoseAlpha = FMath::FInterpConstantTo(RepairPoseAlpha, bPosing ? 1.0f : 0.0f, DeltaSeconds, RepairPoseBlendSpeed);
-	// 손이 발전기에 가 있는 동안 들고 있던 아이템은 숨깁니다.
-	const bool bHide = RepairPoseAlpha > 0.0f;
+	// 손이 발전기나 동료 얼굴의 가면에 가 있는 동안 들고 있던 아이템은 숨깁니다.
+	const bool bHide = RepairPoseAlpha > 0.0f || MaskPullAlpha > 0.0f;
 	if (bHide != bRepairHidesItem)
 	{
 		bRepairHidesItem = bHide;
@@ -1418,9 +1420,17 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		PlayerBodyPose::KeepChestForward(PoseMesh, LookBendSpineBones.Num() > 0 ? LookBendSpineBones.Last() : NAME_None, LookBendSpineBones);
 		// 걷기 애니메이션은 몸이 돌 때 고개를 반대로 돌려 두므로, 머리도 목에서 정면으로 맞춥니다.
 		PlayerBodyPose::KeepChestForward(PoseMesh, TEXT("head"), { TEXT("neck_01"), TEXT("neck_02") });
-		const float Lean = RepairLean * RepairPoseAlpha;
+		// 가면을 잡아당길 때는 몸을 뒤로 젖힙니다.
+		const float Lean = RepairLean * RepairPoseAlpha - MaskPullLean;
 		const FQuat Bend = MeshToActor * FRotator(FMath::Clamp(Pitch - Lean, -LookBendMaxPitch, LookBendMaxPitch), 0.0f, 0.0f).Quaternion() * MeshToActor.Inverse();
 		PlayerBodyPose::BendSpine(PoseMesh, Bend, LookBendSpineBones);
+	}
+
+	// 동료 얼굴의 가면을 떼는 동안은 두 손이 가면 가장자리를 쥡니다.
+	if (MaskPullAlpha > 0.0f)
+	{
+		ApplyMaskPullArms(PoseMesh, Look, MaskPullAlpha);
+		return;
 	}
 
 	// 수리하는 동안은 두 손이 발전기에 가 있습니다.
@@ -1584,13 +1594,13 @@ bool AgogamesoCharacter::GetHeldPartFromEyes(USkeletalMeshComponent* PoseMesh, c
 	return true;
 }
 
-void AgogamesoCharacter::ToggleDebugOrbitCamera(float Distance)
+void AgogamesoCharacter::ToggleDebugOrbitCamera(float Distance, float Yaw)
 {
 	if (!IsLocallyControlled()) return;
 	bDebugOrbit = !bDebugOrbit;
 	if (Distance > 0.0f) DebugOrbitDistance = Distance;
 	// 처음에는 캐릭터 정면에서 바라봅니다.
-	if (bDebugOrbit) DebugOrbitRotation = FRotator(-10.0f, GetActorRotation().Yaw + 180.0f, 0.0f);
+	if (bDebugOrbit) DebugOrbitRotation = FRotator(-10.0f, GetActorRotation().Yaw + Yaw, 0.0f);
 	FirstPersonCameraComponent->SetActive(!bDebugOrbit);
 	DebugOrbitCamera->SetActive(bDebugOrbit);
 	ApplyDebugOrbitVisibility();
@@ -2265,12 +2275,233 @@ bool AgogamesoCharacter::DownPlayer()
 bool AgogamesoCharacter::CanMoveInCurrentState() const
 {
 	// 발전기를 수리하는 동안은 제자리에 있습니다. 그만두려면 E를 다시 누릅니다.
-	return !bEscaped && !bDead && !bDisconnectDropPending && !RepairGenerator && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
+	// 가면을 떼어 주는 사람과 떼이는 사람은 서로 마주 본 채 제자리에 있습니다.
+	return !bEscaped && !bDead && !bDisconnectDropPending && !RepairGenerator && !IsHeldByMaskPull() && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
 }
 
 bool AgogamesoCharacter::CanJumpInternal_Implementation() const
 {
-	return CanPlay() && !RepairGenerator && Super::CanJumpInternal_Implementation();
+	return CanPlay() && !RepairGenerator && !IsHeldByMaskPull() && Super::CanJumpInternal_Implementation();
+}
+
+bool AgogamesoCharacter::IsHeldByMaskPull() const
+{
+	if (PulledMask.IsValid()) return true;
+	const AFaceClingerMonster* Mask = Cast<AFaceClingerMonster>(ClingingMask);
+	return Mask && Mask->GetPuller() != nullptr;
+}
+
+void AgogamesoCharacter::UpdateMaskPull(float DeltaSeconds)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	// 내가 떼고 있는 가면을 찾습니다. 떼는 사람은 모든 컴퓨터에 복제되므로 어디서나 같은 결과입니다.
+	AFaceClingerMonster* Mask = nullptr;
+	if (!IsOutOfPlay())
+	{
+		for (TActorIterator<AFaceClingerMonster> It(GetWorld()); It; ++It)
+		{
+			if (It->GetPuller() == this && It->GetClingVictim()) { Mask = *It; break; }
+		}
+	}
+	if (PulledMask.IsValid() && !Mask)
+	{
+		// 방금 끝났습니다. 거의 다 뗀 상태였으면 뜯겨 나간 것이고, 아니면 손을 놓은 것입니다.
+		MaskPullEndTime = Now;
+		bMaskPullRipped = MaskPullLastProgress > 0.9f;
+	}
+	PulledMask = Mask;
+	// 떼는 동안은 두 사람 몸이 서로 막지 않아, 팔이 닿을 만큼 가까이 마주 섭니다. 끝나면 다시 서로 밀어냅니다.
+	// 양쪽 모두 무시해야 합니다. 한쪽만 무시하면 겹친 몸을 풀려고 엔진이 피해자를 뒤로 밀어내 손이 가면에 닿지 않습니다
+	AgogamesoCharacter* PullVictim = Mask ? Mask->GetClingVictim() : nullptr;
+	if (MaskPullIgnoredVictim.Get() != PullVictim)
+	{
+		if (AgogamesoCharacter* Old = MaskPullIgnoredVictim.Get())
+		{
+			GetCapsuleComponent()->IgnoreActorWhenMoving(Old, false);
+			Old->GetCapsuleComponent()->IgnoreActorWhenMoving(this, false);
+		}
+		if (PullVictim)
+		{
+			GetCapsuleComponent()->IgnoreActorWhenMoving(PullVictim, true);
+			PullVictim->GetCapsuleComponent()->IgnoreActorWhenMoving(this, true);
+		}
+		MaskPullIgnoredVictim = PullVictim;
+	}
+
+	if (Mask)
+	{
+		// 시작하면 손을 뻗어 가면 가장자리를 쥡니다. 쥐는 시간은 떼는 데 걸리는 시간과 상관없이 같습니다.
+		MaskPullAlpha = FMath::SmoothStep(0.0f, 1.0f, Mask->GetPullElapsed() / FMath::Max(Mask->GetPullGripTime(), 0.05f));
+		MaskPullLastProgress = Mask->GetPullProgress();
+		FVector A, B;
+		if (Mask->GetGripPoints(A, B))
+		{
+			// 내 왼쪽에 있는 가장자리를 왼손이 잡습니다.
+			const bool bAOnRight = FVector::DotProduct(A - B, GetActorRightVector()) > 0.0f;
+			MaskPullLastGrip[0] = bAOnRight ? B : A;
+			MaskPullLastGrip[1] = bAOnRight ? A : B;
+		}
+		FVector Front, Across, Up;
+		if (Mask->GetMaskAxes(Front, Across, Up))
+		{
+			MaskPullLastAxes[0] = Front;
+			MaskPullLastAxes[1] = Across;
+		}
+		// 잡아당길 때마다 몸을 뒤로 젖힙니다. 쥐고 있는 동안에도 조금은 버팁니다.
+		MaskPullLean = MaskPullLeanBack * (0.25f + 0.75f * Mask->GetPullTug()) * MaskPullAlpha;
+
+		// 피해자 앞 정해진 자리로 미끄러져 섭니다. 서버와 내 컴퓨터가 같은 자리로 옮겨 위치 보정이 거의 없습니다.
+		if (HasAuthority() || IsLocallyControlled())
+		{
+			FVector Spot = Mask->GetPullSpot();
+			Spot.Z = GetActorLocation().Z;
+			const FVector Step = FMath::VInterpConstantTo(GetActorLocation(), Spot, DeltaSeconds, MaskPullStepSpeed);
+			if (!Step.Equals(GetActorLocation(), 0.1f)) SetActorLocation(Step, true);
+		}
+	}
+	else
+	{
+		// 끝난 뒤: 뜯어냈으면 손이 가면과 함께 뒤로 튕기고 몸이 크게 젖혀지며, 놓았으면 손이 그냥 내려갑니다.
+		const float Since = Now - MaskPullEndTime;
+		const float Duration = bMaskPullRipped ? MaskPullRipTime : MaskPullLetGoTime;
+		const float Fade = Since < Duration ? 1.0f - FMath::SmoothStep(0.0f, 1.0f, Since / Duration) : 0.0f;
+		MaskPullAlpha = FMath::Min(MaskPullAlpha, Fade);
+		MaskPullLean = bMaskPullRipped && Since < Duration ? MaskPullLeanBack * 1.4f * FMath::Sin(PI * Since / Duration) : FMath::Min(MaskPullLean, MaskPullLeanBack * Fade);
+	}
+
+	// 1인칭 팔은 벽을 뚫지 않게 카메라 쪽으로 눌러 그려(FirstPersonScale) 늘 세상보다 앞에 보입니다.
+	// 가면을 쥐는 동안은 그 눌림을 풀어, 가면 뒤로 넣은 손가락이 가면에 가려지게 합니다.
+	// 1인칭 팔의 시야각도 화면과 같게 맞춰, 팔이 3인칭 몸과 똑같은 자리·크기로 그려지게 합니다(손 자리를 화면 기준으로 당기는 보정도 함께 없어짐).
+	if (IsLocallyControlled() && FirstPersonCameraComponent)
+	{
+		if (DefaultFirstPersonScale < 0.0f)
+		{
+			DefaultFirstPersonScale = FirstPersonCameraComponent->FirstPersonScale;
+			DefaultFirstPersonFieldOfView = FirstPersonCameraComponent->FirstPersonFieldOfView;
+		}
+		FirstPersonCameraComponent->FirstPersonScale = FMath::Lerp(DefaultFirstPersonScale, 1.0f, MaskPullAlpha);
+		FirstPersonCameraComponent->FirstPersonFieldOfView = FMath::Lerp(DefaultFirstPersonFieldOfView, FirstPersonCameraComponent->FieldOfView, MaskPullAlpha);
+	}
+
+	// 떼이는 사람: 잡아당기는 동안 숙였던 몸이 펴지고, 놓으면 다시 숙입니다.
+	const AFaceClingerMonster* MaskOnMe = Cast<AFaceClingerMonster>(ClingingMask);
+	MaskPulledUpright = FMath::FInterpConstantTo(MaskPulledUpright, MaskOnMe && MaskOnMe->GetPuller() ? 1.0f : 0.0f, DeltaSeconds, 1.0f / FMath::Max(MaskPullLetGoTime, 0.05f));
+
+	// 서로 마주 봅니다. 떼는 사람은 가면을, 떼이는 사람은 떼어 주는 사람을 향합니다.
+	if (IsLocallyControlled() && GetController())
+	{
+		FVector Target = FVector::ZeroVector;
+		if (Mask) Target = (MaskPullLastGrip[0] + MaskPullLastGrip[1]) * 0.5f;
+		else if (const AFaceClingerMonster* OnMe = Cast<AFaceClingerMonster>(ClingingMask); OnMe && OnMe->GetPuller()) Target = OnMe->GetPuller()->GetPawnViewLocation();
+		if (!Target.IsZero())
+		{
+			const FRotator Want = (Target - GetPawnViewLocation()).Rotation();
+			GetController()->SetControlRotation(FMath::RInterpTo(GetController()->GetControlRotation(), Want, DeltaSeconds, MaskPullTurnSpeed));
+		}
+	}
+}
+
+bool AgogamesoCharacter::MakeGripRotation(const USkeletalMeshComponent* PoseMesh, bool bLeft, const FVector& FingerWant, const FVector& PalmToward, FQuat& OutRotation)
+{
+	// 손가락과 손바닥이 향할 방향(PoseMesh 시선 공간)을 손뼈 회전으로 바꿉니다.
+	// 뼈의 손가락·손바닥 방향은 기준 자세의 손가락 뿌리 자리에서 구해, 뼈대의 축 방향에 상관없이 맞습니다
+	const FVector PalmWant = (PalmToward - FingerWant * FVector::DotProduct(PalmToward, FingerWant)).GetSafeNormal();
+	if (!PoseMesh || !PoseMesh->GetSkeletalMeshAsset() || FingerWant.IsNearlyZero() || PalmWant.IsNearlyZero()) return false;
+	const FReferenceSkeleton& Skeleton = PoseMesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	auto RefComponent = [&](const TCHAR* Bone, FTransform& Out)
+	{
+		const int32 Index = Skeleton.FindBoneIndex(FName(*FString::Printf(TEXT("%s_%s"), Bone, bLeft ? TEXT("l") : TEXT("r"))));
+		if (Index == INDEX_NONE) return false;
+		Out = FTransform::Identity;
+		for (int32 Up = Index; Up != INDEX_NONE; Up = Skeleton.GetParentIndex(Up)) Out = Out * Skeleton.GetRefBonePose()[Up];
+		return true;
+	};
+	FTransform HandRef, MiddleRef, IndexRef, PinkyRef;
+	if (!RefComponent(TEXT("hand"), HandRef) || !RefComponent(TEXT("middle_01"), MiddleRef) || !RefComponent(TEXT("index_01"), IndexRef) || !RefComponent(TEXT("pinky_01"), PinkyRef)) return false;
+	const FVector FingerLocal = HandRef.GetRotation().UnrotateVector(MiddleRef.GetLocation() - HandRef.GetLocation()).GetSafeNormal();
+	const FVector AcrossLocal = HandRef.GetRotation().UnrotateVector(PinkyRef.GetLocation() - IndexRef.GetLocation()).GetSafeNormal();
+	// 손바닥 쪽: 오른손은 (검지→새끼) × 손가락, 왼손은 그 반대입니다
+	const FVector PalmLocal = (bLeft ? FVector::CrossProduct(FingerLocal, AcrossLocal) : FVector::CrossProduct(AcrossLocal, FingerLocal)).GetSafeNormal();
+	OutRotation = FRotationMatrix::MakeFromXZ(FingerWant, PalmWant).ToQuat() * FRotationMatrix::MakeFromXZ(FingerLocal, PalmLocal).ToQuat().Inverse();
+	return true;
+}
+
+void AgogamesoCharacter::ApplyMaskPullArms(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha)
+{
+	const int32 Head = PoseMesh->GetBoneIndex(TEXT("head"));
+	// 아직 한 번도 가면 가장자리를 찾지 못했으면 손을 보낼 곳이 없습니다.
+	if (!PoseMesh->GetComponentSpaceTransforms().IsValidIndex(Head) || MaskPullLastGrip[0].IsZero()) return;
+	const FVector EyeOffset = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetRelativeLocation() : FVector::ZeroVector;
+	const FVector Eye = PoseMesh->GetComponentSpaceTransforms()[Head].TransformPosition(EyeOffset);
+	auto FromEyes = [&](const FVector& World) { return Look.UnrotateVector(PoseMesh->GetComponentTransform().InverseTransformPosition(World) - Eye); };
+	// 1인칭 팔은 다른 시야각으로 그려지므로, 수리할 때처럼 화면에서 손이 가면 위에 보이도록 자리를 줄여 보냅니다.
+	const bool bFirstPersonArms = PoseMesh == FirstPersonMesh && FirstPersonCameraComponent;
+	const FTransform View = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentTransform() : FTransform::Identity;
+	const float Spread = bFirstPersonArms && FirstPersonCameraComponent->bEnableFirstPersonFieldOfView
+		? FMath::Tan(FMath::DegreesToRadians(FirstPersonCameraComponent->FieldOfView * 0.5f))
+			/ FMath::Tan(FMath::DegreesToRadians(FirstPersonCameraComponent->FirstPersonFieldOfView * 0.5f)) : 1.0f;
+	auto ToFirstPersonSpace = [&](const FVector& World)
+	{
+		FVector Local = View.InverseTransformPositionNoScale(World);
+		Local.Y /= Spread;
+		Local.Z /= Spread;
+		return View.TransformPositionNoScale(Local);
+	};
+	const AFaceClingerMonster* Mask = PulledMask.Get();
+	const float Tug = Mask ? Mask->GetPullTug() : 0.0f;
+	// 끝난 뒤 손이 날아가는 정도, 0에서 1
+	const float Duration = bMaskPullRipped ? MaskPullRipTime : MaskPullLetGoTime;
+	const float Fly = Mask ? 0.0f : FMath::Clamp((GetWorld()->GetTimeSeconds() - MaskPullEndTime) / Duration, 0.0f, 1.0f);
+	const float FlyOut = FMath::Sin(Fly * PI * 0.5f);
+	// 두 손 자리를 먼저 정합니다. 손바닥 방향을 다른 손 쪽으로 잡기 위해서입니다
+	FVector Hands[2];
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const bool bLeft = Side == 0;
+		FVector World = MaskPullLastGrip[Side];
+		if (!Mask)
+		{
+			// 뜯어냈으면 두 손이 가면을 쥔 채 뒤로, 조금 위로 튕겨 나갑니다. 놓았으면 아래로 떨어집니다.
+			World += bMaskPullRipped
+				? (-GetActorForwardVector() * MaskPullRipDistance + FVector::UpVector * 10.0f + GetActorRightVector() * (bLeft ? -8.0f : 8.0f)) * FlyOut
+				: (-GetActorForwardVector() * 8.0f - FVector::UpVector * 20.0f) * FlyOut;
+		}
+		Hands[Side] = FromEyes(bFirstPersonArms ? ToFirstPersonSpace(World) : World);
+		if (bFirstPersonArms) Hands[Side].X -= MaskPullArmPullBack;
+	}
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const bool bLeft = Side == 0;
+		const FVector Hand = Hands[Side];
+		PlayerBodyPose::FArmSettings Arm;
+		Arm.bLeft = bLeft;
+		Arm.EyeOffset = EyeOffset;
+		Arm.HandOffset = Hand;
+		Arm.ElbowHint = bLeft ? MaskPullElbowHintLeft : MaskPullElbowHintRight;
+		// 가면 옆을 감싸 쥐는 손: 손가락은 어깨에서 손으로 뻗은 방향을 따라 앞을 보되 가면 쪽으로 조금 감기고,
+		// 손바닥은 다른 손(가면 가운데) 쪽을 봅니다. 뼈의 손가락·손바닥 방향은 기준 자세에서 구해, 뼈대 축 방향에 상관없이 맞습니다
+		// 손 방향은 가면 축에 고정합니다: 네 손가락은 가면 앞면에서 얼굴 쪽(가면 안쪽)으로 들어가고, 손바닥은 가면 가운데를 봅니다.
+		// 가면이 기울거나 돌아도 손이 가면에 붙은 채 같이 돕니다
+		auto ToLook = [&](const FVector& WorldDir) { return Look.UnrotateVector(PoseMesh->GetComponentTransform().InverseTransformVectorNoScale(WorldDir)).GetSafeNormal(); };
+		const FVector GripMiddle = (MaskPullLastGrip[0] + MaskPullLastGrip[1]) * 0.5f;
+		const float SideSign = FVector::DotProduct(MaskPullLastGrip[Side] - GripMiddle, MaskPullLastAxes[1]) >= 0.0f ? 1.0f : -1.0f;
+		const FVector Inward = ToLook(-MaskPullLastAxes[1] * SideSign);
+		const FVector Into = ToLook(-MaskPullLastAxes[0]);
+		const FVector FingerWant = (Into + Inward * MaskPullFingerWrap).GetSafeNormal();
+		FQuat Grip;
+		if (MakeGripRotation(PoseMesh, bLeft, FingerWant, Inward, Grip))
+			Arm.HandRotation = Grip * (bLeft ? MaskPullHandRotationLeft : MaskPullHandRotationRight).Quaternion();
+		// 엄지를 뺀 네 손가락은 가면 가장자리를 돌아 안쪽(얼굴과 가면 사이)으로 깊이 말아 넣고, 엄지는 가면 앞면에 눌러 대 옆을 움켜쥡니다.
+		// 잡아당길 때마다 더 꽉 쥐고, 손을 놓으면 손가락이 풀립니다.
+		float Release = 0.0f;
+		if (!Mask) Release = bMaskPullRipped ? FMath::SmoothStep(0.5f, 1.0f, Fly) : Fly;
+		const FVector Tight = MaskPullFingerJointCurl + FVector(MaskPullYankTighten * Tug);
+		Arm.FingerJointCurl = FMath::Lerp(Tight, FVector(RepairFingerOpen), Release);
+		Arm.ThumbCurl = FMath::Lerp(MaskPullThumbCurl, RepairFingerOpen * 0.5f, Release);
+		Arm.ThumbRootRotation = FQuat::Slerp((bLeft ? MaskPullThumbRootLeft : MaskPullThumbRootRight).Quaternion(), FQuat::Identity, Release);
+		Arm.MaxStretch = bFirstPersonArms ? 1.15f : 1.25f;
+		PlayerBodyPose::ApplyArm(PoseMesh, Look, Arm, Alpha);
+	}
 }
 
 void AgogamesoCharacter::UpdateMaskClaw(float DeltaSeconds)
@@ -2325,6 +2556,14 @@ void AgogamesoCharacter::ApplyMaskClawPose(USkeletalMeshComponent* PoseMesh)
 	// 모션의 상체를 골반 기준으로 옮겨 붙여, 걷는 다리와 골반 흔들림은 몸 것을 그대로 씁니다
 	const FTransform SourceToBody = Source[Parent].Inverse() * Pose[Parent];
 	const float Alpha = FMath::SmoothStep(0.0f, 1.0f, MaskClawAlpha);
+	// 동료가 가면을 잡아당기는 동안에는 숙였던 상체가 끌려 올라와 얼굴(가면)이 앞을 봅니다. 그 기준이 될 걷기 모션의 가슴 방향입니다
+	const int32 UprightChest = Skeleton.FindBoneIndex(TEXT("spine_05"));
+	const FQuat BodyChest = Pose.IsValidIndex(UprightChest) ? Pose[UprightChest].GetRotation() : FQuat::Identity;
+	// 목과 머리도 걷기 모션의 곧은 방향을 기억해 둡니다. 떼는 동안은 쥐어뜯는 모션이 고개를 끄덕이지 못하게 여기에 고정합니다
+	const int32 UprightNeck = Skeleton.FindBoneIndex(TEXT("neck_01"));
+	const int32 UprightHead = Skeleton.FindBoneIndex(TEXT("head"));
+	const FQuat BodyNeck = Pose.IsValidIndex(UprightNeck) ? Pose[UprightNeck].GetRotation() : FQuat::Identity;
+	const FQuat BodyHead = Pose.IsValidIndex(UprightHead) ? Pose[UprightHead].GetRotation() : FQuat::Identity;
 	for (int32 Bone = Root; Bone < Pose.Num(); ++Bone)
 	{
 		// 본 순서는 부모가 자식보다 앞이라, 루트 아래인지는 부모를 따라 올라가 확인합니다
@@ -2336,6 +2575,44 @@ void AgogamesoCharacter::ApplyMaskClawPose(USkeletalMeshComponent* PoseMesh)
 		Blended.SetRotation(FQuat::Slerp(Pose[Bone].GetRotation(), Wanted.GetRotation(), Alpha).GetNormalized());
 		Blended.SetTranslation(FMath::Lerp(Pose[Bone].GetTranslation(), Wanted.GetTranslation(), Alpha));
 		Pose[Bone] = Blended;
+	}
+	if (MaskPulledUpright > 0.0f && Pose.IsValidIndex(UprightChest))
+	{
+		// 상체 전체를 허리(모션 루트)에서 돌려, 숙인 가슴을 걷기 자세의 곧은 가슴 쪽으로 되돌립니다. 팔과 머리는 따라 올라옵니다
+		const FQuat Lift = FQuat::Slerp(FQuat::Identity, (BodyChest * Pose[UprightChest].GetRotation().Inverse()).GetNormalized(), FMath::SmoothStep(0.0f, 1.0f, MaskPulledUpright));
+		const FVector Pivot = Pose[Root].GetLocation();
+		for (int32 Bone = Root; Bone < Pose.Num(); ++Bone)
+		{
+			int32 Up = Bone;
+			while (Up != INDEX_NONE && Up != Root) Up = Skeleton.GetParentIndex(Up);
+			if (Up != Root) continue;
+			Pose[Bone].SetLocation(Pivot + Lift.RotateVector(Pose[Bone].GetLocation() - Pivot));
+			Pose[Bone].SetRotation((Lift * Pose[Bone].GetRotation()).GetNormalized());
+		}
+		// 뼈 하나를 제자리에서 돌리고 그 아래 뼈들을 같이 옮깁니다
+		auto TurnFrom = [&](int32 From, const FQuat& Turn)
+		{
+			const FVector Pivot = Pose[From].GetLocation();
+			for (int32 Bone = From; Bone < Pose.Num(); ++Bone)
+			{
+				int32 Up = Bone;
+				while (Up != INDEX_NONE && Up != From) Up = Skeleton.GetParentIndex(Up);
+				if (Up != From) continue;
+				Pose[Bone].SetLocation(Pivot + Turn.RotateVector(Pose[Bone].GetLocation() - Pivot));
+				Pose[Bone].SetRotation((Turn * Pose[Bone].GetRotation()).GetNormalized());
+			}
+		};
+		const float Hold = FMath::SmoothStep(0.0f, 1.0f, MaskPulledUpright);
+		// 쥐어뜯는 모션은 고개를 숙였다 들었다 하므로, 떼는 동안은 목·머리를 걷기 모션의 곧은 방향으로 고정합니다.
+		// 고개가 숙여지면 가면이 기울어 그 뒤에 숨은 떼는 사람 손가락이 드러납니다
+		if (Pose.IsValidIndex(UprightNeck)) TurnFrom(UprightNeck, FQuat::Slerp(FQuat::Identity, (BodyNeck * Pose[UprightNeck].GetRotation().Inverse()).GetNormalized(), Hold));
+		if (Pose.IsValidIndex(UprightHead)) TurnFrom(UprightHead, FQuat::Slerp(FQuat::Identity, (BodyHead * Pose[UprightHead].GetRotation().Inverse()).GetNormalized(), Hold));
+		// 가면이 앞으로 끌려가므로 고개를 목에서 조금 들어 올립니다. 머리에 붙은 가면이 같이 들립니다
+		if (Pose.IsValidIndex(UprightNeck) && MaskPulledHeadLift > 0.0f)
+		{
+			const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
+			TurnFrom(UprightNeck, (MeshToActor * FRotator(MaskPulledHeadLift * Hold, 0.0f, 0.0f).Quaternion() * MeshToActor.Inverse()).GetNormalized());
+		}
 	}
 	// 모션의 손은 머리 위를 잡으므로, 어깨에서 팔을 아래로 내리고 팔꿈치를 더 굽혀 손을 얼굴(가면) 높이로 가져옵니다.
 	// 팔꿈치 굽힘은 조금씩 흔들어 가면을 쥐어뜯는 느낌을 줍니다. 손목·손바닥은 모션 그대로입니다

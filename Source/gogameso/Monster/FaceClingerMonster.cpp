@@ -53,6 +53,7 @@ void AFaceClingerMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(AFaceClingerMonster, LeapFrom);
 	DOREPLIFETIME(AFaceClingerMonster, Puller);
 	DOREPLIFETIME(AFaceClingerMonster, PullStartServerTime);
+	DOREPLIFETIME(AFaceClingerMonster, PullSpot);
 }
 
 void AFaceClingerMonster::BeginPlay()
@@ -440,6 +441,10 @@ void AFaceClingerMonster::StartPullOnServer(AgogamesoCharacter* Helper)
 	Puller = Helper;
 	const AGameStateBase* GameState = GetWorld()->GetGameState();
 	PullStartServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	// the puller steps up face to face with the victim, on the side the victim faces, at the puller's own height
+	const FVector Ahead = ClingVictim->GetActorForwardVector().GetSafeNormal2D();
+	PullSpot = ClingVictim->GetActorLocation() + Ahead * PullStanceDistance;
+	PullSpot.Z = Helper->GetActorLocation().Z;
 	ForceNetUpdate();
 }
 
@@ -461,6 +466,68 @@ float AFaceClingerMonster::GetPullProgress() const
 	const AGameStateBase* GameState = GetWorld()->GetGameState();
 	const double Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 	return FMath::Clamp(float(Now - PullStartServerTime) / FMath::Max(PullTime, 0.1f), 0.0f, 1.0f);
+}
+
+float AFaceClingerMonster::GetPullElapsed() const
+{
+	if (!Puller)
+	{
+		return 0.0f;
+	}
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	const double Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	return FMath::Max(0.0f, float(Now - PullStartServerTime));
+}
+
+float AFaceClingerMonster::GetPullTug() const
+{
+	if (!Puller)
+	{
+		return 0.0f;
+	}
+	const float Elapsed = GetPullElapsed();
+	// each yank: a sharp jerk back over the first part of the beat, then easing forward again to brace for the next
+	const float Beat = FMath::Frac(Elapsed * PullTugRate);
+	const float Yank = Beat < 0.18f ? FMath::SmoothStep(0.0f, 0.18f, Beat) : 1.0f - FMath::SmoothStep(0.18f, 1.0f, Beat);
+	const float Strength = FMath::Lerp(PullTugStartStrength, 1.0f, GetPullProgress());
+	// no yanking until the hands have a hold
+	return Yank * Strength * FMath::SmoothStep(PullGripTime, PullGripTime * 1.5f, Elapsed);
+}
+
+float AFaceClingerMonster::GetPullLift() const
+{
+	if (!Puller)
+	{
+		return 0.0f;
+	}
+	return PullLift * GetPullProgress() + PullTugLift * GetPullTug();
+}
+
+bool AFaceClingerMonster::GetGripPoints(FVector& OutA, FVector& OutB) const
+{
+	if (!ClingVictim || !MaskMesh->IsVisible())
+	{
+		return false;
+	}
+	const FTransform Mask = MaskMesh->GetComponentTransform();
+	const FVector Lift(0.0f, GetPullLift(), 0.0f);
+	OutA = Mask.TransformPosition(PullGripPoint + Lift);
+	OutB = Mask.TransformPosition(FVector(-PullGripPoint.X, PullGripPoint.Y, PullGripPoint.Z) + Lift);
+	return true;
+}
+
+bool AFaceClingerMonster::GetMaskAxes(FVector& OutFront, FVector& OutAcross, FVector& OutUp) const
+{
+	if (!ClingVictim || !MaskMesh->IsVisible())
+	{
+		return false;
+	}
+	// the mask's back (-Y) is on the face, so its front faces +Y
+	const FQuat Turn = MaskMesh->GetComponentQuat();
+	OutFront = Turn.RotateVector(FVector::YAxisVector);
+	OutAcross = Turn.RotateVector(FVector::XAxisVector);
+	OutUp = Turn.RotateVector(FVector::ZAxisVector);
+	return true;
 }
 
 void AFaceClingerMonster::OnRep_ClingVictim()
@@ -521,6 +588,10 @@ void AFaceClingerMonster::UpdateMaskPose(float DeltaTime)
 		}
 	};
 
+	// being pulled: the whole mask peels off the face (+Y) and the legs clutch harder round the head to hang on
+	const float Lift = GetPullLift();
+	const float Clutch = PullLegClutch * FMath::Clamp(Lift / FMath::Max(PullLift + PullTugLift, 0.1f), 0.0f, 1.0f);
+
 	// legs: curled in round the head, writhing out of step with each other, each jerking now and then
 	for (FLegState& Leg : Legs)
 	{
@@ -533,9 +604,9 @@ void AFaceClingerMonster::UpdateMaskPose(float DeltaTime)
 		const float Twitch = SinceTwitch < 0.05f ? SinceTwitch / 0.05f : FMath::Max(0.0f, 1.0f - (SinceTwitch - 0.05f) / 0.2f);
 		const float Wave = FMath::Sin(Now * LegWritheRate * 2.0f * PI + Leg.Phase);
 		const float Wave2 = FMath::Sin(Now * LegWritheRate * 3.1f * PI + Leg.Phase * 1.7f);
-		Turn(Leg.Bones[0], Leg.CurlAxis, LegGripCurl * 0.5f + LegWrithe * Wave - LegTwitch * Twitch);
+		Turn(Leg.Bones[0], Leg.CurlAxis, LegGripCurl * 0.5f + LegWrithe * Wave - LegTwitch * Twitch + Clutch * 0.6f);
 		Turn(Leg.Bones[0], Leg.SwayAxis, LegWrithe * 0.5f * Wave2);
-		Turn(Leg.Bones[1], Leg.CurlAxis, LegGripCurl * 0.6f + LegWrithe * 0.8f * Wave2 + LegTwitch * 0.6f * Twitch);
+		Turn(Leg.Bones[1], Leg.CurlAxis, LegGripCurl * 0.6f + LegWrithe * 0.8f * Wave2 + LegTwitch * 0.6f * Twitch + Clutch * 0.4f);
 		Turn(Leg.Bones[2], Leg.CurlAxis, LegGripCurl * 0.4f + LegWrithe * 0.6f * FMath::Sin(Now * LegWritheRate * 4.3f * PI + Leg.Phase * 2.3f));
 	}
 
@@ -568,6 +639,11 @@ void AFaceClingerMonster::UpdateMaskPose(float DeltaTime)
 		: JawChatterAngle * 0.25f + FMath::FRandRange(-JawTremble, JawTremble);
 	// negative about X swings the lower jaw out towards the face it covers
 	Turn(JawBone, FVector::XAxisVector, -Jaw);
+
+	if (Lift > 0.0f)
+	{
+		for (FTransform& Bone : Pose) Bone.AddToTranslation(FVector(0.0f, Lift, 0.0f));
+	}
 
 	// the leap: flies in from where it jumped, then shudders on
 	const float SinceLatch = Now - LatchLocalTime;
