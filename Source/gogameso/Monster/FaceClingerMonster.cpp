@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundAttenuation.h"
@@ -104,6 +105,13 @@ void AFaceClingerMonster::BeginPlay()
 		}
 	}
 
+	// the mask's own material (slot 0) writhes its inner muscles and body by moving vertices; quiet until it clings
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		MaskMaterial = MaskMesh->CreateDynamicMaterialInstance(0);
+		if (MaskMaterial) MaskMaterial->SetScalarParameterValue(TEXT("Writhe"), 0.0f);
+	}
+
 	if (HasAuthority())
 	{
 		GetCharacterMovement()->MaxWalkSpeed = CrawlSpeed;
@@ -182,7 +190,25 @@ void AFaceClingerMonster::Tick(float DeltaTime)
 			}
 			UpdateMaskPose(DeltaTime);
 		}
+		UpdateMaskWrithe(DeltaTime);
 	}
+}
+
+void AFaceClingerMonster::UpdateMaskWrithe(float DeltaTime)
+{
+	if (!MaskMaterial)
+	{
+		return;
+	}
+	float Target = 0.0f;
+	if (ClingVictim)
+	{
+		Target = Puller ? MaskWritheWhilePulled : MaskWrithe;
+		if (bMaskOnCamera) Target *= MaskWritheOwnViewScale;
+	}
+	// off a face it is hidden, so it can stop at once; on one it swells into writhing as it settles
+	CurrentWrithe = ClingVictim ? FMath::FInterpConstantTo(CurrentWrithe, Target, DeltaTime, MaskWritheChangeRate) : 0.0f;
+	MaskMaterial->SetScalarParameterValue(TEXT("Writhe"), CurrentWrithe);
 }
 
 void AFaceClingerMonster::UpdateState()

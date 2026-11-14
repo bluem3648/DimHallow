@@ -170,6 +170,22 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
 	float LegTwitch = 30.0f;
 
+	/** How hard the muscles under the inner face and the mask's body writhe while it clings (the mask material's Writhe) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Writhe", meta = (ClampMin = 0, ClampMax = 4))
+	float MaskWrithe = 1.0f;
+
+	/** How hard it writhes while a teammate is pulling it off */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Writhe", meta = (ClampMin = 0, ClampMax = 4))
+	float MaskWritheWhilePulled = 1.8f;
+
+	/** Writhing on the victim's own screen, where the mask sits right in front of their eyes, as a share of the above */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Writhe", meta = (ClampMin = 0, ClampMax = 2))
+	float MaskWritheOwnViewScale = 0.8f;
+
+	/** How quickly the writhing grows or calms to a new strength, in strength per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Writhe", meta = (ClampMin = 0.1))
+	float MaskWritheChangeRate = 2.5f;
+
 	//~Begin AMonsterBase interface
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -243,6 +259,16 @@ protected:
 
 	/** Rest pose of every bone in component space */
 	TArray<FTransform> RestPose;
+
+	/** This machine's copy of the mask material, whose Writhe drives the muscles and body moving */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> MaskMaterial;
+
+	/** Writhe strength shown right now on this machine */
+	float CurrentWrithe = 0.0f;
+
+	/** Eases the mask material's writhing towards how hard it should writhe right now */
+	void UpdateMaskWrithe(float DeltaTime);
 
 	/** Per eye: where it is looking (yaw, pitch), where it is darting to, and when it moves next */
 	struct FEyeState
