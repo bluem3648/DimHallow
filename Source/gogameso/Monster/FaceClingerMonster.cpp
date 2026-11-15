@@ -313,45 +313,59 @@ void AFaceClingerMonster::UpdateBlood(float DeltaTime)
 	const float Execute = GetExecuteProgress();
 	const float SinceStart = Execute >= 0.0f ? Execute * ExecuteTime : -1.0f;
 
-	// spurts from the moment the mask rams in, until it lets go
+	// spurts from the moment the mask rams in, until it lets go: every so often a few thick jets gush out for a moment
 	if (SinceStart >= ExecuteRamTime * 0.6f && Now >= NextSpurtTime && ClingVictim)
 	{
 		NextSpurtTime = Now + FMath::FRandRange(BloodSpurtInterval.X, BloodSpurtInterval.Y);
-		const FTransform Mask = MaskMesh->GetComponentTransform();
+		SpurtUntil = Now + BloodSpurtLength;
 		if (BloodSpurtSound)
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, BloodSpurtSound, Mask.GetLocation(), FMath::FRandRange(0.7f, 1.0f), FMath::FRandRange(0.85f, 1.15f));
+			UGameplayStatics::PlaySoundAtLocation(this, BloodSpurtSound, MaskMesh->GetComponentLocation(), FMath::FRandRange(0.7f, 1.0f), FMath::FRandRange(0.85f, 1.15f));
 		}
-		// on the victim's own screen the mask fills the view, and the drops would only burst in front of their eyes
-		if (!bMaskOnCamera)
+		Jets.Reset();
+		const int32 JetCount = FMath::RandRange(FMath::Max(BloodJetsPerSpurt.X, 1), FMath::Max(BloodJetsPerSpurt.X, BloodJetsPerSpurt.Y));
+		for (int32 Index = 0; Index < JetCount; ++Index)
 		{
-			// the floor below them, for the drops to land on
-			const FVector Feet = ClingVictim->GetActorLocation();
-			float FloorZ = Feet.Z - ClingVictim->GetSimpleCollisionHalfHeight();
-			FHitResult Hit;
-			FCollisionQueryParams Params(SCENE_QUERY_STAT(FaceClingerBlood), false, ClingVictim);
-			Params.AddIgnoredActor(this);
-			if (GetWorld()->LineTraceSingleByChannel(Hit, Feet, Feet - FVector(0.0f, 0.0f, 400.0f), ECC_Visibility, Params))
+			FBloodJet& Jet = Jets.AddDefaulted_GetRef();
+			Jet.Angle = FMath::FRandRange(0.0f, 2.0f * PI);
+			Jet.Speed = FMath::FRandRange(BloodSpeed.X, BloodSpeed.Y);
+		}
+		// the floor below them, for the drops to land on
+		const FVector Feet = ClingVictim->GetActorLocation();
+		SpurtFloorZ = Feet.Z - ClingVictim->GetSimpleCollisionHalfHeight();
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(FaceClingerBlood), false, ClingVictim);
+		Params.AddIgnoredActor(this);
+		if (GetWorld()->LineTraceSingleByChannel(Hit, Feet, Feet - FVector(0.0f, 0.0f, 400.0f), ECC_Visibility, Params))
+		{
+			SpurtFloorZ = Hit.ImpactPoint.Z;
+		}
+	}
+
+	// on the victim's own screen the mask fills the view, and the drops would only burst in front of their eyes
+	if (Now < SpurtUntil && ClingVictim && !bMaskOnCamera)
+	{
+		const FTransform Mask = MaskMesh->GetComponentTransform();
+		// each jet comes from between the rim and the face, out sideways, away from the face (+Y) and a little up, weakening as it ends
+		const float Left = FMath::Clamp((SpurtUntil - Now) / FMath::Max(BloodSpurtLength, 0.02f), 0.0f, 1.0f);
+		for (FBloodJet& Jet : Jets)
+		{
+			const FVector Radial(FMath::Cos(Jet.Angle), 0.0f, FMath::Sin(Jet.Angle) * 1.2f);
+			const FVector From = Mask.TransformPosition(Radial * BloodRimRadius + FVector(0.0f, -2.0f, 0.0f));
+			const FVector Out = Mask.TransformVectorNoScale((Radial + FVector(0.0f, 0.7f, 0.0f)).GetSafeNormal());
+			Jet.Owed += BloodDropsPerSecond * DeltaTime;
+			for (; Jet.Owed >= 1.0f; Jet.Owed -= 1.0f)
 			{
-				FloorZ = Hit.ImpactPoint.Z;
-			}
-			// out from the rim between the mask and the face: sideways, away from the face (+Y) and a little up, a few gushes at once
-			const int32 Gushes = FMath::RandRange(2, 4);
-			for (int32 Gush = 0; Gush < Gushes; ++Gush)
-			{
-				const float Angle = FMath::FRandRange(0.0f, 2.0f * PI);
-				const FVector Radial(FMath::Cos(Angle), 0.0f, FMath::Sin(Angle) * 1.2f);
-				const FVector From = Mask.TransformPosition(Radial * BloodRimRadius + FVector(0.0f, -2.0f, 0.0f));
-				const FVector Out = Mask.TransformVectorNoScale((Radial + FVector(0.0f, 0.7f, 0.0f)).GetSafeNormal());
-				for (int32 Index = 0; Index < BloodDropsPerSpurt / Gushes; ++Index)
-				{
-					FBloodDrop& Drop = Blood.AddDefaulted_GetRef();
-					Drop.Location = From + FMath::VRand() * 1.5f;
-					const FVector Direction = (Out + FMath::VRand() * 0.35f + FVector(0.0f, 0.0f, 0.25f)).GetSafeNormal();
-					Drop.Velocity = Direction * FMath::FRandRange(BloodSpeed.X, BloodSpeed.Y) + ClingVictim->GetVelocity();
-					Drop.Size = FMath::FRandRange(BloodDropSize.X, BloodDropSize.Y);
-					Drop.FloorZ = FloorZ;
-				}
+				FBloodDrop& Drop = Blood.AddDefaulted_GetRef();
+				Drop.Location = From + FMath::VRand() * 0.8f;
+				// most run in the stream; a few break off as a fine spray round it
+				const bool bSpray = FMath::FRand() < BloodSprayShare;
+				const FVector Direction = (Out + FMath::VRand() * (bSpray ? BloodSpraySpread : BloodJetSpread) + FVector(0.0f, 0.0f, 0.2f)).GetSafeNormal();
+				Drop.Velocity = Direction * Jet.Speed * FMath::Lerp(0.55f, 1.0f, Left) * FMath::FRandRange(0.85f, 1.1f) + ClingVictim->GetVelocity();
+				Drop.Size = FMath::FRandRange(BloodDropSize.X, BloodDropSize.Y) * (bSpray ? 0.5f : 1.0f);
+				Drop.FloorZ = SpurtFloorZ;
+				Drop.BornAt = Now;
+				Drop.Life = FMath::FRandRange(BloodMistLife.X, BloodMistLife.Y);
 			}
 		}
 	}
@@ -370,10 +384,23 @@ void AFaceClingerMonster::UpdateBlood(float DeltaTime)
 		FBloodDrop& Drop = Blood[Index];
 		if (Drop.SplatUntil < 0.0f)
 		{
+			// a fine mist: the air brakes it hard, so it bursts out, hangs and drifts down, and is gone in a moment
+			if (Now - Drop.BornAt >= Drop.Life)
+			{
+				Blood.RemoveAtSwap(Index);
+				continue;
+			}
+			Drop.Velocity *= FMath::Exp(-BloodDrag * DeltaTime);
 			Drop.Velocity.Z -= 980.0f * DeltaTime;
 			Drop.Location += Drop.Velocity * DeltaTime;
 			if (Drop.Location.Z <= Drop.FloorZ)
 			{
+				// only some leave a mark, so the ground gets spattered rather than buried in spots
+				if (FMath::FRand() >= BloodSplatChance)
+				{
+					Blood.RemoveAtSwap(Index);
+					continue;
+				}
 				Drop.Location.Z = Drop.FloorZ + 0.2f;
 				Drop.SplatUntil = Now + BloodSplatLife * FMath::FRandRange(0.8f, 1.0f);
 			}
@@ -387,7 +414,14 @@ void AFaceClingerMonster::UpdateBlood(float DeltaTime)
 		const float Scale = Drop.Size * 0.01f;
 		if (Drop.SplatUntil < 0.0f)
 		{
-			Instances.Emplace(Drop.Velocity.Rotation(), Drop.Location, FVector(Scale * 2.8f, Scale, Scale));
+			// drawn as a streak along its flight, as long as the way it travels in a moment, so a jet reads as one running stream.
+			// Centred half a streak back, so it trails behind the drop rather than reaching ahead
+			// shrinking away towards the end of its life in the air
+			const float Fade = FMath::Clamp((Drop.BornAt + Drop.Life - Now) / FMath::Max(Drop.Life * 0.4f, 0.01f), 0.0f, 1.0f);
+			const float Width = Scale * Fade;
+			const float Length = FMath::Clamp(Drop.Velocity.Size() * BloodStreakTime, Drop.Size, BloodStreakMaxLength) * Fade;
+			const FVector Back = Drop.Velocity.GetSafeNormal() * (Length * 0.5f);
+			Instances.Emplace(Drop.Velocity.Rotation(), Drop.Location - Back, FVector(Length * 0.01f, Width, Width));
 		}
 		else
 		{

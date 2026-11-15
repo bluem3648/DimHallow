@@ -362,17 +362,57 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (Units = "s"))
 	FVector2D BloodSpurtInterval = FVector2D(0.14f, 0.3f);
 
-	/** Drops in each spurt */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, ClampMax = 60))
-	int32 BloodDropsPerSpurt = 16;
+	/** How long each spurt keeps gushing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0.02, Units = "s"))
+	float BloodSpurtLength = 0.16f;
 
-	/** How fast the drops shoot out, picked at random between the two */
+	/** Jets of blood in each spurt, each from its own place round the rim, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood")
+	FIntPoint BloodJetsPerSpurt = FIntPoint(2, 4);
+
+	/** Drops each jet throws out per second while it gushes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0))
+	float BloodDropsPerSecond = 900.0f;
+
+	/** How far the drops of a jet stray from its line: small keeps it a thick stream */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, ClampMax = 1))
+	float BloodJetSpread = 0.28f;
+
+	/** Share of the drops that break off as a fine spray round the jet instead of running in it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, ClampMax = 1))
+	float BloodSprayShare = 0.35f;
+
+	/** How far the spray strays from the jet's line */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, ClampMax = 1))
+	float BloodSpraySpread = 0.65f;
+
+	/** How fast a jet shoots out, picked at random between the two for each jet */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (Units = "cm/s"))
-	FVector2D BloodSpeed = FVector2D(140.0f, 420.0f);
+	FVector2D BloodSpeed = FVector2D(280.0f, 600.0f);
 
 	/** Size of a drop, picked at random between the two */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (Units = "cm"))
-	FVector2D BloodDropSize = FVector2D(0.6f, 1.6f);
+	FVector2D BloodDropSize = FVector2D(0.15f, 0.5f);
+
+	/** How quickly the air slows the fine drops, per second: high makes the jet burst out and hang as a mist */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0))
+	float BloodDrag = 4.5f;
+
+	/** How long a drop of the mist hangs in the air before it is gone, if it does not reach the ground first, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (Units = "s"))
+	FVector2D BloodMistLife = FVector2D(0.35f, 0.9f);
+
+	/** How far along its flight a drop is drawn, as the time it travels: long enough that the drops of a jet run together into one stream */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, Units = "s"))
+	float BloodStreakTime = 0.012f;
+
+	/** Longest a flying drop is drawn */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, Units = "cm"))
+	float BloodStreakMaxLength = 4.0f;
+
+	/** Share of the drops that leave a splat where they land; the rest soak away */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, ClampMax = 1))
+	float BloodSplatChance = 0.08f;
 
 	/** How far out from the middle of the mask the blood squirts from, round its rim */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, Units = "cm"))
@@ -384,7 +424,7 @@ protected:
 
 	/** Colour of the blood */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood")
-	FLinearColor BloodColor = FLinearColor(0.22f, 0.0f, 0.005f);
+	FLinearColor BloodColor = FLinearColor(0.08f, 0.0f, 0.002f);
 
 	/** Wet sound with each spurt */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood")
@@ -461,11 +501,26 @@ protected:
 		float Size = 1.0f;
 		float FloorZ = 0.0f;
 		float SplatUntil = -1.0f;
+		float BornAt = 0.0f;
+		float Life = 1.0f;
 	};
 	TArray<FBloodDrop> Blood;
 
-	/** Local world time of the next spurt during the execution */
+	/** Local world time of the next spurt during the execution, and until when the current one gushes */
 	float NextSpurtTime = 0.0f;
+	float SpurtUntil = -1.0f;
+
+	/** The current spurt's jets: where on the rim (angle) and how fast, and drops owed but not yet thrown */
+	struct FBloodJet
+	{
+		float Angle = 0.0f;
+		float Speed = 0.0f;
+		float Owed = 0.0f;
+	};
+	TArray<FBloodJet> Jets;
+
+	/** Height of the ground under the victim for the current spurt */
+	float SpurtFloorZ = 0.0f;
 
 	/** Squirts blood out from under the mask now and then during the execution, flies and lands it. Every machine but a dedicated server */
 	void UpdateBlood(float DeltaTime);
