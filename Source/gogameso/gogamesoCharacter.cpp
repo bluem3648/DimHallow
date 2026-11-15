@@ -2077,6 +2077,15 @@ void AgogamesoCharacter::RefreshExecutionView()
 void AgogamesoCharacter::OnRep_Executor()
 {
 	RefreshLocalHeldItem();
+	// 잡히는 순간 다른 사람 화면의 몸은 멈춘 것으로 바꿉니다. 사슴처럼 처형 동안 이동 복제를 끄는 괴물은 서버가 멈춘 속도를 보내기 전에 복제가 끊겨,
+	// 마지막으로 받은 달리기 속도가 그대로 남아 몸이 처형 내내 달리기 모션을 합니다
+	if (Executor && !HasAuthority() && !IsLocallyControlled())
+	{
+		GetCharacterMovement()->StopMovementImmediately();
+		FRepMovement& Movement = GetReplicatedMovement_Mutable();
+		Movement.LinearVelocity = FVector::ZeroVector;
+		Movement.Acceleration = FVector::ZeroVector;
+	}
 	// 뿔에 걸려 들려 있는 동안은 괴물 몸과 부딪히지 않게 합니다. 부딪히면 괴물이 밀려나거나 떨립니다.
 	const AMonsterBase* Hanger = Cast<AMonsterBase>(Executor);
 	const bool bHung = Hanger && Hanger->HangsVictim();
