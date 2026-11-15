@@ -134,6 +134,8 @@ public:
 	/** Rejects jumping in movement simulation as well as at the input boundary. */
 	virtual bool CanJumpInternal_Implementation() const override;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
+	/** Server: kills a player outright, with no bleed-out window to be revived in. The edge field's hand uses it */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool KillPlayer();
 	// 서버: 기절한 플레이어를 ReviveHealthFraction 체력으로 일으킵니다. 구급상자가 호출합니다.
 	bool ReviveOnServer();
 	// 탈출했거나 죽은 로컬 플레이어의 관전 대상입니다. 기절 시에는 자기 시점을 유지합니다.

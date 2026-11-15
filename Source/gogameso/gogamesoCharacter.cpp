@@ -2486,6 +2486,17 @@ bool AgogamesoCharacter::DownPlayer()
     return bDowned;
 }
 
+bool AgogamesoCharacter::KillPlayer()
+{
+    if (!HasAuthority() || bDead || bEscaped) return false;
+    // Going down first keeps one death path: everything that reacts to being downed still runs.
+    if (!bDowned && !DownPlayer()) return false;
+    // No waiting for a medkit: the hand leaves nothing to revive.
+    GetWorldTimerManager().ClearTimer(BleedOutTimer);
+    DieOnServer();
+    return bDead;
+}
+
 bool AgogamesoCharacter::CanMoveInCurrentState() const
 {
 	// 발전기를 수리하는 동안은 제자리에 있습니다. 그만두려면 E를 다시 누릅니다.
