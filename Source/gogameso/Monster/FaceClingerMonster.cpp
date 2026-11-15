@@ -3,6 +3,9 @@
 #include "gogameso.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -41,6 +44,21 @@ AFaceClingerMonster::AFaceClingerMonster()
 	static ConstructorHelpers::FObjectFinder<USoundBase> Giggle(TEXT("/Game/Monster/FaceClinger/S_FaceClinger_Giggle_01.S_FaceClinger_Giggle_01"));
 	if (Giggle.Succeeded()) GiggleSounds.Add(Giggle.Object);
 
+	// blood for the execution: plain drops drawn in world space, so they fly and lie where they land whatever the mask does
+	BloodDrops = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("BloodDrops"));
+	BloodDrops->SetupAttachment(GetCapsuleComponent());
+	BloodDrops->SetUsingAbsoluteLocation(true);
+	BloodDrops->SetUsingAbsoluteRotation(true);
+	BloodDrops->SetUsingAbsoluteScale(true);
+	BloodDrops->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BloodDrops->SetCastShadow(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Drop(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (Drop.Succeeded()) BloodDrops->SetStaticMesh(Drop.Object);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DropMaterial(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (DropMaterial.Succeeded()) BloodDrops->SetMaterial(0, DropMaterial.Object);
+	static ConstructorHelpers::FObjectFinder<USoundBase> Squelch(TEXT("/Game/Audio/Monster/SW_SpiderSquelch_01.SW_SpiderSquelch_01"));
+	if (Squelch.Succeeded()) BloodSpurtSound = Squelch.Object;
+
 	WanderSpeed = CrawlSpeed;
 	ChaseSpeed = StalkSpeed;
 	SightRange = 2500.0f;
@@ -59,6 +77,9 @@ void AFaceClingerMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(AFaceClingerMonster, HopFrom);
 	DOREPLIFETIME(AFaceClingerMonster, HopTo);
 	DOREPLIFETIME(AFaceClingerMonster, HopStartServerTime);
+	DOREPLIFETIME(AFaceClingerMonster, CurrentClingDownTime);
+	DOREPLIFETIME(AFaceClingerMonster, ClingStartServerTime);
+	DOREPLIFETIME(AFaceClingerMonster, ExecuteStartServerTime);
 }
 
 void AFaceClingerMonster::BeginPlay()
@@ -68,7 +89,12 @@ void AFaceClingerMonster::BeginPlay()
 	// the base's stand-in cylinder shows when there is no animated body; this one is never seen
 	TArray<UStaticMeshComponent*> Statics;
 	GetComponents(Statics);
-	for (UStaticMeshComponent* Static : Statics) Static->SetVisibility(false);
+	for (UStaticMeshComponent* Static : Statics) if (Static != BloodDrops) Static->SetVisibility(false);
+	BloodDrops->SetWorldTransform(FTransform::Identity);
+	if (UMaterialInstanceDynamic* BloodMaterial = BloodDrops->CreateDynamicMaterialInstance(0))
+	{
+		BloodMaterial->SetVectorParameterValue(TEXT("Color"), BloodColor);
+	}
 
 	// rest pose, eyes, jaw and legs, worked out once from the skeleton
 	if (MaskMesh->GetSkinnedAsset())
@@ -194,6 +220,21 @@ void AFaceClingerMonster::Tick(float DeltaTime)
 			{
 				PlaceMaskOnVictim();
 			}
+			if (bMaskOnCamera)
+			{
+				// as time runs out it creeps closer over the victim's eyes
+				float Dread, Frenzy;
+				GetOwnViewDread(Dread, Frenzy);
+				float Distance = FMath::Lerp(ViewDistance, DreadViewDistance, FMath::SmoothStep(0.0f, 1.0f, Dread));
+				// the execution: it rams in towards the eyes and keeps shuddering there
+				const float Execute = GetExecuteProgress();
+				if (Execute >= 0.0f)
+				{
+					const float SinceStart = Execute * ExecuteTime;
+					Distance -= ExecuteRamDistance * FMath::SmoothStep(0.0f, 1.0f, SinceStart / ExecuteRamTime) + FMath::FRandRange(0.0f, 0.6f);
+				}
+				MaskMesh->SetRelativeLocation(FVector(Distance, 0.0f, 0.0f));
+			}
 			UpdateMaskPose(DeltaTime);
 		}
 		else if (Holder || IsHopping())
@@ -209,6 +250,7 @@ void AFaceClingerMonster::Tick(float DeltaTime)
 			MaskMesh->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		}
 		UpdateMaskWrithe(DeltaTime);
+		UpdateBlood(DeltaTime);
 	}
 }
 
@@ -216,6 +258,151 @@ double AFaceClingerMonster::ServerNow() const
 {
 	const AGameStateBase* GameState = GetWorld()->GetGameState();
 	return GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+}
+
+float AFaceClingerMonster::GetClingProgress() const
+{
+	if (!ClingVictim || CurrentClingDownTime <= 0.0f)
+	{
+		return 0.0f;
+	}
+	return FMath::Clamp(static_cast<float>((ServerNow() - ClingStartServerTime) / CurrentClingDownTime), 0.0f, 1.0f);
+}
+
+void AFaceClingerMonster::GetOwnViewDread(float& OutDread, float& OutFrenzy) const
+{
+	OutDread = 0.0f;
+	OutFrenzy = 0.0f;
+	// only the victim, looking out through the mask, sees time running out; everyone else sees it as before
+	if (!ClingVictim || !bMaskOnCamera)
+	{
+		return;
+	}
+	const float Progress = GetClingProgress();
+	const float FrenzyStart = FMath::Max(FrenzyStartProgress, DreadStartProgress);
+	OutDread = FMath::Clamp((Progress - DreadStartProgress) / FMath::Max(FrenzyStart - DreadStartProgress, KINDA_SMALL_NUMBER), 0.0f, 1.0f);
+	OutFrenzy = FMath::Clamp((Progress - FrenzyStart) / FMath::Max(1.0f - FrenzyStart, KINDA_SMALL_NUMBER), 0.0f, 1.0f);
+}
+
+float AFaceClingerMonster::GetExecuteProgress() const
+{
+	if (!IsKillingVictim())
+	{
+		return -1.0f;
+	}
+	return FMath::Clamp(static_cast<float>((ServerNow() - ExecuteStartServerTime) / FMath::Max(ExecuteTime, 0.1f)), 0.0f, 1.0f);
+}
+
+bool AFaceClingerMonster::GetOwnViewExecuteGain(float FromGreenBlue, FVector2D& OutRedAndGreenBlue) const
+{
+	const float Execute = GetExecuteProgress();
+	if (!bMaskOnCamera || Execute < 0.0f)
+	{
+		return false;
+	}
+	// the view floods red, then the red sinks into black
+	const float GreenBlue = FMath::Lerp(FromGreenBlue, 0.0f, FMath::SmoothStep(0.0f, ExecuteRedShare, Execute));
+	const float Light = 1.0f - FMath::SmoothStep(ExecuteBlackShare, 1.0f, Execute);
+	OutRedAndGreenBlue = FVector2D(Light, GreenBlue * Light);
+	return true;
+}
+
+void AFaceClingerMonster::UpdateBlood(float DeltaTime)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Execute = GetExecuteProgress();
+	const float SinceStart = Execute >= 0.0f ? Execute * ExecuteTime : -1.0f;
+
+	// spurts from the moment the mask rams in, until it lets go
+	if (SinceStart >= ExecuteRamTime * 0.6f && Now >= NextSpurtTime && ClingVictim)
+	{
+		NextSpurtTime = Now + FMath::FRandRange(BloodSpurtInterval.X, BloodSpurtInterval.Y);
+		const FTransform Mask = MaskMesh->GetComponentTransform();
+		if (BloodSpurtSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, BloodSpurtSound, Mask.GetLocation(), FMath::FRandRange(0.7f, 1.0f), FMath::FRandRange(0.85f, 1.15f));
+		}
+		// on the victim's own screen the mask fills the view, and the drops would only burst in front of their eyes
+		if (!bMaskOnCamera)
+		{
+			// the floor below them, for the drops to land on
+			const FVector Feet = ClingVictim->GetActorLocation();
+			float FloorZ = Feet.Z - ClingVictim->GetSimpleCollisionHalfHeight();
+			FHitResult Hit;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(FaceClingerBlood), false, ClingVictim);
+			Params.AddIgnoredActor(this);
+			if (GetWorld()->LineTraceSingleByChannel(Hit, Feet, Feet - FVector(0.0f, 0.0f, 400.0f), ECC_Visibility, Params))
+			{
+				FloorZ = Hit.ImpactPoint.Z;
+			}
+			// out from the rim between the mask and the face: sideways, away from the face (+Y) and a little up, a few gushes at once
+			const int32 Gushes = FMath::RandRange(2, 4);
+			for (int32 Gush = 0; Gush < Gushes; ++Gush)
+			{
+				const float Angle = FMath::FRandRange(0.0f, 2.0f * PI);
+				const FVector Radial(FMath::Cos(Angle), 0.0f, FMath::Sin(Angle) * 1.2f);
+				const FVector From = Mask.TransformPosition(Radial * BloodRimRadius + FVector(0.0f, -2.0f, 0.0f));
+				const FVector Out = Mask.TransformVectorNoScale((Radial + FVector(0.0f, 0.7f, 0.0f)).GetSafeNormal());
+				for (int32 Index = 0; Index < BloodDropsPerSpurt / Gushes; ++Index)
+				{
+					FBloodDrop& Drop = Blood.AddDefaulted_GetRef();
+					Drop.Location = From + FMath::VRand() * 1.5f;
+					const FVector Direction = (Out + FMath::VRand() * 0.35f + FVector(0.0f, 0.0f, 0.25f)).GetSafeNormal();
+					Drop.Velocity = Direction * FMath::FRandRange(BloodSpeed.X, BloodSpeed.Y) + ClingVictim->GetVelocity();
+					Drop.Size = FMath::FRandRange(BloodDropSize.X, BloodDropSize.Y);
+					Drop.FloorZ = FloorZ;
+				}
+			}
+		}
+	}
+
+	if (Blood.Num() == 0)
+	{
+		return;
+	}
+
+	// fly under gravity, splat flat on the ground, and fade away in time
+	BloodDrops->ClearInstances();
+	TArray<FTransform> Instances;
+	Instances.Reserve(Blood.Num());
+	for (int32 Index = Blood.Num() - 1; Index >= 0; --Index)
+	{
+		FBloodDrop& Drop = Blood[Index];
+		if (Drop.SplatUntil < 0.0f)
+		{
+			Drop.Velocity.Z -= 980.0f * DeltaTime;
+			Drop.Location += Drop.Velocity * DeltaTime;
+			if (Drop.Location.Z <= Drop.FloorZ)
+			{
+				Drop.Location.Z = Drop.FloorZ + 0.2f;
+				Drop.SplatUntil = Now + BloodSplatLife * FMath::FRandRange(0.8f, 1.0f);
+			}
+		}
+		else if (Now >= Drop.SplatUntil)
+		{
+			Blood.RemoveAtSwap(Index);
+			continue;
+		}
+		// the sphere is a metre across: a flying drop is drawn stretched along its flight, a splat as a flat round spot that shrinks away
+		const float Scale = Drop.Size * 0.01f;
+		if (Drop.SplatUntil < 0.0f)
+		{
+			Instances.Emplace(Drop.Velocity.Rotation(), Drop.Location, FVector(Scale * 2.8f, Scale, Scale));
+		}
+		else
+		{
+			const float Fade = FMath::Clamp((Drop.SplatUntil - Now) / 3.0f, 0.0f, 1.0f);
+			Instances.Emplace(FRotator::ZeroRotator, Drop.Location, FVector(Scale * 3.2f * Fade, Scale * 3.2f * Fade, Scale * 0.08f));
+		}
+	}
+	BloodDrops->AddInstances(Instances, false, true);
+}
+
+float AFaceClingerMonster::GetDreadTempo() const
+{
+	float Dread, Frenzy;
+	GetOwnViewDread(Dread, Frenzy);
+	return FMath::Lerp(FMath::Lerp(1.0f, DreadTempo, Dread), FrenzyTempo, Frenzy);
 }
 
 FTransform AFaceClingerMonster::GetHeldTransform() const
@@ -404,6 +591,8 @@ void AFaceClingerMonster::LatchOnServer(AgogamesoCharacter* Victim)
 	StalkTarget = nullptr;
 	LeapFrom = GetActorLocation();
 	ClingStartTime = GetWorld()->GetTimeSeconds();
+	ClingStartServerTime = ServerNow();
+	ExecuteStartServerTime = -1.0;
 	CurrentClingDownTime = ClingDownTime;
 	Puller = nullptr;
 	Holder = nullptr;
@@ -432,6 +621,7 @@ void AFaceClingerMonster::ReleaseOnServer(bool bRunOff)
 	Victim->SetClingingMaskOnServer(nullptr);
 	ClingVictim = nullptr;
 	Puller = nullptr;
+	ExecuteStartServerTime = -1.0;
 
 	// drop to the ground just behind them
 	FVector Drop = Victim->GetActorLocation() - Victim->GetActorForwardVector() * 80.0f;
@@ -561,12 +751,25 @@ void AFaceClingerMonster::TickClingOnServer()
 
 	SetActorLocation(Victim->GetActorLocation());
 
-	// long enough on the face and they pass out; the mask slips off and runs
+	// the execution plays out, then they go down; the mask slips off and runs
+	if (ExecuteStartServerTime >= 0.0)
+	{
+		if (ServerNow() - ExecuteStartServerTime >= ExecuteTime)
+		{
+			UE_LOG(Loggogameso, Log, TEXT("[FaceClinger][Server] %s finished off %s"), *GetName(), *Victim->GetName());
+			ReleaseOnServer(true);
+			Victim->DownPlayer();
+		}
+		return;
+	}
+
+	// long enough on the face: it kills them. A teammate still pulling just loses their grip
 	if (GetWorld()->GetTimeSeconds() - ClingStartTime >= CurrentClingDownTime)
 	{
-		UE_LOG(Loggogameso, Log, TEXT("[FaceClinger][Server] %s held on for %.0f s, downing %s"), *GetName(), CurrentClingDownTime, *Victim->GetName());
-		ReleaseOnServer(true);
-		Victim->DownPlayer();
+		UE_LOG(Loggogameso, Log, TEXT("[FaceClinger][Server] %s held on for %.0f s, executing %s"), *GetName(), CurrentClingDownTime, *Victim->GetName());
+		Puller = nullptr;
+		ExecuteStartServerTime = ServerNow();
+		ForceNetUpdate();
 		return;
 	}
 
@@ -588,7 +791,7 @@ void AFaceClingerMonster::TickClingOnServer()
 
 void AFaceClingerMonster::StartPullOnServer(AgogamesoCharacter* Helper)
 {
-	if (!HasAuthority() || !ClingVictim || !Helper || Helper == ClingVictim || Puller)
+	if (!HasAuthority() || !ClingVictim || !Helper || Helper == ClingVictim || Puller || IsKillingVictim())
 	{
 		return;
 	}
@@ -721,7 +924,8 @@ void AFaceClingerMonster::UpdateGiggle()
 	{
 		return;
 	}
-	NextGiggleTime = Now + FMath::FRandRange(GiggleInterval.X, GiggleInterval.Y);
+	// on the victim's own screen it giggles more and more often as time runs out
+	NextGiggleTime = Now + FMath::FRandRange(GiggleInterval.X, GiggleInterval.Y) / GetDreadTempo();
 	USoundBase* GiggleSound = GiggleSounds.Num() > 0 ? GiggleSounds[FMath::RandRange(0, GiggleSounds.Num() - 1)].Get() : nullptr;
 	if (GiggleSound)
 	{
@@ -758,23 +962,31 @@ void AFaceClingerMonster::UpdateMaskPose(float DeltaTime)
 	const float Wild = 1.0f + Flail;
 	const float Open = -HeldLegFlail * Flail;
 
+	// on the victim's own screen, as time runs out: everything speeds up, the legs grip tighter, the eyes all turn to stare at them
+	float Dread, Frenzy;
+	GetOwnViewDread(Dread, Frenzy);
+	const float Tempo = GetDreadTempo();
+	const float Squeeze = FMath::Lerp(DreadLegCurl * Dread, FrenzyLegCurl, Frenzy);
+	PoseClock += DeltaTime * Tempo;
+	const float Clock = PoseClock;
+
 	// legs: curled in round the head, writhing out of step with each other, each jerking now and then
 	for (FLegState& Leg : Legs)
 	{
 		if (Now >= Leg.NextTwitchTime)
 		{
 			Leg.TwitchStart = Now;
-			Leg.NextTwitchTime = Now + FMath::FRandRange(0.4f, 2.5f) / Wild;
+			Leg.NextTwitchTime = Now + FMath::FRandRange(0.4f, 2.5f) / (Wild * Tempo);
 		}
 		const float SinceTwitch = Now - Leg.TwitchStart;
 		const float Twitch = SinceTwitch < 0.05f ? SinceTwitch / 0.05f : FMath::Max(0.0f, 1.0f - (SinceTwitch - 0.05f) / 0.2f);
 		const float Rate = LegWritheRate * Wild;
-		const float Wave = FMath::Sin(Now * Rate * 2.0f * PI + Leg.Phase);
-		const float Wave2 = FMath::Sin(Now * Rate * 3.1f * PI + Leg.Phase * 1.7f);
-		Turn(Leg.Bones[0], Leg.CurlAxis, LegGripCurl * 0.5f * Grip + Open * 0.6f + LegWrithe * Wild * Wave - LegTwitch * Twitch + Clutch * 0.6f);
+		const float Wave = FMath::Sin(Clock * Rate * 2.0f * PI + Leg.Phase);
+		const float Wave2 = FMath::Sin(Clock * Rate * 3.1f * PI + Leg.Phase * 1.7f);
+		Turn(Leg.Bones[0], Leg.CurlAxis, LegGripCurl * 0.5f * Grip + Open * 0.6f + LegWrithe * Wild * Wave - LegTwitch * Twitch + Clutch * 0.6f + Squeeze * 0.6f);
 		Turn(Leg.Bones[0], Leg.SwayAxis, LegWrithe * 0.5f * Wild * Wave2);
-		Turn(Leg.Bones[1], Leg.CurlAxis, LegGripCurl * 0.6f * Grip + Open * 0.4f + LegWrithe * 0.8f * Wild * Wave2 + LegTwitch * 0.6f * Twitch + Clutch * 0.4f);
-		Turn(Leg.Bones[2], Leg.CurlAxis, LegGripCurl * 0.4f * Grip + LegWrithe * 0.6f * Wild * FMath::Sin(Now * Rate * 4.3f * PI + Leg.Phase * 2.3f));
+		Turn(Leg.Bones[1], Leg.CurlAxis, LegGripCurl * 0.6f * Grip + Open * 0.4f + LegWrithe * 0.8f * Wild * Wave2 + LegTwitch * 0.6f * Twitch + Clutch * 0.4f + Squeeze * 0.4f);
+		Turn(Leg.Bones[2], Leg.CurlAxis, LegGripCurl * 0.4f * Grip + Squeeze * 0.5f + LegWrithe * 0.6f * Wild * FMath::Sin(Clock * Rate * 4.3f * PI + Leg.Phase * 2.3f));
 	}
 
 	// eyes, each on its own: snap to a side, a corner or the middle, tremble there, snap again
@@ -783,12 +995,15 @@ void AFaceClingerMonster::UpdateMaskPose(float DeltaTime)
 	{
 		if (Now >= Eye.NextMoveTime)
 		{
-			Eye.Target = FMath::FRand() < EyeCentreChance ? FVector2D::ZeroVector : Directions[FMath::RandRange(0, 7)] * EyeDartAngle * FMath::FRandRange(0.7f, 1.0f);
-			Eye.NextMoveTime = Now + FMath::FRandRange(EyeHoldTime.X, EyeHoldTime.Y);
+			// with the dread they look at the victim (the middle) more and more often, and dart less far
+			Eye.Target = FMath::FRand() < FMath::Lerp(EyeCentreChance, 1.0f, Dread) ? FVector2D::ZeroVector
+				: Directions[FMath::RandRange(0, 7)] * EyeDartAngle * FMath::FRandRange(0.7f, 1.0f) * (1.0f - 0.5f * Dread);
+			Eye.NextMoveTime = Now + FMath::FRandRange(EyeHoldTime.X, EyeHoldTime.Y) / Tempo;
 		}
-		// a dart takes a few hundredths of a second
-		Eye.Look = FMath::Vector2DInterpTo(Eye.Look, Eye.Target, DeltaTime, 35.0f);
-		const FVector2D Shake(FMath::FRandRange(-EyeTremble, EyeTremble), FMath::FRandRange(-EyeTremble, EyeTremble));
+		// a dart takes a few hundredths of a second. In the frenzy all four lock onto the victim and only tremble, harder and harder
+		Eye.Look = FMath::Vector2DInterpTo(Eye.Look, Eye.Target * (1.0f - Frenzy), DeltaTime, 35.0f);
+		const float Tremble = FMath::Lerp(EyeTremble, FrenzyEyeTremble, Frenzy);
+		const FVector2D Shake(FMath::FRandRange(-Tremble, Tremble), FMath::FRandRange(-Tremble, Tremble));
 		const FVector2D Look = Eye.Look + Shake;
 		// the eye looks along -Y: turning about Z swings it sideways, about X up and down
 		Turn(Eye.Bone, FVector::ZAxisVector, Look.X);
@@ -799,13 +1014,31 @@ void AFaceClingerMonster::UpdateMaskPose(float DeltaTime)
 	if (Now >= JawModeUntil)
 	{
 		bJawChattering = !bJawChattering || FMath::FRand() < 0.3f;
-		JawModeUntil = Now + (bJawChattering ? FMath::FRandRange(0.5f, 1.4f) : FMath::FRandRange(0.4f, 1.0f));
+		JawModeUntil = Now + (bJawChattering ? FMath::FRandRange(0.5f, 1.4f) : FMath::FRandRange(0.4f, 1.0f)) / Tempo;
 	}
 	const float Jaw = bJawChattering
-		? JawChatterAngle * FMath::Abs(FMath::Sin(Now * JawChatterRate * PI))
+		? JawChatterAngle * FMath::Abs(FMath::Sin(Clock * JawChatterRate * PI))
 		: JawChatterAngle * 0.25f + FMath::FRandRange(-JawTremble, JawTremble);
+	// the execution, on the victim's own screen: the mouth gapes wide, trembling
+	const float Execute = bMaskOnCamera ? GetExecuteProgress() : -1.0f;
+	const float Gape = Execute >= 0.0f ? FMath::SmoothStep(0.0f, 0.3f, Execute) : 0.0f;
+	const float JawNow = FMath::Lerp(Jaw, ExecuteMouthGape + FMath::FRandRange(-JawTremble, JawTremble), Gape);
 	// negative about X swings the lower jaw out towards the face it covers
-	Turn(JawBone, FVector::XAxisVector, -Jaw);
+	Turn(JawBone, FVector::XAxisVector, -JawNow);
+
+	// ... and the eyes crowd in towards the mouth and surge out at the victim (towards -Y)
+	if (Execute >= 0.0f && Pose.IsValidIndex(JawBone))
+	{
+		const float Rush = FMath::SmoothStep(0.0f, 0.6f, Execute);
+		const FVector Mouth = Pose[JawBone].GetLocation();
+		for (const FEyeState& Eye : Eyes)
+		{
+			if (!Pose.IsValidIndex(Eye.Bone)) continue;
+			const FVector At = Pose[Eye.Bone].GetLocation();
+			const FVector Gather = FVector(Mouth.X - At.X, 0.0f, Mouth.Z - At.Z) * ExecuteEyeGather;
+			Pose[Eye.Bone].SetLocation(At + (Gather + FVector(0.0f, -ExecuteEyeRush, 0.0f)) * Rush);
+		}
+	}
 
 	if (Lift > 0.0f)
 	{

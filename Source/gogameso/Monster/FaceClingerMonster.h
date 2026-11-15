@@ -24,6 +24,10 @@ class GOGAMESO_API AFaceClingerMonster : public AMonsterBase
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UPoseableMeshComponent> MaskMesh;
 
+	/** Drops of blood squirting out from between the mask and the face during the execution, and the splats they leave on the ground */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<class UInstancedStaticMeshComponent> BloodDrops;
+
 public:
 
 	AFaceClingerMonster();
@@ -45,6 +49,18 @@ public:
 
 	/** How far the pull has got, 0 to 1, on every machine */
 	float GetPullProgress() const;
+
+	/** Share of the time to going down that has passed, but only on the victim's own screen looking out through the mask; 0 everywhere else */
+	float GetOwnViewClingProgress() const { return bMaskOnCamera ? GetClingProgress() : 0.0f; }
+
+	/** True while it is killing the face it is on, after the time ran out, on every machine */
+	bool IsKillingVictim() const { return ClingVictim && ExecuteStartServerTime >= 0.0; }
+
+	/**
+	 *  On the victim's own screen during the execution: the colour gain for their view, red then black. FromGreenBlue is how much
+	 *  green and blue the view had left going in. Returns false everywhere else
+	 */
+	bool GetOwnViewExecuteGain(float FromGreenBlue, FVector2D& OutRedAndGreenBlue) const;
 
 	/** How long a teammate has to hold E to pull the mask off */
 	float GetPullTime() const { return PullTime; }
@@ -278,6 +294,102 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Writhe", meta = (ClampMin = 0.1))
 	float MaskWritheChangeRate = 2.5f;
 
+	/** Share of the time to going down after which, on the victim's own screen only, the mask starts to grip harder, speed up, stare and close in */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Dread", meta = (ClampMin = 0, ClampMax = 1))
+	float DreadStartProgress = 0.5f;
+
+	/** Share of the time to going down after which, on the victim's own screen, it goes into a frenzy for the last seconds */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Dread", meta = (ClampMin = 0, ClampMax = 1))
+	float FrenzyStartProgress = 0.8f;
+
+	/** How much further the legs curl in round the head by the time the frenzy starts */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Dread", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float DreadLegCurl = 20.0f;
+
+	/** How much further the legs curl in by the end of the frenzy */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Dread", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float FrenzyLegCurl = 35.0f;
+
+	/** How many times faster the legs writhe and twitch, the eyes dart, the teeth clack and it giggles by the time the frenzy starts */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Dread", meta = (ClampMin = 1))
+	float DreadTempo = 1.8f;
+
+	/** How many times faster it all goes by the end of the frenzy */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Dread", meta = (ClampMin = 1))
+	float FrenzyTempo = 3.5f;
+
+	/** How hard the eyes tremble by the end, once all four stare straight at the victim */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Dread", meta = (ClampMin = 0, ClampMax = 20, Units = "deg"))
+	float FrenzyEyeTremble = 6.0f;
+
+	/** How close in front of the victim's eyes the mask has crept by the end (it starts at ViewDistance). Keep it past the near clip plane */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Dread", meta = (ClampMin = 5, Units = "cm"))
+	float DreadViewDistance = 14.0f;
+
+	/** How long the execution lasts once the time on the face runs out, before the victim goes down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute", meta = (ClampMin = 0.5, Units = "s"))
+	float ExecuteTime = 3.0f;
+
+	/** On the victim's screen: how far the mask rams in towards their eyes at the start */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute", meta = (ClampMin = 0, Units = "cm"))
+	float ExecuteRamDistance = 4.0f;
+
+	/** On the victim's screen: how long ramming in takes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute", meta = (ClampMin = 0.05, Units = "s"))
+	float ExecuteRamTime = 0.25f;
+
+	/** On the victim's screen: how wide the mouth gapes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute", meta = (ClampMin = 0, ClampMax = 80, Units = "deg"))
+	float ExecuteMouthGape = 42.0f;
+
+	/** On the victim's screen: how far the eyes surge out towards them */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute", meta = (ClampMin = 0, Units = "cm"))
+	float ExecuteEyeRush = 5.0f;
+
+	/** On the victim's screen: how far the eyes crowd in towards the mouth, as a share of the way */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute", meta = (ClampMin = 0, ClampMax = 1))
+	float ExecuteEyeGather = 0.45f;
+
+	/** On the victim's screen: share of the execution by which the view has gone fully red */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute", meta = (ClampMin = 0.05, ClampMax = 1))
+	float ExecuteRedShare = 0.45f;
+
+	/** On the victim's screen: share of the execution after which the red fades to black */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute", meta = (ClampMin = 0, ClampMax = 1))
+	float ExecuteBlackShare = 0.7f;
+
+	/** Time between spurts of blood from under the mask, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (Units = "s"))
+	FVector2D BloodSpurtInterval = FVector2D(0.14f, 0.3f);
+
+	/** Drops in each spurt */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, ClampMax = 60))
+	int32 BloodDropsPerSpurt = 16;
+
+	/** How fast the drops shoot out, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (Units = "cm/s"))
+	FVector2D BloodSpeed = FVector2D(140.0f, 420.0f);
+
+	/** Size of a drop, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (Units = "cm"))
+	FVector2D BloodDropSize = FVector2D(0.6f, 1.6f);
+
+	/** How far out from the middle of the mask the blood squirts from, round its rim */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, Units = "cm"))
+	float BloodRimRadius = 10.0f;
+
+	/** How long a splat stays on the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, Units = "s"))
+	float BloodSplatLife = 25.0f;
+
+	/** Colour of the blood */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood")
+	FLinearColor BloodColor = FLinearColor(0.22f, 0.0f, 0.005f);
+
+	/** Wet sound with each spurt */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood")
+	TObjectPtr<class USoundBase> BloodSpurtSound;
+
 	//~Begin AMonsterBase interface
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -326,8 +438,46 @@ protected:
 	/** Server: whether the current struggle in the hands ends with a jump onto the holder's face rather than a hop off */
 	bool bHoldEndsOnHolder = false;
 
-	/** Server: how long the current face has before going down: ClingDownTime, or ClingDownTimeOnPuller after jumping from the hands */
+	/** How long the current face has before going down: ClingDownTime, or ClingDownTimeOnPuller after jumping from the hands. On every machine */
+	UPROPERTY(Replicated)
 	float CurrentClingDownTime = 30.0f;
+
+	/** Server world time it went onto the current face, on every machine */
+	UPROPERTY(Replicated)
+	double ClingStartServerTime = 0.0;
+
+	/** Server world time the execution of the current face started, on every machine. Negative when not executing */
+	UPROPERTY(Replicated)
+	double ExecuteStartServerTime = -1.0;
+
+	/** Share of the execution that has passed, 0 to 1, or -1 when not executing */
+	float GetExecuteProgress() const;
+
+	/** One drop of blood: flying, or lying on the ground as a splat until SplatUntil */
+	struct FBloodDrop
+	{
+		FVector Location = FVector::ZeroVector;
+		FVector Velocity = FVector::ZeroVector;
+		float Size = 1.0f;
+		float FloorZ = 0.0f;
+		float SplatUntil = -1.0f;
+	};
+	TArray<FBloodDrop> Blood;
+
+	/** Local world time of the next spurt during the execution */
+	float NextSpurtTime = 0.0f;
+
+	/** Squirts blood out from under the mask now and then during the execution, flies and lands it. Every machine but a dedicated server */
+	void UpdateBlood(float DeltaTime);
+
+	/** Share of the time to going down that has passed on the current face, 0 when on no face */
+	float GetClingProgress() const;
+
+	/** On the victim's own screen only: how far into the dread (0 to 1) and into the frenzy (0 to 1) the cling is. Both 0 everywhere else */
+	void GetOwnViewDread(float& OutDread, float& OutFrenzy) const;
+
+	/** How many times faster the mask moves right now: above 1 only on the victim's own screen as time runs out */
+	float GetDreadTempo() const;
 
 	/** Server world time, the same on every machine */
 	double ServerNow() const;
@@ -405,6 +555,9 @@ protected:
 
 	/** Writhe strength shown right now on this machine */
 	float CurrentWrithe = 0.0f;
+
+	/** Time for the legs' writhing and the jaw's clacking, run faster as the dread grows so speeding up never jumps */
+	float PoseClock = 0.0f;
 
 	/** Eases the mask material's writhing towards how hard it should writhe right now */
 	void UpdateMaskWrithe(float DeltaTime);

@@ -195,6 +195,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, ClampMax = 1))
 	float ClingBlood = 0.55f;
 
+	/** Share of the time to going down, with a face clinger on, after which the victim's own view starts to turn red */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, ClampMax = 1))
+	float ClingRedStartProgress = 0.2f;
+
+	/** How much green and blue are left in the victim's view just before they go down: lower is redder */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, ClampMax = 1))
+	float ClingRedGreenBlueGain = 0.3f;
+
+	/** Heartbeats per second pulsing the red in the last stretch before going down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0))
+	float ClingRedPulseRate = 2.0f;
+
 	/** The grabbed player's screen goes black once the monster's mouth is this close to their eyes, just before it closes over them */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "cm"))
 	float ExecutionBlackoutDistance = 28.0f;
@@ -254,6 +266,13 @@ public:
 
 	/** Moves the blood on screen towards what the monster wants: up at once, down slowly. Local player only */
 	void UpdateBlood(float DeltaSeconds);
+
+	/** Whether the view is tinted red by a face clinger running out of time right now, and whether it went to black in its execution */
+	bool bClingRedApplied = false;
+	bool bClingExecuteDark = false;
+
+	/** Turns the victim's own view redder and redder as a face clinger runs out their time, and clears it once it is off. Local player only */
+	void UpdateClingRed();
 
 	/** World time at which this machine's player started coming round, or a negative number when they aren't */
 	float ExecutionWakeStartTime = -1.0f;

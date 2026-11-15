@@ -441,6 +441,65 @@ void AgogamesoCharacter::UpdateExecutionWake()
 	FirstPersonCameraComponent->PostProcessBlendWeight = 1.0f;
 }
 
+void AgogamesoCharacter::UpdateClingRed()
+{
+	if (!FirstPersonCameraComponent || !IsLocallyControlled())
+	{
+		return;
+	}
+	FPostProcessSettings& Settings = FirstPersonCameraComponent->PostProcessSettings;
+	const AFaceClingerMonster* Mask = Cast<AFaceClingerMonster>(ClingingMask);
+	const float Progress = Mask ? Mask->GetOwnViewClingProgress() : 0.0f;
+
+	// the execution: the view floods red, then goes black until they come round downed
+	FVector2D ExecuteGain;
+	if (Mask && ExecutionWakeStartTime < 0.0f && Mask->GetOwnViewExecuteGain(ClingRedGreenBlueGain, ExecuteGain))
+	{
+		Settings.bOverride_ColorGain = true;
+		Settings.ColorGain = FVector4(ExecuteGain.X, ExecuteGain.Y, ExecuteGain.Y, 1.0f);
+		FirstPersonCameraComponent->PostProcessBlendWeight = 1.0f;
+		bClingRedApplied = true;
+		bClingExecuteDark = ExecuteGain.X < 0.05f;
+		return;
+	}
+	if (!Mask && bClingExecuteDark)
+	{
+		// let go once they are down: out of the dark into the same dim, blurred coming round as after any other execution
+		bClingExecuteDark = false;
+		bClingRedApplied = false;
+		Settings.bOverride_ColorGain = false;
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			if (PC->PlayerCameraManager)
+			{
+				PC->PlayerCameraManager->StartCameraFade(1.0f, 0.0f, ExecutionRecoverFadeTime, FLinearColor::Black, false, false);
+			}
+		}
+		ExecutionWakeStartTime = GetWorld()->GetTimeSeconds();
+		return;
+	}
+	// the execution's wake-up owns the colour while it plays
+	if (Progress <= ClingRedStartProgress || ExecutionWakeStartTime >= 0.0f)
+	{
+		if (bClingRedApplied)
+		{
+			bClingRedApplied = false;
+			if (ExecutionWakeStartTime < 0.0f) Settings.bOverride_ColorGain = false;
+		}
+		return;
+	}
+
+	// redder and redder, and in the last stretch it throbs with a heartbeat
+	float Red = FMath::SmoothStep(ClingRedStartProgress, 1.0f, Progress);
+	const float Late = FMath::Clamp((Progress - 0.8f) / 0.2f, 0.0f, 1.0f);
+	Red = FMath::Clamp(Red * (1.0f - 0.15f * Late * FMath::Pow(FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * ClingRedPulseRate * UE_PI)), 4.0f)), 0.0f, 1.0f);
+	const float GreenBlue = FMath::Lerp(1.0f, ClingRedGreenBlueGain, Red);
+	Settings.bOverride_ColorGain = true;
+	Settings.ColorGain = FVector4(1.0f, GreenBlue, GreenBlue, 1.0f);
+	FirstPersonCameraComponent->PostProcessBlendWeight = 1.0f;
+	bClingRedApplied = true;
+}
+
 void AgogamesoCharacter::UpdateBlood(float DeltaSeconds)
 {
 	const float Target = BloodTarget;
@@ -483,6 +542,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	if (ClingingMask && IsLocallyControlled())
 		BloodTarget = FMath::Max(BloodTarget, ClingBlood * (0.85f + 0.15f * FMath::Sin(GetWorld()->GetTimeSeconds() * 3.0f)));
 	UpdateBlood(DeltaSeconds);
+	UpdateClingRed();
 	UpdateMaskClaw(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
