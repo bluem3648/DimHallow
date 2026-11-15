@@ -375,59 +375,36 @@ void AFaceClingerMonster::UpdateBlood(float DeltaTime)
 		return;
 	}
 
-	// fly under gravity, splat flat on the ground, and fade away in time
+	// fly under gravity
 	BloodDrops->ClearInstances();
 	TArray<FTransform> Instances;
 	Instances.Reserve(Blood.Num());
 	for (int32 Index = Blood.Num() - 1; Index >= 0; --Index)
 	{
 		FBloodDrop& Drop = Blood[Index];
-		if (Drop.SplatUntil < 0.0f)
-		{
-			// a fine mist: the air brakes it hard, so it bursts out, hangs and drifts down, and is gone in a moment
-			if (Now - Drop.BornAt >= Drop.Life)
-			{
-				Blood.RemoveAtSwap(Index);
-				continue;
-			}
-			Drop.Velocity *= FMath::Exp(-BloodDrag * DeltaTime);
-			Drop.Velocity.Z -= 980.0f * DeltaTime;
-			Drop.Location += Drop.Velocity * DeltaTime;
-			if (Drop.Location.Z <= Drop.FloorZ)
-			{
-				// only some leave a mark, so the ground gets spattered rather than buried in spots
-				if (FMath::FRand() >= BloodSplatChance)
-				{
-					Blood.RemoveAtSwap(Index);
-					continue;
-				}
-				Drop.Location.Z = Drop.FloorZ + 0.2f;
-				Drop.SplatUntil = Now + BloodSplatLife * FMath::FRandRange(0.8f, 1.0f);
-			}
-		}
-		else if (Now >= Drop.SplatUntil)
+		// a fine mist: the air brakes it hard, so it bursts out, hangs and drifts down, and is gone in a moment
+		if (Now - Drop.BornAt >= Drop.Life)
 		{
 			Blood.RemoveAtSwap(Index);
 			continue;
 		}
-		// the sphere is a metre across: a flying drop is drawn stretched along its flight, a splat as a flat round spot that shrinks away
+		Drop.Velocity *= FMath::Exp(-BloodDrag * DeltaTime);
+		Drop.Velocity.Z -= 980.0f * DeltaTime;
+		Drop.Location += Drop.Velocity * DeltaTime;
+		// soaks away once it reaches the ground
+		if (Drop.Location.Z <= Drop.FloorZ)
+		{
+			Blood.RemoveAtSwap(Index);
+			continue;
+		}
+		// the sphere is a metre across. A drop is drawn as a streak along its flight, as long as the way it travels in a moment,
+		// centred half a streak back so it trails behind the drop, and shrinking away towards the end of its life in the air
 		const float Scale = Drop.Size * 0.01f;
-		if (Drop.SplatUntil < 0.0f)
-		{
-			// drawn as a streak along its flight, as long as the way it travels in a moment, so a jet reads as one running stream.
-			// Centred half a streak back, so it trails behind the drop rather than reaching ahead
-			// shrinking away towards the end of its life in the air
-			const float Fade = FMath::Clamp((Drop.BornAt + Drop.Life - Now) / FMath::Max(Drop.Life * 0.4f, 0.01f), 0.0f, 1.0f);
-			const float Width = Scale * Fade;
-			const float Length = FMath::Clamp(Drop.Velocity.Size() * BloodStreakTime, Drop.Size, BloodStreakMaxLength) * Fade;
-			const FVector Back = Drop.Velocity.GetSafeNormal() * (Length * 0.5f);
-			Instances.Emplace(Drop.Velocity.Rotation(), Drop.Location - Back, FVector(Length * 0.01f, Width, Width));
-		}
-		else
-		{
-			const float Fade = FMath::Clamp((Drop.SplatUntil - Now) / 3.0f, 0.0f, 1.0f);
-			Instances.Emplace(FRotator::ZeroRotator, Drop.Location, FVector(Scale * 3.2f * Fade, Scale * 3.2f * Fade, Scale * 0.08f));
-		}
+		const float Fade = FMath::Clamp((Drop.BornAt + Drop.Life - Now) / FMath::Max(Drop.Life * 0.4f, 0.01f), 0.0f, 1.0f);
+		const float Width = Scale * Fade;
+		const float Length = FMath::Clamp(Drop.Velocity.Size() * BloodStreakTime, Drop.Size, BloodStreakMaxLength) * Fade;
+		const FVector Back = Drop.Velocity.GetSafeNormal() * (Length * 0.5f);
+		Instances.Emplace(Drop.Velocity.Rotation(), Drop.Location - Back, FVector(Length * 0.01f, Width, Width));
 	}
 	BloodDrops->AddInstances(Instances, false, true);
 }

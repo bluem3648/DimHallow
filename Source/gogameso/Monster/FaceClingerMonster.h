@@ -24,7 +24,7 @@ class GOGAMESO_API AFaceClingerMonster : public AMonsterBase
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UPoseableMeshComponent> MaskMesh;
 
-	/** Drops of blood squirting out from between the mask and the face during the execution, and the splats they leave on the ground */
+	/** Drops of blood squirting out from between the mask and the face during the execution */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<class UInstancedStaticMeshComponent> BloodDrops;
 
@@ -410,17 +410,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, Units = "cm"))
 	float BloodStreakMaxLength = 4.0f;
 
-	/** Share of the drops that leave a splat where they land; the rest soak away */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, ClampMax = 1))
-	float BloodSplatChance = 0.08f;
-
 	/** How far out from the middle of the mask the blood squirts from, round its rim */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, Units = "cm"))
 	float BloodRimRadius = 10.0f;
-
-	/** How long a splat stays on the ground */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (ClampMin = 0, Units = "s"))
-	float BloodSplatLife = 25.0f;
 
 	/** Colour of the blood */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood")
@@ -493,14 +485,13 @@ protected:
 	/** Share of the execution that has passed, 0 to 1, or -1 when not executing */
 	float GetExecuteProgress() const;
 
-	/** One drop of blood: flying, or lying on the ground as a splat until SplatUntil */
+	/** One drop of blood in the air */
 	struct FBloodDrop
 	{
 		FVector Location = FVector::ZeroVector;
 		FVector Velocity = FVector::ZeroVector;
 		float Size = 1.0f;
 		float FloorZ = 0.0f;
-		float SplatUntil = -1.0f;
 		float BornAt = 0.0f;
 		float Life = 1.0f;
 	};
