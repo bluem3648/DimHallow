@@ -37,7 +37,9 @@ int32 UShopStatusWidget::GatherPurchases(const APlayerController* Owner, TArray<
 			if (Index == INDEX_NONE)
 			{
 				Index = Kinds.Add(Entry.ItemClass);
-				OutLines.AddDefaulted_GetRef().Name = GetDefault<AItemBase>(Entry.ItemClass)->GetDisplayName();
+				FShopStatusLine& Line = OutLines.AddDefaulted_GetRef();
+				Line.Name = GetDefault<AItemBase>(Entry.ItemClass)->GetDisplayName();
+				Line.ItemClass = Entry.ItemClass;
 			}
 			(bMine ? OutLines[Index].Mine : OutLines[Index].Team) += Entry.Count;
 		}

@@ -48,6 +48,9 @@ struct GOGAMESO_API FShopRules
 	/** Returns the team's starting items from the shop settings, loading the item classes */
 	static FItemCounts GetTeamStartingItems();
 
+	/** The team's starting items in this world: what the map generator laid out in the start module, or GetTeamStartingItems() on maps without one */
+	static FItemCounts GetTeamStartingItems(const UWorld* World);
+
 	/**
 	 *  Server: settles a finished round. Replaces every player's bought items by the round's result, and on a victory
 	 *  gives every player who escaped the victory reward plus everything the team sold to the sell machine this round.

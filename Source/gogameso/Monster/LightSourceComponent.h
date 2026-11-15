@@ -65,10 +65,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Light Source")
 	bool bShowDebug = false;
 
+	/**
+	 *  How far around the light monsters also look for its glow: the spots it actually shines on within this distance count as seeing
+	 *  the light, so a bulb hidden by a lamp shade or inside a shed still shows where its light spills out. 0 only the light itself
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Light Source", meta = (ClampMin = 0, Units = "cm"))
+	float GlowSampleDistance = 350.0f;
+
 protected:
 
 	/** Light component this source reads its range and cone from */
 	TWeakObjectPtr<ULocalLightComponent> TargetLight;
+
+	/** Spots the light shines on, worked out from where the light was at GlowPointsOrigin; refreshed when the light moves or turns */
+	mutable TArray<FVector> GlowPoints;
+	mutable FVector GlowPointsOrigin = FVector(TNumericLimits<float>::Max());
+	mutable FVector GlowPointsDirection = FVector::ZeroVector;
 
 public:
 
@@ -115,4 +127,7 @@ public:
 	/** Returns true if any part of the actor's body is lit by this source */
 	UFUNCTION(BlueprintCallable, Category="Light Source")
 	bool IsActorLit(const AActor* Actor) const;
+
+	/** Spots around the light that it shines on, within GlowSampleDistance, a little off the surfaces they lie on. Empty when the distance is 0 */
+	const TArray<FVector>& GetGlowPoints() const;
 };

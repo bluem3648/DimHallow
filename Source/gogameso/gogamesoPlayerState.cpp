@@ -76,6 +76,20 @@ void AgogamesoPlayerState::AddPurchase(TSubclassOf<AItemBase> ItemClass, int32 C
 	SetPurchaseList(Next);
 }
 
+bool AgogamesoPlayerState::RemovePurchase(TSubclassOf<AItemBase> ItemClass, int32 Count)
+{
+	if (!HasAuthority() || !ItemClass || Count <= 0 || GetPurchaseCount(ItemClass) < Count) return false;
+	TArray<FPurchasedItem> Next = Purchases;
+	for (int32 Index = Next.Num() - 1; Index >= 0; --Index)
+	{
+		if (Next[Index].ItemClass != ItemClass) continue;
+		Next[Index].Count -= Count;
+		if (Next[Index].Count <= 0) Next.RemoveAt(Index);
+	}
+	SetPurchaseList(Next);
+	return true;
+}
+
 void AgogamesoPlayerState::SetPurchases(const TMap<TSubclassOf<AItemBase>, int32>& Counts)
 {
 	if (!HasAuthority()) return;

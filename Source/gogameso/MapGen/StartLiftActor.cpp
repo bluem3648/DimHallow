@@ -130,6 +130,13 @@ void AStartLiftActor::UpdateFade()
 	}
 	PC->PlayerCameraManager->StartCameraFade(1.0f, 0.0f, FadeInTime, FLinearColor::Black, false, false);
 	bFadedIn = true;
+	// 화면이 밝아지는 순간 리프트 출구(리프트의 열린 쪽, +X)를 보게 합니다. 늦게 들어온 클라이언트는 서버가 보낸 시작 방향이
+	// 폰을 받기 전에 도착해 덮어써지기도 해서, 각 컴퓨터가 직접 맞춥니다. 리프트 위에 있을 때만 돌립니다.
+	const APawn* Pawn = PC->GetPawn();
+	if (LiftActor && Pawn && FVector::Dist2D(Pawn->GetActorLocation(), LiftActor->GetActorLocation()) < 300.0f)
+	{
+		PC->SetControlRotation(FRotator(0.0f, LiftActor->GetActorRotation().Yaw, 0.0f));
+	}
 }
 
 void AStartLiftActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

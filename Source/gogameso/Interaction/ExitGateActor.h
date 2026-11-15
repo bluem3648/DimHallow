@@ -106,6 +106,32 @@ protected:
     void PlaceIndicatorLamps();
     /** Lights as many lamps as generators are running */
     void RefreshIndicatorLamps();
+    /** How long the siren wails once the hatch starts opening. 0 for none */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Alarm", meta=(ClampMin="0", Units="s")) float SirenDuration = 25.0f;
+    /** How loud the siren is for players */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Alarm", meta=(ClampMin="0")) float SirenVolume = 0.8f;
+    /** How far players hear the siren and the hatch motor */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Alarm", meta=(ClampMin="1", Units="cm")) float SirenSoundRadius = 8000.f;
+    /** How far monsters hear the hatch and the siren while they sound. Draws sound-seeking monsters to the exit */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Alarm", meta=(ClampMin="0", Units="cm")) float SirenNoiseRadius = 6000.f;
+    /** How often monsters are told about the alarm while it sounds */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Alarm", meta=(ClampMin="0.1", Units="s")) float SirenNoiseInterval = 1.0f;
+    /** Siren, made in code, playing on every machine while it sounds */
+    UPROPERTY(Transient) TObjectPtr<class UAudioComponent> SirenAudio;
+    /** Hatch motor, made in code, playing on every machine while the hatch swings open */
+    UPROPERTY(Transient) TObjectPtr<class UAudioComponent> HatchAudio;
+    /** Height of the generator status sign above the shaft floor, floating over the hatch, and its text size */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sign", meta=(ClampMin="0", Units="cm")) float SignHeight = 520.f;
+    /** Text size of the generator status sign over the hatch */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sign", meta=(ClampMin="1", Units="cm")) float SignWorldSize = 40.f;
+    /** How far around the blinking frame lamps light-seeking monsters see their glow (up into the air, over the plinth and barriers) */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Alarm", meta=(ClampMin="0", Units="cm")) float LampGlowDistance = 600.f;
+    /** Make the frame lamps lights monsters see while the exit is open */
+    UPROPERTY(Transient) TArray<TObjectPtr<class ULightSourceComponent>> FrameLightSources;
+    /** Server time monsters were last told about the alarm */
+    double LastAlarmNoiseTime = -1.0;
+    /** Starts and stops the siren and the hatch motor for this moment, and lets monsters hear them */
+    void UpdateAlarm(double Now);
     /** Unlock state this machine last showed, so the sound plays once per unlock and not for players joining later. */
     bool bShownUnlocked = false;
     UFUNCTION() void OnRep_Objectives();

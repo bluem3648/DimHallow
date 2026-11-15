@@ -17,6 +17,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 0.1))
 	float StaminaFadeSpeed = 6.0f;
 
+	/** Stamina bar colour while it can be used */
+	UPROPERTY(EditDefaultsOnly, Category="HUD")
+	FLinearColor StaminaColor = FLinearColor(0.92f, 0.92f, 0.87f);
+
+	/** Colour of the stamina bar while it fills back up after running out */
+	UPROPERTY(EditDefaultsOnly, Category="HUD")
+	FLinearColor StaminaExhaustedColor = FLinearColor(0.85f, 0.32f, 0.27f);
+
+	/** How fast the exhausted stamina bar pulses, in pulses per second */
+	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 0))
+	float StaminaExhaustedPulse = 1.2f;
+
 	/** Outer size of the ring crosshair in the middle of the screen, in screen pixels */
 	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 2))
 	float CrosshairSize = 10.0f;

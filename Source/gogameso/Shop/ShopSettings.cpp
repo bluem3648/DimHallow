@@ -5,7 +5,8 @@ UShopSettings::UShopSettings()
 {
 	CategoryName = TEXT("Game");
 
-	// 팀 기본 세트: 샷건(장전 2발, 예비 탄은 플레이어마다 10발), 손전등, 오르골. 지도는 아직 없습니다.
+	// 시작 모듈이 없는 맵의 팀 기본 세트: 샷건(장전 2발, 예비 탄은 플레이어마다 10발), 손전등, 오르골.
+	// 생성 맵에서는 맵 생성기의 StartingItems가 기본 세트입니다(FShopRules::GetTeamStartingItems(World)).
 	auto Add = [this](const TCHAR* Path)
 	{
 		FShopItemCount Entry;

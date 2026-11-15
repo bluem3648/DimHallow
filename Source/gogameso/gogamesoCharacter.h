@@ -30,6 +30,7 @@ class AgogamesoCharacter : public ACharacter
 {
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
+	friend class FHolsterTest;
 	friend class FGeneratorInteractionTest;
 	friend class FItemUseTest;
 	friend class FGeneratorRepairTest;
@@ -38,6 +39,7 @@ class AgogamesoCharacter : public ACharacter
 	friend class FPlayerLifeTest;
 	friend class FVendingMachineTest;
 	friend class FSellMachineTest;
+	friend class FFaceClingerPullTest;
 	friend class FPurchaseCarryOverTest;
 	friend class AExitGateActor;
 	friend class AgogamesoPlayerController;
@@ -109,6 +111,12 @@ public:
 	AgogamesoCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	UFUNCTION(BlueprintPure, Category="Escape") bool HasEscaped() const { return bEscaped; }
 	UFUNCTION(BlueprintPure, Category="Downed") bool IsDowned() const { return bDowned; }
+	/** True once a downed player ran out of time; they stay downed and watch the others */
+	UFUNCTION(BlueprintPure, Category="Downed") bool IsDead() const { return bDead; }
+	/** Seconds a downed player has left before dying, or negative when not counting down */
+	float GetBleedOutRemaining() const;
+	/** How long a downed player can wait for a medkit before dying */
+	float GetBleedOutTime() const { return BleedOutTime; }
 	/** Whether the right arm should hold the equipped item forward instead of swinging. */
 	bool ShouldHoldItemForward() const;
 	// 정상 플레이 제한 상태입니다. 기절 시 느린 이동만 별도로 허용합니다.
@@ -125,7 +133,7 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
 	// 서버: 기절한 플레이어를 ReviveHealthFraction 체력으로 일으킵니다. 구급상자가 호출합니다.
 	bool ReviveOnServer();
-	// 탈출한 로컬 플레이어의 관전 대상입니다. 기절 시에는 자기 시점을 유지합니다.
+	// 탈출했거나 죽은 로컬 플레이어의 관전 대상입니다. 기절 시에는 자기 시점을 유지합니다.
 	UFUNCTION(BlueprintPure, Category="Downed") AgogamesoCharacter* GetSpectateTarget() const { return SpectateTarget.Get(); }
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	UFUNCTION(BlueprintPure, Category="Generator") AGeneratorActor* GetRepairGenerator() const { return RepairGenerator; }
@@ -153,6 +161,42 @@ public:
 
 	/** Monster holding this player right now, or null */
 	AActor* GetCaptor() const { return Executor; }
+
+	/** Development only: like holding E on the teammate's face clinger (nullptr lets go) */
+	void TestPullMask(AgogamesoCharacter* Victim) { bPullingMask = Victim != nullptr; ServerPullMask(Victim); }
+
+	/** Server: the face clinger jumps onto this player's face, or comes off it with nullptr. Walking only, no items, until it comes off */
+	void SetClingingMaskOnServer(AActor* Mask);
+
+	/** Server: a teammate just tore the face clinger off this player's face; they stagger back a little, away from From */
+	void StaggerBackOnServer(const FVector& From);
+
+	/** The little hop back after the mask is torn off: how fast backwards, and how high */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mask|Pull", meta = (ClampMin = 0, Units = "cm/s"))
+	float MaskPulledStaggerSpeed = 120.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mask|Pull", meta = (ClampMin = 0, Units = "cm/s"))
+	float MaskPulledStaggerHop = 0.0f;
+
+	/** Owner: plays the stagger the server started, so the player's own movement doesn't fight it */
+	UFUNCTION(Client, Reliable)
+	void ClientStaggerBack(FVector Launch);
+
+	/** The face clinger on this player's face, on every machine, or nullptr */
+	AActor* GetClingingMask() const { return ClingingMask; }
+
+	/** True while this machine shows this character's own third-person body rather than its first-person view: the orbit test camera, or spectating someone else */
+	bool IsShowingOwnBody() const;
+
+	/** Speed cap while a face clinger is on, or a negative value while nothing is */
+	float GetClingMoveSpeed() const { return ClingingMask ? ClingMoveSpeed : -1.0f; }
+
+	/** Walking speed with a face clinger on */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, Units = "cm/s"))
+	float ClingMoveSpeed = 160.0f;
+
+	/** How strong the blood at the edges of the view is while a face clinger is on, pulsing a little around it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, ClampMax = 1))
+	float ClingBlood = 0.55f;
 
 	/** The grabbed player's screen goes black once the monster's mouth is this close to their eyes, just before it closes over them */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|Execution", meta = (ClampMin = 0, Units = "cm"))
@@ -289,14 +333,106 @@ public:
 
 protected:
 	UPROPERTY(ReplicatedUsing=OnRep_Escaped) bool bEscaped = false;
+	/** After escaping on the lift, how long the screen stays black before it opens on the teammates still playing. If the round ends
+	 *  meanwhile it stays black into the loading screen */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape", meta=(ClampMin="0", Units="s"))
+	float EscapeRevealDelay = 1.5f;
 	UFUNCTION() void OnRep_Escaped();
 	void EscapeOnServer();
 
-	// 체력이 0이 되면 서버가 켭니다. 출혈 타이머 없이 구급상자로 살릴 때까지 유지됩니다.
+	// 체력이 0이 되면 서버가 켭니다. BleedOutTime 안에 구급상자로 살리지 못하면 완전히 죽습니다(bDead).
 	UPROPERTY(ReplicatedUsing=OnRep_Downed) bool bDowned = false;
+	/** Set by the server when a downed player is not revived within BleedOutTime. Stays downed as well, so everything that counts
+	 *  downed players still does; a dead player cannot move or be revived and watches the others instead */
+	UPROPERTY(ReplicatedUsing=OnRep_Dead) bool bDead = false;
+	/** Server time the player went down, for the countdown every machine shows; negative while standing */
+	UPROPERTY(Replicated) double DownedServerTime = -1.0;
+	/** How long a downed player can wait for a medkit before dying. 0 never dies */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta=(ClampMin="0", Units="s"))
+	float BleedOutTime = 120.f;
+	/** Runs out when the downed player dies */
+	FTimerHandle BleedOutTimer;
+	/** Server: the downed player dies */
+	void DieOnServer();
+	UFUNCTION() void OnRep_Dead();
 	/** Slow movement while awaiting revival; animation may be added independently. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Movement", meta=(ClampMin="0", Units="cm/s"))
 	float DownedMoveSpeed = 45.f;
+	/** Looping motion laid over the upper body while a face clinger mask is on the face: both hands clawing at the face. The legs keep walking */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation")
+	TObjectPtr<UAnimSequenceBase> MaskClawAnimation;
+	/** Bone the mask motion takes over from, with everything above it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation")
+	FName MaskClawRootBone = TEXT("spine_01");
+	/** How far the arms swing down from the shoulders on top of the mask motion, whose hands grip above the head, so they come down to the face */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(Units="deg"))
+	float MaskClawShoulderDrop = 40.0f;
+	/** How much further the elbows bend on top of the mask motion */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(Units="deg"))
+	float MaskClawElbowBend = 40.0f;
+	/** Most the wrists turn the fingertips toward the face on top of the mask motion */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(ClampMin="0", ClampMax="90", Units="deg"))
+	float MaskClawWristTurn = 30.0f;
+	/** How far the elbows flex back and forth as the hands claw at the mask */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(ClampMin="0", Units="deg"))
+	float MaskClawScratch = 8.0f;
+	/** How many times a second the hands claw */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(ClampMin="0", Units="Hz"))
+	float MaskClawScratchRate = 2.5f;
+	/** How long the upper body takes to blend into the mask motion and back out of it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(ClampMin="0.01", Units="s"))
+	float MaskClawBlendTime = 0.3f;
+	/** How fast the puller slides into place face to face with the victim when the pull starts */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="1", Units="cm/s"))
+	float MaskPullStepSpeed = 350.0f;
+	/** How quickly the puller's view, and the victim's, turn to face each other during the pull */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0"))
+	float MaskPullTurnSpeed = 8.0f;
+	/** How far the puller leans back at the height of each yank, in degrees */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", ClampMax="45", Units="deg"))
+	float MaskPullLeanBack = 10.0f;
+	/** How far the fingers turn in from the reach towards the mask to wrap round its edges, as a share of the reach direction */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", ClampMax="2"))
+	float MaskPullFingerWrap = 0.0f;
+	/** How far the player having the mask pulled lifts their head, chin up, from the neck */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", ClampMax="60", Units="deg"))
+	float MaskPulledHeadLift = 22.0f;
+	/** Bend of each thumb joint while gripping. The thumb stays on the mask's front while the four fingers curl in behind it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="-30", ClampMax="90", Units="deg"))
+	float MaskPullThumbCurl = 0.0f;
+	/** Turn of each thumb's root joint in its own space. The default spreads the thumb up away from the fingers, so it shows above the mask's side */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FRotator MaskPullThumbRootRight = FRotator(0.0f, 35.0f, 0.0f);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FRotator MaskPullThumbRootLeft = FRotator(0.0f, 35.0f, 0.0f);
+	/** Extra turn of each hand in its own bone space on top of the grip (fingers forward, palms facing each other). Zero normally */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FRotator MaskPullHandRotationRight = FRotator::ZeroRotator;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FRotator MaskPullHandRotationLeft = FRotator::ZeroRotator;
+	/** Points the elbows bend toward while gripping, from the eyes along the look direction */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FVector MaskPullElbowHintRight = FVector(-10.0f, 50.0f, -55.0f);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FVector MaskPullElbowHintLeft = FVector(-10.0f, -50.0f, -55.0f);
+	/** Bend of the four fingers (not the thumb) while gripping, per joint: X the knuckle, Y the middle joint, Z the tip, in degrees.
+	 *  The knuckle hooks them round the mask's side edge and the rest curl in behind the mask, out of sight */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull")
+	FVector MaskPullFingerJointCurl = FVector(38.0f, 28.0f, 12.0f);
+	/** How much further every finger joint bends at the height of each yank */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", ClampMax="45", Units="deg"))
+	float MaskPullYankTighten = 6.0f;
+	/** First person: how far the hands are drawn back towards the body, so the elbows bend */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", Units="cm"))
+	float MaskPullArmPullBack = 0.0f;
+	/** Once it comes off: how long the hands fly back with it, and how far */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0.05", Units="s"))
+	float MaskPullRipTime = 0.7f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0", Units="cm"))
+	float MaskPullRipDistance = 45.0f;
+	/** Letting go before it comes off: how long the hands take to drop back to the sides */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Pull", meta=(ClampMin="0.05", Units="s"))
+	float MaskPullLetGoTime = 0.3f;
 	/** Looping in-place crawl the body plays instead of its animation blueprint while downed. Paused while not moving */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation")
 	TObjectPtr<UAnimSequenceBase> DownedCrawlAnimation;
@@ -321,6 +457,8 @@ protected:
 	FVector CameraBaseRelativeLocation = FVector::ZeroVector;
 	/** Whether the body is currently playing the crawl instead of its animation blueprint */
 	bool bPlayingCrawl = false;
+	/** Whether the dead body has gone limp under physics; the crawl is not played again */
+	bool bRagdolled = false;
 	/** Switches the body between the crawl and its animation blueprint to match the downed state, and paces the crawl to the movement. Cosmetic, on every machine */
 	void UpdateDownedAnimation();
 	/** Initial vertical jump speed, applied to the movement component on spawn. */
@@ -330,6 +468,8 @@ protected:
 
 	/** Monster holding this player in an execution. Replicated so the victim's own machine can lock its view on the monster */
 	UPROPERTY(ReplicatedUsing=OnRep_Executor) TObjectPtr<AActor> Executor;
+	/** Face clinger on this player's face. Replicated so the owner's movement prediction slows down too */
+	UPROPERTY(Replicated) TObjectPtr<AActor> ClingingMask;
 
 	/** Locks or unlocks input on the victim's own machine */
 	UFUNCTION() void OnRep_Executor();
@@ -723,6 +863,63 @@ protected:
 	 *  Only the mesh this machine actually shows is posed: the first-person arms for the own player, the body for others
 	 */
 	void ApplyBodyPose(USkeletalMeshComponent* PoseMesh);
+
+	/** Hidden copy of the body playing MaskClawAnimation, read by ApplyMaskClawPose. Made on first use, never on a dedicated server */
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> MaskClawPoseMesh;
+
+	/** How much of the upper body follows the mask motion, 0 to 1 */
+	float MaskClawAlpha = 0.0f;
+
+	/** Whether the held item was last drawn hidden for a mask on the face, so the hands are refreshed when that changes */
+	bool bMaskEmptiedHands = false;
+
+	/** Blends the mask motion in while a mask is on the face and out once it's gone */
+	void UpdateMaskClaw(float DeltaSeconds);
+
+	/** Lays the mask motion over the third-person body's upper body. Called last from ApplyBodyPose */
+	void ApplyMaskClawPose(USkeletalMeshComponent* PoseMesh);
+
+	/** Face clinger this character is pulling off a teammate, on every machine, refreshed every tick */
+	TWeakObjectPtr<class AFaceClingerMonster> PulledMask;
+
+	/** How much the hands are on the mask, 0 to 1: reaching out at the start, gone again after it comes off or is let go */
+	float MaskPullAlpha = 0.0f;
+
+	/** How far the upper body leans back right now for the yanks, in degrees */
+	float MaskPullLean = 0.0f;
+
+	/** Teammate whose body this character's capsule passes through while pulling the mask off them */
+	TWeakObjectPtr<AgogamesoCharacter> MaskPullIgnoredVictim;
+
+	/** The camera's own first-person scale, kept while pulling a mask turns it off so the fingers can go behind the mask. Negative until read */
+	float DefaultFirstPersonScale = -1.0f;
+	float DefaultFirstPersonFieldOfView = 70.0f;
+
+	/** How far this player's bent-over clawing body has been straightened by a teammate pulling the mask, 0 to 1 */
+	float MaskPulledUpright = 0.0f;
+
+	/** Where the hands last gripped (left, right) and how far the pull had got, for the hands flying back when it ends */
+	FVector MaskPullLastGrip[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	/** The mask's front and across directions in the world when last seen, which the hands are turned by */
+	FVector MaskPullLastAxes[2] = { FVector::YAxisVector, FVector::XAxisVector };
+	float MaskPullLastProgress = 0.0f;
+
+	/** World time the last pull ended on this machine, and whether the mask came off then rather than being let go */
+	float MaskPullEndTime = -100.0f;
+	bool bMaskPullRipped = false;
+
+	/** True while a teammate is pulling the mask off this player's face, or while this player pulls one off someone */
+	bool IsHeldByMaskPull() const;
+
+	/** Follows the pull: finds the mask being pulled, steps the puller into place, turns both to face each other and blends the hands */
+	void UpdateMaskPull(float DeltaSeconds);
+
+	/** Puts both hands on the mask's edges, or flings them back once it ends. Called from ApplyBodyPose */
+	void ApplyMaskPullArms(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha);
+
+	/** Hand bone rotation, in PoseMesh's look space, that points the fingers along FingerWant and turns the palm toward PalmToward. False if the hand bones are missing */
+	static bool MakeGripRotation(const USkeletalMeshComponent* PoseMesh, bool bLeft, const FVector& FingerWant, const FVector& PalmToward, FQuat& OutRotation);
 	/** Whether the equipped item is held with both hands. */
 	bool IsHoldingTwoHanded() const;
 
@@ -734,6 +931,14 @@ protected:
 
 	void SelectFirstSlot();
 	void SelectSecondSlot();
+	/** True when the drop key works: while playing and while downed, not once escaped, dead or held by a monster */
+	bool CanDropItems() const;
+	/** Number keys 3 and 4 pick the third and fourth inventory slots */
+	void SelectThirdSlot();
+	void SelectFourthSlot();
+
+	/** Puts the item away and holds nothing, even with every slot full. Bound to X */
+	void HolsterInput();
 	void SelectNextSlot();
 	void SelectPreviousSlot();
 	void SelectInventorySlot(int32 SlotIndex);
@@ -769,6 +974,19 @@ protected:
 
 	// E키 입력 시 현재 대상을 다시 검사하고 서버에 상호작용을 요청합니다.
 	void InteractInput();
+
+	/** E let go: stops pulling a face clinger off a teammate */
+	void InteractReleased();
+
+	/** Teammate within reach, roughly in view, with a face clinger on, or nullptr. Local */
+	AgogamesoCharacter* FindClingedTeammate() const;
+
+	/** True while this machine's player holds E on a teammate's face clinger */
+	bool bPullingMask = false;
+
+	/** Starts (or with nullptr stops) pulling the face clinger off a teammate */
+	UFUNCTION(Server, Reliable)
+	void ServerPullMask(AgogamesoCharacter* Victim);
 
 	// Server: 이 함수의 본문은 서버에서 실행합니다.
 	// Reliable: 연결이 유지되는 동안 재전송을 통해 전달을 보장합니다.
@@ -871,8 +1089,9 @@ public:
 	/** The held item's moving part this machine draws: the owner's first person part (bOutFirstPerson true) or the third person part others see */
 	UStaticMeshComponent* GetViewedHeldPart(bool& bOutFirstPerson) const;
 
-	/** Development only: switches the owner's view to an orbit camera around the third person body, or back. Mouse look turns the orbit */
-	void ToggleDebugOrbitCamera(float Distance);
+	/** Development only: switches the owner's view to an orbit camera around the third person body, or back. Mouse look turns the orbit.
+	 *  Yaw is where the camera starts round the body, in degrees from its back: 180 looks at the face, 90 or 270 from the side */
+	void ToggleDebugOrbitCamera(float Distance, float Yaw = 180.0f);
 
 protected:
 

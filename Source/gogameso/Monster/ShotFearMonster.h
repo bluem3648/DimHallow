@@ -241,6 +241,66 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm"))
 	float FleeStepDistance = 1500.0f;
 
+	/** How long it takes to rear up onto the hind legs when shot. 0 turns rearing off, so a shot only flinches */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, Units = "s"))
+	float RearRiseTime = 0.35f;
+
+	/** How long it stays up on its hind legs, kicking the front legs and thrashing the neck, before it drops and runs */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, Units = "s"))
+	float RearHoldTime = 1.0f;
+
+	/** How long it takes to come back down onto the front legs */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0.05, Units = "s"))
+	float RearDropTime = 0.35f;
+
+	/** A shot within this long of the last rear doesn't rear again; the deer just flinches and runs. Shooting while it is up cuts the rear short */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, Units = "s"))
+	float RearCooldown = 5.0f;
+
+	/** How far the body tips up about the hips */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, ClampMax = 85, Units = "deg"))
+	float RearPitch = 68.0f;
+
+	/** How far the upper front legs swing forward while up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float RearUpperLegLift = 55.0f;
+
+	/** How far the front knees fold the lower legs back while up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, ClampMax = 160, Units = "deg"))
+	float RearKneeFold = 125.0f;
+
+	/** How far the front legs kick back and forth while up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float RearKickAngle = 30.0f;
+
+	/** Front leg kicks per second while up. The legs kick in turn */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0))
+	float RearKickRate = 2.5f;
+
+	/** How far the neck bends forward in all, so the head stays out in front instead of tipping back with the body */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float RearNeckBend = 30.0f;
+
+	/** How far each neck bone and the head thrash from side to side and up and down while up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
+	float RearThrashAngle = 22.0f;
+
+	/** Neck thrashes per second while up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0))
+	float RearThrashRate = 1.8f;
+
+	/** How long the body takes to come down when a second shot cuts the rear short */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0.05, Units = "s"))
+	float RearCancelDropTime = 0.25f;
+
+	/** Played from the head as it rears up. Empty for now */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun")
+	TObjectPtr<class USoundBase> RearSound;
+
+	/** How far away the rearing cry can be heard */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, Units = "cm"))
+	float RearSoundRadius = 3000.0f;
+
 	/** How long to keep chasing a player we can no longer see */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "s"))
 	float LoseSightTime = 3.0f;
@@ -414,8 +474,42 @@ protected:
 	/** Tips the head up, shakes it and flings it to the side. Only turns bones, so the neck never stretches */
 	virtual void ApplyExecutionPose(TArray<FTransform>& Pose) override;
 
-	/** While chasing: locks the head on the player and now and then snaps it over onto its side */
+	/** While chasing: locks the head on the player and now and then snaps it over onto its side. When shot: rears up on the hind legs */
 	virtual void ApplyChasePose(TArray<FTransform>& Pose) override;
+
+	/** Locks the head on the player and now and then snaps it over onto its side, while chasing */
+	void ApplyChaseCreepPose(TArray<FTransform>& Pose);
+
+	/** Stands the body up on the hind legs, kicks the front legs and thrashes the neck, after a shot */
+	void ApplyRearPose(TArray<FTransform>& Pose);
+
+	/** Whole length of a rear: up, held, and back down */
+	float GetRearDuration() const { return RearRiseTime + RearHoldTime + RearDropTime; }
+
+	/** How far up the body is at this moment, 0 to 1, on every machine */
+	float GetRearAlpha() const;
+
+	/** Bumped by the server each time the deer rears, so every machine starts it */
+	UPROPERTY(ReplicatedUsing = OnRep_RearCount)
+	uint8 RearCount = 0;
+
+	/** Bumped by the server when a second shot cuts the rear short */
+	UPROPERTY(ReplicatedUsing = OnRep_RearCancelCount)
+	uint8 RearCancelCount = 0;
+
+	/** Starts the rear on this machine */
+	UFUNCTION()
+	void OnRep_RearCount();
+
+	/** Brings the body down early on this machine */
+	UFUNCTION()
+	void OnRep_RearCancelCount();
+
+	/** Local world time the current rear started */
+	float RearStartTime = -100.0f;
+
+	/** Local world time the current rear was cut short, or below RearStartTime if it wasn't */
+	float RearCancelTime = -200.0f;
 
 	/** While chasing: freezes the run in the hitch of each stutter */
 	virtual float GetMoveAnimationRateScale() const override;

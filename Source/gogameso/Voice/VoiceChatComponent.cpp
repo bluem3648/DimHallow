@@ -2,6 +2,7 @@
 #include "Voice/VoiceTalker.h"
 #include "Items/RadioItem.h"
 #include "Monster/HealthComponent.h"
+#include "gogamesoCharacter.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Multiplayer/PlayerOptions.h"
 #include "Components/AudioComponent.h"
@@ -159,7 +160,7 @@ void UVoiceChatComponent::UpdateRadio()
 	{
 		// an utterance that started the other way can't be switched, so silence the rest of it.
 		// This also stops a voice that started over the radio from carrying on everywhere after the transmission ends
-		const float Volume = bActiveOverRadio != bOverRadio ? 0.0f : (bActiveOverRadio ? RadioVolume : 1.0f);
+		const float Volume = bActiveOverRadio != bOverRadio || IsSilencedForListener() ? 0.0f : (bActiveOverRadio ? RadioVolume : 1.0f);
 		// the volume this player picked for the speaker in the Tab menu, applied while they keep talking
 		Audio->SetVolumeMultiplier(Volume * UPlayerOptions::GetPlayerVoiceVolume(GetOwner<APawn>()->GetPlayerState()));
 	}
@@ -203,8 +204,19 @@ void UVoiceChatComponent::OnTalkingBegin(UAudioComponent* AudioComponent)
 	if (AudioComponent)
 	{
 		const APawn* Pawn = GetOwner<APawn>();
-		AudioComponent->SetVolumeMultiplier((bActiveOverRadio ? RadioVolume : 1.0f) * UPlayerOptions::GetPlayerVoiceVolume(Pawn ? Pawn->GetPlayerState() : nullptr));
+		AudioComponent->SetVolumeMultiplier(IsSilencedForListener() ? 0.0f
+			: (bActiveOverRadio ? RadioVolume : 1.0f) * UPlayerOptions::GetPlayerVoiceVolume(Pawn ? Pawn->GetPlayerState() : nullptr));
 	}
+}
+
+bool UVoiceChatComponent::IsSilencedForListener() const
+{
+	// 죽은 사람의 목소리는 아직 살아서 뛰는 사람에게 들리지 않습니다. 같이 죽었거나 탈출해서 관전하는 사람끼리는 들립니다.
+	const AgogamesoCharacter* Speaker = GetOwner<AgogamesoCharacter>();
+	if (!Speaker || !Speaker->IsDead()) return false;
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const AgogamesoCharacter* Listener = PC ? Cast<AgogamesoCharacter>(PC->GetPawn()) : nullptr;
+	return !Listener || (!Listener->IsDead() && !Listener->HasEscaped());
 }
 
 bool UVoiceChatComponent::IsLocalPlayerTalking() const

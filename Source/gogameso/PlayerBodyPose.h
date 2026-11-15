@@ -25,8 +25,12 @@ namespace PlayerBodyPose
 		FQuat HandRotation = FQuat::Identity;
 		/** How far each finger joint bends toward the palm, in degrees. */
 		float FingerCurl = 0.0f;
+		/** Bend of the four fingers per joint instead of FingerCurl when any is non-zero: X the knuckle, Y the middle joint, Z the tip joint, in degrees */
+		FVector FingerJointCurl = FVector::ZeroVector;
 		/** How far each thumb joint bends, in degrees. */
 		float ThumbCurl = 0.0f;
+		/** How far the four fingers fan apart from the middle finger at their roots, in degrees. Negative closes them together. The thumb is left alone */
+		float FingerSpread = 0.0f;
 		/** Turn of the thumb's root joint in its own space. */
 		FQuat ThumbRootRotation = FQuat::Identity;
 		/** How far the arm may stretch past its length to reach the hand position. 1 keeps it rigid */

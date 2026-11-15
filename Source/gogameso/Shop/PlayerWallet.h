@@ -18,6 +18,15 @@ public:
 	/** Money the player has */
 	UPROPERTY()
 	int32 Money = 0;
+
+	/** Items the player bought in the lobby shop and still has, as class paths, with how many of each (PurchaseCounts, same order).
+	 *  Brought back when the player makes or joins another room */
+	UPROPERTY()
+	TArray<FString> PurchaseClasses;
+
+	/** How many of each item in PurchaseClasses */
+	UPROPERTY()
+	TArray<int32> PurchaseCounts;
 };
 
 /**
@@ -57,8 +66,17 @@ public:
 	/** Adds money, such as a reward, and saves */
 	void Add(int32 Amount);
 
-	/** Writes a money save to a slot. Returns false when it could not be written */
-	static bool WriteSave(const FString& Slot, int32 Amount);
+	/** Returns the class paths of the bought items saved with the money */
+	const TArray<FString>& GetSavedPurchaseClasses() const { return PurchaseClasses; }
+
+	/** Returns how many of each saved bought item, in the order of GetSavedPurchaseClasses */
+	const TArray<int32>& GetSavedPurchaseCounts() const { return PurchaseCounts; }
+
+	/** Keeps the player's bought items with the money and saves, when they changed */
+	void SetSavedPurchases(const TArray<FString>& Classes, const TArray<int32>& Counts);
+
+	/** Writes a money save, with the bought items, to a slot. Returns false when it could not be written */
+	static bool WriteSave(const FString& Slot, int32 Amount, const TArray<FString>& Classes = {}, const TArray<int32>& Counts = {});
 
 	/** Reads the money save from a slot. Returns null when the file is missing, broken or of another kind */
 	static UMoneySaveGame* ReadSave(const FString& Slot);
@@ -70,6 +88,10 @@ protected:
 
 	/** Money the player has */
 	int32 Money = 0;
+
+	/** Bought items kept with the money: class paths and how many of each */
+	TArray<FString> PurchaseClasses;
+	TArray<int32> PurchaseCounts;
 
 	/**
 	 *  Writes the money to the player's slot. The save game data is written after a small header

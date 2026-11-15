@@ -5,6 +5,8 @@
 #include "gogamesoCharacter.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
+#include "Shop/PlayerWallet.h"
+#include "Interaction/VendingMachineActor.h"
 #include "Items/RadioItem.h"
 #include "Multiplayer/PlayerOptions.h"
 #include "EngineUtils.h"
@@ -33,6 +35,9 @@
 #include "gogamesoPlayerState.h"
 #include "Interaction/GeneratorActor.h"
 #include "Interaction/ExitGateActor.h"
+#include "Monster/MonsterBase.h"
+#include "Monster/FaceClingerMonster.h"
+#include "UObject/UObjectIterator.h"
 #include "Match/RoundResultsWidget.h"
 
 AgogamesoPlayerController::AgogamesoPlayerController()
@@ -69,6 +74,10 @@ void AgogamesoPlayerController::UpdateVoiceSending(bool bForce)
 void AgogamesoPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 내 구매 목록을 돈과 함께 내 컴퓨터에 저장해 두고, 새 방에 들어가면 다시 채웁니다.
+	if (IsLocalPlayerController())
+		GetWorldTimerManager().SetTimer(PurchaseSyncTimer, this, &AgogamesoPlayerController::SyncSavedPurchases, 0.5f, true);
 
 	if (IsLocalPlayerController() && GetWorld()->GetGameViewport())
 	{
@@ -441,10 +450,10 @@ void AgogamesoPlayerController::ServerTestGiveItem_Implementation(const FString&
 #endif
 }
 
-void AgogamesoPlayerController::TestThirdPerson(float Distance)
+void AgogamesoPlayerController::TestThirdPerson(float Distance, float Yaw)
 {
 #if !UE_BUILD_SHIPPING
-	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->ToggleDebugOrbitCamera(Distance);
+	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->ToggleDebugOrbitCamera(Distance, Yaw);
 #endif
 }
 
@@ -577,6 +586,131 @@ void AgogamesoPlayerController::ServerTestFailGenerator_Implementation()
 #endif
 }
 
+void AgogamesoPlayerController::SyncSavedPurchases()
+{
+	UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this);
+	AgogamesoPlayerState* State = GetPlayerState<AgogamesoPlayerState>();
+	if (!IsLocalPlayerController() || !Wallet || !State) return;
+	const double Now = GetWorld()->GetTimeSeconds();
+
+	// 처음 한 번: 로비에서 내 목록이 비어 있으면(새 방) 저장해 둔 목록을 서버에 보내 채웁니다.
+	// 그 답이 돌아올 시간을 두고 나서부터 저장을 맞춥니다. 그 전에 저장하면 빈 목록으로 덮어써지기 때문입니다.
+	if (!bPurchaseRestoreChecked)
+	{
+		bPurchaseRestoreChecked = true;
+		PurchaseMirrorAfter = Now + 2.0;
+		const auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
+		UE_LOG(Loggogameso, Log, TEXT("[Shop] Saved bought items check: lobby %d, list %d kinds, saved %d kinds"),
+			Sessions && Sessions->IsLobbyWorld(), State->GetPurchases().Num(), Wallet->GetSavedPurchaseClasses().Num());
+		if (Sessions && Sessions->IsLobbyWorld() && State->GetPurchases().IsEmpty() && Wallet->GetSavedPurchaseClasses().Num() > 0)
+		{
+			TArray<FPurchasedItem> Saved;
+			const TArray<FString>& Classes = Wallet->GetSavedPurchaseClasses();
+			const TArray<int32>& Counts = Wallet->GetSavedPurchaseCounts();
+			for (int32 Index = 0; Index < Classes.Num(); ++Index)
+				if (UClass* ItemClass = FSoftClassPath(Classes[Index]).TryLoadClass<AItemBase>(); ItemClass && Counts.IsValidIndex(Index) && Counts[Index] > 0)
+					Saved.Add({ ItemClass, Counts[Index] });
+			if (Saved.Num() > 0)
+			{
+				ServerRestorePurchases(Saved);
+				UE_LOG(Loggogameso, Log, TEXT("[Shop] Bringing back %d kinds of saved bought items"), Saved.Num());
+			}
+		}
+		return;
+	}
+	if (Now < PurchaseMirrorAfter) return;
+
+	// 서버가 가진 내 목록을 그대로 저장합니다(사기·되팔기·판에서 쓰기 모두 반영).
+	TArray<FString> Classes;
+	TArray<int32> Counts;
+	for (const FPurchasedItem& Entry : State->GetPurchases())
+	{
+		if (!Entry.ItemClass || Entry.Count <= 0) continue;
+		Classes.Add(Entry.ItemClass->GetPathName());
+		Counts.Add(Entry.Count);
+	}
+	Wallet->SetSavedPurchases(Classes, Counts);
+}
+
+void AgogamesoPlayerController::ServerRestorePurchases_Implementation(const TArray<FPurchasedItem>& Saved)
+{
+	// 이미 목록이 있으면(같은 방 안에서 맵만 바뀐 경우) 그대로 둡니다.
+	AgogamesoPlayerState* State = GetPlayerState<AgogamesoPlayerState>();
+	if (!State || !State->GetPurchases().IsEmpty()) return;
+	for (const FPurchasedItem& Entry : Saved)
+		if (Entry.ItemClass && Entry.Count > 0) State->AddPurchase(Entry.ItemClass, FMath::Min(Entry.Count, 99));
+	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] %s brought back %d kinds of bought items"), *State->GetPlayerName(), State->GetPurchases().Num());
+}
+
+void AgogamesoPlayerController::TestRejoinRoom()
+{
+#if !UE_BUILD_SHIPPING
+	// 방장 컴퓨터에서 목록을 비우고, 다음 동기화 때 새 방처럼 저장된 목록을 다시 채우게 합니다(그 사이 저장은 하지 않습니다).
+	AgogamesoPlayerState* State = GetPlayerState<AgogamesoPlayerState>();
+	if (!HasAuthority() || !State) return;
+	State->ClearPurchases();
+	bPurchaseRestoreChecked = false;
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestRejoinRoom: bought list emptied, saved items will come back"));
+#endif
+}
+
+void AgogamesoPlayerController::TestSellBack(const FString& ItemName)
+{
+#if !UE_BUILD_SHIPPING
+	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
+	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn);
+	if (!ItemClass) ItemClass = LoadClass<AItemBase>(nullptr, *FString::Printf(TEXT("/Script/gogameso.%sItem"), *ItemName), nullptr, LOAD_Quiet | LOAD_NoWarn);
+	if (ItemClass) RequestSellBack(ItemClass);
+	else UE_LOG(Loggogameso, Warning, TEXT("[Test] TestSellBack: %s not found"), *ItemName);
+#endif
+}
+
+void AgogamesoPlayerController::RequestSellBack(TSubclassOf<AItemBase> ItemClass)
+{
+	if (IsLocalPlayerController() && ItemClass) ServerSellBackPurchase(ItemClass);
+}
+
+void AgogamesoPlayerController::ServerSellBackPurchase_Implementation(TSubclassOf<AItemBase> ItemClass)
+{
+	// 로비에서만, 내가 산 것만, 그 물건을 파는 자판기 가격 그대로 돌려줍니다.
+	const auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
+	AgogamesoPlayerState* State = GetPlayerState<AgogamesoPlayerState>();
+	if (!Sessions || !Sessions->IsLobbyWorld() || !State || !ItemClass) return;
+	int32 Price = -1;
+	for (TActorIterator<AVendingMachineActor> It(GetWorld()); It; ++It)
+		if (It->GetItemClass() == ItemClass) { Price = It->GetPrice(); break; }
+	if (Price < 0 || !State->RemovePurchase(ItemClass, 1))
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Shop][Server] Sell back refused: %s"), *GetNameSafe(ItemClass));
+		return;
+	}
+	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] %s sold back %s for %d"), *State->GetPlayerName(), *GetNameSafe(ItemClass), Price);
+	ClientSoldBack(ItemClass, Price);
+}
+
+void AgogamesoPlayerController::ClientSoldBack_Implementation(TSubclassOf<AItemBase> ItemClass, int32 Price)
+{
+	if (UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this))
+	{
+		Wallet->Add(Price);
+		UE_LOG(Loggogameso, Log, TEXT("[Shop] Sold back %s for %d / Money: %d"), *GetNameSafe(ItemClass), Price, Wallet->GetMoney());
+	}
+}
+
+void AgogamesoPlayerController::TestEscape()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestEscape();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestEscape_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->EscapeOnServer();
+#endif
+}
+
 void AgogamesoPlayerController::TestGoToExit()
 {
 #if !UE_BUILD_SHIPPING
@@ -606,6 +740,124 @@ void AgogamesoPlayerController::ServerTestGoToExit_Implementation()
 	ClientSetRotation(View);
 	UE_LOG(Loggogameso, Log, TEXT("[Test] TestGoToExit: %s %s, unlocked %d, on lift %d"), *Gate->GetName(), bMoved ? TEXT("moved") : TEXT("blocked"),
 		Gate->IsUnlocked(), Gate->IsOnLift(PlayerPawn));
+#endif
+}
+
+void AgogamesoPlayerController::TestSpawnMonster(const FString& Kind, float Distance, bool bRemoveOthers)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestSpawnMonster(Kind, Distance, bRemoveOthers);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestSpawnMonster_Implementation(const FString& Kind, float Distance, bool bRemoveOthers)
+{
+#if !UE_BUILD_SHIPPING
+	// 이름에 Kind가 들어간 괴물 종류를 찾아 앞에 새로 만듭니다
+	const APawn* PlayerPawn = GetPawn();
+	if (!PlayerPawn) return;
+	UClass* MonsterClass = nullptr;
+	for (TObjectIterator<UClass> It; It; ++It)
+	{
+		if (It->IsChildOf(AMonsterBase::StaticClass()) && !It->HasAnyClassFlags(CLASS_Abstract) && It->GetName().Contains(Kind)
+			&& !It->GetName().StartsWith(TEXT("SKEL_")) && !It->GetName().StartsWith(TEXT("REINST_")))
+		{
+			// 같은 이름이면 C++ 클래스보다 블루프린트를 고릅니다
+			if (!MonsterClass || MonsterClass->IsNative()) MonsterClass = *It;
+		}
+	}
+	if (!MonsterClass && bRemoveOthers)
+	{
+		// TestClearMonsters: 아무것도 만들지 않고 전부 치웁니다
+		int32 Removed = 0;
+		for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It, ++Removed) It->Destroy();
+		UE_LOG(Loggogameso, Log, TEXT("[Test] TestClearMonsters: removed %d"), Removed);
+		return;
+	}
+	if (!MonsterClass)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestSpawnMonster: no monster kind matches '%s'. Try ShotFear, LightFear, LightSeeker or SoundSeeker"), *Kind);
+		return;
+	}
+
+	FRotator View = GetControlRotation();
+	View.Pitch = 0.0f;
+	FVector Spot = PlayerPawn->GetActorLocation() + View.Vector() * Distance;
+	FHitResult Ground;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(TestSpawnMonster), false, PlayerPawn);
+	if (GetWorld()->LineTraceSingleByChannel(Ground, Spot + FVector(0, 0, 5000), Spot - FVector(0, 0, 20000), ECC_Visibility, Query)) Spot = Ground.ImpactPoint;
+	const FRotator Facing(0.0f, (PlayerPawn->GetActorLocation() - Spot).Rotation().Yaw, 0.0f);
+
+	const float HalfHeight = MonsterClass->GetDefaultObject<AMonsterBase>()->GetSimpleCollisionHalfHeight();
+	const FVector Location = Spot + FVector(0, 0, HalfHeight + 10.0f);
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	AMonsterBase* Monster = GetWorld()->SpawnActor<AMonsterBase>(MonsterClass, Location, Facing, Params);
+
+	if (bRemoveOthers)
+	{
+		for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It)
+		{
+			if (*It != Monster) It->Destroy();
+		}
+	}
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestSpawnMonster: %s %s %.0f cm ahead"), *MonsterClass->GetName(), Monster ? TEXT("placed") : TEXT("failed"), Distance);
+#endif
+}
+
+void AgogamesoPlayerController::TestClingMask(int32 bOnOther)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestClingMask(bOnOther != 0);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestClingMask_Implementation(bool bOnOther)
+{
+#if !UE_BUILD_SHIPPING
+	AgogamesoCharacter* Me = Cast<AgogamesoCharacter>(GetPawn());
+	if (Me && bOnOther)
+	{
+		AgogamesoCharacter* Other = nullptr;
+		for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+			if (*It != Me && (!Other || It->GetDistanceTo(Me) < Other->GetDistanceTo(Me))) Other = *It;
+		Me = Other;
+	}
+	if (!Me || Me->GetClingingMask()) return;
+	AFaceClingerMonster* Mask = nullptr;
+	for (TActorIterator<AFaceClingerMonster> It(GetWorld()); It; ++It)
+		if (!It->GetClingVictim() && (!Mask || It->GetDistanceTo(Me) < Mask->GetDistanceTo(Me))) Mask = *It;
+	if (!Mask)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		Mask = GetWorld()->SpawnActor<AFaceClingerMonster>(AFaceClingerMonster::StaticClass(), Me->GetActorLocation() + Me->GetActorForwardVector() * 300.0f, FRotator::ZeroRotator, Params);
+	}
+	if (Mask) Mask->LatchForTest(Me);
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestClingMask: %s"), Mask ? *Mask->GetName() : TEXT("no mask"));
+#endif
+}
+
+void AgogamesoPlayerController::TestPullMask(int32 bHold)
+{
+#if !UE_BUILD_SHIPPING
+	AgogamesoCharacter* Me = Cast<AgogamesoCharacter>(GetPawn());
+	if (!Me) return;
+	// 2: 거꾸로, 가장 가까운 동료가 내 얼굴의 가면을 떼기 시작합니다(방장에서만). 떼는 사람의 앞모습을 내 화면에서 보는 용도입니다
+	if (bHold == 2)
+	{
+		AFaceClingerMonster* MyMask = Cast<AFaceClingerMonster>(Me->GetClingingMask());
+		if (!HasAuthority() || !MyMask) return;
+		AgogamesoCharacter* Helper = nullptr;
+		for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+			if (*It != Me && (!Helper || It->GetDistanceTo(Me) < Helper->GetDistanceTo(Me))) Helper = *It;
+		if (Helper) MyMask->StartPullOnServer(Helper);
+		return;
+	}
+	AgogamesoCharacter* Victim = nullptr;
+	for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+		if (*It != Me && It->GetClingingMask() && (!Victim || It->GetDistanceTo(Me) < Victim->GetDistanceTo(Me))) Victim = *It;
+	Me->TestPullMask(bHold != 0 ? Victim : nullptr);
 #endif
 }
 

@@ -47,7 +47,7 @@ TSharedRef<SWidget> USurvivalHUDWidget::RebuildWidget()
 	BottomColumn->AddChildToVerticalBox(Microphone)->SetHorizontalAlignment(HAlign_Center);
 	const auto Stamina = Bar(240, 6);
 	StaminaBar = Stamina.Key;
-	StaminaBar->SetFillColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f));
+	StaminaBar->SetFillColorAndOpacity(StaminaColor);
 	StaminaGroup = Stamina.Value;
 	StaminaGroup->SetRenderOpacity(0.f);
 	BottomColumn->AddChildToVerticalBox(Stamina.Value)->SetPadding(FMargin(0, 10, 0, 0));
@@ -73,14 +73,19 @@ void USurvivalHUDWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	SetRenderOpacity(Character ? 1.f : 0.f);
 	if (!Character) return;
 
-	const TCHAR* Status = Character->IsDowned() ? TEXT("기절 · 구조 대기") : Character->HasEscaped() ? TEXT("탈출 완료") : TEXT("");
+	// 기절·사망·탈출 안내는 발전기 UI(UGeneratorRepairWidget)의 판과 띠가 맡으므로 여기서는 겹쳐 쓰지 않습니다.
+	FString Status;
 	StatusText->SetText(FText::FromString(Status));
-	StatusText->SetVisibility(*Status ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	StatusText->SetVisibility(Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 
 	// 지구력은 달려서 줄어든 동안만 보이고, 다 차면 천천히 사라집니다.
 	const auto* Horror = Cast<AHorrorCharacter>(Character);
 	const float Stamina = Horror && !Character->IsOutOfPlay() ? Horror->GetStaminaFraction() : 1.f;
 	StaminaBar->SetPercent(Stamina);
+	// 다 써서 못 뛰는 동안은 연한 붉은빛으로 천천히 맥박치듯 차오릅니다.
+	const bool bExhausted = Horror && !Character->IsOutOfPlay() && Horror->IsRecoveringStamina();
+	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * UE_TWO_PI * StaminaExhaustedPulse);
+	StaminaBar->SetFillColorAndOpacity(bExhausted ? FMath::Lerp(StaminaExhaustedColor, StaminaExhaustedColor * 0.7f + StaminaColor * 0.3f, Pulse) : StaminaColor);
 	StaminaOpacity = FMath::FInterpTo(StaminaOpacity, Stamina < 0.999f ? 1.f : 0.f, DeltaTime, StaminaFadeSpeed);
 	StaminaGroup->SetRenderOpacity(StaminaOpacity);
 }

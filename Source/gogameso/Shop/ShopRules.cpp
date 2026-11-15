@@ -14,6 +14,7 @@
 #include "Match/RoundSummary.h"
 #include "Interaction/GeneratorActor.h"
 #include "EngineUtils.h"
+#include "MapGen/MapGenDirector.h"
 
 TArray<FItemCounts> FShopRules::ComputeNextPurchases(ERoundOutcome Outcome, const TArray<FRoundCarry>& Players, const FItemCounts& TeamStartingItems)
 {
@@ -80,6 +81,20 @@ FItemCounts FShopRules::GetTeamStartingItems()
 	return Counts;
 }
 
+FItemCounts FShopRules::GetTeamStartingItems(const UWorld* World)
+{
+	// 생성 맵은 시작 모듈에 실제로 놓은 기본 아이템(맵 생성기의 StartingItems)을 씁니다. 상점 설정 목록과 따로 관리되면
+	// 한쪽에만 있는 아이템(지도 등)을 들고 나갔을 때 산 물건으로 잘못 남기 때문입니다.
+	if (const AMapGenDirector* Director = AMapGenDirector::Find(World))
+	{
+		FItemCounts Counts;
+		for (const TSubclassOf<AItemBase>& Kind : Director->StartingItems)
+			if (Kind) Counts.FindOrAdd(Kind)++;
+		return Counts;
+	}
+	return GetTeamStartingItems();
+}
+
 void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 {
 	if (!World || World->GetNetMode() == NM_Client || Outcome == ERoundOutcome::Playing) return;
@@ -101,7 +116,7 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 		Controllers.Add(Cast<AgogamesoPlayerController>(It->Get()));
 	}
 
-	const TArray<FItemCounts> Next = ComputeNextPurchases(Outcome, Players, GetTeamStartingItems());
+	const TArray<FItemCounts> Next = ComputeNextPurchases(Outcome, Players, GetTeamStartingItems(World));
 	// 판매기에 판 상품 값은 누가 팔았든 팀 전체 몫입니다. 클리어하면 살아서 탈출한 사람마다 그 합을 받습니다.
 	const ARoundState* Round = ARoundState::Find(World);
 	const int32 Sold = Round ? Round->SoldValue : 0;

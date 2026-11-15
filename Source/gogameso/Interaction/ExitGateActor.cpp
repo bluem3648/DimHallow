@@ -11,6 +11,9 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/SoundSourceSubsystem.h"
+#include "Monster/LightSourceComponent.h"
+#include "Interaction/ExitAlarmSound.h"
+#include "Components/AudioComponent.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Components/PointLightComponent.h"
@@ -80,6 +83,14 @@ void AExitGateActor::FindLift()
                 else if (Name == TEXT("SM_Exit_Pad")) Pad = Mesh;
             }
     if (!LiftActor) return;
+    // 리프트가 있는 탈출구는 리프트 위 버튼으로 떠납니다. 제어함 자리에 남은 보이지 않는 상자는 조준에 걸려
+    // "발전기를 모두 켜야 합니다" 안내가 뜨므로 충돌을 끕니다. 상호작용은 버튼(LiftButton)만 받습니다.
+    ExitMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    // 발전기 현황 표지판은 제어함 옆이 아니라 해치 위 공중에 띄웁니다. 방향은 보는 사람을 따라 돕니다(UpdateLift).
+    Sign->SetUsingAbsoluteLocation(true);
+    Sign->SetUsingAbsoluteRotation(true);
+    Sign->SetWorldLocation(LiftStart.GetLocation() + FVector(0, 0, SignHeight));
+    Sign->SetWorldSize(SignWorldSize);
     for (AActor* Door : HatchDoors) Door->GetRootComponent()->SetMobility(EComponentMobility::Movable);
     LiftActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
     // 레버 대신 리프트 기둥의 버튼. 바깥쪽 상자에서 리프트를 바라보게 붙어 있습니다.
@@ -124,6 +135,13 @@ void AExitGateActor::FindLift()
         Glow->SetCastShadows(false);
         Glow->SetVisibility(false);
         FrameLights.Add(Glow);
+        // 깜빡이는 경고등은 빛 괴물이 보는 빛입니다. 괴물은 서버에만 있으므로 방장 컴퓨터의 것이 쓰입니다.
+        // (갱도 빛은 광원이 리프트 바닥판 밑에 있어 밖에서 보이지 않으므로 쓰지 않습니다)
+        ULightSourceComponent* Source = NewObject<ULightSourceComponent>(this);
+        Source->TargetLightName = Glow->GetFName();
+        Source->GlowSampleDistance = LampGlowDistance;
+        Source->RegisterComponent();
+        FrameLightSources.Add(Source);
     }
     ShaftLight = NewObject<USpotLightComponent>(this);
     ShaftLight->SetupAttachment(GetRootComponent());
@@ -225,7 +243,14 @@ void AExitGateActor::UpdateLift()
     const float Press = ButtonPressedAt >= 0.0 && Now - ButtonPressedAt < 0.35 ? 1.5f : 0.0f;
     const FTransform Lift = LiftActor->GetActorTransform();
     LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(-176.0f - Press, 0.0f, 110.0f)), Lift.GetRotation());
+    UpdateAlarm(Now);
     if (GetNetMode() == NM_DedicatedServer) return;
+    // 해치 위 표지판이 이 컴퓨터의 카메라 쪽을 보게 돌립니다(글자는 앞면에서만 보이므로).
+    if (const APlayerController* Viewer = GetWorld()->GetFirstPlayerController(); Viewer && Viewer->PlayerCameraManager)
+    {
+        const FVector ToCamera = Viewer->PlayerCameraManager->GetCameraLocation() - Sign->GetComponentLocation();
+        Sign->SetWorldRotation(FRotator(0.0f, ToCamera.Rotation().Yaw, 0.0f));
+    }
     // 문이 열리기 시작하면 틀의 경고등이 깜빡이며 켜지고, 갱도에서 빛이 올라옵니다.
     const bool bLit = OpenStartTime >= 0.0;
     const float Blink = bLit ? 0.55f + 0.45f * FMath::Abs(FMath::Sin(static_cast<float>(Now - OpenStartTime) * 3.0f)) : 0.0f;
@@ -248,6 +273,47 @@ void AExitGateActor::UpdateLift()
             bFadedOut = true;
         }
     }
+}
+
+void AExitGateActor::UpdateAlarm(double Now)
+{
+    // 해치가 열리기 시작하면 사이렌이 울리고, 해치가 젖혀지는 동안 모터가 갈리는 소리가 납니다.
+    const double Since = OpenStartTime >= 0.0 ? Now - OpenStartTime : -1.0;
+    const bool bSiren = Since >= 0.0 && Since < SirenDuration && DepartTime < 0.0;
+    const bool bHatch = Since >= HatchDelay && Since < HatchDelay + HatchOpenTime;
+    // 서버: 울리는 동안 주기적으로 괴물에게 알려서, 근처 소리 괴물이 몰려오게 합니다.
+    if (HasAuthority() && (bSiren || bHatch) && SirenNoiseRadius > 0.0f && Now - LastAlarmNoiseTime >= SirenNoiseInterval)
+    {
+        LastAlarmNoiseTime = Now;
+        if (USoundSourceSubsystem* Sounds = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
+            Sounds->ReportSound(LiftStart.GetLocation() + FVector(0, 0, 150), SirenNoiseRadius, this);
+    }
+    if (GetNetMode() == NM_DedicatedServer) return;
+    auto Drive = [this](TObjectPtr<UAudioComponent>& Audio, bool bOn, UClass* SoundClass, float Volume)
+    {
+        if (bOn && !Audio)
+        {
+            Audio = NewObject<UAudioComponent>(this);
+            Audio->SetupAttachment(GetRootComponent());
+            Audio->SetUsingAbsoluteLocation(true);
+            Audio->bAutoActivate = false;
+            Audio->bOverrideAttenuation = true;
+            Audio->AttenuationOverrides = USoundSourceSubsystem::MakeAttenuation(SirenSoundRadius);
+            Audio->RegisterComponent();
+            Audio->SetWorldLocation(LiftStart.GetLocation() + FVector(0, 0, 150));
+            Audio->SetSound(NewObject<USoundBase>(this, SoundClass));
+            Audio->SetVolumeMultiplier(Volume);
+            Audio->Play();
+        }
+        else if (!bOn && Audio)
+        {
+            Audio->Stop();
+            Audio->DestroyComponent();
+            Audio = nullptr;
+        }
+    };
+    Drive(SirenAudio, bSiren, UExitSirenSound::StaticClass(), SirenVolume);
+    Drive(HatchAudio, bHatch, UExitHatchSound::StaticClass(), 1.0f);
 }
 
 void AExitGateActor::FinishDeparture()
@@ -434,7 +500,9 @@ FText AExitGateActor::GetInteractionText_Implementation() const
 void AExitGateActor::OnRep_Objectives()
 {
     // 엔진 기본 폰트로도 보이도록 월드 표지판은 영문, HUD 안내는 한국어입니다.
-    Sign->SetText(FText::FromString(bUnlocked ? TEXT("EXIT - OPEN\n[E] ESCAPE") : FString::Printf(TEXT("EXIT - LOCKED\n%d / %d"), PoweredCount, RequiredCount)));
+    // 리프트가 있는 탈출구는 리프트 위 버튼으로 떠나므로 그렇게 안내합니다.
+    const TCHAR* OpenText = LiftActor ? TEXT("EXIT - OPEN\nRIDE THE LIFT") : TEXT("EXIT - OPEN\n[E] ESCAPE");
+    Sign->SetText(FText::FromString(bUnlocked ? FString(OpenText) : FString::Printf(TEXT("EXIT - LOCKED\nGENERATORS %d / %d"), PoweredCount, RequiredCount)));
     Sign->SetTextRenderColor(bUnlocked ? FColor::Green : FColor::Red);
     RefreshIndicatorLamps();
     // 시작 전에 받은 상태(나중에 들어온 플레이어)는 소리 없이 기록만 합니다.

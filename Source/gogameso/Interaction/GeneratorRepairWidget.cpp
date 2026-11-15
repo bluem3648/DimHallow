@@ -4,217 +4,394 @@
 #include "ExitGateActor.h"
 #include "EngineUtils.h"
 #include "gogamesoCharacter.h"
+#include "gogamesoPlayerState.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/MedkitItem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
-#include "Components/CanvasPanelSlot.h"
-#include "Components/VerticalBox.h"
-#include "Components/Border.h"
-#include "Components/TextBlock.h"
-#include "Components/ProgressBar.h"
-#include "Components/SizeBox.h"
-#include "Components/Image.h"
-#include "Components/VerticalBoxSlot.h"
-#include "Brushes/SlateRoundedBoxBrush.h"
+#include "GameFramework/GameStateBase.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Styling/CoreStyle.h"
 #include "SilentFogStyle.h"
 #include "Rendering/DrawElements.h"
 
+namespace GeneratorUI
+{
+	/** Green ink for a running generator, the same as the lobby's ready mark */
+	const FLinearColor OkInk = FLinearColor::FromSRGBColor(FColor(169, 199, 162));
+}
+
 TSharedRef<SWidget> UGeneratorRepairWidget::RebuildWidget()
 {
-	auto* Root = WidgetTree->ConstructWidget<UCanvasPanel>();
-	WidgetTree->RootWidget = Root;
-	Panel = WidgetTree->ConstructWidget<UBorder>();
-	Panel->SetBrush(FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f));
-	Panel->SetPadding(FMargin(0));
-	auto* PanelSlot = Root->AddChildToCanvas(Panel);
-	PanelSlot->SetAutoSize(true);
-	auto* Width = WidgetTree->ConstructWidget<USizeBox>();
-	Width->SetWidthOverride(480); Panel->SetContent(Width);
-	auto* Rows = WidgetTree->ConstructWidget<UVerticalBox>(); Width->SetContent(Rows);
-	auto AddLabel = [this, Rows](int32 Size, FLinearColor Color, float Bottom)
-	{
-		auto* Text = WidgetTree->ConstructWidget<UTextBlock>();
-		Text->SetFont(SilentFog::Font(Size));
-		Text->SetColorAndOpacity(Color); Text->SetAutoWrapText(true);
-		Rows->AddChildToVerticalBox(Text)->SetPadding(FMargin(0, 0, 0, Bottom));
-		return Text;
-	};
-	Section = AddLabel(14, FLinearColor(0.53f, 0.57f, 0.55f), 8);
-	Title = AddLabel(24, FLinearColor(0.31f, 0.78f, 0.88f), 12);
-	Section->SetVisibility(ESlateVisibility::Collapsed);
-	Progress = WidgetTree->ConstructWidget<UProgressBar>();
-	FProgressBarStyle BarStyle;
-	BarStyle.BackgroundImage = FSlateRoundedBoxBrush(FLinearColor(0.005f, 0.01f, 0.012f, 0.65f), 2.f, SilentFog::Line, 1.f);
-	BarStyle.FillImage = FSlateRoundedBoxBrush(FLinearColor::White, 0.f);
-	Progress->SetWidgetStyle(BarStyle);
-	Progress->SetFillColorAndOpacity(FLinearColor(0.31f, 0.78f, 0.88f));
-	Progress->SetBorderPadding(FVector2D::ZeroVector);
-	auto* ProgressSize = WidgetTree->ConstructWidget<USizeBox>();
-	ProgressSize->SetHeightOverride(12); ProgressSize->SetContent(Progress);
-	Rows->AddChildToVerticalBox(ProgressSize)->SetPadding(FMargin(0, 0, 0, 24));
-	SkillSize = WidgetTree->ConstructWidget<USizeBox>();
-	SkillSize->SetWidthOverride(480); SkillSize->SetHeightOverride(56);
-	SkillCanvas = WidgetTree->ConstructWidget<UCanvasPanel>();
-	SkillSize->SetContent(SkillCanvas);
-	Rows->AddChildToVerticalBox(SkillSize)->SetHorizontalAlignment(HAlign_Center);
-	Hint = AddLabel(16, SilentFog::Ivory, 0);
-	Hint->SetJustification(ETextJustify::Center);
-	SkillSize->SetVisibility(ESlateVisibility::Collapsed);
+	// 모든 것을 NativePaint에서 그리므로 빈 캔버스 하나만 둡니다. 입력은 받지 않습니다.
+	WidgetTree->RootWidget = WidgetTree->ConstructWidget<UCanvasPanel>();
 	SetVisibility(ESlateVisibility::HitTestInvisible);
+	PanelBrush = SilentFog::PanelBrush(0.94f);
 	return Super::RebuildWidget();
+}
+
+void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
+{
+	Super::NativeTick(Geometry, DeltaTime);
+	View = EView::None;
+	Keys.Reset();
+	bCheck = false;
+	PanelProgress = -1.0f;
+	Caption.Reset();
+	Line.Reset();
+	LineColor = SilentFog::Ivory.CopyWithNewOpacity(0.7f);
+	const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(GetOwningPlayerPawn());
+	if (!Character) return;
+	if (!Character->HasEscaped()) EscapedSeenTime = -1.0;
+
+	// 판이 끝나면 아무것도 띄우지 않고 화면만 까맣게 사라진 뒤 로비 결산 화면이 결과를 보여 줍니다.
+	const ARoundState* Round = ARoundState::Find(GetWorld());
+	if (Round && Round->Outcome != ERoundOutcome::Playing) return;
+
+	AExitGateActor* Exit = nullptr;
+	for (TActorIterator<AExitGateActor> It(GetWorld()); It; ++It) { Exit = *It; break; }
+
+	// 탈출한 사람은 결과를 결산 화면에서 보므로 "탈출 성공" 판·띠 없이 아래쪽 관전 안내만 둡니다.
+	// 기절한 채 시간이 다 되어 죽은 사람은 위쪽 띠로 사망과 남은 동료 관전을 알립니다.
+	const bool bDead = Character->IsDead() && !Character->HasEscaped();
+	if (Character->HasEscaped() || bDead)
+	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (EscapedSeenTime < 0.0) EscapedSeenTime = Now;
+		const bool bEveryone = !bDead && Exit && Exit->IsEveryoneEscaped();
+		View = EView::EscapeBand;
+		bBandPanel = bDead;
+		Heading = bDead ? TEXT("사망") : bEveryone ? TEXT("전원 탈출") : TEXT("탈출 성공");
+		Caption = bDead ? TEXT("Dead") : bEveryone ? TEXT("Everyone escaped") : TEXT("Escaped");
+		Team.Reset();
+		int32 Escaped = 0;
+		if (const AGameStateBase* State = GetWorld()->GetGameState())
+		{
+			TArray<const AgogamesoPlayerState*> Players;
+			for (const APlayerState* Player : State->PlayerArray)
+				if (const auto* P = Cast<AgogamesoPlayerState>(Player)) Players.Add(P);
+			Players.Sort([](const AgogamesoPlayerState& A, const AgogamesoPlayerState& B) { return A.GetMapNumber() < B.GetMapNumber(); });
+			for (const AgogamesoPlayerState* P : Players)
+			{
+				const EFieldMapPlayerStatus Status = P->GetMapStatus();
+				Team.Add(Status == EFieldMapPlayerStatus::Escaped ? 1 : Status == EFieldMapPlayerStatus::Downed ? 2 : 0);
+				Escaped += Status == EFieldMapPlayerStatus::Escaped ? 1 : 0;
+			}
+			// 내 상태는 복제를 기다리지 않고 바로 탈출로 칩니다.
+			if (const auto* Mine = bDead ? nullptr : Character->GetPlayerState<AgogamesoPlayerState>())
+			{
+				const int32 Index = Players.IndexOfByKey(Mine);
+				if (Team.IsValidIndex(Index) && Team[Index] != 1) { Team[Index] = 1; ++Escaped; }
+			}
+		}
+		// 전원 탈출이면 남은 사람 안내 없이 제목과 팀원 칸만 둡니다.
+		if (!bEveryone)
+		{
+			Line = FString::Printf(TEXT("탈출 %d / %d명 · 남은 동료가 탈출하거나 쓰러질 때까지 관전합니다"), Escaped, Team.Num());
+			Keys.Add({ TEXT("좌클릭"), TEXT("다음 동료 관전") });
+		}
+		Keys.Add({ TEXT("TAB"), TEXT("메뉴") });
+		const AgogamesoCharacter* Target = Character->GetSpectateTarget();
+		const auto* TargetState = Target ? Target->GetPlayerState<AgogamesoPlayerState>() : nullptr;
+		SpectatedNumber = TargetState ? TargetState->GetMapNumber() : 0;
+		if (View == EView::EscapeBand) Line = bDead ? FString::Printf(TEXT("남은 동료를 관전합니다 · 탈출 %d / %d명"), Escaped, Team.Num())
+			: FString::Printf(TEXT("탈출 %d / %d명"), Escaped, Team.Num());
+		return;
+	}
+
+	// 구급상자 치료는 조준점 둘레 원으로, 치료하는 쪽과 받는 쪽 모두에게 보여 줍니다.
+	const AMedkitItem* Medkit = nullptr;
+	if (Character->IsDowned())
+	{
+		for (TActorIterator<AMedkitItem> It(GetWorld()); It; ++It)
+			if (It->GetReviveTarget() == Character) { Medkit = *It; break; }
+	}
+	else if (!Character->IsOutOfPlay())
+	{
+		Medkit = Cast<AMedkitItem>(Character->GetInventory()->GetEquippedItem());
+	}
+	if (Medkit && (Medkit->GetReviveTarget() || Medkit->FindReviveTarget()))
+	{
+		View = EView::Ring;
+		const bool bReviving = Medkit->GetReviveTarget() != nullptr;
+		RingProgress = bReviving ? Medkit->GetReviveProgress() : 0.0f;
+		RingColor = SilentFog::Ember;
+		RingTitleColor = SilentFog::Ivory;
+		RingTitle = Character->IsDowned() ? TEXT("치료받는 중") : bReviving ? TEXT("동료 치료 중") : TEXT("기절한 동료");
+		RingValue = bReviving ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt(RingProgress * 100)) : FString();
+		if (Character->IsDowned()) Keys.Add({ FString(), TEXT("동료가 구급상자를 쓰고 있습니다") });
+		else if (bReviving) Keys.Add({ TEXT("좌클릭"), TEXT("떼거나 멀어지면 중단") });
+		else Keys.Add({ TEXT("좌클릭 유지"), TEXT("구급상자로 치료") });
+		return;
+	}
+
+	// 기절: 아래쪽 판에 안내합니다.
+	if (Character->IsDowned())
+	{
+		View = EView::Panel;
+		const bool bWiped = Exit && Exit->IsTeamWiped();
+		Heading = bWiped ? TEXT("전원 기절") : TEXT("기절");
+		Caption = TEXT("Down");
+		Line = bWiped ? TEXT("더 이상 구조할 동료가 없습니다") : TEXT("동료가 구급상자로 살릴 수 있습니다");
+		LineColor = bWiped ? SilentFog::RedInk : LineColor;
+		// 구조되지 않으면 죽기까지 남은 시간. 판 아래 막대가 그만큼 줄어듭니다.
+		const float Remaining = Character->GetBleedOutRemaining();
+		if (!bWiped && Remaining >= 0.f)
+		{
+			const int32 Seconds = FMath::CeilToInt(Remaining);
+			Line = FString::Printf(TEXT("동료가 구급상자로 살릴 수 있습니다 · %d:%02d 뒤 사망"), Seconds / 60, Seconds % 60);
+			PanelProgress = FMath::Clamp(Remaining / FMath::Max(Character->GetBleedOutTime(), 0.01f), 0.f, 0.999f);
+		}
+		if (!bWiped) Keys.Add({ TEXT("WASD"), TEXT("느리게 기어가기") });
+		Keys.Add({ TEXT("TAB"), TEXT("메뉴") });
+		return;
+	}
+
+	// 발전기: 조준점 둘레 원이 수리한 만큼 차오르고, 스킬 체크는 원 위의 밝은 호와 도는 바늘입니다.
+	AGeneratorActor* Generator = Character->GetDisplayGenerator();
+	if (IsValid(Generator))
+	{
+		View = EView::Ring;
+		const bool bRepairing = Character->GetRepairGenerator() == Generator;
+		RingProgress = Generator->GetRepairProgress();
+		RingColor = Generator->IsPowered() ? GeneratorUI::OkInk : SilentFog::Ember;
+		RingTitleColor = SilentFog::Ivory;
+		RingTitle = Generator->IsPowered() ? TEXT("발전기 가동") : TEXT("발전기");
+		RingValue = FString::Printf(TEXT("%d%%"), FMath::RoundToInt(RingProgress * 100));
+		const FRepairSkillCheck Check = Character->GetSkillCheck();
+		bCheck = bRepairing && Check.bActive;
+		if (Generator->IsPowered()) Keys.Add({ FString(), TEXT("켜졌습니다 · 다른 발전기를 찾으세요") });
+		else if (bCheck)
+		{
+			GoodStart = Check.GoodStart;
+			GoodWidth = Check.GoodWidth;
+			GreatWidth = Check.GreatWidth;
+			const double Clock = Character->GetRepairClock();
+			CheckPhase = Check.Duration > 0.f ? FMath::Clamp(float((Clock - Check.StartTime) / Check.Duration), 0.f, 1.f) : 0.f;
+			Keys.Add({ TEXT("SPACE"), Clock < Check.StartTime ? TEXT("준비!") : TEXT("바늘이 밝은 호 안에 있을 때") });
+		}
+		else if (bRepairing && Check.Result > 0)
+		{
+			// 결과는 다음 체크까지 원 아래 제목 자리에 남깁니다. 실패는 붉은 잉크입니다.
+			RingTitle = Check.Result == 2 ? TEXT("보너스 +5%") : Check.Result == 1 ? TEXT("성공") : TEXT("실패 -8%");
+			RingTitleColor = Check.Result == 3 ? SilentFog::RedInk : SilentFog::Ember;
+			RingValue.Reset();
+			if (Check.Result == 3) RingColor = SilentFog::RedInk;
+			Keys.Add({ TEXT("E"), TEXT("그만두기") });
+		}
+		else if (bRepairing) Keys.Add({ TEXT("E"), TEXT("그만두기") });
+		else Keys.Add({ TEXT("E"), TEXT("수리 시작") });
+		return;
+	}
+
+	// 다른 일이 없을 때는 아래쪽 판을 띄우지 않습니다. 출구가 열렸을 때만 알립니다.
+	if (Exit && Exit->IsUnlocked())
+	{
+		View = EView::Panel;
+		Heading = TEXT("출구 열림");
+		Caption = TEXT("Exit open");
+		Line = TEXT("모든 발전기가 켜졌습니다 · 출구 리프트로 가세요");
+		PanelProgress = 1.0f;
+	}
 }
 
 int32 UGeneratorRepairWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry,
 	const FSlateRect& CullingRect, FSlateWindowElementList& Elements, int32 Layer,
 	const FWidgetStyle& Style, bool bEnabled) const
 {
-	int32 TopLayer = Super::NativePaint(Args, Geometry, CullingRect, Elements, Layer, Style, bEnabled);
-	if (!bDrawCheck || !SkillSize || SkillSize->GetVisibility() == ESlateVisibility::Collapsed) return TopLayer;
-	const FGeometry& Track = SkillCanvas->GetPaintSpaceGeometry();
-	const float Width = Track.GetLocalSize().X;
-	auto Point = [&Track, &Geometry](float X, float Y)
-	{
-		return Geometry.AbsoluteToLocal(Track.LocalToAbsolute(FVector2D(X, Y)));
-	};
-	auto Line = [&](float X1, float Y1, float X2, float Y2, FLinearColor Color, float Thickness)
-	{
-		TArray<FVector2D> Points = { Point(X1, Y1), Point(X2, Y2) };
-		FSlateDrawElement::MakeLines(Elements, ++TopLayer, Geometry.ToPaintGeometry(), Points,
-			ESlateDrawEffect::None, Color * Style.GetColorAndOpacityTint(), true, Thickness);
-	};
-	/** Horizontal timing track; position and scoring windows are server-authoritative. */
-	Line(1, 23, Width - 1, 23, FLinearColor(0.005f, 0.01f, 0.012f, 0.8f), 36);
-	Line(GoodStart * Width, 23, (GoodStart + GoodWidth) * Width, 23, GoodColor, 34);
-	Line((GoodStart + GoodWidth - GreatWidth) * Width, 23, (GoodStart + GoodWidth) * Width, 23, GreatColor, 34);
-	Line(0, 5, Width, 5, SilentFog::Line, 1);
-	Line(0, 41, Width, 41, SilentFog::Line, 1);
-	Line(0, 5, 0, 41, SilentFog::Line, 1);
-	Line(Width, 5, Width, 41, SilentFog::Line, 1);
-	for (int32 I = 1; I < 6; ++I) Line(Width * I / 6, 6, Width * I / 6, 40, SilentFog::Line, 1);
-	Line(CheckPhase * Width, 0, CheckPhase * Width, 49, FLinearColor::White, 2);
+	int32 L = Super::NativePaint(Args, Geometry, CullingRect, Elements, Layer, Style, bEnabled) + 1;
+	if (View == EView::None) return L;
+	const FVector2D Size = Geometry.GetLocalSize();
+	const FLinearColor Tint = Style.GetColorAndOpacityTint();
+	const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
+	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FLinearColor Shadow(0, 0, 0, 0.85f);
 
-	return TopLayer;
-}
-
-void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
-{
-	Super::NativeTick(Geometry, DeltaTime);
-	const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(GetOwningPlayerPawn());
-	/** Collapse the content, not the ticking root; outline brushes ignore inherited opacity. */
-	auto ShowPanel = [this](float Opacity)
+	auto Lines = [&](const TArray<FVector2D>& Points, const FLinearColor& Color, float Thickness)
 	{
-		Panel->SetVisibility(Opacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (Points.Num() >= 2) FSlateDrawElement::MakeLines(Elements, L, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color * Tint, true, Thickness);
 	};
-	// Keep idle objectives away from the inventory; active interactions remain central.
-	auto PlacePanel = [this](bool bCentral)
+	auto Box = [&](const FVector2D& Pos, const FVector2D& BoxSize, const FSlateBrush* Brush, const FLinearColor& Color)
 	{
-		if (auto* PanelSlot = Cast<UCanvasPanelSlot>(Panel->Slot))
+		FSlateDrawElement::MakeBox(Elements, L, Geometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(Pos)), Brush, ESlateDrawEffect::None, Color * Tint);
+	};
+	// Text with a soft drop shadow, placed by its top-left corner. Returns its size
+	auto Text = [&](const FString& String, const FVector2D& TopLeft, const FSlateFontInfo& Font, const FLinearColor& Color)
+	{
+		const FVector2D TextSize = Measure->Measure(String, Font);
+		FSlateDrawElement::MakeText(Elements, L, Geometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TopLeft + FVector2D(1, 1))), String, Font, ESlateDrawEffect::None, Shadow * Tint);
+		FSlateDrawElement::MakeText(Elements, L + 1, Geometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TopLeft)), String, Font, ESlateDrawEffect::None, Color * Tint);
+		return TextSize;
+	};
+	auto Arc = [](const FVector2D& C, double R, double From, double To)
+	{
+		// Angles in turns (0..1), clockwise from the top
+		TArray<FVector2D> P;
+		const int32 Steps = FMath::Max(2, FMath::CeilToInt(64 * (To - From)));
+		for (int32 i = 0; i <= Steps; ++i) { const double A = (From + (To - From) * i / Steps) * 2 * PI; P.Add(C + FVector2D(FMath::Sin(A), -FMath::Cos(A)) * R); }
+		return P;
+	};
+	// Key hints in a row: each key in a thin box, its action beside it. Centred on CentreX
+	auto KeyRow = [&](const TArray<FKeyHint>& Row, double CentreX, double Y, const FSlateFontInfo& Font)
+	{
+		const double Gap = 18, Pad = 6;
+		double Total = 0;
+		TArray<FVector2D> KeySizes, TextSizes;
+		for (const FKeyHint& K : Row)
 		{
-			PanelSlot->SetAnchors(FAnchors(0.5f, 1.f));
-			PanelSlot->SetAlignment(FVector2D(0.5f, 1.f));
-			PanelSlot->SetPosition(FVector2D(0.f, -48.f));
+			KeySizes.Add(K.Key.IsEmpty() ? FVector2D::ZeroVector : Measure->Measure(K.Key, Font) + FVector2D(Pad * 2, 2));
+			TextSizes.Add(Measure->Measure(K.Text, Font));
+			Total += KeySizes.Last().X + (K.Key.IsEmpty() ? 0 : 8) + TextSizes.Last().X;
+		}
+		Total += Gap * FMath::Max(0, Row.Num() - 1);
+		double X = CentreX - Total / 2;
+		for (int32 i = 0; i < Row.Num(); ++i)
+		{
+			if (!Row[i].Key.IsEmpty())
+			{
+				const FVector2D K = KeySizes[i];
+				Lines({ FVector2D(X, Y), FVector2D(X + K.X, Y), FVector2D(X + K.X, Y + K.Y), FVector2D(X, Y + K.Y), FVector2D(X, Y) }, SilentFog::Ivory.CopyWithNewOpacity(0.8f), 1.0f);
+				Text(Row[i].Key, FVector2D(X + Pad, Y + 1), Font, SilentFog::Ivory);
+				X += K.X + 8;
+			}
+			Text(Row[i].Text, FVector2D(X, Y + 1), Font, SilentFog::Ivory.CopyWithNewOpacity(0.8f));
+			X += TextSizes[i].X + Gap;
 		}
 	};
-	PlacePanel(false);
-	bDrawCheck = false;
-	SkillSize->SetVisibility(ESlateVisibility::Collapsed);
-	Section->SetText(FText::FromString(TEXT("목표")));
-	Hint->SetColorAndOpacity(FLinearColor(0.63f, 0.67f, 0.64f));
-    const auto* Round = ARoundState::Find(GetWorld());
-    if (Character && Round && Round->Outcome != ERoundOutcome::Playing)
-    {
-		PlacePanel(true);
-        Section->SetText(FText::FromString(TEXT("라운드 종료")));
-        ShowPanel(1.f);
-        SkillSize->SetVisibility(ESlateVisibility::Collapsed);
-        Progress->SetPercent(0.f);
-        Title->SetText(FText::FromString(Round->Outcome == ERoundOutcome::Victory ? TEXT("팀 승리 — 전원 탈출!") : TEXT("팀 패배 — 더 이상 구조할 수 없습니다")));
-        Hint->SetText(FText::FromString(FString::Printf(TEXT("탈출 %d/%d명 | %d초 후 함께 로비 복귀"), Round->EscapedCount, Round->PlayerCount, FMath::Max(0, FMath::CeilToInt(Round->ReturnAt - Character->GetRepairClock())))));
-        return;
-    }
-	AGeneratorActor* Generator = Character ? Character->GetDisplayGenerator() : nullptr;
-	if (Generator) { PlacePanel(true); Section->SetText(FText::FromString(TEXT("발전기 수리"))); }
-	// 구급상자 치료는 치료하는 쪽과 받는 쪽 모두에게 진행도를 보여줍니다.
-	const AMedkitItem* Medkit = nullptr;
-	if (Character && Character->IsDowned())
+	// Dark panel with the corner marks of the settings window
+	auto Panel = [&](const FVector2D& Pos, const FVector2D& PanelSize, float Mark)
 	{
-		for (TActorIterator<AMedkitItem> It(GetWorld()); It; ++It)
-			if (It->GetReviveTarget() == Character) { Medkit = *It; break; }
-	}
-	else if (Character && !Character->IsOutOfPlay())
+		Box(Pos, PanelSize, &PanelBrush, SilentFog::Ink.CopyWithNewOpacity(0.94f));
+		SilentFog::DrawCornerMarks(Elements, L + 1, Geometry, Pos - FVector2D(5, 5), PanelSize + FVector2D(10, 10), Mark, SilentFog::Ember * Tint);
+	};
+	// Heading with its English caption beside it, centred or from the left, and the scratched underline under it
+	auto HeadingRow = [&](const FString& Title, const FString& Cap, const FVector2D& At, int32 TitleSize, int32 CapSize, int32 Spacing, bool bCentred, float UnderlineWidth)
 	{
-		Medkit = Cast<AMedkitItem>(Character->GetInventory()->GetEquippedItem());
-	}
-	if (Medkit && (Medkit->GetReviveTarget() || Medkit->FindReviveTarget()))
+		FSlateFontInfo TitleFont = SilentFog::Font(TitleSize); TitleFont.LetterSpacing = Spacing;
+		FSlateFontInfo CapFont = SilentFog::LatinFont(CapSize); CapFont.LetterSpacing = 60;
+		const FVector2D T = Measure->Measure(Title, TitleFont), C = Cap.IsEmpty() ? FVector2D::ZeroVector : Measure->Measure(Cap, CapFont);
+		const double Width = T.X + (Cap.IsEmpty() ? 0 : 12 + C.X);
+		const double X = bCentred ? At.X - Width / 2 : At.X;
+		Text(Title, FVector2D(X, At.Y), TitleFont, FLinearColor(0.92f, 0.91f, 0.87f));
+		if (!Cap.IsEmpty()) Text(Cap, FVector2D(X + T.X + 12, At.Y + T.Y - C.Y - 2), CapFont, SilentFog::Ember.CopyWithNewOpacity(0.6f));
+		const double UnderX = bCentred ? At.X - UnderlineWidth / 2 : X;
+		SilentFog::DrawScratchUnderline(Elements, L + 1, Geometry, FVector2D(UnderX, At.Y + T.Y + 3), UnderlineWidth, SilentFog::Ember * Tint);
+		return T.Y + 14;
+	};
+
+	const FVector2D Centre = Size * 0.5;
+	switch (View)
 	{
-		PlacePanel(true);
-		Section->SetText(FText::FromString(TEXT("동료 구조")));
-		const bool bReviving = Medkit->GetReviveTarget() != nullptr;
-		ShowPanel(1.f);
-		SkillSize->SetVisibility(ESlateVisibility::Collapsed);
-		Progress->SetPercent(Medkit->GetReviveProgress());
-		Title->SetText(FText::FromString(Character->IsDowned() ? TEXT("치료받는 중")
-			: bReviving ? FString::Printf(TEXT("동료 치료 중 %d%%"), FMath::RoundToInt(Medkit->GetReviveProgress() * 100)) : TEXT("기절한 동료")));
-		Hint->SetText(FText::FromString(Character->IsDowned() ? TEXT("동료가 구급상자를 쓰고 있습니다")
-			: bReviving ? TEXT("좌클릭을 떼거나 멀어지면 중단됩니다") : TEXT("좌클릭 유지: 구급상자로 치료")));
-		return;
-	}
-    // 발전기를 보지 않을 때는 출구 목표와 탈출 결과를 같은 HUD에서 안내합니다.
-    if (Character && (Character->IsOutOfPlay() || !IsValid(Generator)))
-    {
-        AExitGateActor* Exit = nullptr;
-        for (TActorIterator<AExitGateActor> It(GetWorld()); It; ++It) { Exit = *It; break; }
-        ShowPanel(Character->IsOutOfPlay() ? 1.f : 0.f);
-        SkillSize->SetVisibility(ESlateVisibility::Collapsed);
-        if (Character->IsDowned())
-        {
-            Section->SetText(FText::FromString(TEXT("구조 대기")));
-            const bool bWiped = Exit && Exit->IsTeamWiped();
-            Title->SetText(FText::FromString(bWiped ? TEXT("전원 기절 - 패배") : TEXT("기절했습니다")));
-            Hint->SetText(FText::FromString(bWiped ? TEXT("TAB: 메뉴")
-                : TEXT("WASD: 느리게 이동 | 동료가 구급상자로 살릴 수 있습니다")));
-            Progress->SetPercent(0.f);
-        }
-        else if (Character->HasEscaped())
-        {
-            Section->SetText(FText::FromString(TEXT("탈출")));
-            Title->SetText(FText::FromString(Exit && Exit->IsEveryoneEscaped() ? TEXT("전원 탈출 성공!") : TEXT("탈출 성공!")));
-            Hint->SetText(FText::FromString(Exit ? FString::Printf(TEXT("탈출 %d / %d명 | TAB: 메뉴"), Exit->GetEscapedPlayers(), Exit->GetTotalPlayers()) : TEXT("TAB: 메뉴")));
-            Progress->SetPercent(1.f);
-        }
-        else if (Exit)
-        {
-            Title->SetText(FText::FromString(FString::Printf(TEXT("발전기 %d / %d 가동"), Exit->GetPoweredCount(), Exit->GetRequiredCount())));
-            Hint->SetText(FText::FromString(Exit->IsUnlocked() ? TEXT("출구 해제! EXIT 표지판 앞에서 E: 탈출") : TEXT("모든 발전기를 수리하면 출구가 열립니다")));
-            Progress->SetPercent(Exit->GetRequiredCount() > 0 ? float(Exit->GetPoweredCount()) / Exit->GetRequiredCount() : 0.f);
-        }
-        return;
-    }
-	// 위젯 전체를 Collapsed하면 Tick도 멈출 수 있어 루트의 투명도만 바꿉니다.
-	ShowPanel(IsValid(Generator) ? 1.0f : 0.0f);
-	if (!IsValid(Generator)) return;
-	const bool bRepairing = Character->GetRepairGenerator() == Generator;
-	Progress->SetPercent(Generator->GetRepairProgress());
-	Title->SetText(FText::FromString(FString::Printf(TEXT("%s  %d%%"),
-		Generator->IsPowered() ? TEXT("수리 완료") : bRepairing ? TEXT("수리 중") : TEXT("발전기 수리"), FMath::RoundToInt(Generator->GetRepairProgress() * 100))));
-	const FRepairSkillCheck Check = Character->GetSkillCheck();
-	const bool bChecking = bRepairing && Check.bActive;
-	SkillSize->SetVisibility(bChecking ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	bDrawCheck = bChecking;
-	FString Message = Generator->IsPowered() ? TEXT("발전기가 켜졌습니다") : bRepairing ? TEXT("E: 중단 | 스킬 체크를 기다리세요") : TEXT("E: 수리 시작");
-	if (bChecking)
+	case EView::Ring:
 	{
-		Message = Character->GetRepairClock() < Check.StartTime ? TEXT("스킬 체크 준비!") : TEXT("[ SPACE ]   바늘이 구간에 있을 때 누르세요");
-        GoodStart = Check.GoodStart;
-		GoodWidth = Check.GoodWidth;
-		GreatWidth = Check.GreatWidth;
-		CheckPhase = Check.Duration > 0.f ? FMath::Clamp(float((Character->GetRepairClock() - Check.StartTime) / Check.Duration), 0.f, 1.f) : 0.f;
+		const double R = RingRadius;
+		// 밝은 연기·조명 앞에서도 보이도록 원 밑에 어두운 띠를 깔고, 선은 그 위에 긋습니다.
+		Lines(Arc(Centre, R, 0, 1), SilentFog::Ink.CopyWithNewOpacity(0.55f), 12.0f);
+		Lines(Arc(Centre, R, 0, 1), SilentFog::Ivory.CopyWithNewOpacity(0.35f), 1.5f);
+		if (bCheck)
+		{
+			// 판정 구간은 넓고 옅게, 그 끝의 보너스 구간은 진하게 칠합니다.
+			Lines(Arc(Centre, R, GoodStart, GoodStart + GoodWidth), SilentFog::Ember.CopyWithNewOpacity(0.45f), 7.0f);
+			Lines(Arc(Centre, R, GoodStart + GoodWidth - GreatWidth, GoodStart + GoodWidth), SilentFog::Ember.CopyWithNewOpacity(0.9f), 7.0f);
+		}
+		if (RingProgress > 0.0f) Lines(Arc(Centre, R, 0, FMath::Min(RingProgress, 0.9999f)), RingColor, 3.0f);
+		if (bCheck)
+		{
+			const double A = CheckPhase * 2 * PI;
+			Lines({ Centre, Centre + FVector2D(FMath::Sin(A), -FMath::Cos(A)) * (R + 6) }, SilentFog::Ivory, 1.6f);
+		}
+		// 원 아래: 제목과 값, 그 아래 키 안내. 밝은 곳에서도 읽히게 옅은 어두운 판을 깝니다.
+		FSlateFontInfo TitleFont = SilentFog::Font(17); TitleFont.LetterSpacing = 80;
+		const FSlateFontInfo ValueFont = SilentFog::LatinFont(21), KeyFont = SilentFog::Font(14);
+		const FVector2D T = Measure->Measure(RingTitle, TitleFont), V = RingValue.IsEmpty() ? FVector2D::ZeroVector : Measure->Measure(RingValue, ValueFont);
+		const double Width = T.X + (RingValue.IsEmpty() ? 0 : 8 + V.X), Y = Centre.Y + R + 16;
+		double KeysWidth = 0;
+		for (const FKeyHint& K : Keys) KeysWidth += (K.Key.IsEmpty() ? 0 : Measure->Measure(K.Key, KeyFont).X + 20) + Measure->Measure(K.Text, KeyFont).X + 18;
+		const double PlateW = FMath::Max(Width, KeysWidth) + 36;
+		Box(FVector2D(Centre.X - PlateW / 2, Y - 8), FVector2D(PlateW, 70), &PanelBrush, SilentFog::Ink.CopyWithNewOpacity(0.62f));
+		Text(RingTitle, FVector2D(Centre.X - Width / 2, Y), TitleFont, RingTitleColor);
+		if (!RingValue.IsEmpty()) Text(RingValue, FVector2D(Centre.X - Width / 2 + T.X + 8, Y + T.Y - V.Y), ValueFont, SilentFog::Ember);
+		KeyRow(Keys, Centre.X, Y + 32, KeyFont);
+		break;
 	}
-	else if (bRepairing && Check.Result > 0)
+	case EView::Panel:
 	{
-		Hint->SetColorAndOpacity(Check.Result == 3 ? FLinearColor(0.72f, 0.27f, 0.23f) : GreatColor);
-		Message = Check.Result == 2 ? TEXT("보너스! +5% | E: 중단") : Check.Result == 1 ? TEXT("성공! | E: 중단") : TEXT("실패! -8% | E: 중단");
+		const double W = 460, H = 104 + (PanelProgress >= 0 ? 14 : 0) + (Keys.Num() > 0 ? 30 : 0);
+		const FVector2D Pos(Centre.X - W / 2, Size.Y - 48 - H);
+		Panel(Pos, FVector2D(W, H), 13);
+		double Y = Pos.Y + 18;
+		Y += HeadingRow(Heading, Caption, FVector2D(Pos.X + 28, Y), 21, 16, 60, false, 110);
+		if (PanelProgress >= 0)
+		{
+			const double X0 = Pos.X + 28, X1 = Pos.X + W - 28;
+			Lines({ FVector2D(X0, Y + 4), FVector2D(X1, Y + 4) }, SilentFog::Ivory.CopyWithNewOpacity(0.25f), 1.0f);
+			Box(FVector2D(X0, Y + 2), FVector2D((X1 - X0) * PanelProgress, 4), White, PanelProgress >= 1 ? GeneratorUI::OkInk : SilentFog::Ember);
+			Y += 14;
+		}
+		Text(Line, FVector2D(Pos.X + 28, Y), SilentFog::Font(14), LineColor);
+		if (Keys.Num() > 0) KeyRow(Keys, Centre.X, Y + 28, SilentFog::Font(13));
+		break;
 	}
-	Hint->SetText(FText::FromString(Message));
+	case EView::EscapeCard:
+	case EView::RoundEnd:
+	{
+		// 화면을 어둡게 덮고 가운데에 판을 띄웁니다. 판이 끝난 뒤에는 제목만 남기고 화면이 까맣게 사라집니다.
+		Box(FVector2D::ZeroVector, Size, White, FLinearColor(0.02f, 0.03f, 0.03f, 0.55f));
+		const bool bEnd = View == EView::RoundEnd;
+		const double W = 520, H = bEnd ? 140 : 250 - (Line.IsEmpty() ? 26 : 0);
+		const FVector2D Pos(Centre.X - W / 2, Size.Y * 0.46 - H / 2);
+		Panel(Pos, FVector2D(W, H), 16);
+		double Y = Pos.Y + 30;
+		Y += HeadingRow(Heading, Caption, FVector2D(Centre.X, Y), 34, 19, 300, true, 170) + 6;
+		if (bEnd) break;
+		// 팀원 칸: 탈출은 양피지색, 기절은 붉은 잉크, 아직 밖에 있는 사람은 흐린 칸
+		const double Cell = 34, Gap = 10, RowW = Team.Num() * Cell + FMath::Max(0, Team.Num() - 1) * Gap;
+		for (int32 i = 0; i < Team.Num(); ++i)
+		{
+			const FVector2D C(Centre.X - RowW / 2 + i * (Cell + Gap), Y);
+			const FLinearColor Ink = Team[i] == 1 ? SilentFog::Ember : Team[i] == 2 ? SilentFog::RedInk : SilentFog::Ivory.CopyWithNewOpacity(0.4f);
+			if (Team[i] == 1) Box(C, FVector2D(Cell, Cell), White, SilentFog::Ember.CopyWithNewOpacity(0.08f));
+			Lines({ C, C + FVector2D(Cell, 0), C + FVector2D(Cell, Cell), C + FVector2D(0, Cell), C }, Ink.CopyWithNewOpacity(Team[i] == 0 ? 0.45f : 0.8f), 1.0f);
+			const FSlateFontInfo NumFont = SilentFog::LatinFont(17);
+			const FString Num = FString::FromInt(i + 1);
+			const FVector2D N = Measure->Measure(Num, NumFont);
+			Text(Num, C + (FVector2D(Cell, Cell) - N) * 0.5, NumFont, Ink);
+		}
+		Y += Cell + 18;
+		if (!Line.IsEmpty())
+		{
+			const FSlateFontInfo LineFont = SilentFog::Font(14);
+			const FVector2D Ls = Measure->Measure(Line, LineFont);
+			Text(Line, FVector2D(Centre.X - Ls.X / 2, Y), LineFont, LineColor);
+			Y += 26;
+		}
+		KeyRow(Keys, Centre.X, Y + 4, SilentFog::Font(13));
+		break;
+	}
+	case EView::EscapeBand:
+	{
+		// 관전 중: 아래쪽 관전 안내. 죽은 사람만 위쪽 작은 띠로 사망을 알립니다(탈출은 결산 화면에서 보여 줍니다).
+		if (bBandPanel)
+		{
+			FSlateFontInfo TitleFont = SilentFog::Font(18); TitleFont.LetterSpacing = 180;
+			const FSlateFontInfo CapFont = SilentFog::LatinFont(16), LineFont = SilentFog::Font(13);
+			const FVector2D T = Measure->Measure(Heading, TitleFont), C = Measure->Measure(Caption, CapFont), Ls = Measure->Measure(Line, LineFont);
+			const double W = 52 + T.X + 12 + C.X + 16 + Ls.X, H = T.Y + 20;
+			const FVector2D Pos(Centre.X - W / 2, 40);
+			Panel(Pos, FVector2D(W, H), 10);
+			double X = Pos.X + 26;
+			Text(Heading, FVector2D(X, Pos.Y + 10), TitleFont, FLinearColor(0.92f, 0.91f, 0.87f)); X += T.X + 12;
+			Text(Caption, FVector2D(X, Pos.Y + 10 + T.Y - C.Y - 2), CapFont, SilentFog::Ember.CopyWithNewOpacity(0.6f)); X += C.X + 16;
+			Text(Line, FVector2D(X, Pos.Y + 10 + T.Y - Ls.Y - 2), LineFont, SilentFog::Ivory.CopyWithNewOpacity(0.6f));
+		}
+		TArray<FKeyHint> Bottom;
+		if (SpectatedNumber > 0) Bottom.Add({ FString(), FString::Printf(TEXT("%d번 관전 중"), SpectatedNumber) });
+		Bottom.Append(Keys);
+		KeyRow(Bottom, Centre.X, Size.Y - 64, SilentFog::Font(14));
+		break;
+	}
+	default: break;
+	}
+	return L + 2;
 }

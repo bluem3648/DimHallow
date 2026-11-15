@@ -20,8 +20,13 @@ public:
     // 모든 플레이어가 게임 맵 로딩을 마쳤는지. 로딩 화면이 이 값을 기다립니다.
     static bool AreAllPlayersLoaded(const UWorld* World);
     void Evaluate();
-    UPROPERTY(Replicated, BlueprintReadOnly) ERoundOutcome Outcome = ERoundOutcome::Playing;
+    UPROPERTY(ReplicatedUsing=OnRep_Outcome, BlueprintReadOnly) ERoundOutcome Outcome = ERoundOutcome::Playing;
+    /** Server time the party is sent back to the lobby, once the round has ended and the screen has faded out */
     UPROPERTY(Replicated, BlueprintReadOnly) double ReturnAt = 0;
+    /** How long every screen takes to fade to black when the round ends; the party goes to the lobby (and its results screen) right after */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Round", meta=(ClampMin="0.1", Units="s")) float ReturnFadeTime = 2.5f;
+    /** Fades this computer's screens to black when the round ends */
+    UFUNCTION() void OnRep_Outcome();
     UPROPERTY(Replicated, BlueprintReadOnly) int32 EscapedCount = 0;
     UPROPERTY(Replicated, BlueprintReadOnly) int32 PlayerCount = 0;
     UPROPERTY(Replicated, BlueprintReadOnly) bool bAllPlayersLoaded = false;

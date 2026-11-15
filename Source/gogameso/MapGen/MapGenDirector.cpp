@@ -21,6 +21,7 @@
 #include "Monster/LightFearMonster.h"
 #include "Monster/SoundSeekerMonster.h"
 #include "Monster/ShotFearMonster.h"
+#include "Monster/FaceClingerMonster.h"
 #include "Components/CapsuleComponent.h"
 #include "LandscapeProxy.h"
 #include "Misc/Paths.h"
@@ -75,7 +76,7 @@ AMapGenDirector::AMapGenDirector()
 	bAlwaysRelevant = true;
 
 	// 괴물 4종을 기본 후보로 둡니다
-	MonsterClasses = { ALightSeekerMonster::StaticClass(), ALightFearMonster::StaticClass(), ASoundSeekerMonster::StaticClass(), AShotFearMonster::StaticClass() };
+	MonsterClasses = { ALightSeekerMonster::StaticClass(), ALightFearMonster::StaticClass(), ASoundSeekerMonster::StaticClass(), AShotFearMonster::StaticClass(), AFaceClingerMonster::StaticClass() };
 }
 
 TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) const
@@ -555,12 +556,12 @@ void AMapGenDirector::SpawnMonsters()
 	}
 	MapGen::Shuffle(Modules, Rng);
 
-	// 종류마다 최소 한 마리는 나오도록 먼저 한 마리씩 넣고, 나머지는 무작위로 채운 뒤 순서를 섞습니다.
+	// 종류마다 MonsterMinPerKind마리는 꼭 넣고, 나머지는 무작위 종류로 채운 뒤 순서를 섞습니다.
 	// 섞기 때문에 어느 종류가 모듈 근처에 갈지도 무작위입니다
 	TArray<TSubclassOf<AMonsterBase>> Picks;
 	for (int32 Index = 0; Index < MonsterCount; ++Index)
 	{
-		Picks.Add(Index < Kinds.Num() ? Kinds[Index] : Kinds[Rng.RandRange(0, Kinds.Num() - 1)]);
+		Picks.Add(Index < Kinds.Num() * MonsterMinPerKind ? Kinds[Index % Kinds.Num()] : Kinds[Rng.RandRange(0, Kinds.Num() - 1)]);
 	}
 	MapGen::Shuffle(Picks, Rng);
 
@@ -573,8 +574,10 @@ void AMapGenDirector::SpawnMonsters()
 		const float HalfHeight = Kind->GetDefaultObject<AMonsterBase>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		const float Radius = Kind->GetDefaultObject<AMonsterBase>()->GetCapsuleComponent()->GetScaledCapsuleRadius();
 
-		bool bDone = false;
-		for (int32 Try = 0; Try < MonsterSpawnTries && !bDone; ++Try)
+		// 놓을 수 있는 자리를 여러 개 모은 뒤, 이미 놓인 괴물과 시작 지점에서 가장 먼 자리를 고릅니다(가장 먼 점 뽑기).
+		// 첫 자리에 바로 놓으면 운에 따라 한쪽에 몰리기 때문입니다
+		TArray<FVector> Spots;
+		for (int32 Try = 0; Try < MonsterSpawnTries && Spots.Num() < MonsterSpawnCandidates; ++Try)
 		{
 			FVector Candidate;
 			if (bNearModule)
@@ -612,14 +615,26 @@ void AMapGenDirector::SpawnMonsters()
 				if (!World->SweepSingleByChannel(Block, Location, Location + Out, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight * 0.8f), Query)) ++Open;
 			}
 			if (Open < 6) continue;
+			Spots.Add(Location);
+		}
 
+		// 가장 가까운 괴물(또는 시작 지점)까지의 거리가 가장 먼 자리부터 놓아 봅니다
+		auto Clearance = [&](const FVector& Spot)
+		{
+			double Nearest = bHasStart ? FVector::Dist2D(Spot, StartAt) : TNumericLimits<double>::Max();
+			for (const FVector& Other : Placed) Nearest = FMath::Min(Nearest, FVector::Dist2D(Spot, Other));
+			return Nearest;
+		};
+		Spots.Sort([&](const FVector& A, const FVector& B) { return Clearance(A) > Clearance(B); });
+		for (const FVector& Location : Spots)
+		{
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
 			if (AMonsterBase* Monster = World->SpawnActor<AMonsterBase>(Kind, Location, FRotator(0.0f, Rng.FRandRange(0.0f, 360.0f), 0.0f), Params))
 			{
 				Placed.Add(Location);
 				KindCounts.FindOrAdd(Kind->GetFName())++;
-				bDone = true;
+				break;
 			}
 		}
 	}

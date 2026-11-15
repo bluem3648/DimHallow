@@ -16,6 +16,9 @@
 #include "Components/MaterialBillboardComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "GameFramework/GameStateBase.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
+#include "Monster/SoundSourceSubsystem.h"
 
 AShotFearMonster::AShotFearMonster()
 {
@@ -119,6 +122,9 @@ AShotFearMonster::AShotFearMonster()
 
 	// the stag's run and walk cover this much ground per second at a play rate of 1
 	MoveAnimationSpeed = 650.0f;
+
+	// charges 1.3 times as fast as the other monsters
+	ChaseSpeed = 1170.0f;
 	WalkAnimationSpeed = 170.0f;
 
 	HitReactDuration = 0.5f;
@@ -242,7 +248,7 @@ float AShotFearMonster::GetMoveAnimationRateScale() const
 	return FMath::Lerp(1.0f, Scale, ChaseCreepAlpha);
 }
 
-void AShotFearMonster::ApplyChasePose(TArray<FTransform>& Pose)
+void AShotFearMonster::ApplyChaseCreepPose(TArray<FTransform>& Pose)
 {
 	USkeletalMeshComponent* Body = GetMesh();
 	if (ChaseCreepAlpha <= KINDA_SMALL_NUMBER || !Body || !Body->GetSkeletalMeshAsset())
@@ -342,6 +348,102 @@ void AShotFearMonster::ApplyChasePose(TArray<FTransform>& Pose)
 
 	Pose[Head].SetRotation(FQuat::Slerp(Before.GetRotation(), Locked, ChaseCreepAlpha).GetNormalized());
 	CarryPoseChildren(Skeleton, Pose, Head, Before);
+}
+
+void AShotFearMonster::ApplyChasePose(TArray<FTransform>& Pose)
+{
+	ApplyChaseCreepPose(Pose);
+	ApplyRearPose(Pose);
+}
+
+float AShotFearMonster::GetRearAlpha() const
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Since = Now - RearStartTime;
+	if (Since < 0.0f || Since >= GetRearDuration())
+	{
+		return 0.0f;
+	}
+
+	float Alpha = FMath::SmoothStep(0.0f, FMath::Max(RearRiseTime, KINDA_SMALL_NUMBER), Since)
+		* (1.0f - FMath::SmoothStep(RearRiseTime + RearHoldTime, GetRearDuration(), Since));
+
+	// a second shot brings it down early from wherever it was
+	if (RearCancelTime >= RearStartTime)
+	{
+		Alpha *= 1.0f - FMath::SmoothStep(RearCancelTime, RearCancelTime + RearCancelDropTime, Now);
+	}
+	return Alpha;
+}
+
+void AShotFearMonster::OnRep_RearCount()
+{
+	RearStartTime = GetWorld()->GetTimeSeconds();
+
+	if (RearSound && GetNetMode() != NM_DedicatedServer && GetMesh())
+	{
+		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(RearSoundRadius);
+		UGameplayStatics::SpawnSoundAttached(RearSound, GetMesh(), HeadBone, FVector::ZeroVector, EAttachLocation::SnapToTarget, true,
+			1.0f, 1.0f, 0.0f, Attenuation);
+	}
+}
+
+void AShotFearMonster::OnRep_RearCancelCount()
+{
+	RearCancelTime = GetWorld()->GetTimeSeconds();
+}
+
+void AShotFearMonster::ApplyRearPose(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const float Alpha = GetRearAlpha();
+	if (Alpha <= KINDA_SMALL_NUMBER || !Body || !Body->GetSkeletalMeshAsset())
+	{
+		return;
+	}
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const float Since = GetWorld()->GetTimeSeconds() - RearStartTime;
+	auto Turn = [&](FName Name, const FVector& Axis, float Degrees)
+	{
+		const int32 Bone = Body->GetBoneIndex(Name);
+		if (Pose.IsValidIndex(Bone) && !FMath::IsNearlyZero(Degrees))
+		{
+			TurnPoseBone(Skeleton, Pose, Bone, FQuat(Axis, FMath::DegreesToRadians(Degrees)));
+		}
+	};
+
+	// 몸은 +Y를 보고 +X가 왼쪽이라, X축으로 양수만큼 돌리면 앞쪽이 들립니다. 다리와 목은 몸을 세우기 전 자세에서 먼저 돌리고, 몸을 세울 때 함께 딸려 갑니다
+
+	// 앞다리: 윗다리는 앞으로 들고 무릎은 뒤로 접은 채, 양쪽이 번갈아 허공을 휘젓습니다
+	const float KickPhase = Since * RearKickRate * 2.0f * PI;
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const FString Prefix = Side == 0 ? TEXT("STAG_-L-") : TEXT("STAG_-R-");
+		const float Kick = FMath::Sin(KickPhase + Side * PI);
+		Turn(FName(Prefix + TEXT("UpperArm")), FVector::XAxisVector, (RearUpperLegLift + RearKickAngle * Kick) * Alpha);
+		Turn(FName(Prefix + TEXT("Forearm")), FVector::XAxisVector, -(RearKneeFold + RearKickAngle * 0.8f * FMath::Sin(KickPhase + Side * PI + 0.9f)) * Alpha);
+	}
+
+	// 목과 머리: 몸과 함께 뒤로 넘어가지 않게 앞으로 숙이고, 마디마다 박자를 밀어 좌우·위아래로 휘두릅니다
+	TArray<FName> Thrash = HuntNeckBones;
+	Thrash.Add(HeadBone);
+	const float ThrashPhase = Since * RearThrashRate * 2.0f * PI;
+	for (int32 Index = 0; Index < Thrash.Num(); ++Index)
+	{
+		const bool bHead = Index == Thrash.Num() - 1;
+		const float Bend = bHead ? 0.0f : -RearNeckBend / FMath::Max(Thrash.Num() - 1, 1);
+		const float Phase = ThrashPhase - Index * 0.9f;
+		const float Scale = bHead ? 1.4f : 1.0f;
+		Turn(Thrash[Index], FVector::ZAxisVector, RearThrashAngle * Scale * FMath::Sin(Phase) * Alpha);
+		Turn(Thrash[Index], FVector::XAxisVector, (Bend + RearThrashAngle * 0.6f * Scale * FMath::Sin(Phase * 1.6f + 0.7f)) * Alpha);
+	}
+
+	// 몸 전체를 엉덩이(골반)를 축으로 세우고, 뒷다리는 반대로 돌려 원래 땅을 디딘 그대로 둡니다
+	const float Pitch = RearPitch * Alpha;
+	Turn(TEXT("STAG_-Pelvis"), FVector::XAxisVector, Pitch);
+	Turn(TEXT("STAG_-L-Thigh"), FVector::XAxisVector, -Pitch);
+	Turn(TEXT("STAG_-R-Thigh"), FVector::XAxisVector, -Pitch);
 }
 
 void AShotFearMonster::UpdateWisps(float DeltaTime)
@@ -567,7 +669,29 @@ void AShotFearMonster::OnHit(float Damage, AController* EventInstigator, AActor*
 	// flinch first, then run
 	StartHitReact();
 
-	if (HitReactAnimation && HitReactDuration > 0.0f)
+	// the first shot in a while stands it up on its hind legs facing the shooter; a shot while it is up brings it straight down to run
+	const float Now = GetWorld()->GetTimeSeconds();
+	const bool bRearing = Now - RearStartTime < GetRearDuration() && RearCancelTime < RearStartTime;
+	if (RearHoldTime + RearRiseTime > 0.0f && Now - RearStartTime >= RearCooldown)
+	{
+		++RearCount;
+		OnRep_RearCount();
+
+		const FVector ToShooter = (FleeOrigin - GetActorLocation()).GetSafeNormal2D();
+		if (!ToShooter.IsNearlyZero())
+		{
+			SetActorRotation(FRotator(0.0f, ToShooter.Rotation().Yaw, 0.0f));
+		}
+
+		GetWorld()->GetTimerManager().SetTimer(FleeStartTimer, this, &AShotFearMonster::FleeStep, GetRearDuration(), false);
+	}
+	else if (bRearing)
+	{
+		++RearCancelCount;
+		OnRep_RearCancelCount();
+		GetWorld()->GetTimerManager().SetTimer(FleeStartTimer, this, &AShotFearMonster::FleeStep, RearCancelDropTime, false);
+	}
+	else if (HitReactAnimation && HitReactDuration > 0.0f)
 	{
 		GetWorld()->GetTimerManager().SetTimer(FleeStartTimer, this, &AShotFearMonster::FleeStep, HitReactDuration, false);
 	}
@@ -931,6 +1055,8 @@ void AShotFearMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AShotFearMonster, ShakeSeed);
 	DOREPLIFETIME(AShotFearMonster, StutterSeed);
+	DOREPLIFETIME(AShotFearMonster, RearCount);
+	DOREPLIFETIME(AShotFearMonster, RearCancelCount);
 }
 
 void AShotFearMonster::OnExecutionRelease(AgogamesoCharacter* Victim)

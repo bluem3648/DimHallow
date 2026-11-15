@@ -12,6 +12,7 @@
 #include "LoadingScreenSubsystem.h"
 #include "gogamesoPlayerController.h"
 #include "Components/Button.h"
+#include "Items/ItemBase.h"
 #include "Components/TextBlock.h"
 #include "Components/PanelWidget.h"
 #include "Components/CanvasPanelSlot.h"
@@ -480,6 +481,10 @@ void ULobbyMenuWidget::RefreshPurchases()
 		Cell->AddChildToHorizontalBox(Size)->SetVerticalAlignment(VAlign_Center);
 	};
 	// 한 칸에 PurchaseRowsPerColumn줄씩 위에서 아래로 채우고 다음 칸으로 넘어갑니다. 숫자는 나 / 팀입니다.
+	// 로비에서는 내가 산 줄 끝에 ▼ 버튼을 두어 하나씩 자판기 가격에 되팔 수 있습니다.
+	const bool bCanSell = Sessions && Sessions->IsLobbyWorld();
+	SellButtons.Reset();
+	SellClasses.Reset();
 	const int32 Rows = FMath::Max(1, PurchaseRowsPerColumn);
 	for (int32 Index = 0; Index < Lines.Num(); ++Index)
 	{
@@ -488,10 +493,43 @@ void ULobbyMenuWidget::RefreshPurchases()
 		AddCell(Cell, Line.Name, SilentFog::Font(15), SilentFog::Ivory, 120.f, ETextJustify::Left);
 		AddCell(Cell, FText::AsNumber(Line.Mine), SilentFog::LatinFont(17),
 			Line.Mine > 0 ? SilentFog::Ivory : SilentFog::Ivory.CopyWithNewOpacity(0.25f), 26.f, ETextJustify::Right);
+		auto* Sell = WidgetTree->ConstructWidget<UButton>();
+		FButtonStyle Style = Sell->GetStyle();
+		Style.Normal.TintColor = FSlateColor(FLinearColor::Transparent);
+		Style.Hovered.TintColor = FSlateColor(SilentFog::Ember.CopyWithNewOpacity(0.25f));
+		Style.Pressed.TintColor = FSlateColor(SilentFog::Ember.CopyWithNewOpacity(0.45f));
+		Style.NormalPadding = Style.PressedPadding = FMargin(0);
+		SilentFog::ApplyButtonSounds(Style);
+		Sell->SetStyle(Style);
+		auto* Arrow = WidgetTree->ConstructWidget<UTextBlock>();
+		Arrow->SetFont(SilentFog::Font(12));
+		Arrow->SetColorAndOpacity(SilentFog::Ember);
+		Arrow->SetText(FText::FromString(TEXT("▼")));
+		Sell->SetContent(Arrow);
+		Sell->SetToolTipText(FText::Format(NSLOCTEXT("LobbyUI", "SellBackTip", "{0} 하나 되팔기"), Line.Name));
+		const bool bSellable = bCanSell && Line.Mine > 0 && Line.ItemClass;
+		Sell->SetVisibility(bSellable ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
+		Sell->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSellBack);
+		auto* SellSize = WidgetTree->ConstructWidget<USizeBox>();
+		SellSize->SetWidthOverride(22.f); SellSize->SetHeightOverride(20.f); SellSize->SetContent(Sell);
+		Cell->AddChildToHorizontalBox(SellSize)->SetVerticalAlignment(VAlign_Center);
+		SellButtons.Add(Sell);
+		SellClasses.Add(Line.ItemClass);
 		AddCell(Cell, FText::AsNumber(Line.Team), SilentFog::LatinFont(17), SilentFog::Ember, 30.f, ETextJustify::Right);
 		PurchaseGrid->AddChildToGrid(Cell, Index % Rows, Index / Rows)->SetPadding(FMargin(0, 1, 36, 1));
 	}
 	PurchaseEmptyText->SetText(Lines.IsEmpty() ? PurchaseEmptyLabel : PurchaseLegend);
+}
+
+void ULobbyMenuWidget::HandleSellBack()
+{
+	// 버튼 클릭에는 어느 버튼인지가 오지 않으므로, 마우스가 올라가 있는 버튼으로 찾습니다.
+	for (int32 Index = 0; Index < SellButtons.Num(); ++Index)
+	{
+		if (!SellButtons[Index] || !SellButtons[Index]->IsHovered()) continue;
+		if (auto* PC = Cast<AgogamesoPlayerController>(GetOwningPlayer())) PC->RequestSellBack(SellClasses[Index]);
+		return;
+	}
 }
 
 void ULobbyMenuWidget::HandleCreate() { if (Sessions) Sessions->CreateRoom(); RefreshMenu(); }

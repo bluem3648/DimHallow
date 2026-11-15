@@ -245,10 +245,7 @@ def build_control_box(rnd):
     for i, y in enumerate((-20, 0, 20)):
         b.cyl((20, y, 152), 5, 6, "X", "M_Lamp", seg=12, jitter=0.0)
         b.torus((22, y, 152), 6, 1, "M_Rust", seg=12, ring=4, rot=(90, 0, 0))
-    # lever in a slot, red knob
-    b.box((18.4, 22, 122), (1, 8, 30), "M_PaintBlack")
-    b.box((26, 22, 128), (16, 3, 3), "M_Rust", rot=(-35, 0, 0))
-    b.cyl((33, 22, 134), 3.5, 7, "Y", "M_PaintRed", seg=10, jitter=0.0)
+    # (the lever was removed: the lift is called by the button on its post, and a lever here looked usable)
     # conduit into the ground
     b.cyl((-12, 0, 40), 4, 80, "Z", "M_PaintBlack", seg=8, jitter=0.0)
     o = b.finish()

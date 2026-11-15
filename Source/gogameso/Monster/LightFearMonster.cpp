@@ -51,6 +51,9 @@ ALightFearMonster::ALightFearMonster()
 	EyeLocation = FVector(0.0f, 38.0f, 157.0f);
 
 	BodyScale = 1.37f;
+
+	// the face light during the execution read too bright through the screen shader, so it is a little dimmer than the default
+	ExecuteFaceLightIntensity = 15.0f;
 	HeadBone = TEXT("Bone_023");
 	WalkRelaxedHands = { TEXT("hand_r") };
 	TongueBones = { TEXT("Bone_021"), TEXT("Bone_020"), TEXT("Bone_019") };

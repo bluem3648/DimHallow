@@ -30,8 +30,16 @@ void UPlayerWallet::Load(const FString& InPlayerId, int32 StartingMoney)
 	const UMoneySaveGame* Saved = bExists ? ReadSave(Slot) : nullptr;
 
 	// 세이브가 없거나, 읽을 수 없거나(깨짐·다른 형식), 값이 음수면 시작 금액으로 되돌립니다.
+	PurchaseClasses.Reset();
+	PurchaseCounts.Reset();
 	if (Saved && Saved->Money >= 0)
 	{
+		// 구매 목록은 두 배열 길이가 맞을 때만 씁니다.
+		if (Saved->PurchaseClasses.Num() == Saved->PurchaseCounts.Num())
+		{
+			PurchaseClasses = Saved->PurchaseClasses;
+			PurchaseCounts = Saved->PurchaseCounts;
+		}
 		SetMoney(Saved->Money);
 		UE_LOG(Loggogameso, Log, TEXT("[Money] Loaded %d from %s"), Money, *Slot);
 		return;
@@ -66,16 +74,27 @@ namespace
 	constexpr int32 MoneySaveHeaderSize = sizeof(uint32) * 3;
 }
 
+void UPlayerWallet::SetSavedPurchases(const TArray<FString>& Classes, const TArray<int32>& Counts)
+{
+	if (Classes.Num() != Counts.Num() || (Classes == PurchaseClasses && Counts == PurchaseCounts)) return;
+	PurchaseClasses = Classes;
+	PurchaseCounts = Counts;
+	Save();
+	UE_LOG(Loggogameso, Log, TEXT("[Money] Saved %d kinds of bought items with the money"), PurchaseClasses.Num());
+}
+
 void UPlayerWallet::Save() const
 {
-	if (!WriteSave(MakeSlotName(PlayerId), Money))
+	if (!WriteSave(MakeSlotName(PlayerId), Money, PurchaseClasses, PurchaseCounts))
 		UE_LOG(Loggogameso, Error, TEXT("[Money] Could not save %s"), *MakeSlotName(PlayerId));
 }
 
-bool UPlayerWallet::WriteSave(const FString& Slot, int32 Amount)
+bool UPlayerWallet::WriteSave(const FString& Slot, int32 Amount, const TArray<FString>& Classes, const TArray<int32>& Counts)
 {
 	auto* Data = Cast<UMoneySaveGame>(UGameplayStatics::CreateSaveGameObject(UMoneySaveGame::StaticClass()));
 	Data->Money = Amount;
+	Data->PurchaseClasses = Classes;
+	Data->PurchaseCounts = Counts;
 	// 엔진은 깨진 세이브를 읽다가 멈출 수 있어서, 데이터 앞에 표식·길이·CRC를 붙여 읽기 전에 검사합니다.
 	TArray<uint8> Payload;
 	if (!UGameplayStatics::SaveGameToMemory(Data, Payload)) return false;

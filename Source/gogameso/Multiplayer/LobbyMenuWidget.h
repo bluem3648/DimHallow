@@ -95,6 +95,11 @@ private:
     UPROPERTY(Transient) TObjectPtr<UTextBlock> PurchaseEmptyText;
     /** Money and purchases the sheet was last filled with. */
     FString LastPurchaseSignature;
+    /** The ▼ buttons beside the local player's own bought items, and the item kind each sells back */
+    UPROPERTY(Transient) TArray<TObjectPtr<class UButton>> SellButtons;
+    TArray<TSubclassOf<class AItemBase>> SellClasses;
+    /** Sells back one of the item whose ▼ button was clicked */
+    UFUNCTION() void HandleSellBack();
     /** Builds SheetPanel on Canvas, behind the menu panel. */
     void BuildSheet(class UCanvasPanel* Canvas, int32 MenuZOrder);
     /** Refills the purchase column when the money or the bought items changed. */
@@ -107,7 +112,7 @@ protected:
     /** Shown in the purchase column while nobody has bought anything. */
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PurchaseEmptyLabel = NSLOCTEXT("LobbyUI", "PurchaseEmpty", "아직 산 물건이 없습니다.");
     /** Small note under the purchase table explaining its two numbers. */
-    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PurchaseLegend = NSLOCTEXT("LobbyUI", "PurchaseLegend", "숫자: 나 / 팀");
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PurchaseLegend = NSLOCTEXT("LobbyUI", "PurchaseLegend", "숫자: 나 / 팀 · ▼ 내 것 하나 되팔기");
     /** Caption beside the money in the sheet. */
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText WalletCaption = NSLOCTEXT("LobbyUI", "WalletCaption", "내 지갑");
     /** Item kinds per column of the purchase table before it starts a new column. */

@@ -130,13 +130,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
 	TArray<TSubclassOf<AItemBase>> StartingItems;
 
-	/** Monster kinds to pick from. Every kind appears at least once (if MonsterCount allows), the rest are random with repeats */
+	/** Monster kinds to pick from. Each kind gets at least MonsterMinPerKind (if MonsterCount allows), the rest are random kinds */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters")
 	TArray<TSubclassOf<class AMonsterBase>> MonsterClasses;
 
 	/** Monsters the server puts on the map once it is ready. They stay for the whole round */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
-	int32 MonsterCount = 12;
+	int32 MonsterCount = 20;
+
+	/** Monsters of every kind always placed; the rest of MonsterCount are random kinds */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
+	int32 MonsterMinPerKind = 2;
 
 	/** How many of them are put near a placed module (not the start), one module each in random order; the rest go anywhere */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
@@ -164,7 +168,12 @@ public:
 
 		/** Random spots tried per monster before giving up on it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 1))
-	int32 MonsterSpawnTries = 30;
+	int32 MonsterSpawnTries = 80;
+
+	/** Usable spots gathered per monster before choosing; it goes to the one farthest from the monsters already placed and the start,
+	 *  so monsters spread out evenly. 1 takes the first usable spot */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 1))
+	int32 MonsterSpawnCandidates = 16;
 
 protected:
 

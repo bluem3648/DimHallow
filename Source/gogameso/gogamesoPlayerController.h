@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "Match/RoundSummary.h"
+#include "gogamesoPlayerState.h"
 #include "gogamesoPlayerController.generated.h"
 
 class UInputMappingContext;
@@ -37,8 +38,9 @@ public:
 	UFUNCTION(Exec) void TestReload();
 	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
 	UFUNCTION(Exec) void TestUseItem();
-	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional number sets the distance in cm. */
-	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f);
+	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional numbers set the distance in cm
+	 *  and where the camera starts round the body (180 in front, 90 or 270 at the side) */
+	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f, float Yaw = 180.0f);
 	/** Development only: interacts with whatever you are looking at, like pressing E. */
 	UFUNCTION(Exec) void TestInteract();
 	/** Development only: adds an item to your bought items, such as Radio for BP_Item_Radio, as if bought at the shop. It appears from the next start of a game map */
@@ -56,7 +58,30 @@ public:
 	/** Development only: moves you to the exit. Onto the lift facing its button once the lift is up (then TestInteract sends it down),
 	 *  otherwise beside the closed hatch. */
 	UFUNCTION(Exec) void TestGoToExit();
+	/** Development only: escapes at once, as if the exit lift had left with the player on it. */
+	UFUNCTION(Exec) void TestEscape();
+	UFUNCTION(Server, Reliable) void ServerTestEscape();
 	UFUNCTION(Server, Reliable) void ServerTestGoToExit();
+	/** Development only: brings a monster, such as ShotFear, LightFear, LightSeeker or SoundSeeker, to the ground the given distance in front of you in cm,
+	 *  facing you. 1 for bRemoveOthers clears every other monster away */
+	UFUNCTION(Exec) void TestSpawnMonster(const FString& Kind, float Distance = 1500.0f, bool bRemoveOthers = false);
+	/** Development only: TestSpawnMonster for the deer */
+	UFUNCTION(Exec) void TestSpawnShotFear(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("ShotFear"), Distance, bRemoveOthers); }
+	/** Development only: TestSpawnMonster for the light fearing monster */
+	UFUNCTION(Exec) void TestSpawnLightFear(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("LightFear"), Distance, bRemoveOthers); }
+	/** Development only: TestSpawnMonster for the light seeking monster */
+	UFUNCTION(Exec) void TestSpawnLightSeeker(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("LightSeeker"), Distance, bRemoveOthers); }
+	/** Development only: TestSpawnMonster for the spider */
+	UFUNCTION(Exec) void TestSpawnSoundSeeker(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("SoundSeeker"), Distance, bRemoveOthers); }
+	/** Development only: removes every monster from the map */
+	UFUNCTION(Exec) void TestClearMonsters() { TestSpawnMonster(TEXT("__none__"), 0.0f, true); }
+	/** Development only: puts a face clinger on your face at once (1: on the nearest other player instead), making one next to you if there is none */
+	UFUNCTION(Exec) void TestClingMask(int32 bOnOther = 0);
+	UFUNCTION(Server, Reliable) void ServerTestClingMask(bool bOnOther);
+	/** Development only: starts pulling the face clinger off the nearest teammate wearing one, or with 0 lets go, like holding and releasing E.
+	 *  With 2, on the host, the nearest teammate starts pulling the mask off the host's own face instead */
+	UFUNCTION(Exec) void TestPullMask(int32 bHold = 1);
+	UFUNCTION(Server, Reliable) void ServerTestSpawnMonster(const FString& Kind, float Distance, bool bRemoveOthers);
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();
@@ -81,6 +106,18 @@ public:
 	void CloseRoundResults();
 	/** Whether the results screen is up. */
 	bool IsShowingRoundResults() const { return bRoundResultsOpen; }
+
+	/** Development only, host: empties the bought list as a new room would and lets the saved items come back, to check that path */
+	UFUNCTION(Exec) void TestRejoinRoom();
+	/** Development only: sells back one bought item, such as Radio for BP_Item_Radio, like the ▼ button in the Tab menu */
+	UFUNCTION(Exec) void TestSellBack(const FString& ItemName);
+	/** Lobby: sells one of this player's own bought items back for the vending machine's price. The money comes back once the server agrees */
+	void RequestSellBack(TSubclassOf<class AItemBase> ItemClass);
+	UFUNCTION(Server, Reliable) void ServerSellBackPurchase(TSubclassOf<class AItemBase> ItemClass);
+	/** Server to owner: the item was taken off the bought list; adds its price to the saved money */
+	UFUNCTION(Client, Reliable) void ClientSoldBack(TSubclassOf<class AItemBase> ItemClass, int32 Price);
+	/** Owner to server: puts the bought items saved with this player's money back on the list, in a new room where the list is empty */
+	UFUNCTION(Server, Reliable) void ServerRestorePurchases(const TArray<FPurchasedItem>& Saved);
 
 	/** Tells the server once that this player finished loading the current map. */
 	void ReportLoadingReady();
@@ -112,6 +149,14 @@ protected:
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Owner: keeps the bought items saved with the money in step with the list on the server, and brings the saved ones back
+	 *  in a new room. Runs on a timer */
+	void SyncSavedPurchases();
+	FTimerHandle PurchaseSyncTimer;
+	/** Whether the saved items were offered to the server yet, and when the list is settled enough to save it */
+	bool bPurchaseRestoreChecked = false;
+	double PurchaseMirrorAfter = 0.0;
 	virtual void PawnLeavingGame() override;
 	// WBP_LobbyMenu를 Designer에서 편집하거나 다른 위젯 클래스로 교체할 수 있습니다.
 	UPROPERTY(EditDefaultsOnly, Category="Multiplayer|UI")

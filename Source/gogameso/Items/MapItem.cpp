@@ -29,9 +29,16 @@ AMapItem::AMapItem()
 	// 종이(평면)의 X는 화면 오른쪽, Y는 화면 아래, 앞면(Z)은 눈 쪽을 향하게 두고 윗부분을 조금 뒤로 눕힙니다.
 	bFixedInView = true;
 	const FQuat Facing = FTransform(FVector(0, 1, 0), FVector(0, 0, -1), FVector(-1, 0, 0), FVector::ZeroVector).GetRotation();
-	HeldViewTransform = FTransform(FQuat(FVector::RightVector, FMath::DegreesToRadians(-20.0f)) * Facing, FVector(42.0f, 0.0f, -6.0f));
-	HandGripPoint = FVector(11.0f, 8.0f, 0.0f);
-	HandGripRotation = FRotator(0.0f, 0.0f, 90.0f);
+	// 윗부분이 눈에서 멀어지게 15도 눕힙니다
+	HeldViewTransform = FTransform(FQuat(FVector::RightVector, FMath::DegreesToRadians(15.0f)) * Facing, FVector(45.0f, 0.0f, -6.0f));
+	// 손목을 앞으로 펴서 엄지는 종이 모서리 앞에 걸치고, 나머지 손가락은 종이 뒤로 돌려 받칩니다
+	HandGripPoint = FVector(16.5f, 8.0f, -1.0f);
+	HandGripRotation = FRotator(20.0f, 0.0f, 285.0f);
+	HandFingerCurl = -10.0f;
+	HandThumbCurl = -10.0f;
+	// 엄지 말고 네 손가락은 붙여 모읍니다
+	HandFingerSpread = -12.0f;
+	HandThumbRotation = FRotator(0.0f, 45.0f, 0.0f);
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Sheet(TEXT("/Game/UI/FieldMap/M_FieldMapSheet.M_FieldMapSheet"));
 	if (Sheet.Succeeded())
 	{
