@@ -59,6 +59,7 @@ AKidnapperMonster::AKidnapperMonster()
 	// head and shoulders over a player, so one slung over its shoulder reads as a load
 	// rather than a wrestle. This also grows the capsule: see the map module note in README.md
 	BodyScale = 1.45f;
+
 }
 
 void AKidnapperMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -130,13 +131,21 @@ FVector AKidnapperMonster::GetSpectatePivot() const
 	// draw and the replicated position all sit where the body is NOT drawn. Aiming the camera at
 	// any of those leaves the monster off to one side, by an amount that changes with the frame
 	// rate. The mesh component carries that smoothing, so it is where the body actually appears
+	// Take it from a bone, not from the component or the actor. Those three all sit in the same
+	// place, and the body is drawn well away from them: the skeleton carries the body off its
+	// own origin. The carried player is placed from these same bones and does ride on the
+	// shoulder you can see, so bones are what follows the drawn body
 	const USkeletalMeshComponent* Body = GetMesh();
 
 	if (Body && Body->GetSkeletalMeshAsset())
 	{
-		// the mesh sits at the feet, so come back up to the chest
-		return Body->GetComponentLocation()
-			+ Body->GetComponentQuat().GetUpVector() * GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 1.25f;
+		const FVector Shoulder = Body->GetBoneLocation(SeatShoulderBone);
+		const FVector Neck = Body->GetBoneLocation(SeatNeckBone);
+
+		if (!Shoulder.IsNearlyZero() && !Neck.IsNearlyZero())
+		{
+			return FMath::Lerp(Shoulder, Neck, 0.5f);
+		}
 	}
 
 	return GetActorLocation() + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.4f);

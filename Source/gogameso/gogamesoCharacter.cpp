@@ -1535,15 +1535,22 @@ void AgogamesoCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 {
 	// 끌려가는 동안에는 반드시 관전 카메라로 봅니다. 카메라 컴포넌트를 켜고 끄는 것만으로는
 	// 어느 쪽이 쓰일지 컴포넌트 등록 순서에 달려 있어서, 1인칭 카메라가 그대로 쓰이곤 했습니다
-	FVector Eye;
-	FRotator Look;
+	const AMonsterBase* Captor = bSpectating ? Cast<AMonsterBase>(Executor) : nullptr;
 
 	// 틱에서 잡아둔 자리를 쓰면 그 뒤에 괴물이 움직인 만큼 화면에서 밀립니다.
 	// 카메라를 계산하는 이 시점에 괴물의 현재 위치로 다시 구하면 지연이 없습니다
-	if (bSpectating && DebugOrbitCamera && GetSpectateView(Eye, Look))
+	if (Captor && DebugOrbitCamera)
 	{
+		const FVector Target = Captor->GetSpectatePivot();
+		// 멀리 떨어졌으면(막 잡혔거나 순간이동) 바로 붙이고, 평소에는 부드럽게 따라갑니다.
+		// 괴물이 급히 방향을 꺾을 때 화면이 덜컥거리는 것을 눌러 줍니다
+		SpectatePivotNow = FVector::DistSquared(SpectatePivotNow, Target) > FMath::Square(400.0f)
+			? Target
+			: FMath::VInterpTo(SpectatePivotNow, Target, DeltaTime, SpectateFollowSpeed);
+
+		const FVector Eye = SpectatePivotNow - DebugOrbitRotation.Vector() * FMath::Max(SpectateCurrentDistance, SpectateMinDistance);
 		OutResult.Location = Eye;
-		OutResult.Rotation = Look;
+		OutResult.Rotation = (SpectatePivotNow - Eye).Rotation();
 		OutResult.FOV = DebugOrbitCamera->FieldOfView;
 		return;
 	}
@@ -1605,6 +1612,8 @@ void AgogamesoCharacter::SetSpectatingCaptor(bool bOn)
 		const FRotator Facing = Executor ? Executor->GetActorRotation() : GetActorRotation();
 		DebugOrbitRotation = FRotator(-12.0f, Facing.Yaw + 150.0f, 0.0f);
 		SpectateCurrentDistance = SpectateDistance;
+		// 첫 프레임은 보간하지 않고 괴물에 바로 맞춥니다
+		if (const AMonsterBase* Captor = Cast<AMonsterBase>(Executor)) SpectatePivotNow = Captor->GetSpectatePivot();
 		UpdateSpectateCamera(0.0f);
 	}
 	else if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -1677,22 +1686,6 @@ void AgogamesoCharacter::UpdateSpectateCamera(float DeltaSeconds)
 		DrawDebugSphere(GetWorld(), Pivot, 35.0f, 12, FColor::Red, false, -1.0f, 0, 3.0f);
 		DrawDebugLine(GetWorld(), Pivot, Eye, FColor::Cyan, false, -1.0f, 0, 2.0f);
 		DrawDebugSphere(GetWorld(), GetActorLocation(), 25.0f, 10, FColor::Yellow, false, -1.0f, 0, 2.0f);
-
-		// 스크린샷으로는 어디가 어긋났는지 가려내기 어려워서, 좌표를 그대로 찍습니다.
-		// 괴물의 루트·메시·중심점이 서로 얼마나 떨어져 있는지 숫자로 보면 한 번에 판정됩니다
-		if (GetWorld()->TimeSince(LastSpectateLogTime) > 0.5f)
-		{
-			LastSpectateLogTime = GetWorld()->GetTimeSeconds();
-			const USkeletalMeshComponent* Body = Captor->GetMesh();
-			const FVector Root = Captor->GetActorLocation();
-			const FVector MeshAt = Body ? Body->GetComponentLocation() : Root;
-			// 화면이 실제로 어디에서 그려지는지까지 같이 찍습니다. eye와 다르면 이 카메라가 안 쓰이는 것입니다
-			const APlayerController* PC = Cast<APlayerController>(GetController());
-			const FVector Viewing = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
-			UE_LOG(Loggogameso, Log, TEXT("[Spectate] pivot=%s monsterMesh=%s pivot->mesh=%.0f eye=%s viewAt=%s eye->view=%.0f"),
-				*Pivot.ToCompactString(), *MeshAt.ToCompactString(), FVector::Dist(Pivot, MeshAt),
-				*Eye.ToCompactString(), *Viewing.ToCompactString(), FVector::Dist(Eye, Viewing));
-		}
 	}
 #endif
 }

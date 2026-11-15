@@ -921,11 +921,15 @@ protected:
 	/** Controller yaw setting from before the carry, put back when the monster lets go */
 	bool bYawBeforeCarry = false;
 
-	/** Development only: when the spectator camera last printed where everything is */
-	float LastSpectateLogTime = 0.0f;
-
 	/** How far out the spectator camera is right now, pulled in by whatever is in the way */
 	float SpectateCurrentDistance = 0.0f;
+
+	/** How fast the spectator camera's aim follows the monster. Lower drifts behind, higher snaps */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spectate", meta=(ClampMin="1"))
+	float SpectateFollowSpeed = 14.0f;
+
+	/** Point the camera is aiming at right now, easing towards where the monster actually is */
+	FVector SpectatePivotNow = FVector::ZeroVector;
 
 	/** Turns the spectator camera on or off and hides or restores this player's body */
 	void SetSpectatingCaptor(bool bOn);
