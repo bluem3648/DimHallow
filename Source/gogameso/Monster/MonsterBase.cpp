@@ -443,8 +443,10 @@ void AMonsterBase::UpdateMoveAnimation()
 		SwingAlpha = 0.0f;
 	}
 
-	// a full body attack clip drives the whole body, legs and all, for as long as it plays
-	const bool bFullBodySwing = bSwinging && AttackAnimation && bFullBodyAttackAnimation && !bPlayingAttack;
+	// a full body attack clip drives the whole body, legs and all, for as long as it plays, but a
+	// posture takes the body straight back. The Kidnapper's grab must not keep the legs once the
+	// carry it just started runs off, which drags the grab pose across the ground
+	const bool bFullBodySwing = bSwinging && AttackAnimation && bFullBodyAttackAnimation && !bPlayingAttack && !Posture;
 
 	if (bFullBodySwing)
 	{

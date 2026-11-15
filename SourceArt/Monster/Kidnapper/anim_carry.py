@@ -1,5 +1,5 @@
-"""Procedural in-place carry walk for the Kidnapper: a player slung over its left
-shoulder, head and arms hanging down its back, legs down its front.
+"""Procedural in-place carry walk and carry run for the Kidnapper: a player slung
+over its left shoulder, head and arms hanging down its back, legs down its front.
 
 The left arm is hooked up and over the load and stays put in armature space while
 the body heaves underneath it; the right arm swings free. The trunk leans away
@@ -10,8 +10,10 @@ Works on the rigged file (mannequin bone axes), so the result imports as an
 AnimSequence for SK_Mannequin. Shared pose/export helpers live in anim_common.py.
 
 Usage:
-  blender -b Kidnapper_Rigged.blend --python anim_carry.py
-Output next to this script: A_Kidnapper_Carry.fbx (armature + mesh + action)
+  blender -b Kidnapper_Rigged.blend --python anim_carry.py            # the walk
+  blender -b Kidnapper_Rigged.blend --python anim_carry.py -- --run   # the sprint
+Output next to this script: A_Kidnapper_Carry.fbx or A_Kidnapper_CarryRun.fbx
+(armature + mesh + action)
 """
 import os, sys, math
 from mathutils import Vector
@@ -20,7 +22,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from anim_common import rotate, aim, rx, ry, rz, smooth, reset_pose, move_pelvis, leg, bake, export
 
-NAME = "A_Kidnapper_Carry"
 FPS = 30
 CYCLE = 1.5            # s per full cycle (two steps); slow and heavy
 STEP_FRONT = 0.30      # m; heel strike in front of the hip
@@ -61,6 +62,29 @@ ELBOW_LAG = 0.08
 WRIST_DROOP = 25.0     # deg; limp hand
 WRIST_SWING = 10.0
 WRIST_LAG = 0.07
+
+# Run: the sprint it bolts away with straight after a grab. Longer, faster strides
+# with a flight phase (a stance share below a half leaves both feet off the ground),
+# the body rising between footfalls rather than over them (that is the negative bob),
+# a deeper hunch over the load, the carrying arm clamped tighter and the free arm
+# pumping hard. Over its 19 frames the stride covers 4.26 m/s, which the 1.45 body
+# scale stretches to about 6.2 m/s on screen: see CarryRunAnimationSpeed in
+# KidnapperMonster.h.
+RUN = dict(
+	CYCLE=0.62, STEP_FRONT=0.55, STEP_BACK=0.80, FOOT_LIFT=0.26, STANCE=0.40,
+	STANCE_WIDTH=0.03, MAX_REACH=0.98, PELVIS_DROP=0.10, PELVIS_BOB=-0.055,
+	PELVIS_SWAY=0.03, PELVIS_YAW=9.0, HUNCH=34.0, LEAN=12.0, LOAD_TWIST=10.0,
+	SPINE_COUNTER=9.0, HEAD_UP=18.0, HEAD_TILT=5.0, SAG=0.012,
+	LOAD_CLAV_LIFT=16.0, LOAD_HEAVE=9.0,
+	ARM_OUT=8.0, ARM_FWD=10.0, ARM_SWING=42.0, ARM_LAG=0.06,
+	ELBOW_BEND=62.0, ELBOW_SWING=22.0, ELBOW_LAG=0.05,
+	WRIST_DROOP=18.0, WRIST_SWING=8.0,
+)
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+MODE = "CarryRun" if "--run" in argv else "Carry"
+if MODE == "CarryRun":
+	globals().update(RUN)
+NAME = "A_Kidnapper_" + MODE
 
 N = round(CYCLE * FPS)
 FREE = "r" if LOAD == "l" else "l"
@@ -134,4 +158,4 @@ def pose(f):
 
 if __name__ == "__main__":
 	act = bake(NAME, FPS, N, pose)
-	export(act, os.path.join(HERE, "Kidnapper_Carry.blend"), os.path.join(HERE, NAME + ".fbx"))
+	export(act, os.path.join(HERE, "Kidnapper_" + MODE + ".blend"), os.path.join(HERE, NAME + ".fbx"))
