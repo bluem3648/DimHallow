@@ -54,6 +54,11 @@ void AFaceClingerMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(AFaceClingerMonster, Puller);
 	DOREPLIFETIME(AFaceClingerMonster, PullStartServerTime);
 	DOREPLIFETIME(AFaceClingerMonster, PullSpot);
+	DOREPLIFETIME(AFaceClingerMonster, Holder);
+	DOREPLIFETIME(AFaceClingerMonster, HeldStartServerTime);
+	DOREPLIFETIME(AFaceClingerMonster, HopFrom);
+	DOREPLIFETIME(AFaceClingerMonster, HopTo);
+	DOREPLIFETIME(AFaceClingerMonster, HopStartServerTime);
 }
 
 void AFaceClingerMonster::BeginPlay()
@@ -191,8 +196,74 @@ void AFaceClingerMonster::Tick(float DeltaTime)
 			}
 			UpdateMaskPose(DeltaTime);
 		}
+		else if (Holder || IsHopping())
+		{
+			// pulled off: thrashing in the puller's hands, or hopping down off them
+			PlaceMaskOffFace();
+			UpdateMaskPose(DeltaTime);
+		}
+		else if (MaskMesh->IsVisible())
+		{
+			// landed from the hop (or the hold ended without one): invisible again
+			MaskMesh->SetVisibility(false);
+			MaskMesh->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		}
 		UpdateMaskWrithe(DeltaTime);
 	}
+}
+
+double AFaceClingerMonster::ServerNow() const
+{
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	return GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+}
+
+FTransform AFaceClingerMonster::GetHeldTransform() const
+{
+	if (!Holder)
+	{
+		return GetActorTransform();
+	}
+	// held out in front at chest height, its front (+Y) still facing the one who pulled it off, its top up
+	const FVector Ahead = Holder->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Location = Holder->GetPawnViewLocation() + Ahead * HeldOffset.X - FVector::UpVector * HeldOffset.Y;
+	return FTransform(FRotationMatrix::MakeFromYZ(-Ahead, FVector::UpVector).ToQuat(), Location);
+}
+
+bool AFaceClingerMonster::IsHopping() const
+{
+	return HopStartServerTime >= 0.0 && ServerNow() - HopStartServerTime < HopTime;
+}
+
+void AFaceClingerMonster::PlaceMaskOffFace()
+{
+	if (!MaskMesh->IsVisible() || MaskMesh->GetAttachParent())
+	{
+		MaskMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		MaskMesh->SetVisibility(true);
+	}
+	const double Now = ServerNow();
+	if (Holder)
+	{
+		// thrashing: quick jerks every way and sharp twists, now and then a violent spasm
+		const FTransform Held = GetHeldTransform();
+		const float T = float(Now - HeldStartServerTime);
+		const float Spasm = 1.0f + 1.5f * FMath::Pow(FMath::Max(0.0f, FMath::Sin(T * 5.3f)), 4.0f);
+		const float A = FMath::Sin(T * 17.0f), B = FMath::Sin(T * 23.0f + 1.3f), C = FMath::Sin(T * 11.0f + 2.1f);
+		const FVector Shake = FVector(A, 0.35f * C, 0.7f * B) * HeldShake * Spasm;
+		const FQuat Twist = FRotator(B * HeldTwist * 0.5f, C * HeldTwist * 0.6f, A * HeldTwist).Quaternion();
+		MaskMesh->SetWorldLocationAndRotation(Held.TransformPosition(Shake), Held.GetRotation() * FQuat::Slerp(FQuat::Identity, Twist, FMath::Min(Spasm, 1.5f) / 1.5f));
+		return;
+	}
+	// the hop: an arc down to the landing spot, turning over in the air to land back down and legs first, like a crab
+	const float Alpha = FMath::Clamp(float(Now - HopStartServerTime) / FMath::Max(HopTime, 0.05f), 0.0f, 1.0f);
+	const FVector From(HopFrom), To(HopTo);
+	FVector Travel = (To - From).GetSafeNormal2D();
+	if (Travel.IsNearlyZero()) Travel = FVector::ForwardVector;
+	const FVector Location = FMath::Lerp(From, To + FVector(0.0f, 0.0f, 6.0f), Alpha) + FVector::UpVector * (HopHeight * 4.0f * Alpha * (1.0f - Alpha));
+	const FQuat Start = FRotationMatrix::MakeFromYZ(-Travel.RotateAngleAxis(90.0f, FVector::UpVector), FVector::UpVector).ToQuat();
+	const FQuat Landed = FRotationMatrix::MakeFromYZ(FVector::UpVector, Travel).ToQuat();
+	MaskMesh->SetWorldLocationAndRotation(Location, FQuat::Slerp(Start, Landed, FMath::SmoothStep(0.0f, 0.6f, Alpha)));
 }
 
 void AFaceClingerMonster::UpdateMaskWrithe(float DeltaTime)
@@ -202,13 +273,19 @@ void AFaceClingerMonster::UpdateMaskWrithe(float DeltaTime)
 		return;
 	}
 	float Target = 0.0f;
+	const bool bOffFace = !ClingVictim && (Holder || IsHopping());
 	if (ClingVictim)
 	{
 		Target = Puller ? MaskWritheWhilePulled : MaskWrithe;
 		if (bMaskOnCamera) Target *= MaskWritheOwnViewScale;
 	}
-	// off a face it is hidden, so it can stop at once; on one it swells into writhing as it settles
-	CurrentWrithe = ClingVictim ? FMath::FInterpConstantTo(CurrentWrithe, Target, DeltaTime, MaskWritheChangeRate) : 0.0f;
+	else if (bOffFace)
+	{
+		// torn off and thrashing: the hardest writhing of all
+		Target = MaskWritheWhilePulled * 1.2f;
+	}
+	// hidden, it can stop at once; shown, it swells into writhing as it settles
+	CurrentWrithe = ClingVictim || bOffFace ? FMath::FInterpConstantTo(CurrentWrithe, Target, DeltaTime, MaskWritheChangeRate) : 0.0f;
 	MaskMaterial->SetScalarParameterValue(TEXT("Writhe"), CurrentWrithe);
 }
 
@@ -216,8 +293,9 @@ void AFaceClingerMonster::UpdateState()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
 
-	// on a face: everything happens in TickClingOnServer
-	if (ClingVictim)
+	// on a face, or torn off and thrashing in someone's hands: everything happens in TickClingOnServer.
+	// (Without this it would pick a target while held and leap straight back onto the face it was just pulled off)
+	if (ClingVictim || Holder)
 	{
 		return;
 	}
@@ -326,7 +404,10 @@ void AFaceClingerMonster::LatchOnServer(AgogamesoCharacter* Victim)
 	StalkTarget = nullptr;
 	LeapFrom = GetActorLocation();
 	ClingStartTime = GetWorld()->GetTimeSeconds();
+	CurrentClingDownTime = ClingDownTime;
 	Puller = nullptr;
+	Holder = nullptr;
+	HopStartServerTime = -1.0;
 
 	// rides along with the victim from now on, out of everyone's way
 	GetCharacterMovement()->DisableMovement();
@@ -364,24 +445,107 @@ void AFaceClingerMonster::ReleaseOnServer(bool bRunOff)
 
 	if (bRunOff)
 	{
-		// invisible again, it scuttles off and leaves everyone alone for a while
-		RestUntil = GetWorld()->GetTimeSeconds() + RestTime;
-		SetState(EMonsterState::Flee);
-		const FVector Away = (GetActorLocation() - Victim->GetActorLocation()).GetSafeNormal2D();
-		for (const float Yaw : { 0.0f, 40.0f, -40.0f, 90.0f, -90.0f, 180.0f })
-		{
-			FVector Goal = GetActorLocation() + (Away.IsNearlyZero() ? -Victim->GetActorForwardVector() : Away).RotateAngleAxis(Yaw, FVector::UpVector) * FleeDistance;
-			if (ProjectToNav(Goal, FVector(1500.0f, 1500.0f, 1000.0f)) && MoveToward(Goal, FleeSpeed))
-			{
-				break;
-			}
-		}
+		RunOffOnServer(Victim->GetActorLocation());
 	}
 	UE_LOG(Loggogameso, Log, TEXT("[FaceClinger][Server] %s came off %s%s"), *GetName(), *Victim->GetName(), bRunOff ? TEXT(", running off") : TEXT(""));
 }
 
+void AFaceClingerMonster::RunOffOnServer(const FVector& Away)
+{
+	// invisible again, it scuttles off and leaves everyone alone for a while
+	RestUntil = GetWorld()->GetTimeSeconds() + RestTime;
+	SetState(EMonsterState::Flee);
+	FVector Dir = (GetActorLocation() - Away).GetSafeNormal2D();
+	if (Dir.IsNearlyZero()) Dir = -GetActorForwardVector();
+	for (const float Yaw : { 0.0f, 40.0f, -40.0f, 90.0f, -90.0f, 180.0f })
+	{
+		FVector Goal = GetActorLocation() + Dir.RotateAngleAxis(Yaw, FVector::UpVector) * FleeDistance;
+		if (ProjectToNav(Goal, FVector(1500.0f, 1500.0f, 1000.0f)) && MoveToward(Goal, FleeSpeed))
+		{
+			break;
+		}
+	}
+}
+
+void AFaceClingerMonster::PullOffIntoHandsOnServer(AgogamesoCharacter* Helper)
+{
+	AgogamesoCharacter* Victim = ClingVictim;
+	if (!HasAuthority() || !Victim || !Helper)
+	{
+		return;
+	}
+	// off the face and into the puller's hands, where it thrashes before it hops off or springs onto them.
+	// The one it came off staggers back a little with the jolt
+	Victim->SetClingingMaskOnServer(nullptr);
+	Victim->StaggerBackOnServer(Helper->GetActorLocation());
+	ClingVictim = nullptr;
+	Puller = nullptr;
+	Holder = Helper;
+	HeldStartServerTime = ServerNow();
+	HopStartServerTime = -1.0;
+	bHoldEndsOnHolder = FMath::FRand() < JumpToPullerChance;
+	OnRep_ClingVictim();
+	ForceNetUpdate();
+	UE_LOG(Loggogameso, Log, TEXT("[FaceClinger][Server] %s pulled %s off %s, struggling in their hands%s"), *Helper->GetName(), *GetName(), *Victim->GetName(),
+		bHoldEndsOnHolder ? TEXT(" (will jump onto them)") : TEXT(""));
+}
+
+void AFaceClingerMonster::EndHoldOnServer()
+{
+	AgogamesoCharacter* Held = Holder;
+	if (!HasAuthority() || !Held)
+	{
+		Holder = nullptr;
+		return;
+	}
+	const FTransform From = GetHeldTransform();
+	Holder = nullptr;
+
+	// springs from the hands straight onto the holder's face, and brings them down sooner than the first time
+	if (bHoldEndsOnHolder && IsValid(Held) && Held->CanPlay() && !Held->IsDowned() && !Held->GetClingingMask())
+	{
+		SetActorLocation(From.GetLocation());
+		LatchOnServer(Held);
+		CurrentClingDownTime = ClingDownTimeOnPuller;
+		UE_LOG(Loggogameso, Log, TEXT("[FaceClinger][Server] %s jumped from the hands onto %s (down in %.0f s)"), *GetName(), *Held->GetName(), CurrentClingDownTime);
+		return;
+	}
+
+	// otherwise it hops down to one side, and once it lands it turns invisible and runs
+	const float Side = FMath::RandBool() ? 1.0f : -1.0f;
+	FVector Land = Held->GetActorLocation() + Held->GetActorRightVector() * Side * HopDistance + Held->GetActorForwardVector() * 40.0f;
+	ProjectToNav(Land);
+	Land.Z = Held->GetActorLocation().Z - Held->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	HopFrom = From.GetLocation();
+	HopTo = Land;
+	HopStartServerTime = ServerNow();
+	SetActorLocation(Land + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.0f));
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	RunOffOnServer(Held->GetActorLocation());
+	ForceNetUpdate();
+	UE_LOG(Loggogameso, Log, TEXT("[FaceClinger][Server] %s hopped off %s's hands and ran"), *GetName(), *Held->GetName());
+}
+
 void AFaceClingerMonster::TickClingOnServer()
 {
+	// pulled off and thrashing in someone's hands: let go if they can't hold it any more, otherwise wait out the struggle
+	if (AgogamesoCharacter* Held = Holder)
+	{
+		if (!IsValid(Held) || !Held->CanPlay() || Held->IsDowned())
+		{
+			bHoldEndsOnHolder = false;
+			EndHoldOnServer();
+			return;
+		}
+		SetActorLocation(Held->GetActorLocation());
+		if (ServerNow() - HeldStartServerTime >= HeldStruggleTime)
+		{
+			EndHoldOnServer();
+		}
+		return;
+	}
+
 	AgogamesoCharacter* Victim = ClingVictim;
 	if (!Victim)
 	{
@@ -397,10 +561,10 @@ void AFaceClingerMonster::TickClingOnServer()
 
 	SetActorLocation(Victim->GetActorLocation());
 
-	// a minute on the face and they pass out; the mask slips off and runs
-	if (GetWorld()->GetTimeSeconds() - ClingStartTime >= ClingDownTime)
+	// long enough on the face and they pass out; the mask slips off and runs
+	if (GetWorld()->GetTimeSeconds() - ClingStartTime >= CurrentClingDownTime)
 	{
-		UE_LOG(Loggogameso, Log, TEXT("[FaceClinger][Server] %s held on for %.0f s, downing %s"), *GetName(), ClingDownTime, *Victim->GetName());
+		UE_LOG(Loggogameso, Log, TEXT("[FaceClinger][Server] %s held on for %.0f s, downing %s"), *GetName(), CurrentClingDownTime, *Victim->GetName());
 		ReleaseOnServer(true);
 		Victim->DownPlayer();
 		return;
@@ -416,14 +580,8 @@ void AFaceClingerMonster::TickClingOnServer()
 		}
 		if (GetPullProgress() >= 1.0f)
 		{
-			// pulled off. Now and then it springs straight onto the one who pulled it
-			const bool bJump = FMath::FRand() < JumpToPullerChance;
-			UE_LOG(Loggogameso, Log, TEXT("[FaceClinger][Server] %s pulled %s off %s%s"), *Helper->GetName(), *GetName(), *Victim->GetName(), bJump ? TEXT(", and it jumped onto them") : TEXT(""));
-			ReleaseOnServer(!bJump);
-			if (bJump)
-			{
-				LatchOnServer(Helper);
-			}
+			// pulled off: it thrashes in their hands for a moment, then hops away or (now and then) springs onto them
+			PullOffIntoHandsOnServer(Helper);
 		}
 	}
 }
@@ -505,20 +663,23 @@ float AFaceClingerMonster::GetPullLift() const
 
 bool AFaceClingerMonster::GetGripPoints(FVector& OutA, FVector& OutB) const
 {
-	if (!ClingVictim || !MaskMesh->IsVisible())
+	if ((!ClingVictim && !Holder) || !MaskMesh->IsVisible())
 	{
 		return false;
 	}
 	const FTransform Mask = MaskMesh->GetComponentTransform();
 	const FVector Lift(0.0f, GetPullLift(), 0.0f);
-	OutA = Mask.TransformPosition(PullGripPoint + Lift);
-	OutB = Mask.TransformPosition(FVector(-PullGripPoint.X, PullGripPoint.Y, PullGripPoint.Z) + Lift);
+	// on the victim's own screen the mask floats just in front of their eyes rather than on the head, so the hands grip it a little further
+	// forward (towards the puller): the four fingers then curl over its edges into view, instead of filling the screen or poking out past it
+	const FVector Grip = ClingVictim && bMaskOnCamera ? PullGripPointOwnView : PullGripPoint;
+	OutA = Mask.TransformPosition(Grip + Lift);
+	OutB = Mask.TransformPosition(FVector(-Grip.X, Grip.Y, Grip.Z) + Lift);
 	return true;
 }
 
 bool AFaceClingerMonster::GetMaskAxes(FVector& OutFront, FVector& OutAcross, FVector& OutUp) const
 {
-	if (!ClingVictim || !MaskMesh->IsVisible())
+	if ((!ClingVictim && !Holder) || !MaskMesh->IsVisible())
 	{
 		return false;
 	}
@@ -554,7 +715,7 @@ void AFaceClingerMonster::OnRep_ClingVictim()
 
 void AFaceClingerMonster::UpdateGiggle()
 {
-	const bool bActive = ClingVictim || GetState() == EMonsterState::Linger;
+	const bool bActive = ClingVictim || Holder || GetState() == EMonsterState::Linger;
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (!bActive || Now < NextGiggleTime)
 	{
@@ -591,6 +752,11 @@ void AFaceClingerMonster::UpdateMaskPose(float DeltaTime)
 	// being pulled: the whole mask peels off the face (+Y) and the legs clutch harder round the head to hang on
 	const float Lift = GetPullLift();
 	const float Clutch = PullLegClutch * FMath::Clamp(Lift / FMath::Max(PullLift + PullTugLift, 0.1f), 0.0f, 1.0f);
+	// torn off (in the hands or hopping away): nothing to grip, so the legs thrash open, twice as wild and twice as fast
+	const float Flail = !ClingVictim && (Holder || IsHopping()) ? 1.0f : 0.0f;
+	const float Grip = 1.0f - Flail;
+	const float Wild = 1.0f + Flail;
+	const float Open = -HeldLegFlail * Flail;
 
 	// legs: curled in round the head, writhing out of step with each other, each jerking now and then
 	for (FLegState& Leg : Legs)
@@ -598,16 +764,17 @@ void AFaceClingerMonster::UpdateMaskPose(float DeltaTime)
 		if (Now >= Leg.NextTwitchTime)
 		{
 			Leg.TwitchStart = Now;
-			Leg.NextTwitchTime = Now + FMath::FRandRange(0.4f, 2.5f);
+			Leg.NextTwitchTime = Now + FMath::FRandRange(0.4f, 2.5f) / Wild;
 		}
 		const float SinceTwitch = Now - Leg.TwitchStart;
 		const float Twitch = SinceTwitch < 0.05f ? SinceTwitch / 0.05f : FMath::Max(0.0f, 1.0f - (SinceTwitch - 0.05f) / 0.2f);
-		const float Wave = FMath::Sin(Now * LegWritheRate * 2.0f * PI + Leg.Phase);
-		const float Wave2 = FMath::Sin(Now * LegWritheRate * 3.1f * PI + Leg.Phase * 1.7f);
-		Turn(Leg.Bones[0], Leg.CurlAxis, LegGripCurl * 0.5f + LegWrithe * Wave - LegTwitch * Twitch + Clutch * 0.6f);
-		Turn(Leg.Bones[0], Leg.SwayAxis, LegWrithe * 0.5f * Wave2);
-		Turn(Leg.Bones[1], Leg.CurlAxis, LegGripCurl * 0.6f + LegWrithe * 0.8f * Wave2 + LegTwitch * 0.6f * Twitch + Clutch * 0.4f);
-		Turn(Leg.Bones[2], Leg.CurlAxis, LegGripCurl * 0.4f + LegWrithe * 0.6f * FMath::Sin(Now * LegWritheRate * 4.3f * PI + Leg.Phase * 2.3f));
+		const float Rate = LegWritheRate * Wild;
+		const float Wave = FMath::Sin(Now * Rate * 2.0f * PI + Leg.Phase);
+		const float Wave2 = FMath::Sin(Now * Rate * 3.1f * PI + Leg.Phase * 1.7f);
+		Turn(Leg.Bones[0], Leg.CurlAxis, LegGripCurl * 0.5f * Grip + Open * 0.6f + LegWrithe * Wild * Wave - LegTwitch * Twitch + Clutch * 0.6f);
+		Turn(Leg.Bones[0], Leg.SwayAxis, LegWrithe * 0.5f * Wild * Wave2);
+		Turn(Leg.Bones[1], Leg.CurlAxis, LegGripCurl * 0.6f * Grip + Open * 0.4f + LegWrithe * 0.8f * Wild * Wave2 + LegTwitch * 0.6f * Twitch + Clutch * 0.4f);
+		Turn(Leg.Bones[2], Leg.CurlAxis, LegGripCurl * 0.4f * Grip + LegWrithe * 0.6f * Wild * FMath::Sin(Now * Rate * 4.3f * PI + Leg.Phase * 2.3f));
 	}
 
 	// eyes, each on its own: snap to a side, a corner or the middle, tremble there, snap again

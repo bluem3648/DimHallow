@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFaceClingerPullTest, "gogameso.Monster.FaceClingerPull",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -63,6 +64,32 @@ bool FFaceClingerPullTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Helper walks again after letting go"), Helper->CanMoveInCurrentState());
 	TestTrue(TEXT("Victim walks again after the helper lets go"), Victim->CanMoveInCurrentState());
 	TestFalse(TEXT("Letting go early is not a rip"), Helper->bMaskPullRipped);
+
+	// 다 떼면 바로 사라지지 않고 떼어 준 사람 손에서 발버둥칩니다. 피해자는 그때부터 자유입니다
+	Mask->StartPullOnServer(Helper);
+	Mask->PullOffIntoHandsOnServer(Helper);
+	TestTrue(TEXT("Pulled off into the helper's hands"), Mask->GetHolder() == Helper && !Mask->GetClingVictim());
+	TestNull(TEXT("Victim is free once it's in the hands"), Victim->GetClingingMask());
+	// 손에 들려 있는 동안은 주변 사람을 노리지 않습니다(바로 원래 얼굴로 다시 달려드는 버그 방지)
+	Mask->NextLeapRollTime = -1.0f;
+	Mask->LeapChance = 1.0f;
+	Mask->UpdateState();
+	TestTrue(TEXT("Doesn't leap at anyone while held"), Mask->GetHolder() == Helper && !Mask->GetClingVictim() && !Victim->GetClingingMask());
+	Helper->UpdateMaskPull(0.1f);
+	TestTrue(TEXT("Helper keeps hold of it while it struggles"), Helper->PulledMask.Get() == Mask && Helper->MaskPullAlpha >= 1.0f);
+	// 발버둥이 끝나면 옆으로 뛰어내려 아무에게도 붙지 않거나
+	Mask->bHoldEndsOnHolder = false;
+	Mask->EndHoldOnServer();
+	TestTrue(TEXT("Hopped off: on nobody, held by nobody"), !Mask->GetHolder() && !Mask->GetClingVictim() && !Helper->GetClingingMask());
+	TestTrue(TEXT("Hopped off to the side"), FVector::Dist2D(FVector(Mask->HopTo), Helper->GetActorLocation()) > Mask->HopDistance * 0.5f);
+	// 떼어 준 사람 얼굴로 옮겨 붙으면 더 빨리(ClingDownTimeOnPuller) 기절합니다
+	Mask->LatchForTest(Victim);
+	Mask->StartPullOnServer(Helper);
+	Mask->PullOffIntoHandsOnServer(Helper);
+	Mask->bHoldEndsOnHolder = true;
+	Mask->EndHoldOnServer();
+	TestTrue(TEXT("Jumped from the hands onto the helper's face"), Mask->GetClingVictim() == Helper && Helper->GetClingingMask() == Mask);
+	TestEqual(TEXT("Jumping onto the helper downs them sooner"), Mask->CurrentClingDownTime, Mask->ClingDownTimeOnPuller);
 
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

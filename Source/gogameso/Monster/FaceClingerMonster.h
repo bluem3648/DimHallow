@@ -11,7 +11,7 @@ class UPoseableMeshComponent;
  *  Living mask that clings to a player's face
  *  Invisible while it crawls about. Once it spots a player it hangs around them giggling, and every few seconds
  *  may leap onto their face. The player then sees only the mask's inner face, walks slowly and can't use items,
- *  until a teammate pulls it off (it may jump onto them instead) or a minute passes and the player goes down.
+ *  until a teammate pulls it off (it thrashes in their hands, then hops away or jumps onto them) or ClingDownTime passes and the player goes down.
  *  Then it turns invisible again, runs off and leaves everyone alone for a while
  */
 UCLASS()
@@ -39,6 +39,9 @@ public:
 
 	/** Teammate pulling the mask off right now, on every machine */
 	AgogamesoCharacter* GetPuller() const { return Puller; }
+
+	/** Teammate holding the mask in their hands just after pulling it off, while it struggles, on every machine */
+	AgogamesoCharacter* GetHolder() const { return Holder; }
 
 	/** How far the pull has got, 0 to 1, on every machine */
 	float GetPullProgress() const;
@@ -143,7 +146,41 @@ protected:
 	/** Where the puller's right wrist goes, in the mask mesh's space (X across, +Y out from the face, Z up): at the mask's side edge and set back behind its front,
 	 *  so the back of the hand sits behind the mask's outline, the four fingers lie inside the mask and only the thumb shows. The left mirrors X */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull")
-	FVector PullGripPoint = FVector(14.0f, -7.0f, 0.0f);
+	FVector PullGripPoint = FVector(14.0f, -2.0f, 0.0f);
+
+	/** PullGripPoint on the victim's own screen, where the mask floats just in front of their eyes instead of sitting on the head. Set so the four fingers show curled over the mask's edges, hooked inside it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull")
+	FVector PullGripPointOwnView = FVector(15.0f, 6.0f, 0.0f);
+
+	/** Once pulled off: how long it thrashes in the puller's hands before hopping off to the side or onto their face */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0, Units = "s"))
+	float HeldStruggleTime = 1.2f;
+
+	/** Where it is held while it struggles, from the holder's eyes: forward, and down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (Units = "cm"))
+	FVector2D HeldOffset = FVector2D(35.0f, 15.0f);
+
+	/** How hard it twists and jerks in the hands: how far it shakes, and how far it twists */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0, Units = "cm"))
+	float HeldShake = 3.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0, ClampMax = 60, Units = "deg"))
+	float HeldTwist = 22.0f;
+
+	/** How far its legs thrash open while it struggles in the hands or flies through the air */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float HeldLegFlail = 40.0f;
+
+	/** The hop off the hands to the side: how far to the side it lands, how high the hop arcs, and how long it is in the air */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0, Units = "cm"))
+	float HopDistance = 170.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0, Units = "cm"))
+	float HopHeight = 50.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pull", meta = (ClampMin = 0.05, Units = "s"))
+	float HopTime = 0.55f;
+
+	/** How long it stays on the face of a teammate it jumped onto from their hands before they go down. Shorter than the first time */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 1, Units = "s"))
+	float ClingDownTimeOnPuller = 15.0f;
 
 	/** Chance that, pulled off, it jumps onto the teammate who pulled it instead */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, ClampMax = 1))
@@ -269,6 +306,49 @@ protected:
 	/** Where the puller stands for the current pull, on every machine */
 	UPROPERTY(Replicated)
 	FVector_NetQuantize PullSpot;
+
+	/** Teammate holding it after pulling it off, while it struggles */
+	UPROPERTY(Replicated)
+	TObjectPtr<AgogamesoCharacter> Holder;
+
+	/** Server world time it came off into the holder's hands */
+	UPROPERTY(Replicated)
+	double HeldStartServerTime = 0.0;
+
+	/** The hop off the hands: where from, where it lands, and the server world time it set off (negative when not hopping) */
+	UPROPERTY(Replicated)
+	FVector_NetQuantize HopFrom;
+	UPROPERTY(Replicated)
+	FVector_NetQuantize HopTo;
+	UPROPERTY(Replicated)
+	double HopStartServerTime = -1.0;
+
+	/** Server: whether the current struggle in the hands ends with a jump onto the holder's face rather than a hop off */
+	bool bHoldEndsOnHolder = false;
+
+	/** Server: how long the current face has before going down: ClingDownTime, or ClingDownTimeOnPuller after jumping from the hands */
+	float CurrentClingDownTime = 30.0f;
+
+	/** Server world time, the same on every machine */
+	double ServerNow() const;
+
+	/** Where it is held in the holder's hands, without the struggle: mask front towards the holder */
+	FTransform GetHeldTransform() const;
+
+	/** True while it is in the air hopping off the hands, on every machine */
+	bool IsHopping() const;
+
+	/** Server: comes off the face into the puller's hands and starts struggling */
+	void PullOffIntoHandsOnServer(AgogamesoCharacter* Helper);
+
+	/** Server: the struggle is over, so it hops off to the side and runs, or jumps onto the holder's face */
+	void EndHoldOnServer();
+
+	/** Server: invisible again, it scuttles away from Away and leaves everyone alone for a while */
+	void RunOffOnServer(const FVector& Away);
+
+	/** Places the mask in the holder's hands, twisting and jerking, or along its hop. Every machine but a dedicated server */
+	void PlaceMaskOffFace();
 
 	/** Puts the mask on the victim's face on this machine, or takes it off */
 	UFUNCTION()

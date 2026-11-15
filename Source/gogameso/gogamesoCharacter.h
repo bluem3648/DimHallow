@@ -165,6 +165,19 @@ public:
 	/** Server: the face clinger jumps onto this player's face, or comes off it with nullptr. Walking only, no items, until it comes off */
 	void SetClingingMaskOnServer(AActor* Mask);
 
+	/** Server: a teammate just tore the face clinger off this player's face; they stagger back a little, away from From */
+	void StaggerBackOnServer(const FVector& From);
+
+	/** The little hop back after the mask is torn off: how fast backwards, and how high */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mask|Pull", meta = (ClampMin = 0, Units = "cm/s"))
+	float MaskPulledStaggerSpeed = 120.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mask|Pull", meta = (ClampMin = 0, Units = "cm/s"))
+	float MaskPulledStaggerHop = 0.0f;
+
+	/** Owner: plays the stagger the server started, so the player's own movement doesn't fight it */
+	UFUNCTION(Client, Reliable)
+	void ClientStaggerBack(FVector Launch);
+
 	/** The face clinger on this player's face, on every machine, or nullptr */
 	AActor* GetClingingMask() const { return ClingingMask; }
 

@@ -824,6 +824,23 @@ void AgogamesoCharacter::ServerPullMask_Implementation(AgogamesoCharacter* Victi
 	if (AFaceClingerMonster* Mask = Cast<AFaceClingerMonster>(Victim->GetClingingMask())) Mask->StartPullOnServer(this);
 }
 
+void AgogamesoCharacter::StaggerBackOnServer(const FVector& From)
+{
+	if (!HasAuthority()) return;
+	// 가면이 뜯겨 나가는 반동으로, 떼어 준 사람 반대쪽으로 살짝 뛰듯 물러납니다
+	FVector Away = (GetActorLocation() - From).GetSafeNormal2D();
+	if (Away.IsNearlyZero()) Away = -GetActorForwardVector();
+	const FVector Launch = Away * MaskPulledStaggerSpeed + FVector::UpVector * MaskPulledStaggerHop;
+	LaunchCharacter(Launch, true, true);
+	// 내 캐릭터의 움직임은 내 컴퓨터가 앞서 계산하므로, 그쪽에서도 같은 반동을 줘야 위치가 되돌려지지 않습니다
+	if (!IsLocallyControlled()) ClientStaggerBack(Launch);
+}
+
+void AgogamesoCharacter::ClientStaggerBack_Implementation(FVector Launch)
+{
+	LaunchCharacter(Launch, true, true);
+}
+
 void AgogamesoCharacter::SetClingingMaskOnServer(AActor* Mask)
 {
 	if (!HasAuthority() || ClingingMask == Mask) return;
@@ -2300,7 +2317,8 @@ void AgogamesoCharacter::UpdateMaskPull(float DeltaSeconds)
 	{
 		for (TActorIterator<AFaceClingerMonster> It(GetWorld()); It; ++It)
 		{
-			if (It->GetPuller() == this && It->GetClingVictim()) { Mask = *It; break; }
+			// 얼굴에서 떼는 중이거나, 뜯어낸 뒤 손에서 발버둥치는 동안 계속 쥐고 있습니다
+			if ((It->GetPuller() == this && It->GetClingVictim()) || It->GetHolder() == this) { Mask = *It; break; }
 		}
 	}
 	if (PulledMask.IsValid() && !Mask)
@@ -2331,8 +2349,10 @@ void AgogamesoCharacter::UpdateMaskPull(float DeltaSeconds)
 	if (Mask)
 	{
 		// 시작하면 손을 뻗어 가면 가장자리를 쥡니다. 쥐는 시간은 떼는 데 걸리는 시간과 상관없이 같습니다.
-		MaskPullAlpha = FMath::SmoothStep(0.0f, 1.0f, Mask->GetPullElapsed() / FMath::Max(Mask->GetPullGripTime(), 0.05f));
-		MaskPullLastProgress = Mask->GetPullProgress();
+		// 뜯어내 손에 들고 있는 동안은 끝까지 쥐고 있습니다
+		const bool bHolding = Mask->GetHolder() == this;
+		MaskPullAlpha = bHolding ? 1.0f : FMath::SmoothStep(0.0f, 1.0f, Mask->GetPullElapsed() / FMath::Max(Mask->GetPullGripTime(), 0.05f));
+		MaskPullLastProgress = bHolding ? 1.0f : Mask->GetPullProgress();
 		FVector A, B;
 		if (Mask->GetGripPoints(A, B))
 		{
@@ -2351,7 +2371,7 @@ void AgogamesoCharacter::UpdateMaskPull(float DeltaSeconds)
 		MaskPullLean = MaskPullLeanBack * (0.25f + 0.75f * Mask->GetPullTug()) * MaskPullAlpha;
 
 		// 피해자 앞 정해진 자리로 미끄러져 섭니다. 서버와 내 컴퓨터가 같은 자리로 옮겨 위치 보정이 거의 없습니다.
-		if (HasAuthority() || IsLocallyControlled())
+		if (!bHolding && (HasAuthority() || IsLocallyControlled()))
 		{
 			FVector Spot = Mask->GetPullSpot();
 			Spot.Z = GetActorLocation().Z;
@@ -2385,13 +2405,16 @@ void AgogamesoCharacter::UpdateMaskPull(float DeltaSeconds)
 
 	// 떼이는 사람: 잡아당기는 동안 숙였던 몸이 펴지고, 놓으면 다시 숙입니다.
 	const AFaceClingerMonster* MaskOnMe = Cast<AFaceClingerMonster>(ClingingMask);
-	MaskPulledUpright = FMath::FInterpConstantTo(MaskPulledUpright, MaskOnMe && MaskOnMe->GetPuller() ? 1.0f : 0.0f, DeltaSeconds, 1.0f / FMath::Max(MaskPullLetGoTime, 0.05f));
+	// 가면이 뜯겨 나간 뒤에는 쥐어뜯던 모션이 다 빠질 때까지 펴진 자세를 유지합니다. 먼저 풀면 숙인 자세가 잠깐 다시 드러나 웅크린 것처럼 보입니다
+	const bool bKeepUpright = (MaskOnMe && MaskOnMe->GetPuller()) || (!ClingingMask && MaskClawAlpha > 0.0f && MaskPulledUpright > 0.0f);
+	MaskPulledUpright = FMath::FInterpConstantTo(MaskPulledUpright, bKeepUpright ? 1.0f : 0.0f, DeltaSeconds, 1.0f / FMath::Max(MaskPullLetGoTime, 0.05f));
 
 	// 서로 마주 봅니다. 떼는 사람은 가면을, 떼이는 사람은 떼어 주는 사람을 향합니다.
 	if (IsLocallyControlled() && GetController())
 	{
 		FVector Target = FVector::ZeroVector;
-		if (Mask) Target = (MaskPullLastGrip[0] + MaskPullLastGrip[1]) * 0.5f;
+		// 손에 들고 발버둥치는 동안은 시선을 돌리지 않습니다. 아래로 든 가면을 따라 고개를 숙여 얼굴을 들이대지 않게 합니다
+		if (Mask && Mask->GetHolder() != this) Target = (MaskPullLastGrip[0] + MaskPullLastGrip[1]) * 0.5f;
 		else if (const AFaceClingerMonster* OnMe = Cast<AFaceClingerMonster>(ClingingMask); OnMe && OnMe->GetPuller()) Target = OnMe->GetPuller()->GetPawnViewLocation();
 		if (!Target.IsZero())
 		{
