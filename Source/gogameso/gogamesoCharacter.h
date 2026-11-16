@@ -18,6 +18,8 @@ class AGeneratorActor;
 class UInventoryComponent;
 class UTexture2D;
 class UAnimSequenceBase;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -41,6 +43,7 @@ class AgogamesoCharacter : public ACharacter
 	friend class FSellMachineTest;
 	friend class FFaceClingerPullTest;
 	friend class FPurchaseCarryOverTest;
+	friend class FItemOutlineTest;
 	friend class AExitGateActor;
 	friend class AgogamesoPlayerController;
 
@@ -527,6 +530,25 @@ protected:
 		meta = (ClampMin = "0.0"))
 	float InteractionDistance = 250.0f;
 
+	/** Post process material that draws an outline around the item the player can pick up. Reads the custom stencil */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Interaction|Outline")
+	TSoftObjectPtr<UMaterialInterface> ItemOutlineMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Items/Materials/PP_ItemOutline.PP_ItemOutline")));
+
+	/** Colour of the outline around the item the player can pick up. Alpha fades it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction|Outline")
+	FLinearColor ItemOutlineColor = FLinearColor::White;
+
+	/** Width of the outline around the item the player can pick up, in screen pixels */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction|Outline", meta = (ClampMin = 0.5, ClampMax = 10))
+	float ItemOutlineThickness = 2.0f;
+
+	/** Custom stencil value the outline material looks for. Must match the material */
+	static constexpr int32 ItemOutlineStencil = 1;
+
+	/** Local copy of the outline material on this player's camera, so its colour and width follow the settings above */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ItemOutlineInstance;
+
 	// 슬롯 데이터와 선택·버리기 요청은 인벤토리 컴포넌트가 서버 권한으로 처리합니다.
 	// 캐릭터는 입력 연결과 손에 든 아이템 외형만 담당합니다.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
@@ -984,6 +1006,12 @@ protected:
 
 	// 카메라 앞을 검사하고 상호작용 대상을 갱신합니다.
 	void UpdateInteractionTarget();
+
+	/** Local: changes the focused interactable and moves the pickup outline from the old item to the new one */
+	void SetFocusedInteractable(AActor* NewTarget);
+
+	/** Local: turns the pickup outline of an item on or off. Only this machine's view draws it */
+	void SetItemOutline(AActor* Target, bool bOutlined) const;
 
 	// E키 입력 시 현재 대상을 다시 검사하고 서버에 상호작용을 요청합니다.
 	void InteractInput();

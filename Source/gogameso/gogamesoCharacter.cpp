@@ -46,6 +46,7 @@
 #include "EngineUtils.h"
 #include "NavigationInvokerComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -229,6 +230,21 @@ void AgogamesoCharacter::BeginPlay()
 	GetCharacterMovement()->bCanWalkOffLedges = true;
 	GetCharacterMovement()->bCanWalkOffLedgesWhenCrouching = true;
 	UpdateNearSightLight();
+	// 주울 수 있는 아이템의 윤곽선은 각자 화면에서만 그립니다. 바라보는 아이템만 커스텀 스텐실을 켜고, 카메라의 후처리가 그 둘레를 칠합니다.
+	if (GetNetMode() != NM_DedicatedServer && FirstPersonCameraComponent)
+	{
+		if (UMaterialInterface* Outline = ItemOutlineMaterial.LoadSynchronous())
+		{
+			ItemOutlineInstance = UMaterialInstanceDynamic::Create(Outline, this);
+			ItemOutlineInstance->SetVectorParameterValue(TEXT("OutlineColor"), ItemOutlineColor);
+			ItemOutlineInstance->SetScalarParameterValue(TEXT("Thickness"), ItemOutlineThickness);
+			FirstPersonCameraComponent->PostProcessSettings.AddBlendable(ItemOutlineInstance, 1.0f);
+		}
+		else
+		{
+			UE_LOG(Loggogameso, Warning, TEXT("[Interaction] Item outline material missing: %s"), *ItemOutlineMaterial.ToString());
+		}
+	}
 	// 애니메이션이 끝난 뒤 아이템을 든 오른팔 자세를 덧씌웁니다. 1인칭 팔(내 화면)과 몸(다른 사람 화면) 각각에 적용합니다.
 	if (GetNetMode() != NM_DedicatedServer)
 	{
@@ -723,7 +739,7 @@ void AgogamesoCharacter::UpdateInteractionTarget()
     // 로그가 매 프레임 쌓이지 않도록 대상이 바뀔 때만 출력합니다.
     if (FocusedInteractable.Get() != NewTarget)
     {
-        FocusedInteractable = NewTarget;
+        SetFocusedInteractable(NewTarget);
 
         if (IsValid(NewTarget))
         {
@@ -748,6 +764,29 @@ void AgogamesoCharacter::UpdateInteractionTarget()
             );
         }
     }
+}
+
+void AgogamesoCharacter::SetFocusedInteractable(AActor* NewTarget)
+{
+	SetItemOutline(FocusedInteractable.Get(), false);
+	FocusedInteractable = NewTarget;
+	SetItemOutline(NewTarget, true);
+}
+
+void AgogamesoCharacter::SetItemOutline(AActor* Target, bool bOutlined) const
+{
+	// 바닥에 놓여 E로 주울 수 있는 아이템만 둘레를 칠합니다. 상점·발전기 같은 다른 상호작용 대상은 그대로 둡니다.
+	const AItemBase* Item = Cast<AItemBase>(Target);
+	if (!IsValid(Item) || (bOutlined && Item->GetHolder()))
+	{
+		return;
+	}
+	TInlineComponentArray<UPrimitiveComponent*> Parts(Target);
+	for (UPrimitiveComponent* Part : Parts)
+	{
+		Part->SetCustomDepthStencilValue(ItemOutlineStencil);
+		Part->SetRenderCustomDepth(bOutlined);
+	}
 }
 
 void AgogamesoCharacter::InteractInput()
@@ -1454,6 +1493,7 @@ void AgogamesoCharacter::EndPlay(const EEndPlayReason::Type Reason)
 	if (GetMesh()) GetMesh()->UnregisterOnBoneTransformsFinalizedDelegate(BodyHoldPoseHandle);
 	if (FirstPersonMesh) FirstPersonMesh->UnregisterOnBoneTransformsFinalizedDelegate(ArmsHoldPoseHandle);
 	StopRepairOnServer();
+	SetFocusedInteractable(nullptr);
 	Super::EndPlay(Reason);
 }
 
@@ -1995,7 +2035,7 @@ void AgogamesoCharacter::OnRep_Escaped()
     GetCharacterMovement()->DisableMovement();
     SetActorEnableCollision(false);
     SetActorHiddenInGame(true);
-    FocusedInteractable.Reset();
+    SetFocusedInteractable(nullptr);
     // 리프트를 타고 까매진 화면은, 남은 동료가 있어 판이 이어지면 잠시 뒤 밝혀서 관전하게 합니다.
     // 판이 바로 끝나면(전원 탈출) 까만 채로 로딩으로 넘어가야 하므로, 그 사이 끝났는지 보고 나서 밝힙니다.
     if (IsLocallyControlled())
@@ -2233,7 +2273,7 @@ void AgogamesoCharacter::OnRep_Downed()
 		// Keep falling if downed in mid-air; retain normal collision and walking otherwise.
 		if (CanMoveInCurrentState() && GetCharacterMovement()->MovementMode == MOVE_None)
 			GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-		FocusedInteractable.Reset();
+		SetFocusedInteractable(nullptr);
 	}
 	else if (CanPlay())
 	{
