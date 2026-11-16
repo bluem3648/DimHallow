@@ -19,6 +19,7 @@ class GOGAMESO_API AFaceClingerMonster : public AMonsterBase
 {
 	GENERATED_BODY()
 	friend class FFaceClingerPullTest;
+	friend class FFaceClingerExecuteTest;
 
 	/** The mask itself, posed bone by bone: eyes, jaw and legs. Hidden while it crawls about */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
