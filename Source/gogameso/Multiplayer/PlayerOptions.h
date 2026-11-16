@@ -34,6 +34,12 @@ public:
 	static constexpr float MinPlayerVoiceVolume = 0.0f;
 	static constexpr float MaxPlayerVoiceVolume = 3.0f;
 
+	/**
+	 * Microphone level, before the microphone gain, from which the voice counts as speech and is sent.
+	 * Divided by the microphone gain, so raising the gain lets a quiet microphone through
+	 */
+	static constexpr float VoiceDetectionThreshold = 0.025f;
+
 	/** Screen brightness. 1 keeps the engine's display gamma, lower is darker and higher is brighter */
 	UPROPERTY(Config)
 	float Brightness = 1.0f;
@@ -146,6 +152,9 @@ private:
 	/** Audio device and volume last applied */
 	uint32 AppliedVolumeDeviceId = INDEX_NONE;
 	float AppliedVolume = -1.0f;
+
+	/** World the volume was last applied in. A new world applies it again, since a camera fade can leave the device silent */
+	TWeakObjectPtr<UWorld> AppliedVolumeWorld;
 
 	/** Microphone capture and device last applied, so a capture the engine recreates gets the device again */
 	TWeakPtr<IVoiceCapture> AppliedCapture;

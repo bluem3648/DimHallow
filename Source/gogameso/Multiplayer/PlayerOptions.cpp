@@ -183,6 +183,23 @@ bool UPlayerOptionsSubsystem::Tick(float DeltaTime)
 		MicGain->Set(Gain, ECVF_SetByGameSetting);
 	}
 
+	// 엔진은 마이크 볼륨을 곱하기 전의 크기로 말소리인지 판단하고, 기본 기준(0.08)보다 작으면 아예 보내지 않습니다.
+	// 그래서 설정의 마이크 테스트 막대가 움직여도 실제로는 아무것도 전송되지 않을 수 있었습니다.
+	// 기준을 낮추고 마이크 볼륨으로 나눠서, 마이크 볼륨을 올리면 작은 소리도 전송되게 합니다.
+	static IConsoleVariable* SilenceThreshold = IConsoleManager::Get().FindConsoleVariable(TEXT("voice.SilenceDetectionThreshold"));
+	static IConsoleVariable* NoiseGateThreshold = IConsoleManager::Get().FindConsoleVariable(TEXT("voice.MicNoiseGateThreshold"));
+	const float Threshold = UPlayerOptions::VoiceDetectionThreshold / FMath::Max(Gain, 0.05f);
+
+	if (SilenceThreshold && SilenceThreshold->GetFloat() != Threshold)
+	{
+		SilenceThreshold->Set(Threshold, ECVF_SetByGameSetting);
+	}
+
+	if (NoiseGateThreshold && NoiseGateThreshold->GetFloat() != Threshold)
+	{
+		NoiseGateThreshold->Set(Threshold, ECVF_SetByGameSetting);
+	}
+
 	ApplyMicrophoneDevice();
 	ApplySpeakerDevice();
 	ApplyBrightness();
@@ -218,7 +235,8 @@ void UPlayerOptionsSubsystem::ApplyFieldOfView()
 
 void UPlayerOptionsSubsystem::ApplyVolume()
 {
-	FAudioDeviceHandle AudioDevice = GetWorld()->GetAudioDevice();
+	UWorld* World = GetWorld();
+	FAudioDeviceHandle AudioDevice = World->GetAudioDevice();
 
 	if (!AudioDevice)
 	{
@@ -227,12 +245,15 @@ void UPlayerOptionsSubsystem::ApplyVolume()
 
 	const float Volume = FMath::Clamp(UPlayerOptions::Get()->MasterVolume, UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume);
 
-	// a world can come with a different audio device, which starts at full volume
-	if (AudioDevice.GetDeviceID() != AppliedVolumeDeviceId || Volume != AppliedVolume)
+	// a world can come with a different audio device, which starts at full volume.
+	// 판이 끝날 때 소리까지 줄이는 화면 페이드는 엔진이 이 장치의 전체 볼륨을 직접 0으로 내리고, 맵을 옮겨도 되돌리지 않습니다.
+	// 그래서 새 맵(로비)에 들어올 때마다 다시 적용합니다. 같은 맵 안에서는 건드리지 않아 페이드가 그대로 이어집니다.
+	if (AudioDevice.GetDeviceID() != AppliedVolumeDeviceId || Volume != AppliedVolume || World != AppliedVolumeWorld.Get())
 	{
 		AudioDevice->SetTransientPrimaryVolume(Volume);
 		AppliedVolumeDeviceId = AudioDevice.GetDeviceID();
 		AppliedVolume = Volume;
+		AppliedVolumeWorld = World;
 	}
 }
 
