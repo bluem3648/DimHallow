@@ -7,12 +7,16 @@
 /**
  *  The Kidnapper
  *  Wanders until it sees a player, then chases and grabs the first player it saw until it loses sight of them.
+ *  Bells rattle while it moves and it lets out a ho-ho-ho the moment it starts after someone.
  *  Hunts by sight alone: no roar before the chase, and sound makes no difference to it. A torch held on
  *  it or a shot, though, throws its arms up over its face and sends it running, and makes it let go of
  *  whoever it is carrying, so the rest of the group can win a player back.
- *  It never hurts anyone. The grab stuffs the player into the sack on its back, it bolts off in one
- *  direction to get clear of where it grabbed them, then carries them at a walk for a while and puts them
- *  down wherever it has got to.
+ *  It never hurts anyone. The grab stuffs the player into the sack on its back and it runs off with them,
+ *  one direction at a time, until CarryDuration is up and it sets them down wherever it got to.
+ *  Four things can frighten it, each switched on or off by itself: a shot, a torch held on it, the music
+ *  box playing nearby, and a player looking straight at it. Only the shot is on to begin with; the other
+ *  three are built and waiting to be ticked on. Whichever is on costs it the load while it is carrying
+ *  someone.
  *  Its walk, chase, grab and carry clips play exactly as made, with none of the base class's posture on top
  */
 UCLASS()
@@ -97,21 +101,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "s"))
 	float CarryDuration = 20.0f;
 
-	/** Walk speed while carrying someone off */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "cm/s"))
-	float CarrySpeed = 160.0f;
-
-	/** Run speed while it is getting clear of the spot where it grabbed someone */
+	/** Run speed while it is carrying someone off, and while it is running from something that frightened it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm/s"))
 	float FleeSpeed = 750.0f;
 
-	/** How far from the grab spot that run goes, in the one direction it picked, before the carry walk takes over */
+	/** How far ahead each leg of that run aims, and how far it looks for room when it picks a direction */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm"))
 	float FleeDistance = 5000.0f;
-
-	/** How long that run is given before the carry walk takes over anyway, in case the way out is tight. The run itself needs FleeDistance / FleeSpeed, so leave room for the detours around whatever is in the way */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "s"))
-	float FleeTimeout = 14.0f;
 
 	/** How many directions around itself it weighs up when picking the one it runs in */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 1))
@@ -121,13 +117,37 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, ClampMax = 1))
 	float FleeAwayFromPlayersWeight = 0.5f;
 
-	/** How far from the grab it heads before wandering on with its load */
+	/** How far behind itself it sets the player down. Behind, so the player is not left standing in the way of the run it carries on with. Both capsule radii are allowed for on top of this */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "cm"))
-	float CarryAwayDistance = 2500.0f;
+	float DropDistance = 60.0f;
 
-	/** How far in front of itself it sets the player down */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "cm"))
-	float DropDistance = 90.0f;
+	/** A shotgun hit frightens it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear")
+	bool bFearsShots = true;
+
+	/** A torch held on it frightens it, for as long as it is lit. Off for now: only shots do */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear")
+	bool bFearsLight = false;
+
+	/** The music box playing within earshot frightens it, for as long as it plays. Off for now */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear")
+	bool bFearsMusicBox = false;
+
+	/** A player holding it in the middle of their view frightens it. Off for now */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear")
+	bool bFearsStare = false;
+
+	/** How far off the middle of a player's view it can sit and still count as being stared at */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 1, ClampMax = 90, Units = "deg"))
+	float StareAngle = 12.0f;
+
+	/** How far away a stare still reaches it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 1, Units = "cm"))
+	float StareRange = 2500.0f;
+
+	/** How long a stare has to hold before it bolts, so a view sweeping past it is not enough */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "s"))
+	float StareTime = 0.3f;
 
 	/** How long it keeps running after a light has left it or a shot landed */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "s"))
@@ -153,11 +173,62 @@ protected:
 	/** Server: heads away from whatever frightened it, turning aside when the way back is blocked */
 	void RunFromScare();
 
+	/** Every machine: the state the laugh last answered, so the chase is only heard where it begins */
+	EMonsterState LaughedAtState = EMonsterState::Wander;
+
+	/** Every machine: world time the laugh may be heard again */
+	float NextChaseSoundTime = 0.0f;
+
+	/** The laugh playing right now, kept so it can be faded out part way through the clip */
+	TWeakObjectPtr<class UAudioComponent> ChaseSoundAudio;
+
+	/** Runs out when the laugh has played as much of the clip as belongs to it */
+	FTimerHandle ChaseSoundTimer;
+
+	/** Every machine: lets out the laugh where the monster stands, unless one was heard a moment ago */
+	void PlayChaseLaugh();
+
+	/** Fades the laugh away once ChaseSoundLength of the clip has played */
+	void FadeOutChaseLaugh();
+
 	/** Server: the middle of every light lit on it right now. False when nothing is on it */
 	bool FindLightThreat(FVector& OutThreat) const;
 
+	/** Server: the nearest music box playing within earshot of it. False when none is */
+	bool FindMusicBoxThreat(FVector& OutThreat) const;
+
+	/** Server: the eyes of a player who has held it in the middle of their view for StareTime. False when nobody has */
+	bool FindStareThreat(FVector& OutThreat);
+
+	/** Server: whichever of the switched-on things frightens it right now, and where it is. Shots come in through OnHit instead */
+	bool FindFearThreat(FVector& OutThreat);
+
 	/** Server: a light or a shot caught it with someone on its shoulder. Sets them down and runs on with nothing */
 	void DropVictimAndFlee(const FVector& ThreatLocation);
+
+	/** Ho-ho-ho it lets out the moment it starts after someone, heard from its head wherever it is */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> ChaseSound;
+
+	/** Radius at which players stop hearing the laugh */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))
+	float ChaseSoundRadius = 4000.0f;
+
+	/** How much of the clip is the laugh itself. What follows it is a jingle, so the sound is faded out here rather than played out */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0.1, Units = "s"))
+	float ChaseSoundLength = 2.3f;
+
+	/** How long that fade takes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "s"))
+	float ChaseSoundFadeOut = 0.35f;
+
+	/** Shortest time between two laughs, so losing sight of someone and finding them again does not stack them */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "s"))
+	float ChaseSoundCooldown = 12.0f;
+
+	/** How long it keeps running the way it was already going after setting someone down, before the wandering starts */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "s"))
+	float DropRunTime = 4.0f;
 
 	/** How long after setting someone down before it hunts again. While this runs it neither looks for players nor grabs the ones it walks into, so the player it let go gets a head start */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "s"))
@@ -180,12 +251,6 @@ protected:
 	/** Server: world time until which it leaves players alone after setting one down */
 	float CalmUntilTime = 0.0f;
 
-	/** Server: where it is heading with its load */
-	FVector CarryGoal = FVector::ZeroVector;
-
-	/** Server: picks a far away spot to carry the player to */
-	void PickCarryGoal();
-
 	/** Server: where the grab happened, the spot the run gets clear of */
 	FVector GrabLocation = FVector::ZeroVector;
 
@@ -195,11 +260,14 @@ protected:
 	/** Server: the point that run heads for, FleeDistance out along FleeDirection */
 	FVector FleeGoal = FVector::ZeroVector;
 
-	/** Server: true while it is still running clear of the grab spot */
-	bool bFleeingWithVictim = false;
+	/** Server: world time the stare it is under began, or 0 while nobody is holding it in their view */
+	float StaredAtSince = 0.0f;
 
-	/** Server: world time at which that run gives way to the carry walk however far it got */
-	float FleeEndTime = 0.0f;
+	/** Server: world time the run that carries on after a drop ends */
+	float DropRunEndTime = 0.0f;
+
+	/** Server: keeps the run along FleeDirection going, pushing the goal on and turning only when the way runs out. True while it is moving */
+	bool RunAlongFlee();
 
 	/** Server: picks the one direction it runs in, favouring open ground that leads away from the others and from the grab spot */
 	void PickFleeDirection();
