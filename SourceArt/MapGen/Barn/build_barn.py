@@ -14,6 +14,8 @@ OUT = r"D:\Unreal_Project\project-temp\SourceArt\MapGen\Barn"
 HX, HY = 1000, 600
 EAVE, KNEE_Y, KNEE_Z, RIDGE = 500, 420, 800, 960
 FLOOR = 20
+# back (-X) man door opening in wall coordinates: (y0, y1, z0, z1). The collision below leaves the same hole.
+BACK_DOOR = (-375, -235, 0, 250)
 
 
 def profile(y):
@@ -185,8 +187,9 @@ def build_barn(rnd):
     plank_run(b, "x", -HY, -HX, HX, lambda c: EAVE, win, rnd)
     # front gable (+X): big door and a hay door above it
     plank_run(b, "y", HX, -HY, HY, profile, [(-210, 210, 0, 460), (-90, 90, 600, 780)], rnd, missing=0.04)
-    # back gable (-X): small man door
-    plank_run(b, "y", -HX, -HY, HY, profile, [(-360, -250, 0, 220)], rnd, missing=0.08)
+    # back gable (-X): man door, 1.4 x 2.5 m so a player walks through it (2026-11-16, was 1.1 x 2.2 m).
+    # The edges stay between the same plank centres, so `rnd` is drawn exactly as before.
+    plank_run(b, "y", -HX, -HY, HY, profile, [BACK_DOOR], rnd, missing=0.08)
     # frame: corner posts, plates, door header and sliding-door track
     for x in (-HX, HX):
         for y in (-HY, HY):
@@ -236,7 +239,11 @@ def build_barn(rnd):
     ucx("SM_Barn_Main", 0, (0, 0, FLOOR / 2), (2 * HX + 40, 2 * HY + 40, FLOOR))
     ucx("SM_Barn_Main", 1, (0, HY, 260), (2 * HX, 20, 500))
     ucx("SM_Barn_Main", 2, (0, -HY, 260), (2 * HX, 20, 500))
-    ucx("SM_Barn_Main", 3, (-HX, 0, 480), (20, 2 * HY, 960))
+    # back wall: three boxes around the man door so the player can walk out (2026-11-16)
+    dy0, dy1, _, dz1 = BACK_DOOR
+    ucx("SM_Barn_Main", 3, (-HX, (-HY + dy0) / 2, 480), (20, dy0 + HY, 960))
+    ucx("SM_Barn_Main", 40, (-HX, (dy1 + HY) / 2, 480), (20, HY - dy1, 960))
+    ucx("SM_Barn_Main", 41, (-HX, (dy0 + dy1) / 2, (dz1 + 960) / 2), (20, dy1 - dy0, 960 - dz1))
     ucx("SM_Barn_Main", 4, (HX, -410, 480), (20, 380, 960))
     ucx("SM_Barn_Main", 5, (HX, 410, 480), (20, 380, 960))
     ucx("SM_Barn_Main", 6, (HX, 0, 715), (20, 440, 510))

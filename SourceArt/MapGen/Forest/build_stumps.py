@@ -66,7 +66,7 @@ def _bracket(b, rnd, mat, a, z, rs, size):
 
 
 def make_stump(name, seed, R, h, kind="flat", bark="M_Bark", wood="M_EndGrain", flare=0.5, na=64,
-               roots=(5, 7), scar=True, fungus=0, ucx_box=True):
+               roots=(5, 7), scar=False, fungus=0, ucx_box=True):
     """R: trunk radius at the cut, h: cut height (the top of the rim for snap/rotten)."""
     rnd = random.Random(seed)
     saved = random.getstate()          # Builder UV offsets use the global generator; leave it as the caller had it
@@ -110,12 +110,13 @@ def make_stump(name, seed, R, h, kind="flat", bark="M_Bark", wood="M_EndGrain", 
         depth = furrow_d * (0.65 + 0.35 * blocky(a, z))
         return r * (1 - depth * (1 - g ** 0.25))
 
-    # bark scar: bark gone, wood shows, edge sits back by the bark thickness
+    # bark scar: bark gone, wood shows, edge sits back by the bark thickness.
+    # Off by default since 2026-11-16: the wood slot is end grain, so the scar printed growth rings down the
+    # side of the trunk. The random draws stay whatever `scar` is, so the rest of the stump does not move.
     tb = max(1.5, R * 0.035)
-    if scar:
-        sc_a, sc_w = rnd.uniform(0, 2 * math.pi), rnd.uniform(0.25, 0.45)
-        sc_z0, sc_z1 = rnd.uniform(5, 15), min(h * rnd.uniform(0.55, 0.85), h - 8)
-        sc_rag = _pnoise(rnd, 3, 11, 12)
+    sc_a, sc_w = rnd.uniform(0, 2 * math.pi), rnd.uniform(0.25, 0.45)
+    sc_z0, sc_z1 = rnd.uniform(5, 15), min(h * rnd.uniform(0.55, 0.85), h - 8)
+    sc_rag = _pnoise(rnd, 3, 11, 12)
 
     def in_scar(a, z):
         if not scar or not (sc_z0 <= z <= sc_z1):
