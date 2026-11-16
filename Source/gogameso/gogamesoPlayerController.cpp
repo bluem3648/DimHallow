@@ -457,6 +457,25 @@ void AgogamesoPlayerController::TestThirdPerson(float Distance, float Yaw)
 #endif
 }
 
+void AgogamesoPlayerController::TestLookAtPlayer()
+{
+#if !UE_BUILD_SHIPPING
+	FVector Eye;
+	FRotator EyeRotation;
+	GetPlayerViewPoint(Eye, EyeRotation);
+	const AgogamesoCharacter* Nearest = nullptr;
+	for (TActorIterator<AgogamesoCharacter> It(GetWorld()); It; ++It)
+	{
+		if (*It == GetPawn()) continue;
+		if (!Nearest || FVector::DistSquared(Eye, It->GetActorLocation()) < FVector::DistSquared(Eye, Nearest->GetActorLocation())) Nearest = *It;
+	}
+	if (!Nearest) return;
+	const UStaticMeshComponent* Held = Nearest->GetThirdPersonHeldMesh();
+	const FVector Target = Held && Held->IsVisible() ? Held->Bounds.Origin : Nearest->GetActorLocation();
+	SetControlRotation((Target - Eye).Rotation());
+#endif
+}
+
 void AgogamesoPlayerController::TestReload()
 {
 #if !UE_BUILD_SHIPPING

@@ -41,6 +41,8 @@ public:
 	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional numbers set the distance in cm
 	 *  and where the camera starts round the body (180 in front, 90 or 270 at the side) */
 	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f, float Yaw = 180.0f);
+	/** Development only: turns your view to the item in the nearest other player's hand, or to their body if they hold nothing, to check how it looks to others */
+	UFUNCTION(Exec) void TestLookAtPlayer();
 	/** Development only: interacts with whatever you are looking at, like pressing E. */
 	UFUNCTION(Exec) void TestInteract();
 	/** Development only: adds an item to your bought items, such as Radio for BP_Item_Radio, as if bought at the shop. It appears from the next start of a game map */
