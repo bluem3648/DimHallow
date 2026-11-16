@@ -30,6 +30,7 @@ AKidnapperMonster::AKidnapperMonster()
 		GetMesh()->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), FRotator(0.0f, -90.0f, 0.0f));
 	}
 
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Idle.A_Kidnapper_Idle"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Walk.A_Kidnapper_Walk"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> ChaseAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Chase.A_Kidnapper_Chase"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> GrabAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Grab.A_Kidnapper_Grab"));
@@ -40,6 +41,7 @@ AKidnapperMonster::AKidnapperMonster()
 	static ConstructorHelpers::FObjectFinder<USoundBase> Laugh(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_Laugh_01.S_Kidnapper_Laugh_01"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Bells(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_Bells_01.S_Kidnapper_Bells_01"));
 
+	if (IdleAnim.Succeeded()) IdleAnimation = IdleAnim.Object;
 	if (WalkAnim.Succeeded()) WalkAnimation = WalkAnim.Object;
 	if (ChaseAnim.Succeeded()) MoveAnimation = ChaseAnim.Object;
 	if (GrabAnim.Succeeded()) AttackAnimation = GrabAnim.Object;
