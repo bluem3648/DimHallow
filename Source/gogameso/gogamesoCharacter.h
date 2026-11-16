@@ -348,6 +348,10 @@ public:
 	 *  such as the map, put their material on it */
 	UStaticMeshComponent* GetLocalHeldMesh() const { return LocalHeldMesh; }
 
+	/** The copy of the held item's mesh in this character's hand as other players see it. Items that look different in other hands,
+	 *  such as the map that does not glow there, put their material on it */
+	UStaticMeshComponent* GetThirdPersonHeldMesh() const { return ThirdPersonHeldMesh; }
+
 	virtual void PostInitializeComponents() override;
 
 protected:

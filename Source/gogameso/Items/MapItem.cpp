@@ -59,6 +59,8 @@ void AMapItem::BeginPlay()
 		SheetMaterialInstance = UMaterialInstanceDynamic::Create(SheetMaterial, this);
 		SheetMaterialInstance->SetScalarParameterValue(TEXT("Glow"), SheetGlow);
 		ItemMesh->SetMaterial(0, SheetMaterialInstance);
+		UnlitSheetMaterialInstance = UMaterialInstanceDynamic::Create(SheetMaterial, this);
+		UnlitSheetMaterialInstance->SetScalarParameterValue(TEXT("Glow"), 0.0f);
 	}
 }
 
@@ -86,6 +88,7 @@ void AMapItem::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateSheetInHand(DeltaSeconds);
+	UpdateSheetInOtherHand();
 	if (!HasAuthority() || !bOpen) return;
 	const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(Holder);
 	if (!Character || Character->IsOutOfPlay())
@@ -119,6 +122,7 @@ void AMapItem::UpdateSheetInHand(float DeltaSeconds)
 		if (SheetTarget)
 		{
 			SheetMaterialInstance->ClearParameterValues();
+			SheetMaterialInstance->SetScalarParameterValue(TEXT("Glow"), SheetGlow);
 			SheetTarget = nullptr;
 		}
 		return;
@@ -153,6 +157,17 @@ void AMapItem::UpdateSheetInHand(float DeltaSeconds)
 	if (const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(Holder))
 		if (UStaticMeshComponent* Held = Character->GetLocalHeldMesh())
 			if (Held->GetStaticMesh() == ItemMesh->GetStaticMesh() && Held->GetMaterial(0) != SheetMaterialInstance) Held->SetMaterial(0, SheetMaterialInstance);
+}
+
+void AMapItem::UpdateSheetInOtherHand()
+{
+	// 다른 사람 손에 든 지도는 캐릭터가 기본 재질로 만든 복사본으로 보여서 그대로면 은은하게 빛납니다.
+	// 어둠 속에서 다른 물건처럼 빛을 받는 곳만 보이게, 빛나지 않는 종이 재질로 바꿉니다.
+	if (!bEquipped || !UnlitSheetMaterialInstance) return;
+	const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(Holder);
+	UStaticMeshComponent* Held = Character ? Character->GetThirdPersonHeldMesh() : nullptr;
+	if (Held && Held->GetStaticMesh() == ItemMesh->GetStaticMesh() && Held->GetMaterial(0) != UnlitSheetMaterialInstance)
+		Held->SetMaterial(0, UnlitSheetMaterialInstance);
 }
 
 void AMapItem::EndPlay(const EEndPlayReason::Type EndPlayReason)
