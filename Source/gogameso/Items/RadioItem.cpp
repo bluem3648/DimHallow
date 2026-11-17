@@ -123,7 +123,7 @@ void ARadioItem::PlayTransmitSound()
 	const bool bCarriesRadio = DoesPawnCarryRadio(PlayerController ? PlayerController->GetPawn() : nullptr);
 
 	USoundBase* Sound = bTransmitting ? TransmitStartSound : TransmitEndSound;
-	if (Sound && bCarriesRadio) UGameplayStatics::PlaySound2D(this, Sound);
+	if (Sound && bCarriesRadio) UGameplayStatics::PlaySound2D(this, Sound, TransmitBeepVolume);
 
 	if (bTransmitting && bCarriesRadio && TransmitLoopSound)
 	{

@@ -234,18 +234,52 @@ void ALightFearMonster::FleeFrom(const TArray<ULightSourceComponent*>& Lights)
 		AwayDirection = FirstAway.IsNearlyZero() ? -GetActorForwardVector() : FVector::CrossProduct(FirstAway, FVector::UpVector);
 	}
 
-	// run straight away from the light if possible, otherwise try turning to either side
+	// run straight away from the light if possible, otherwise try turning to either side. The walkable area is only built
+	// around the players, so a goal far off may have no ground under it yet; then a shorter run is tried
 	static const float YawOffsets[] = { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f };
+	static const float Reaches[] = { 1.0f, 0.6f, 0.35f };
 
-	for (const float YawOffset : YawOffsets)
+	for (const float Reach : Reaches)
 	{
-		FVector Goal = GetActorLocation() + AwayDirection.RotateAngleAxis(YawOffset, FVector::UpVector) * FleeDistance;
+		for (const float YawOffset : YawOffsets)
+		{
+			FVector Goal = GetActorLocation() + AwayDirection.RotateAngleAxis(YawOffset, FVector::UpVector) * FleeDistance * Reach;
 
-		if (ProjectToNav(Goal) && MoveToward(Goal, FleeSpeed))
+			if (ProjectToNav(Goal) && MoveToward(Goal, FleeSpeed))
+			{
+				return;
+			}
+		}
+	}
+
+	// nowhere straight away from the light to run to, such as by a wall or at the edge of the map: take whichever reachable
+	// spot nearby leaves the light furthest behind, rather than carrying on at whoever we were after
+	if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld()))
+	{
+		FVector LightAt = FVector::ZeroVector;
+		for (const ULightSourceComponent* Light : Lights) LightAt += Light->GetSourceLocation() / FMath::Max(Lights.Num(), 1);
+		const float Now = FVector::Dist2D(GetActorLocation(), LightAt);
+		FVector Best = FVector::ZeroVector;
+		float BestDistance = Now + 200.0f;
+		for (int32 Try = 0; Try < 16; ++Try)
+		{
+			FNavLocation Spot;
+			if (Nav->GetRandomReachablePointInRadius(GetActorLocation(), FleeDistance * 0.6f, Spot))
+			{
+				const float Distance = FVector::Dist2D(Spot.Location, LightAt);
+				if (Distance > BestDistance)
+				{
+					BestDistance = Distance;
+					Best = Spot.Location;
+				}
+			}
+		}
+		if (!Best.IsZero() && MoveToward(Best, FleeSpeed))
 		{
 			return;
 		}
 	}
+	StopMove();
 }
 
 bool ALightFearMonster::IsWanderPointAllowed(const FVector& Point) const

@@ -72,6 +72,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Recovery", meta = (ClampMin = 1, Units = "cm"))
 	float ExhaustedSoundRadius = 1200.0f;
 
+	/** How loud the breathing is */
+	UPROPERTY(EditAnywhere, Category="Recovery", meta = (ClampMin = 0))
+	float ExhaustedSoundVolume = 0.5f;
+
 	/** The recovering state the breathing last saw on this machine */
 	bool bWasRecovering = false;
 

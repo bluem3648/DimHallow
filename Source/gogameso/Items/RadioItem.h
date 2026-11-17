@@ -34,6 +34,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Radio")
 	USoundBase* TransmitEndSound;
 
+	/** How loud the start and end beeps are */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Radio", meta = (ClampMin = 0))
+	float TransmitBeepVolume = 0.6f;
+
 	/** Sound played over and over to players carrying a radio for as long as the holder keeps transmitting */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Radio")
 	USoundBase* TransmitLoopSound;

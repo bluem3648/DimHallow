@@ -116,7 +116,7 @@ void AHorrorCharacter::OnRep_Sprint()
     {
         USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
         Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ExhaustedSoundRadius);
-        UGameplayStatics::SpawnSoundAttached(ExhaustedSound, GetRootComponent(), NAME_None, FVector(0, 0, 60), EAttachLocation::KeepRelativeOffset, true, 1.f, 1.f, 0.f, Attenuation);
+        UGameplayStatics::SpawnSoundAttached(ExhaustedSound, GetRootComponent(), NAME_None, FVector(0, 0, 60), EAttachLocation::KeepRelativeOffset, true, ExhaustedSoundVolume, 1.f, 0.f, Attenuation);
     }
     bWasRecovering = bRecovering;
     GetCharacterMovement()->MaxWalkSpeed = bRecovering ? RecoveringWalkSpeed : bSprinting ? SprintSpeed : WalkSpeed;

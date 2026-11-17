@@ -26,6 +26,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "UObject/UObjectIterator.h"
 #include "NavigationSystem.h"
+#include "AudioDevice.h"
 
 namespace
 {
@@ -98,6 +99,7 @@ void ULoadingScreenSubsystem::Deinitialize()
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	RemoveFromViewport();
 	bActive = false;
+	SetGameAudioLevel(1.0f);
 	Super::Deinitialize();
 }
 
@@ -148,9 +150,20 @@ void ULoadingScreenSubsystem::BeginShow()
 	Progress = MakeShared<FLoadingProgress>();
 	ShowTime = FPlatformTime::Seconds();
 	AddToViewport();
+	// the map loading behind the screen stays silent until the screen fades away
+	SetGameAudioLevel(0.0f);
 	// 화면이 가려진 동안은 셰이더를 최대한 빨리 컴파일합니다.
 	FShaderPipelineCache::SetBatchMode(FShaderPipelineCache::BatchMode::Fast);
 	UE_LOG(LogTemp, Display, TEXT("[Loading] Shown: %s"), *Message.ToString());
+}
+
+void ULoadingScreenSubsystem::SetGameAudioLevel(float Level)
+{
+	if (!GEngine) return;
+	if (FAudioDeviceHandle Device = GEngine->GetMainAudioDevice())
+	{
+		Device->SetTransientPrimaryVolume(Level);
+	}
 }
 
 void ULoadingScreenSubsystem::Hide()
@@ -423,6 +436,8 @@ bool ULoadingScreenSubsystem::Tick(float DeltaTime)
 	if (BarFullTime <= 0.0 && (!Progress || Progress->GetShown() >= 1.0f || Now - HideRequestTime >= MaxBarFillWait)) BarFullTime = Now;
 	const double FadeStart = BarFullTime <= 0.0 ? Now : FMath::Max3(HideRequestTime, ShowTime + Settings->MinimumDisplayTime, BarFullTime);
 	const float Alpha = Settings->FadeOutTime > 0.0f ? 1.0f - float((Now - FadeStart) / Settings->FadeOutTime) : (Now >= FadeStart ? 0.0f : 1.0f);
+	// the sound comes up as the screen fades out
+	SetGameAudioLevel(1.0f - FMath::Clamp(Alpha, 0.0f, 1.0f));
 	if (Alpha <= 0.0f)
 	{
 		RemoveFromViewport();

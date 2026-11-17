@@ -192,6 +192,9 @@ AGeneratorActor::AGeneratorActor()
 void AGeneratorActor::BeginPlay()
 {
 	Super::BeginPlay();
+	// the bulb's model carries its height in its own geometry, so the light is put where the bulb is drawn rather than where its
+	// component sits. Otherwise the lamp shone from the ground and the pad hid it from light monsters
+	if (BulbMesh->GetStaticMesh()) RepairLight->SetWorldLocation(BulbMesh->Bounds.Origin - FVector(0, 0, 7));
 	RepairNoise->Radius = RepairNoiseRadius;
 	RepairAudio->AttenuationOverrides = USoundSourceSubsystem::MakeAttenuation(RepairNoiseRadius);
 	if (GetNetMode() != NM_DedicatedServer)

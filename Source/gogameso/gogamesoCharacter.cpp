@@ -48,6 +48,7 @@
 #include "Components/PointLightComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/SoundSourceSubsystem.h"
+#include "Monster/FootstepNoiseComponent.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 
@@ -236,6 +237,12 @@ namespace
 void AgogamesoCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	// characters without footsteps of their own, such as the lobby's, get the same steps as in the game
+	if (!FindComponentByClass<UFootstepNoiseComponent>())
+	{
+		UFootstepNoiseComponent* Steps = NewObject<UFootstepNoiseComponent>(this, TEXT("Footsteps"));
+		Steps->RegisterComponent();
+	}
 	// 내 화면의 1인칭 몸은 머리를 숨깁니다. 카메라가 머리 안에 있어 위를 보면 모자 챙이 보였습니다.
 	if (FirstPersonMesh && FirstPersonMesh->GetBoneIndex(TEXT("head")) != INDEX_NONE) FirstPersonMesh->HideBoneByName(TEXT("head"), PBO_None);
 	GetCharacterMovement()->JumpZVelocity = JumpLaunchSpeed;
@@ -568,6 +575,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	UpdateRepairPose(DeltaSeconds);
 	UpdateDownedAnimation();
 	UpdateDownedSounds();
+	UpdateRepairViewLimit();
 	if (bDropKeyHeld && IsLocallyControlled())
 	{
 		// G를 일정 시간 이상 누르고 있고 샷건이나 탄약을 들고 있으면 탄 수 고르기로 바뀝니다
@@ -2272,6 +2280,30 @@ void AgogamesoCharacter::OnRep_Downed()
 	if (bDowned && !bSoundWasDowned) NextHeartbeatTime = GetWorld()->GetTimeSeconds() + 0.3f;
 	bSoundWasDowned = bDowned;
 	OnDownedChanged(bDowned);
+}
+
+void AgogamesoCharacter::UpdateRepairViewLimit()
+{
+	if (!IsLocallyControlled()) return;
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	APlayerCameraManager* Camera = PC ? PC->PlayerCameraManager.Get() : nullptr;
+	if (!Camera) return;
+	const bool bWant = RepairPoseGenerator != nullptr && RepairViewHalfAngle < 180.f;
+	if (bWant && !bRepairViewLimited)
+	{
+		// centred on the generator, as seen from where the repair put us
+		const float Yaw = (RepairPoseGenerator->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+		Camera->ViewYawMin = Yaw - RepairViewHalfAngle;
+		Camera->ViewYawMax = Yaw + RepairViewHalfAngle;
+		bRepairViewLimited = true;
+	}
+	else if (!bWant && bRepairViewLimited)
+	{
+		const APlayerCameraManager* Defaults = GetDefault<APlayerCameraManager>(Camera->GetClass());
+		Camera->ViewYawMin = Defaults->ViewYawMin;
+		Camera->ViewYawMax = Defaults->ViewYawMax;
+		bRepairViewLimited = false;
+	}
 }
 
 void AgogamesoCharacter::UpdateDownedSounds()

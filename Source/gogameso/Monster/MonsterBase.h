@@ -61,7 +61,7 @@ protected:
 
 	/** Walk speed while chasing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Movement", meta = (ClampMin = 0, Units = "cm/s"))
-	float ChaseSpeed = 900.0f;
+	float ChaseSpeed = 1035.0f;
 
 	/** Max distance of each random wander move */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Movement", meta = (ClampMin = 0, Units = "cm"))
@@ -183,6 +183,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert")
 	TObjectPtr<class USoundBase> AlertSound;
 
+	/** How loud the roar, the cry on setting off after a player and the cry on fleeing are */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0))
+	float AlertSoundVolume = 1.6f;
+
 	/** Radius at which players stop hearing the roar */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 1, Units = "cm"))
 	float AlertSoundRadius = 3500.0f;
@@ -197,7 +201,7 @@ protected:
 
 	/** Volume of the footsteps */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, ClampMax = 1))
-	float MoveSoundVolume = 0.39f;
+	float MoveSoundVolume = 0.33f;
 
 	/** Slowest movement that makes footsteps */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "cm/s"))
@@ -250,6 +254,10 @@ protected:
 	/** Played as the execution starts */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
 	TObjectPtr<class USoundBase> ExecuteSound;
+
+	/** Shrieks of which one, picked at random, is heard the moment a player is caught, on top of ExecuteSound */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
+	TArray<TObjectPtr<class USoundBase>> ExecuteScreamSounds;
 
 	/** Played the moment the jaw snaps shut on the caught player's head. Left empty for a monster that doesn't bite */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")

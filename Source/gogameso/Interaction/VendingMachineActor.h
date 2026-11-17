@@ -42,6 +42,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<class USoundBase> PurchaseSound;
 
+	/** How loud the purchase sound is */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Shop|Sound", meta = (ClampMin = 0))
+	float PurchaseSoundVolume = 2.0f;
+
 	/** Longest side of the item shown in the window. The item's mesh is scaled to fit it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Display", meta = (ClampMin = 1, Units = "cm"))
 	float DisplaySize = 40.0f;
@@ -140,6 +144,27 @@ protected:
 	/** Name and price above the window */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<UWidgetComponent> Sign;
+
+	/** Bright flash out of the window when something is bought */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
+	TObjectPtr<UPointLightComponent> PurchaseFlash;
+
+	/** Peak brightness of the purchase flash, how long it lasts, and its colour */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Purchase Effect", meta = (ClampMin = 0, Units = "cd"))
+	float PurchaseFlashIntensity = 60.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Purchase Effect", meta = (ClampMin = 0.05, Units = "s"))
+	float PurchaseFlashTime = 0.9f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Purchase Effect")
+	FLinearColor PurchaseFlashColor = FLinearColor(1.0f, 0.85f, 0.45f);
+
+	/** How much faster the item on show spins for a moment after a purchase */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Purchase Effect", meta = (ClampMin = 1))
+	float PurchaseSpinBoost = 8.0f;
+
+	/** Local time of the last purchase on this machine, for the flash; negative before any */
+	mutable float PurchaseFlashStart = -100.0f;
 
 public:
 

@@ -120,6 +120,8 @@ private:
 	void HandleSeamlessTravelStart(UWorld* World, const FString& TravelMap);
 	/** Puts the screen up and speeds up shader compiling while it is up. */
 	void BeginShow();
+	/** Turns every game sound down while the screen covers a loading map, and back up as it fades. 1 is normal */
+	static void SetGameAudioLevel(float Level);
 	/**
 	 *  Whether the loaded map can be shown: streaming done, own controller, pawn and HUD set up,
 	 *  shaders compiled, textures streamed in and, on game maps, every player loaded.

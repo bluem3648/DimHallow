@@ -83,6 +83,14 @@ AVendingMachineActor::AVendingMachineActor()
 	DisplayLight->SetAttenuationRadius(90.0f);
 	DisplayLight->SetLightColor(FLinearColor(0.35f, 0.75f, 1.0f));
 	DisplayLight->SetCastShadows(false);
+	PurchaseFlash = CreateDefaultSubobject<UPointLightComponent>(TEXT("PurchaseFlash"));
+	PurchaseFlash->SetupAttachment(Root);
+	PurchaseFlash->SetRelativeLocation(FVector(45, 0, 110));
+	PurchaseFlash->SetIntensityUnits(ELightUnits::Candelas);
+	PurchaseFlash->SetIntensity(0.0f);
+	PurchaseFlash->SetAttenuationRadius(450.0f);
+	PurchaseFlash->SetCastShadows(false);
+	PurchaseFlash->SetVisibility(false);
 
 	Sign = CreateDefaultSubobject<UWidgetComponent>(TEXT("Sign"));
 	Sign->SetupAttachment(Root);
@@ -138,7 +146,16 @@ void AVendingMachineActor::BeginPlay()
 void AVendingMachineActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (DisplayMesh->GetStaticMesh()) DisplayPivot->AddLocalRotation(FRotator(0, DisplaySpinSpeed * DeltaSeconds, 0));
+	// a purchase lights the machine up in a quick flash that dies away, and sets the item on show spinning
+	const float SinceBuy = GetWorld()->GetTimeSeconds() - PurchaseFlashStart;
+	const float Flash = SinceBuy >= 0.0f && SinceBuy < PurchaseFlashTime ? FMath::Sin(PI * FMath::Min(SinceBuy / (PurchaseFlashTime * 0.15f), 1.0f) * 0.5f) * FMath::Square(1.0f - SinceBuy / PurchaseFlashTime) : 0.0f;
+	PurchaseFlash->SetVisibility(Flash > 0.0f);
+	if (Flash > 0.0f)
+	{
+		PurchaseFlash->SetLightColor(PurchaseFlashColor);
+		PurchaseFlash->SetIntensity(PurchaseFlashIntensity * Flash);
+	}
+	if (DisplayMesh->GetStaticMesh()) DisplayPivot->AddLocalRotation(FRotator(0, DisplaySpinSpeed * (1.0f + (PurchaseSpinBoost - 1.0f) * Flash) * DeltaSeconds, 0));
 }
 
 FText AVendingMachineActor::GetInteractionText_Implementation() const
@@ -163,7 +180,8 @@ bool AVendingMachineActor::TryPayLocally() const
 		return false;
 	}
 	UE_LOG(Loggogameso, Log, TEXT("[Shop] Paid %d for %s / Money left: %d"), Price, *GetNameSafe(ItemClass), Wallet->GetMoney());
-	if (PurchaseSound && GetNetMode() != NM_DedicatedServer) UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation());
+	if (PurchaseSound && GetNetMode() != NM_DedicatedServer) UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation(), PurchaseSoundVolume);
+	PurchaseFlashStart = GetWorld()->GetTimeSeconds();
 	return true;
 }
 

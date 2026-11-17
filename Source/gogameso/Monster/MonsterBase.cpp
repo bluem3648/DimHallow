@@ -576,17 +576,17 @@ void AMonsterBase::UpdateMoveAnimation()
 				USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
 				Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(AlertSoundRadius);
 				UGameplayStatics::SpawnSoundAttached(AlertSound, GetMesh(), HeadBone, FVector::ZeroVector, EAttachLocation::SnapToTarget, true,
-					1.0f, 1.0f, AlertRoarDelay, Attenuation);
+					AlertSoundVolume, 1.0f, AlertRoarDelay, Attenuation);
 			}
 		}
 		else if (State == EMonsterState::Flee)
 		{
-			PlayMonsterSound(FleeSound, AlertSoundRadius, 1.0f, HeadBone);
+			PlayMonsterSound(FleeSound, AlertSoundRadius, AlertSoundVolume, HeadBone);
 		}
 		else if (State == EMonsterState::Chase && SeenState != EMonsterState::Attack && SeenState != EMonsterState::Alert)
 		{
 			// a monster that goes straight for a player it spots, without an alert, cries out as it sets off
-			PlayMonsterSound(ChaseSound, AlertSoundRadius, 1.0f, HeadBone);
+			PlayMonsterSound(ChaseSound, AlertSoundRadius, AlertSoundVolume, HeadBone);
 		}
 
 		SeenState = State;
@@ -1860,6 +1860,10 @@ void AMonsterBase::PlayExecuteAnimation()
 	if (GetNetMode() != NM_DedicatedServer)
 	{
 		PlayMonsterSound(ExecuteSound, AttackSoundRadius, 1.0f, HeadBone);
+		if (ExecuteScreamSounds.Num() > 0)
+		{
+			PlayMonsterSound(ExecuteScreamSounds[FMath::RandRange(0, ExecuteScreamSounds.Num() - 1)], AttackSoundRadius, 1.0f, HeadBone, 0.04f);
+		}
 		GetWorld()->GetTimerManager().ClearTimer(ExecuteBiteSoundTimer);
 		if (ExecuteBiteSound)
 		{

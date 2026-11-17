@@ -62,7 +62,7 @@ public:
 
 	/** Volume of the running footstep sound */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise", meta = (ClampMin = 0))
-	float SoundVolume = 1.0f;
+	float SoundVolume = 0.8f;
 
 	/** Slowest ground speed that makes walking footsteps. Anything slower is silent */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise|Walk", meta = (ClampMin = 0, Units = "cm/s"))
@@ -82,7 +82,7 @@ public:
 
 	/** Volume of the walking footstep sound */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise|Walk", meta = (ClampMin = 0))
-	float WalkSoundVolume = 1.0f;
+	float WalkSoundVolume = 0.8f;
 
 	/** How far the pitch of each footstep strays from normal, so they don't all sound the same. 0.1 is 10% up or down */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise", meta = (ClampMin = 0, ClampMax = 0.5))

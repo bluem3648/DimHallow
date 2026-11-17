@@ -19,6 +19,7 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Components/AudioComponent.h"
+#include "Components/PointLightComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 AFaceClingerMonster::AFaceClingerMonster()
@@ -31,6 +32,12 @@ AFaceClingerMonster::AFaceClingerMonster()
 	BaseEyeHeight = 8.0f;
 
 	// the body is posed by hand, bone by bone; the base's animated body stays empty
+	MaskFillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MaskFillLight"));
+	MaskFillLight->SetupAttachment(GetCapsuleComponent());
+	MaskFillLight->SetIntensityUnits(ELightUnits::Candelas);
+	MaskFillLight->SetAttenuationRadius(45.0f);
+	MaskFillLight->SetCastShadows(false);
+	MaskFillLight->SetVisibility(false);
 	MaskMesh = CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("MaskMesh"));
 	MaskMesh->SetupAttachment(GetCapsuleComponent());
 	MaskMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -197,9 +204,15 @@ void AFaceClingerMonster::PlaceMaskOnVictim()
 		// The camera looks along +X, so the mask's +Y points ahead
 		MaskMesh->AttachToComponent(ClingVictim->GetFirstPersonCameraComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		MaskMesh->SetRelativeLocationAndRotation(FVector(ViewDistance, 0.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f));
+		// lit evenly from just behind the eyes, so looking up at a dark sky or down at the ground doesn't darken it
+		MaskFillLight->AttachToComponent(ClingVictim->GetFirstPersonCameraComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		MaskFillLight->SetRelativeLocation(FVector(-2.0f, 0.0f, 2.0f));
+		MaskFillLight->SetIntensity(MaskFillIntensity);
+		MaskFillLight->SetVisibility(true);
 	}
 	else if (USkeletalMeshComponent* Body = ClingVictim->GetMesh())
 	{
+		MaskFillLight->SetVisibility(false);
 		// others see it over the victim's face, held on by the head. The place on the head is worked out from the rest pose,
 		// so it sits the same however the head happens to be turned when the mask goes on (or the view switches)
 		const int32 HeadIndex = Body->GetBoneIndex(TEXT("head"));
@@ -941,6 +954,7 @@ void AFaceClingerMonster::OnRep_ClingVictim()
 	{
 		// invisible again
 		MaskMesh->SetVisibility(false);
+		MaskFillLight->SetVisibility(false);
 		MaskMesh->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		return;
 	}

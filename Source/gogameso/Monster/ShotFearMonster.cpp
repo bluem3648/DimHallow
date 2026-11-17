@@ -36,12 +36,19 @@ AShotFearMonster::AShotFearMonster()
 	}
 	FootstepBones = { TEXT("STAG_-L-Foot"), TEXT("STAG_-R-Foot"), TEXT("STAG_-L-Hand"), TEXT("STAG_-R-Hand") };
 	FootstepMinGap = 0.1f;
+	// the hooves carry louder than the other monsters' steps
+	MoveSoundVolume = 0.6f;
 	static ConstructorHelpers::FObjectFinder<USoundBase> Spot(TEXT("/Game/Audio/Monster/ShotFear/SF_Alert.SF_Alert"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Cry(TEXT("/Game/Audio/Monster/ShotFear/SF_HitCry.SF_HitCry"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Kill(TEXT("/Game/Audio/Monster/ShotFear/SF_Execute.SF_Execute"));
 	if (Spot.Succeeded()) ChaseSound = Spot.Object;
 	if (Cry.Succeeded()) RearSound = Cry.Object;
 	if (Kill.Succeeded()) ExecuteSound = Kill.Object;
+	// the shriek of the light monsters' kills as it catches someone
+	static ConstructorHelpers::FObjectFinder<USoundBase> ScreamA(TEXT("/Game/Audio/Monster/LightSeeker/LS_Execute.LS_Execute"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> ScreamB(TEXT("/Game/Audio/Monster/LightFear/LF_Execute.LF_Execute"));
+	if (ScreamA.Succeeded()) ExecuteScreamSounds.Add(ScreamA.Object);
+	if (ScreamB.Succeeded()) ExecuteScreamSounds.Add(ScreamB.Object);
 
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/ShotFear/SK_ShotFear.SK_ShotFear"));
 
@@ -138,7 +145,7 @@ AShotFearMonster::AShotFearMonster()
 	MoveAnimationSpeed = 650.0f;
 
 	// charges 1.3 times as fast as the other monsters
-	ChaseSpeed = 1170.0f;
+	ChaseSpeed = 1345.0f;
 	WalkAnimationSpeed = 170.0f;
 
 	HitReactDuration = 0.5f;

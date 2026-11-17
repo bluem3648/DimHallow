@@ -506,6 +506,14 @@ protected:
 	bool bSoundWasDowned = false;
 	/** Heartbeat and crawling while downed. Every machine; the heartbeat only on the downed player's own */
 	void UpdateDownedSounds();
+
+	/** How far left or right of the generator the view may turn while repairing it. 60 lets the view sweep 120 degrees */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator", meta=(ClampMin="0", ClampMax="180", Units="deg"))
+	float RepairViewHalfAngle = 60.f;
+	/** If true, this machine has narrowed the view for a repair */
+	bool bRepairViewLimited = false;
+	/** Narrows the view to the front while this player repairs a generator, and frees it again after. Only on the player's own machine */
+	void UpdateRepairViewLimit();
 	/** Initial vertical jump speed, applied to the movement component on spawn. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Movement|Jump", meta=(ClampMin="1", Units="cm/s"))
 	float JumpLaunchSpeed = 420.f;

@@ -119,6 +119,11 @@ ASoundSeekerMonster::ASoundSeekerMonster()
 	static ConstructorHelpers::FObjectFinder<USoundBase> Land(TEXT("/Game/Audio/Monster/SoundSeeker/SS_Land.SS_Land"));
 	if (Swing.Succeeded()) AttackSound = Swing.Object;
 	if (Land.Succeeded()) LandSound = Land.Object;
+	// the shriek of the light monsters' kills as it catches someone
+	static ConstructorHelpers::FObjectFinder<USoundBase> ScreamA(TEXT("/Game/Audio/Monster/LightSeeker/LS_Execute.LS_Execute"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> ScreamB(TEXT("/Game/Audio/Monster/LightFear/LF_Execute.LF_Execute"));
+	if (ScreamA.Succeeded()) ExecuteScreamSounds.Add(ScreamA.Object);
+	if (ScreamB.Succeeded()) ExecuteScreamSounds.Add(ScreamB.Object);
 
 	// catching a player wraps them up rather than just hurting them. The idle holds the legs while the arms work
 	ExecuteAnimation = IdleAnimation;

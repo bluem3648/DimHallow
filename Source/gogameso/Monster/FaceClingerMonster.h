@@ -600,6 +600,14 @@ protected:
 	/** Whether the mask last went in front of the victim's camera rather than on their head */
 	bool bMaskOnCamera = false;
 
+	/** Soft light just behind the victim's eyes on their own screen, so the inside of the mask stays readable whichever way they look */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<class UPointLightComponent> MaskFillLight;
+
+	/** How bright that light is */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Pose", meta = (ClampMin = 0, Units = "cd"))
+	float MaskFillIntensity = 0.35f;
+
 	/** Server: player it is circling, if any */
 	TWeakObjectPtr<AgogamesoCharacter> StalkTarget;
 
