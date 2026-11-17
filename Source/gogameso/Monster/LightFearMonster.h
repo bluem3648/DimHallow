@@ -33,6 +33,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
 	float FleeDuration = 6.0f;
 
+	/** Longest it keeps running to get FleeDistance away from where the light shone, before giving up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
+	float FleeMaxDuration = 15.0f;
+
 	/** How long to keep chasing a player we can no longer see */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "s"))
 	float LoseSightTime = 3.0f;
@@ -53,6 +57,9 @@ protected:
 	/** World time at which we started fleeing */
 	float FleeStartTime = 0.0f;
 
+	/** Where the light it is running from shone from */
+	FVector FleeOrigin = FVector::ZeroVector;
+
 protected:
 
 	//~Begin AMonsterBase interface
@@ -65,4 +72,7 @@ protected:
 
 	/** Runs away from the lights shining on us, in the average direction pointing away from them */
 	void FleeFrom(const TArray<ULightSourceComponent*>& Lights);
+
+	/** Runs another leg directly away from Origin, as far as there is ground. Returns false if there was nowhere further to go */
+	bool FleeAwayFrom(const FVector& Origin);
 };

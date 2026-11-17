@@ -2700,7 +2700,9 @@ void AgogamesoCharacter::UpdateMaskClaw(float DeltaSeconds)
 	if (MaskClawAlpha > 0.0f && !MaskClawPoseMesh)
 	{
 		MaskClawPoseMesh = NewObject<USkeletalMeshComponent>(this, TEXT("MaskClawPoseMesh"));
-		MaskClawPoseMesh->SetupAttachment(GetMesh());
+		// hung off the capsule, not the body: a child of the body ticks after it, while the body has to wait for this copy's
+		// pose, so the two would wait on each other and the engine warned about it every frame. Only its pose is read, never its place
+		MaskClawPoseMesh->SetupAttachment(GetCapsuleComponent());
 		MaskClawPoseMesh->SetSkeletalMeshAsset(GetMesh()->GetSkeletalMeshAsset());
 		MaskClawPoseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		MaskClawPoseMesh->SetHiddenInGame(true);

@@ -51,7 +51,10 @@ AGeneratorActor::AGeneratorActor()
 	GeneratorMesh->SetCanEverAffectNavigation(true);
 	BodyMesh = Part(TEXT("BodyMesh"), TEXT("/Game/Generator/Meshes/SM_Gen_Body.SM_Gen_Body"), GeneratorMesh, FVector::ZeroVector);
 	BodyMesh->SetCollisionProfileName(TEXT("BlockAll"));
-	BodyMesh->SetCanEverAffectNavigation(true);
+	// the engine shakes on its mounts every frame while it runs; if it shaped the navmesh, every shake would send the tiles
+	// around it for rebuilding, and with the generators running the rebuilding never ended and no new ground got a navmesh.
+	// The skid below it, which never moves, keeps monsters off the generator
+	BodyMesh->SetCanEverAffectNavigation(false);
 	FlywheelMesh = Part(TEXT("FlywheelMesh"), TEXT("/Game/Generator/Meshes/SM_Gen_Flywheel.SM_Gen_Flywheel"), BodyMesh, FVector(-100, 0, 58));
 	const float RockerX[] = { -70.0f, -50.0f, -30.0f, -10.0f };
 	for (int32 Index = 0; Index < 4; ++Index)

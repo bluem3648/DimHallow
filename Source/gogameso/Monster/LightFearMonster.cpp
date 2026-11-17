@@ -115,10 +115,20 @@ void ALightFearMonster::UpdateState()
 		return;
 	}
 
-	// keep fleeing for a while after the light is gone
-	if (GetState() == EMonsterState::Flee && Now - FleeStartTime < FleeDuration)
+	// out of the light, keep running until well away from where it shone, not just out of its reach: each leg ends where the
+	// walkable ground does, and the next picks up from there
+	if (GetState() == EMonsterState::Flee)
 	{
-		return;
+		const float Since = Now - FleeStartTime;
+		const bool bFarEnough = FVector::Dist2D(GetActorLocation(), FleeOrigin) >= FleeDistance;
+		if (Since < FleeDuration || (!bFarEnough && Since < FleeMaxDuration))
+		{
+			if (!IsMoving() && !bFarEnough)
+			{
+				FleeAwayFrom(FleeOrigin);
+			}
+			return;
+		}
 	}
 
 	// the roar plays out in full before the chase
@@ -216,57 +226,53 @@ void ALightFearMonster::UpdateSeenPlayers()
 
 void ALightFearMonster::FleeFrom(const TArray<ULightSourceComponent*>& Lights)
 {
-	// average the directions pointing away from each light
-	FVector AwayDirection = FVector::ZeroVector;
-
+	// run from where the lights shine from, remembered so the run carries on once we are out of the light
+	FVector LightAt = FVector::ZeroVector;
 	for (const ULightSourceComponent* Light : Lights)
 	{
-		AwayDirection += (GetActorLocation() - Light->GetSourceLocation()).GetSafeNormal2D();
+		LightAt += Light->GetSourceLocation() / FMath::Max(Lights.Num(), 1);
 	}
+	FleeOrigin = Lights.Num() > 0 ? LightAt : GetActorLocation() - GetActorForwardVector() * 100.0f;
+	FleeAwayFrom(FleeOrigin);
+}
 
-	AwayDirection = AwayDirection.GetSafeNormal2D();
-
+bool ALightFearMonster::FleeAwayFrom(const FVector& Origin)
+{
+	FVector AwayDirection = (GetActorLocation() - Origin).GetSafeNormal2D();
 	if (AwayDirection.IsNearlyZero())
 	{
-		// lights on opposite sides cancel out, so slip out sideways between them
-		const FVector FirstAway = Lights.Num() > 0 ? (GetActorLocation() - Lights[0]->GetSourceLocation()).GetSafeNormal2D() : FVector::ZeroVector;
-
-		AwayDirection = FirstAway.IsNearlyZero() ? -GetActorForwardVector() : FVector::CrossProduct(FirstAway, FVector::UpVector);
+		AwayDirection = -GetActorForwardVector().GetSafeNormal2D();
 	}
 
-	// run straight away from the light if possible, otherwise try turning to either side. The walkable area is only built
-	// around the players, so a goal far off may have no ground under it yet; then a shorter run is tried
+	// run straight away if possible, otherwise try turning to either side. The walkable area is only built around the
+	// players, so a goal far off may have no ground under it yet; then a shorter run is tried, and the next one picks up from there
 	static const float YawOffsets[] = { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f };
-	static const float Reaches[] = { 1.0f, 0.6f, 0.35f };
+	static const float Reaches[] = { 1.0f, 0.6f, 0.35f, 0.2f };
 
 	for (const float Reach : Reaches)
 	{
 		for (const float YawOffset : YawOffsets)
 		{
 			FVector Goal = GetActorLocation() + AwayDirection.RotateAngleAxis(YawOffset, FVector::UpVector) * FleeDistance * Reach;
-
-			if (ProjectToNav(Goal) && MoveToward(Goal, FleeSpeed))
+			if (ProjectToNav(Goal) && FVector::Dist2D(Goal, Origin) > FVector::Dist2D(GetActorLocation(), Origin) + 150.0f && MoveToward(Goal, FleeSpeed))
 			{
-				return;
+				return true;
 			}
 		}
 	}
 
-	// nowhere straight away from the light to run to, such as by a wall or at the edge of the map: take whichever reachable
-	// spot nearby leaves the light furthest behind, rather than carrying on at whoever we were after
+	// nothing straight ahead has ground yet: take whichever reachable spot nearby leaves the origin furthest behind
 	if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld()))
 	{
-		FVector LightAt = FVector::ZeroVector;
-		for (const ULightSourceComponent* Light : Lights) LightAt += Light->GetSourceLocation() / FMath::Max(Lights.Num(), 1);
-		const float Now = FVector::Dist2D(GetActorLocation(), LightAt);
+		const float Now = FVector::Dist2D(GetActorLocation(), Origin);
 		FVector Best = FVector::ZeroVector;
-		float BestDistance = Now + 200.0f;
-		for (int32 Try = 0; Try < 16; ++Try)
+		float BestDistance = Now + 150.0f;
+		for (int32 Try = 0; Try < 24; ++Try)
 		{
 			FNavLocation Spot;
 			if (Nav->GetRandomReachablePointInRadius(GetActorLocation(), FleeDistance * 0.6f, Spot))
 			{
-				const float Distance = FVector::Dist2D(Spot.Location, LightAt);
+				const float Distance = FVector::Dist2D(Spot.Location, Origin);
 				if (Distance > BestDistance)
 				{
 					BestDistance = Distance;
@@ -276,10 +282,11 @@ void ALightFearMonster::FleeFrom(const TArray<ULightSourceComponent*>& Lights)
 		}
 		if (!Best.IsZero() && MoveToward(Best, FleeSpeed))
 		{
-			return;
+			return true;
 		}
 	}
 	StopMove();
+	return false;
 }
 
 bool ALightFearMonster::IsWanderPointAllowed(const FVector& Point) const
