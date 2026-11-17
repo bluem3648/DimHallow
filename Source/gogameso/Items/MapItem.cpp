@@ -10,6 +10,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 AMapItem::AMapItem()
 {
@@ -19,6 +21,8 @@ AMapItem::AMapItem()
 	InteractionText = NSLOCTEXT("Item", "PickupMap", "지도 줍기");
 	DisplayName = NSLOCTEXT("Item", "Map", "지도");
 	MapWidgetClass = UFieldMapWidget::StaticClass();
+	static ConstructorHelpers::FObjectFinder<USoundBase> Unfold(TEXT("/Game/Audio/Items/Map_Open.Map_Open"));
+	if (Unfold.Succeeded()) OpenSound = Unfold.Object;
 
 	// 바닥과 손에는 접힌 종이 한 장으로 보입니다. 전용 모델이 생기면 블루프린트에서 바꿉니다.
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
@@ -183,5 +187,10 @@ void AMapItem::UpdateSheet()
 	if (!MapWidget) return;
 	// 화면 입력은 막지 않아서, 보는 동안에도 좌클릭으로 접고 천천히 걸을 수 있습니다.
 	MapWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
-	if (!MapWidget->IsInViewport()) MapWidget->AddToPlayerScreen(MapWidgetZOrder);
+	if (!MapWidget->IsInViewport())
+	{
+		// the sheet rustles as it is unfolded; folding it away is silent
+		if (OpenSound) UGameplayStatics::PlaySound2D(this, OpenSound);
+		MapWidget->AddToPlayerScreen(MapWidgetZOrder);
+	}
 }

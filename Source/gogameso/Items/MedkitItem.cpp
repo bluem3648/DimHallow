@@ -19,7 +19,7 @@ AMedkitItem::AMedkitItem()
 	InteractionText = NSLOCTEXT("Item", "PickupMedkit", "구급상자 줍기");
 	DisplayName = NSLOCTEXT("Item", "Medkit", "구급상자");
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultBandage(TEXT("/Game/Audio/Items/SW_MedkitBandage.SW_MedkitBandage"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultBandage(TEXT("/Game/Audio/Items/Medkit_Bandage.Medkit_Bandage"));
 	if (DefaultBandage.Succeeded()) BandageSound = DefaultBandage.Object;
 }
 

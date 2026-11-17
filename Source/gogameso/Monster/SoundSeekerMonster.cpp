@@ -88,11 +88,37 @@ ASoundSeekerMonster::ASoundSeekerMonster()
 	MoveAnimationSpeed = 240.0f;
 
 	// a small wet, sticky press as each hand takes hold, its pitch varied a little each time
-	static ConstructorHelpers::FObjectFinder<USoundBase> Squelch(TEXT("/Game/Audio/Monster/SW_SpiderSquelch_01.SW_SpiderSquelch_01"));
-	if (Squelch.Succeeded())
+	// single wet presses cut from one recording, also what the execution sounds like, hand after hand
+	for (int32 Index = 1; Index <= 8; ++Index)
 	{
-		GrabSounds.Add(Squelch.Object);
+		const FString Path = FString::Printf(TEXT("/Game/Audio/Monster/SoundSeeker/SS_Squelch_%02d.SS_Squelch_%02d"), Index, Index);
+		ConstructorHelpers::FObjectFinder<USoundBase> Squelch(*Path);
+		if (Squelch.Succeeded()) GrabSounds.Add(Squelch.Object);
 	}
+
+	// its own scuttle, one tap per leg end coming down, instead of the light monsters' steps
+	FootstepSounds.Reset();
+	for (int32 Index = 1; Index <= 10; ++Index)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Audio/Monster/SoundSeeker/SS_Step_%02d.SS_Step_%02d"), Index, Index);
+		ConstructorHelpers::FObjectFinder<USoundBase> Step(*Path);
+		if (Step.Succeeded()) FootstepSounds.Add(Step.Object);
+	}
+	FootstepBones = { TEXT("3_R_end_061"), TEXT("7_R_end_067"), TEXT("11_R_end_062"), TEXT("15_R_end_056"),
+		TEXT("3_L_end_00"), TEXT("7_L_end_065"), TEXT("11_L_end_055"), TEXT("15_L_end_058") };
+	FootstepMinGap = 0.09f;
+
+	// mutterings now and then while it roams
+	for (int32 Index = 1; Index <= 5; ++Index)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Audio/Monster/SoundSeeker/SS_Idle_%02d.SS_Idle_%02d"), Index, Index);
+		ConstructorHelpers::FObjectFinder<USoundBase> Idle(*Path);
+		if (Idle.Succeeded()) IdleSounds.Add(Idle.Object);
+	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> Swing(TEXT("/Game/Audio/Monster/SoundSeeker/SS_Attack.SS_Attack"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Land(TEXT("/Game/Audio/Monster/SoundSeeker/SS_Land.SS_Land"));
+	if (Swing.Succeeded()) AttackSound = Swing.Object;
+	if (Land.Succeeded()) LandSound = Land.Object;
 
 	// catching a player wraps them up rather than just hurting them. The idle holds the legs while the arms work
 	ExecuteAnimation = IdleAnimation;
@@ -720,6 +746,7 @@ void ASoundSeekerMonster::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	UpdateGrabSounds();
+	UpdateIdleAndLandSounds();
 
 	// every machine eases the body onto and off the surface by itself, from the replicated phase
 	const bool bUp = Perch == ESoundSeekerPerch::Climbing || Perch == ESoundSeekerPerch::Perched;
@@ -1702,6 +1729,35 @@ void ASoundSeekerMonster::ApplyExecutionPose(TArray<FTransform>& Pose)
 				TurnPoseBone(Skeleton, Pose, Wrist, FQuat::Slerp(FQuat::Identity, (To * From.Inverse()).GetNormalized(), Face));
 			}
 		}
+	}
+}
+
+void ASoundSeekerMonster::UpdateIdleAndLandSounds()
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// a thud as it lands from a drop off a wall or a roof
+	if (SoundPerch == ESoundSeekerPerch::Dropping && Perch != ESoundSeekerPerch::Dropping)
+	{
+		PlayMonsterSound(LandSound, MoveSoundRadius, 1.0f, NAME_None, 0.05f);
+	}
+	SoundPerch = Perch;
+
+	// mutters now and then while roaming the ground, never while hunting or killing
+	const float Now = GetWorld()->GetTimeSeconds();
+	const bool bRoaming = Perch == ESoundSeekerPerch::None && !ExecuteVictim && (GetState() == EMonsterState::Wander || GetState() == EMonsterState::Linger);
+	if (!bRoaming || IdleSounds.Num() == 0)
+	{
+		NextIdleSoundTime = FMath::Max(NextIdleSoundTime, Now + IdleSoundInterval.X * 0.5f);
+		return;
+	}
+	if (Now >= NextIdleSoundTime)
+	{
+		NextIdleSoundTime = Now + FMath::FRandRange(IdleSoundInterval.X, IdleSoundInterval.Y);
+		PlayMonsterSound(IdleSounds[FMath::RandRange(0, IdleSounds.Num() - 1)], IdleSoundRadius, IdleSoundVolume, NAME_None, 0.06f);
 	}
 }
 

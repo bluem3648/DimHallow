@@ -26,8 +26,22 @@ AShotFearMonster::AShotFearMonster()
 	// The touch margin below reaches out to the head and the rump instead
 	SetBaseCapsuleSize(35.0f, 100.0f);
 
-	// it creeps up without a sound; the only warning is seeing it
-	MoveSound = nullptr;
+	// its own hooves, one per foot coming down, a cry when it spots a player and when it is shot, and its kill
+	FootstepSounds.Reset();
+	for (int32 Index = 1; Index <= 15; ++Index)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Audio/Monster/ShotFear/SF_Step_%02d.SF_Step_%02d"), Index, Index);
+		ConstructorHelpers::FObjectFinder<USoundBase> Step(*Path);
+		if (Step.Succeeded()) FootstepSounds.Add(Step.Object);
+	}
+	FootstepBones = { TEXT("STAG_-L-Foot"), TEXT("STAG_-R-Foot"), TEXT("STAG_-L-Hand"), TEXT("STAG_-R-Hand") };
+	FootstepMinGap = 0.1f;
+	static ConstructorHelpers::FObjectFinder<USoundBase> Spot(TEXT("/Game/Audio/Monster/ShotFear/SF_Alert.SF_Alert"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Cry(TEXT("/Game/Audio/Monster/ShotFear/SF_HitCry.SF_HitCry"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Kill(TEXT("/Game/Audio/Monster/ShotFear/SF_Execute.SF_Execute"));
+	if (Spot.Succeeded()) ChaseSound = Spot.Object;
+	if (Cry.Succeeded()) RearSound = Cry.Object;
+	if (Kill.Succeeded()) ExecuteSound = Kill.Object;
 
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/ShotFear/SK_ShotFear.SK_ShotFear"));
 

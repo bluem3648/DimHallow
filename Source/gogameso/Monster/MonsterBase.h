@@ -207,6 +207,58 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<class UAudioComponent> MoveAudio;
 
+	/** Single footsteps, one picked at random each time a foot comes down. Used instead of MoveSound when set */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TArray<TObjectPtr<class USoundBase>> FootstepSounds;
+
+	/** Bones at the ends of the legs. A step sounds when one of them comes down to the bottom of its swing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TArray<FName> FootstepBones = { TEXT("ball_l"), TEXT("ball_r") };
+
+	/** Fewest seconds between two steps, so many legs coming down together don't clatter */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "s"))
+	float FootstepMinGap = 0.12f;
+
+	/** How far a foot has to lift between two steps for the next landing to count */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float FootstepMinLift = 3.0f;
+
+	/** Time between steps when the feet can't be followed, such as with no animated body */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0.05, Units = "s"))
+	float FootstepFallbackInterval = 0.4f;
+
+	/** How far each step's pitch strays at random, so they don't all sound the same */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, ClampMax = 0.5))
+	float FootstepPitchVariation = 0.08f;
+
+	/** Played as the swing starts, whether or not it hits anyone */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> AttackSound;
+
+	/** Radius at which players stop hearing the swing, the execution and the bite */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))
+	float AttackSoundRadius = 2500.0f;
+
+	/** Cry heard as the monster sets off after a player it spotted, for a monster that doesn't stop for an alert first */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> ChaseSound;
+
+	/** Cry heard as the monster turns to flee, such as from light */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> FleeSound;
+
+	/** Played as the execution starts */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
+	TObjectPtr<class USoundBase> ExecuteSound;
+
+	/** Played the moment the jaw snaps shut on the caught player's head. Left empty for a monster that doesn't bite */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
+	TObjectPtr<class USoundBase> ExecuteBiteSound;
+
+	/** Time into the execution the bite sound plays. Below 0 means the moment the jaw closes on the head */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (Units = "s"))
+	float ExecuteBiteSoundTime = -1.0f;
+
 	/** If true, the body's material has an EyeGlow parameter that lights the eyes up while hunting */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert")
 	bool bGlowingEyes = false;
@@ -647,6 +699,37 @@ private:
 	/** Plays the footsteps again from the start while the monster keeps moving, so the sound need not be a looping asset */
 	UFUNCTION()
 	void OnMoveAudioFinished();
+
+	/** One leg end being followed for its footsteps: its height last frames, the lowest and highest it has been lately */
+	struct FFootTrack
+	{
+		float Prev = 0.0f;
+		float PrevPrev = 0.0f;
+		float Low = 0.0f;
+		float High = 0.0f;
+		bool bLifted = false;
+		bool bStarted = false;
+	};
+
+	/** The leg ends' tracks, in the order of FootstepBones */
+	TArray<FFootTrack> FootTracks;
+
+	/** When the last footstep sounded, so steps keep their minimum gap */
+	float LastFootstepTime = -100.0f;
+
+	/** Plays a single footstep whenever a foot comes down while moving. Every machine with sound */
+	void UpdateFootsteps();
+
+	/** Plays one of the footstep sounds where the given bone is (or at the feet) */
+	void PlayFootstep(FName Bone);
+
+public:
+	/** Plays a sound on this machine where the monster is, fading out over the radius. Does nothing on a dedicated server */
+	void PlayMonsterSound(class USoundBase* Sound, float Radius, float Volume = 1.0f, FName Bone = NAME_None, float PitchVariation = 0.0f);
+
+private:
+	/** Bite timer for this execution on this machine */
+	FTimerHandle ExecuteBiteSoundTimer;
 
 	/** Runs ApplyBodyPose, ApplyHeadPose and ApplyMouthPose on the animated pose, in that order */
 	void ApplyFacePose();

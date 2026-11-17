@@ -317,6 +317,32 @@ protected:
 	/** Squelches each hand as it takes hold. Runs on every machine that plays sound */
 	void UpdateGrabSounds();
 
+	/** Mutterings played one at a time, picked at random, while it roams the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TArray<TObjectPtr<class USoundBase>> IdleSounds;
+
+	/** Seconds between mutterings, picked at random between the two */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (Units = "s"))
+	FVector2D IdleSoundInterval = FVector2D(5.0f, 10.0f);
+
+	/** How far the mutterings carry, and how loud they are */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))
+	float IdleSoundRadius = 1800.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0))
+	float IdleSoundVolume = 0.8f;
+
+	/** Thud as it lands from a drop */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> LandSound;
+
+	/** When the next muttering may come, and the perch last seen by the sounds, on this machine */
+	float NextIdleSoundTime = 0.0f;
+	ESoundSeekerPerch SoundPerch = ESoundSeekerPerch::None;
+
+	/** Plays the mutterings while roaming and the thud on landing from a drop. Every machine with sound */
+	void UpdateIdleAndLandSounds();
+
 	/** Time into the execution the last hand has closed over the face, when the caught player's screen goes dark */
 	float GetFaceCoveredTime() const;
 

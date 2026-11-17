@@ -12,6 +12,8 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
@@ -165,6 +167,8 @@ void URoundResultsWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	SetIsFocusable(true);
+	// a short sting as the results come up
+	if (USoundBase* Sting = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/UI/UI_RoundResults.UI_RoundResults"))) UGameplayStatics::PlaySound2D(this, Sting);
 }
 
 void URoundResultsWidget::HandleConfirm()

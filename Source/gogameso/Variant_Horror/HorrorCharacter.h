@@ -64,6 +64,17 @@ protected:
 	UPROPERTY(ReplicatedUsing=OnRep_Sprint)
 	bool bRecovering = false;
 
+	/** Heavy breathing heard as the stamina runs out */
+	UPROPERTY(EditAnywhere, Category="Recovery")
+	TObjectPtr<class USoundBase> ExhaustedSound;
+
+	/** How far the breathing carries */
+	UPROPERTY(EditAnywhere, Category="Recovery", meta = (ClampMin = 1, Units = "cm"))
+	float ExhaustedSoundRadius = 1200.0f;
+
+	/** The recovering state the breathing last saw on this machine */
+	bool bWasRecovering = false;
+
 	/** Default walk speed when not sprinting or recovering */
 	UPROPERTY(EditAnywhere, Category="Walk")
 	float WalkSpeed = 250.0f;

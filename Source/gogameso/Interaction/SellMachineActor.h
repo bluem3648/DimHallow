@@ -56,7 +56,15 @@ public:
 	/** Returns the valuable in the character's hands, or null when they hold nothing that can be sold */
 	static AValuableItem* GetSellableItem(const AgogamesoCharacter* Character);
 
+	/** Played at the hopper as something is sold */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shop|Sound")
+	TObjectPtr<class USoundBase> SellSound;
+
 protected:
+
+	/** Plays the sale sound at the hopper on every machine */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlaySellSound();
 
 	/** Writes what the machine does on the sign */
 	void RefreshSign();

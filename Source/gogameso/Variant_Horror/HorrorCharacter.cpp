@@ -13,10 +13,19 @@
 #include "Monster/HealthComponent.h"
 #include "Variant_Horror/HitEffectComponent.h"
 #include "Voice/VoiceChatComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Monster/SoundSourceSubsystem.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 AHorrorCharacter::AHorrorCharacter()
 {
 	// the flashlight is an item now (AFlashlightItem), picked up from the world
+
+	// heavy breathing once the stamina runs out
+	static ConstructorHelpers::FObjectFinder<USoundBase> Breath(TEXT("/Game/Audio/Player/Player_StaminaBreath.Player_StaminaBreath"));
+	ExhaustedSound = Breath.Object;
 
 	// let monsters hear us run
 	FootstepNoise = CreateDefaultSubobject<UFootstepNoiseComponent>(TEXT("FootstepNoise"));
@@ -102,6 +111,14 @@ void AHorrorCharacter::SprintFixedTick()
 }
 void AHorrorCharacter::OnRep_Sprint()
 {
+    // out of breath the moment the stamina runs out, heard by everyone nearby
+    if (bRecovering && !bWasRecovering && ExhaustedSound && GetNetMode() != NM_DedicatedServer)
+    {
+        USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+        Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ExhaustedSoundRadius);
+        UGameplayStatics::SpawnSoundAttached(ExhaustedSound, GetRootComponent(), NAME_None, FVector(0, 0, 60), EAttachLocation::KeepRelativeOffset, true, 1.f, 1.f, 0.f, Attenuation);
+    }
+    bWasRecovering = bRecovering;
     GetCharacterMovement()->MaxWalkSpeed = bRecovering ? RecoveringWalkSpeed : bSprinting ? SprintSpeed : WalkSpeed;
     OnSprintStateChanged.Broadcast(bSprinting && !bRecovering && CanPlay());
     OnSprintMeterUpdated.Broadcast(FMath::Clamp(SprintMeter / FMath::Max(SprintTime, 0.01f), 0.f, 1.f));

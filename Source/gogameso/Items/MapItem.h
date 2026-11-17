@@ -34,6 +34,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map", meta = (ClampMin = 0))
 	int32 MapWidgetZOrder = 40;
 
+	/** Heard by the reader alone as the map is unfolded */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map|Sound")
+	TObjectPtr<class USoundBase> OpenSound;
+
 	/** The open map screen on the holder's computer, or null */
 	UPROPERTY(Transient)
 	TObjectPtr<UFieldMapWidget> MapWidget;

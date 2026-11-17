@@ -126,10 +126,13 @@ AMonsterBase::AMonsterBase()
 		PlaceholderMesh->SetRelativeScale3D(FVector(Radius / 50.0f, Radius / 50.0f, HalfHeight / 50.0f));
 	}
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> Footsteps(TEXT("/Game/Audio/Monster/Monster_Footstep.Monster_Footstep"));
-	if (Footsteps.Succeeded())
+	// the light monsters' own steps; others replace them with theirs or clear them
+	MoveSound = nullptr;
+	for (int32 Index = 1; Index <= 10; ++Index)
 	{
-		MoveSound = Footsteps.Object;
+		const FString Path = FString::Printf(TEXT("/Game/Audio/Monster/Common/MonsterStep_%02d.MonsterStep_%02d"), Index, Index);
+		ConstructorHelpers::FObjectFinder<USoundBase> Step(*Path);
+		if (Step.Succeeded()) FootstepSounds.Add(Step.Object);
 	}
 }
 
@@ -232,6 +235,7 @@ void AMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	GetWorld()->GetTimerManager().ClearTimer(PerceptionTimer);
 	GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
+	GetWorld()->GetTimerManager().ClearTimer(ExecuteBiteSoundTimer);
 }
 
 void AMonsterBase::Tick(float DeltaTime)
@@ -240,6 +244,7 @@ void AMonsterBase::Tick(float DeltaTime)
 
 	UpdateMoveAnimation();
 	UpdateMoveSound();
+	UpdateFootsteps();
 	UpdateEyes(DeltaTime);
 	UpdateExecutionHold();
 	CheckTouchAttack();
@@ -354,7 +359,8 @@ bool AMonsterBase::HasAnimatedBody() const
 
 void AMonsterBase::UpdateMoveSound()
 {
-	if (!MoveSound || GetNetMode() == NM_DedicatedServer)
+	// single footsteps take over from the looped recording when the monster has them
+	if (!MoveSound || FootstepSounds.Num() > 0 || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
@@ -399,6 +405,104 @@ void AMonsterBase::OnMoveAudioFinished()
 	{
 		MoveAudio->Play();
 	}
+}
+
+void AMonsterBase::UpdateFootsteps()
+{
+	if (FootstepSounds.Num() == 0 || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	// every machine works the steps out from the replicated movement and its own copy of the animation
+	const bool bMoving = GetVelocity().SizeSquared2D() >= FMath::Square(MoveSoundMinSpeed) && !ExecuteVictim;
+	const float Now = GetWorld()->GetTimeSeconds();
+	USkeletalMeshComponent* Body = GetMesh();
+	TArray<int32> Bones;
+
+	if (HasAnimatedBody())
+	{
+		for (const FName& Bone : FootstepBones)
+		{
+			const int32 Index = Body->GetBoneIndex(Bone);
+			if (Index != INDEX_NONE) Bones.Add(Index);
+		}
+	}
+
+	// no feet to follow: step at a steady pace instead
+	if (Bones.Num() == 0)
+	{
+		if (bMoving && Now - LastFootstepTime >= FootstepFallbackInterval)
+		{
+			PlayFootstep(NAME_None);
+		}
+		return;
+	}
+
+	FootTracks.SetNum(Bones.Num());
+
+	for (int32 Foot = 0; Foot < Bones.Num(); ++Foot)
+	{
+		FFootTrack& Track = FootTracks[Foot];
+		// height in the body's own frame, so a monster on a wall or a roof steps the same as on the ground
+		const float Height = Body->GetBoneTransform(Bones[Foot], FTransform::Identity).GetLocation().Z;
+
+		if (!Track.bStarted)
+		{
+			Track = FFootTrack();
+			Track.Prev = Track.PrevPrev = Track.Low = Track.High = Height;
+			Track.bStarted = true;
+			continue;
+		}
+
+		// the range the foot moves through, forgetting old extremes slowly so a change of gait is picked up
+		Track.Low = FMath::Min(Track.Low + 0.05f, Height);
+		Track.High = FMath::Max(Track.High - 0.05f, Height);
+		const float Range = Track.High - Track.Low;
+
+		// lifted well clear of the ground since the last step
+		if (Height > Track.Low + FMath::Max(FootstepMinLift, Range * 0.4f))
+		{
+			Track.bLifted = true;
+		}
+
+		// it came down to the bottom of its swing on the last frame: that was the foot landing
+		const bool bLanded = Track.PrevPrev > Track.Prev && Height >= Track.Prev && Track.Prev <= Track.Low + Range * 0.35f;
+
+		if (bLanded && Track.bLifted && Range >= FootstepMinLift)
+		{
+			Track.bLifted = false;
+
+			if (bMoving && Now - LastFootstepTime >= FootstepMinGap)
+			{
+				PlayFootstep(FootstepBones.IsValidIndex(Foot) ? FootstepBones[Foot] : NAME_None);
+			}
+		}
+
+		Track.PrevPrev = Track.Prev;
+		Track.Prev = Height;
+	}
+}
+
+void AMonsterBase::PlayFootstep(FName Bone)
+{
+	LastFootstepTime = GetWorld()->GetTimeSeconds();
+	USoundBase* Sound = FootstepSounds[FMath::RandRange(0, FootstepSounds.Num() - 1)];
+	PlayMonsterSound(Sound, MoveSoundRadius, MoveSoundVolume, Bone, FootstepPitchVariation);
+}
+
+void AMonsterBase::PlayMonsterSound(USoundBase* Sound, float Radius, float Volume, FName Bone, float PitchVariation)
+{
+	if (!Sound || GetNetMode() == NM_DedicatedServer || !GetWorld())
+	{
+		return;
+	}
+
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(Radius);
+	const FVector Where = Bone != NAME_None && GetMesh()->GetBoneIndex(Bone) != INDEX_NONE ? GetMesh()->GetSocketLocation(Bone)
+		: GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, FRotator::ZeroRotator, Volume, 1.0f + FMath::FRandRange(-PitchVariation, PitchVariation), 0.0f, Attenuation);
 }
 
 void AMonsterBase::UpdateMoveAnimation()
@@ -474,6 +578,15 @@ void AMonsterBase::UpdateMoveAnimation()
 				UGameplayStatics::SpawnSoundAttached(AlertSound, GetMesh(), HeadBone, FVector::ZeroVector, EAttachLocation::SnapToTarget, true,
 					1.0f, 1.0f, AlertRoarDelay, Attenuation);
 			}
+		}
+		else if (State == EMonsterState::Flee)
+		{
+			PlayMonsterSound(FleeSound, AlertSoundRadius, 1.0f, HeadBone);
+		}
+		else if (State == EMonsterState::Chase && SeenState != EMonsterState::Attack && SeenState != EMonsterState::Alert)
+		{
+			// a monster that goes straight for a player it spots, without an alert, cries out as it sets off
+			PlayMonsterSound(ChaseSound, AlertSoundRadius, 1.0f, HeadBone);
 		}
 
 		SeenState = State;
@@ -1743,6 +1856,21 @@ void AMonsterBase::PlayExecuteAnimation()
 {
 	ExecuteStartTime = GetWorld()->GetTimeSeconds();
 
+	// the execution sound first, then the bite the moment the jaw closes on the head
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		PlayMonsterSound(ExecuteSound, AttackSoundRadius, 1.0f, HeadBone);
+		GetWorld()->GetTimerManager().ClearTimer(ExecuteBiteSoundTimer);
+		if (ExecuteBiteSound)
+		{
+			const float BiteAt = ExecuteBiteSoundTime >= 0.0f ? ExecuteBiteSoundTime : GetExecuteEngulfedTime() + ExecuteBiteCloseTime * 0.5f;
+			GetWorld()->GetTimerManager().SetTimer(ExecuteBiteSoundTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				if (ExecuteVictim) PlayMonsterSound(ExecuteBiteSound, AttackSoundRadius, 1.0f, ExecuteMouthBone, 0.05f);
+			}), FMath::Max(BiteAt, 0.01f), false);
+		}
+	}
+
 	if (!ExecuteAnimation || !GetMesh()->GetSkeletalMeshAsset() || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
@@ -1938,6 +2066,9 @@ void AMonsterBase::OnRep_AttackCount()
 
 void AMonsterBase::PlayAttackAnimation()
 {
+	// the swing is heard on every machine as it starts, hit or miss
+	PlayMonsterSound(AttackSound, AttackSoundRadius, 1.0f, HeadBone, 0.05f);
+
 	if (!AttackAnimation || !GetMesh()->GetSkeletalMeshAsset() || GetNetMode() == NM_DedicatedServer)
 	{
 		return;

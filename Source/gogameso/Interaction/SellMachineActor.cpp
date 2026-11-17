@@ -10,6 +10,8 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 ASellMachineActor::ASellMachineActor()
 {
@@ -20,6 +22,9 @@ ASellMachineActor::ASellMachineActor()
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultSell(TEXT("/Game/Audio/Interaction/Shop_Sell.Shop_Sell"));
+	if (DefaultSell.Succeeded()) SellSound = DefaultSell.Object;
 
 	// 호퍼 모델은 앞면이 -Y라서, 액터 앞면(+X)을 보도록 90도 돌려 놓습니다. 폭 126, 깊이 157, 테두리 높이 120cm입니다.
 	Hopper = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Hopper"));
@@ -84,8 +89,14 @@ bool ASellMachineActor::TrySell(AgogamesoCharacter* Seller)
 	const FString ItemName = GetNameSafe(Item->GetClass());
 	Item->Destroy();
 	Round->AddSoldValue(Price);
+	MulticastPlaySellSound();
 	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought from player: %s / Price: %d / Round takings: %d"), *ItemName, Price, Round->SoldValue);
 	return true;
+}
+
+void ASellMachineActor::MulticastPlaySellSound_Implementation()
+{
+	if (SellSound && GetNetMode() != NM_DedicatedServer) UGameplayStatics::PlaySoundAtLocation(this, SellSound, GetActorLocation());
 }
 
 AValuableItem* ASellMachineActor::GetSellableItem(const AgogamesoCharacter* Character)

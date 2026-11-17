@@ -37,7 +37,16 @@ ALightFearMonster::ALightFearMonster()
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Idle.A_LightSeeker_Idle"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Attack.A_LightSeeker_Attack"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> ExecuteAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Execute.A_LightSeeker_Execute"));
-	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/ghost.ghost"));
+	// the light seeker's roar, swing and bite, with its own cry when it flees and its own execution
+	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/LightSeeker/LS_Roar.LS_Roar"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Swing(TEXT("/Game/Audio/Monster/LightSeeker/LS_Attack.LS_Attack"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Bite(TEXT("/Game/Audio/Monster/LightSeeker/LS_ExecuteBite.LS_ExecuteBite"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Execute(TEXT("/Game/Audio/Monster/LightFear/LF_Execute.LF_Execute"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Flee(TEXT("/Game/Audio/Monster/LightFear/LF_Flee.LF_Flee"));
+	if (Swing.Succeeded()) AttackSound = Swing.Object;
+	if (Bite.Succeeded()) ExecuteBiteSound = Bite.Object;
+	if (Execute.Succeeded()) ExecuteSound = Execute.Object;
+	if (Flee.Succeeded()) FleeSound = Flee.Object;
 
 	if (RunAnim.Succeeded()) MoveAnimation = RunAnim.Object;
 	if (WalkAnim.Succeeded()) WalkAnimation = WalkAnim.Object;

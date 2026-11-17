@@ -46,6 +46,10 @@
 #include "EngineUtils.h"
 #include "NavigationInvokerComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Monster/SoundSourceSubsystem.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 
 AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -68,6 +72,17 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	DownedCrawlAnimation = Crawl.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> MaskClaw(TEXT("/Game/Characters/Player/Anims/A_Player_MaskHeadHold.A_Player_MaskHeadHold"));
 	MaskClawAnimation = MaskClaw.Object;
+	// heart, crawling, getting up and escaping
+	static ConstructorHelpers::FObjectFinder<USoundBase> Heart(TEXT("/Game/Audio/Player/Player_Heartbeat.Player_Heartbeat"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Crawl1(TEXT("/Game/Audio/Player/Player_Crawl_01.Player_Crawl_01"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Crawl2(TEXT("/Game/Audio/Player/Player_Crawl_02.Player_Crawl_02"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Revive(TEXT("/Game/Audio/Player/Player_Revive.Player_Revive"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Escape(TEXT("/Game/Audio/Interaction/Escape_Success.Escape_Success"));
+	HeartbeatSound = Heart.Object;
+	if (Crawl1.Succeeded()) CrawlSounds.Add(Crawl1.Object);
+	if (Crawl2.Succeeded()) CrawlSounds.Add(Crawl2.Object);
+	ReviveSound = Revive.Object;
+	EscapeSound = Escape.Object;
 
 	// Create the first person mesh that will be viewed only by this character's owner
 	FirstPersonMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("First Person Mesh"));
@@ -552,6 +567,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	UpdateMaskPull(DeltaSeconds);
 	UpdateRepairPose(DeltaSeconds);
 	UpdateDownedAnimation();
+	UpdateDownedSounds();
 	if (bDropKeyHeld && IsLocallyControlled())
 	{
 		// G를 일정 시간 이상 누르고 있고 샷건이나 탄약을 들고 있으면 탄 수 고르기로 바뀝니다
@@ -1991,6 +2007,7 @@ void AgogamesoCharacter::EscapeOnServer()
 void AgogamesoCharacter::OnRep_Escaped()
 {
     if (!bEscaped) return;
+    if (IsLocallyControlled() && EscapeSound) UGameplayStatics::PlaySound2D(this, EscapeSound);
     GetCharacterMovement()->StopMovementImmediately();
     GetCharacterMovement()->DisableMovement();
     SetActorEnableCollision(false);
@@ -2245,7 +2262,46 @@ void AgogamesoCharacter::OnRep_Downed()
 		RefreshSpectateView();
 	}
 	UpdateDownedAnimation();
+	// getting back up after being revived
+	if (bSoundWasDowned && !bDowned && !bDead && ReviveSound && GetNetMode() != NM_DedicatedServer)
+	{
+		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(CrawlSoundRadius);
+		UGameplayStatics::PlaySoundAtLocation(this, ReviveSound, GetActorLocation(), FRotator::ZeroRotator, 1.f, 1.f, 0.f, Attenuation);
+	}
+	if (bDowned && !bSoundWasDowned) NextHeartbeatTime = GetWorld()->GetTimeSeconds() + 0.3f;
+	bSoundWasDowned = bDowned;
 	OnDownedChanged(bDowned);
+}
+
+void AgogamesoCharacter::UpdateDownedSounds()
+{
+	if (!bDowned || bDead || bEscaped || GetNetMode() == NM_DedicatedServer) return;
+	const float Now = GetWorld()->GetTimeSeconds();
+	// only the downed player hears their heart, beating closer together (same pitch) as the time to be revived runs out
+	if (IsLocallyControlled() && HeartbeatSound && Now >= NextHeartbeatTime)
+	{
+		const float Remaining = GetBleedOutRemaining();
+		const float Left = Remaining >= 0.f && BleedOutTime > 0.f ? FMath::Clamp(Remaining / BleedOutTime, 0.f, 1.f) : 1.f;
+		NextHeartbeatTime = Now + FMath::Lerp(HeartbeatFastInterval, HeartbeatSlowInterval, Left);
+		UGameplayStatics::PlaySound2D(this, HeartbeatSound, HeartbeatVolume);
+	}
+	// drags take turns while crawling, closer together when crawling faster
+	const float Speed = GetVelocity().Size2D();
+	const float Rate = DownedCrawlAnimationSpeed > 0.f ? FMath::Clamp(Speed / DownedCrawlAnimationSpeed, 0.f, DownedCrawlMaxPlayRate) : 0.f;
+	if (CrawlSounds.Num() > 0 && Rate > 0.2f && Now >= NextCrawlSoundTime)
+	{
+		USoundBase* Sound = CrawlSounds[NextCrawlSound % CrawlSounds.Num()];
+		++NextCrawlSound;
+		NextCrawlSoundTime = Now + CrawlSoundInterval / Rate;
+		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(CrawlSoundRadius);
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation(), FRotator::ZeroRotator, 1.f, FMath::FRandRange(0.94f, 1.06f), 0.f, Attenuation);
+	}
+	else if (Rate <= 0.2f)
+	{
+		NextCrawlSoundTime = FMath::Min(NextCrawlSoundTime, Now + 0.15f);
+	}
 }
 
 float AgogamesoCharacter::GetMapReadingMoveSpeed() const

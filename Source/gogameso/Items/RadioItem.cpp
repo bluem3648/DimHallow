@@ -20,6 +20,9 @@ ARadioItem::ARadioItem()
 	// 송신하는 동안 잡음이 끊기지 않고 반복됩니다.
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultStatic(TEXT("/Game/Audio/Environment/Radio_Static.Radio_Static"));
 	if (DefaultStatic.Succeeded()) TransmitLoopSound = DefaultStatic.Object;
+	// a beep as a transmission starts; it ends without one
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultStart(TEXT("/Game/Audio/Items/Radio_TransmitStart.Radio_TransmitStart"));
+	if (DefaultStart.Succeeded()) TransmitStartSound = DefaultStart.Object;
 }
 
 void ARadioItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

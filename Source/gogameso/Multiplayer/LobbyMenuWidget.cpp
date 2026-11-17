@@ -30,6 +30,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
@@ -528,6 +529,8 @@ void ULobbyMenuWidget::HandleSellBack()
 	{
 		if (!SellButtons[Index] || !SellButtons[Index]->IsHovered()) continue;
 		if (auto* PC = Cast<AgogamesoPlayerController>(GetOwningPlayer())) PC->RequestSellBack(SellClasses[Index]);
+		// the same coins as selling at the exit
+		if (USoundBase* Sell = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Interaction/Shop_Sell.Shop_Sell"))) UGameplayStatics::PlaySound2D(this, Sell);
 		return;
 	}
 }

@@ -474,6 +474,38 @@ protected:
 	bool bRagdolled = false;
 	/** Switches the body between the crawl and its animation blueprint to match the downed state, and paces the crawl to the movement. Cosmetic, on every machine */
 	void UpdateDownedAnimation();
+
+	/** One heartbeat, heard only by the downed player, faster and faster as the time to be revived runs out */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Sound")
+	TObjectPtr<class USoundBase> HeartbeatSound;
+	/** Time between heartbeats just after going down, and as the time to be revived runs out */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Sound", meta=(ClampMin="0.2", Units="s"))
+	float HeartbeatSlowInterval = 1.2f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Sound", meta=(ClampMin="0.2", Units="s"))
+	float HeartbeatFastInterval = 0.4f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Sound", meta=(ClampMin="0"))
+	float HeartbeatVolume = 0.9f;
+	/** Drags heard while a downed player crawls, taking turns */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Sound")
+	TArray<TObjectPtr<class USoundBase>> CrawlSounds;
+	/** Time between drags when the crawl plays at normal speed. Shorter when crawling faster */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Sound", meta=(ClampMin="0.2", Units="s"))
+	float CrawlSoundInterval = 1.1f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Sound", meta=(ClampMin="1", Units="cm"))
+	float CrawlSoundRadius = 1200.f;
+	/** Played where the player gets up when revived */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Sound")
+	TObjectPtr<class USoundBase> ReviveSound;
+	/** Played to the player alone when they escape */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sound")
+	TObjectPtr<class USoundBase> EscapeSound;
+	/** Local times of the next heartbeat and drag, which drag comes next, and the downed state the sounds last saw */
+	float NextHeartbeatTime = 0.f;
+	float NextCrawlSoundTime = 0.f;
+	int32 NextCrawlSound = 0;
+	bool bSoundWasDowned = false;
+	/** Heartbeat and crawling while downed. Every machine; the heartbeat only on the downed player's own */
+	void UpdateDownedSounds();
 	/** Initial vertical jump speed, applied to the movement component on spawn. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Movement|Jump", meta=(ClampMin="1", Units="cm/s"))
 	float JumpLaunchSpeed = 420.f;

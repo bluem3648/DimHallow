@@ -71,6 +71,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Flare|Sound")
 	TObjectPtr<class USoundBase> IgniteSound;
 
+	/** Hiss looped for as long as the flare burns, fading in under the end of the ignition */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Flare|Sound")
+	TObjectPtr<class USoundBase> BurnSound;
+
+	/** How loud the hiss is */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Flare|Sound", meta = (ClampMin = 0))
+	float BurnSoundVolume = 0.6f;
+
+	/** Plays the hiss on this machine while the flare burns */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> BurnAudio;
+
 	/** Destroys the flare once it burns out */
 	FTimerHandle BurnOutTimer;
 

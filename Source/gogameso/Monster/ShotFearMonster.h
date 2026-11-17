@@ -293,7 +293,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0.05, Units = "s"))
 	float RearCancelDropTime = 0.25f;
 
-	/** Played from the head as it rears up. Empty for now */
+	/** Played from the head as it rears up when shot */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun")
 	TObjectPtr<class USoundBase> RearSound;
 

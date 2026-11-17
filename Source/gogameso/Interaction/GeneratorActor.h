@@ -259,6 +259,28 @@ protected:
 	UFUNCTION()
 	void OnRep_FailCount();
 
+	/** Passed skill checks so far. Each one chimes at the generator on every machine */
+	UPROPERTY(ReplicatedUsing=OnRep_SuccessCount)
+	uint8 SuccessCount = 0;
+
+	UFUNCTION()
+	void OnRep_SuccessCount();
+
+	/** Chime at the generator for a passed skill check */
+	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects")
+	TObjectPtr<class USoundBase> CheckSuccessSound;
+
+	/** Bang at the generator for a failed skill check, with the sparks */
+	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects")
+	TObjectPtr<class USoundBase> FailSound;
+
+	/** How far the chime and the bang carry */
+	UPROPERTY(EditDefaultsOnly, Category="Generator|Effects", meta=(ClampMin="1", Units="cm"))
+	float CheckSoundRadius = 2500.f;
+
+	/** Plays a sound at the engine on this machine */
+	void PlayGeneratorSound(class USoundBase* Sound) const;
+
 	/** World time this machine saw the generator start, for the start-up; negative while it hasn't, or when it was already
 	 *  running when this machine first saw it */
 	double StartedAt = -1.0;

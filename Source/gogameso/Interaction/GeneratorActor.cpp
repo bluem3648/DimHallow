@@ -138,6 +138,12 @@ AGeneratorActor::AGeneratorActor()
 	if (DefaultStart.Succeeded()) StartSound = DefaultStart.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultRunning(TEXT("/Game/Audio/Environment/Generator_Running.Generator_Running"));
 	if (DefaultRunning.Succeeded()) RunningSound = DefaultRunning.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultRepair(TEXT("/Game/Audio/Interaction/Generator_RepairLoop.Generator_RepairLoop"));
+	if (DefaultRepair.Succeeded()) RepairSound = DefaultRepair.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultSuccess(TEXT("/Game/Audio/Interaction/Generator_CheckSuccess.Generator_CheckSuccess"));
+	if (DefaultSuccess.Succeeded()) CheckSuccessSound = DefaultSuccess.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultFail(TEXT("/Game/Audio/Interaction/Generator_Explode.Generator_Explode"));
+	if (DefaultFail.Succeeded()) FailSound = DefaultFail.Object;
 	RepairNoise = CreateDefaultSubobject<USoundSourceComponent>(TEXT("RepairNoise"));
 	RepairLightSource = CreateDefaultSubobject<ULightSourceComponent>(TEXT("RepairLightSource"));
 	RepairLightSource->TargetLightName = TEXT("RepairLight");
@@ -328,6 +334,11 @@ void AGeneratorActor::ApplySkillResult(int32 Result)
 {
 	if (!HasAuthority() || IsPowered()) return;
 	if (Result == 2) SetProgress(RepairProgress + GreatBonus);
+	if (Result == 1 || Result == 2)
+	{
+		++SuccessCount;
+		OnRep_SuccessCount();
+	}
 	else if (Result == 3)
 	{
 		SetProgress(RepairProgress - FailurePenalty);
@@ -337,8 +348,22 @@ void AGeneratorActor::ApplySkillResult(int32 Result)
 	ForceNetUpdate();
 }
 
+void AGeneratorActor::OnRep_SuccessCount()
+{
+	PlayGeneratorSound(CheckSuccessSound);
+}
+
+void AGeneratorActor::PlayGeneratorSound(USoundBase* Sound) const
+{
+	if (!Sound || GetNetMode() == NM_DedicatedServer) return;
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(CheckSoundRadius);
+	UGameplayStatics::PlaySoundAtLocation(this, Sound, BodyMesh->GetComponentLocation(), FRotator::ZeroRotator, 1.f, 1.f, 0.f, Attenuation);
+}
+
 void AGeneratorActor::OnRep_FailCount()
 {
+	PlayGeneratorSound(FailSound);
 	// 펑: 헤드에서 불꽃과 연기가 튀고, 본체가 크게 움찔하며, 작업등이 확 밝아졌다가 잠깐 꺼집니다.
 	LastFailTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	if (GetNetMode() == NM_DedicatedServer || !HasActorBegunPlay()) return;
@@ -544,6 +569,7 @@ void AGeneratorActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AGeneratorActor, RepairProgress);
 	DOREPLIFETIME(AGeneratorActor, bRepairing);
 	DOREPLIFETIME(AGeneratorActor, FailCount);
+	DOREPLIFETIME(AGeneratorActor, SuccessCount);
 }
 
 void AGeneratorActor::EndPlay(const EEndPlayReason::Type Reason)

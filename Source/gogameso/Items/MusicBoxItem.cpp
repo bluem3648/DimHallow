@@ -9,7 +9,7 @@ AMusicBoxItem::AMusicBoxItem()
 	SoundSource->bCalmsMonsters = true;
 
 	// 블루프린트에서 다른 소리로 바꿀 수 있습니다.
-	static ConstructorHelpers::FObjectFinder<USoundBase> MusicBoxSound(TEXT("/Game/Audio/Monster/SW_MusicBox.SW_MusicBox"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> MusicBoxSound(TEXT("/Game/Audio/Items/MusicBox_Loop.MusicBox_Loop"));
 	if (MusicBoxSound.Succeeded())
 	{
 		SoundSource->Sound = MusicBoxSound.Object;

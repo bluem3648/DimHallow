@@ -43,12 +43,14 @@ ALightSeekerMonster::ALightSeekerMonster()
 		IdleAnimation = IdleAnim.Object;
 	}
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/ghost.ghost"));
-
-	if (Roar.Succeeded())
-	{
-		AlertSound = Roar.Object;
-	}
+	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/LightSeeker/LS_Roar.LS_Roar"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Swing(TEXT("/Game/Audio/Monster/LightSeeker/LS_Attack.LS_Attack"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Execute(TEXT("/Game/Audio/Monster/LightSeeker/LS_Execute.LS_Execute"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Bite(TEXT("/Game/Audio/Monster/LightSeeker/LS_ExecuteBite.LS_ExecuteBite"));
+	if (Roar.Succeeded()) AlertSound = Roar.Object;
+	if (Swing.Succeeded()) AttackSound = Swing.Object;
+	if (Execute.Succeeded()) ExecuteSound = Execute.Object;
+	if (Bite.Succeeded()) ExecuteBiteSound = Bite.Object;
 
 	// M_LightSeeker lights up the red eye on its texture through EyeGlow
 	bGlowingEyes = true;

@@ -419,9 +419,37 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood")
 	FLinearColor BloodColor = FLinearColor(0.08f, 0.0f, 0.002f);
 
-	/** Wet sound with each spurt */
+	/** Wet sound with each spurt, one picked at random each time */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood")
-	TObjectPtr<class USoundBase> BloodSpurtSound;
+	TArray<TObjectPtr<class USoundBase>> BloodSpurtSounds;
+
+	/** Played once as the execution starts, one picked at random */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Sound")
+	TArray<TObjectPtr<class USoundBase>> ExecuteSounds;
+
+	/** Played as the mask lands on a face */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Sound")
+	TObjectPtr<class USoundBase> LatchSound;
+
+	/** Looped for as long as the mask is on a face */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Sound")
+	TObjectPtr<class USoundBase> ClingLoopSound;
+
+	/** Played over the loop now and then while on a face, one picked at random each time */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Sound")
+	TArray<TObjectPtr<class USoundBase>> ClingSounds;
+
+	/** Seconds between the cling sounds, picked at random between the two. Shorter as the victim's time runs out on their own screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Sound", meta = (Units = "s"))
+	FVector2D ClingSoundInterval = FVector2D(0.6f, 1.8f);
+
+	/** Heard while a teammate pulls the mask off, stopped if they let go */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Sound")
+	TObjectPtr<class USoundBase> PullSound;
+
+	/** How loud the loop under the cling sounds is */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Sound", meta = (ClampMin = 0))
+	float ClingLoopVolume = 0.7f;
 
 	//~Begin AMonsterBase interface
 	virtual void BeginPlay() override;
@@ -592,6 +620,29 @@ protected:
 
 	/** Local world time of the next giggle */
 	float NextGiggleTime = 0.0f;
+
+	/** Local world time of the next cling sound over the loop */
+	float NextClingSoundTime = 0.0f;
+
+	/** What the sounds last saw on this machine, to catch the moment something starts */
+	bool bSoundWasHeld = false;
+	double SoundExecuteStart = -1.0;
+
+	/** The cling loop and the pull, on this machine */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> ClingLoopAudio;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> PullAudio;
+
+	/** Plays a sound from the mask (or where the body is while it's hidden) */
+	void PlayMaskSound(class USoundBase* Sound, float Volume = 1.0f, float PitchVariation = 0.08f);
+
+	/** Keeps the cling loop, the cling sounds, the pull and the execution sound going with the replicated state */
+	void UpdateClingSounds();
+
+	/** Stops the loops on this machine */
+	void StopClingSounds();
 
 	/** Rest pose of every bone in component space */
 	TArray<FTransform> RestPose;

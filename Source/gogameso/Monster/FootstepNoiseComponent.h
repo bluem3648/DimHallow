@@ -2,13 +2,34 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Engine/EngineTypes.h"
 #include "FootstepNoiseComponent.generated.h"
 
 class UAudioComponent;
 class USoundBase;
+class ACharacter;
+
+/** The steps heard on one kind of ground, and how to recognise that ground */
+USTRUCT(BlueprintType)
+struct FFootstepSurfaceSounds
+{
+	GENERATED_BODY()
+
+	/** Name of the ground, matched against the Physical Surface name set in Project Settings > Physics */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
+	FName Surface;
+
+	/** Single steps, one picked at random each step */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
+	TArray<TObjectPtr<USoundBase>> Sounds;
+
+	/** Words in a material or physical material name that mean this ground, for floors with no Physical Surface set */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
+	TArray<FString> Keywords;
+};
 
 /**
- *  Makes its owner's footsteps as it moves along the ground.
+ *  Makes its owner's footsteps as it moves along the ground, sounding like the ground underfoot, and a thud when it lands.
  *  Running footsteps are loud: every machine plays the sound, and the server reports the noise to monsters.
  *  Walking footsteps are quiet: players hear them, but monsters are never told about them
  */
@@ -31,7 +52,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise", meta = (ClampMin = 0.05, Units = "s"))
 	float NoiseInterval = 0.4f;
 
-	/** Sound players hear on each running footstep. It fades out to silence at the noise radius */
+	/** Steps for each kind of ground. The first is the ground used when nothing underfoot is recognised */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
+	TArray<FFootstepSurfaceSounds> SurfaceSounds;
+
+	/** Played on each running footstep if there are no surface sounds. It fades out to silence at the noise radius */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
 	USoundBase* FootstepSound;
 
@@ -51,7 +76,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise|Walk", meta = (ClampMin = 0.05, Units = "s"))
 	float WalkInterval = 0.6f;
 
-	/** Sound players hear on each walking footstep. It fades out to silence at the walk sound radius */
+	/** Played on each walking footstep if there are no surface sounds. It fades out to silence at the walk sound radius */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise|Walk")
 	USoundBase* WalkSound;
 
@@ -63,6 +88,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise", meta = (ClampMin = 0, ClampMax = 0.5))
 	float PitchVariation = 0.1f;
 
+	/** Volume of the step heard on landing from a jump or a fall, louder than a running step */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise|Landing", meta = (ClampMin = 0))
+	float LandingVolume = 1.4f;
+
+	/** Shortest fall that makes a landing sound, so stepping off a kerb stays quiet */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise|Landing", meta = (ClampMin = 0, Units = "s"))
+	float LandingMinAirTime = 0.25f;
+
+	/** How far below the feet to look for the ground's kind */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise", meta = (ClampMin = 0, Units = "cm"))
+	float GroundTraceDepth = 40.0f;
+
+	/** Kind of ground under the owner right now, as the name of its entry in SurfaceSounds */
+	UFUNCTION(BlueprintPure, Category="Footstep Noise")
+	FName GetGroundSurface() const;
+
 protected:
 
 	/** How often to check whether the owner has started moving while it's making no footsteps */
@@ -71,13 +112,8 @@ protected:
 	/** Timer for the next footstep */
 	FTimerHandle NoiseTimer;
 
-	/** Plays the running footstep sound. Created the first time it's needed */
-	UPROPERTY(Transient)
-	UAudioComponent* AudioComponent;
-
-	/** Plays the walking footstep sound. Created the first time it's needed */
-	UPROPERTY(Transient)
-	UAudioComponent* WalkAudioComponent;
+	/** Local time the owner left the ground, for the landing */
+	float FallStartTime = -1.0f;
 
 public:
 
@@ -98,6 +134,13 @@ protected:
 	/** Returns true if the owner is alive and on the ground */
 	bool CanMakeFootsteps() const;
 
-	/** Plays a footstep sound through the given audio component, creating it first if needed */
-	void PlayStep(UAudioComponent*& Audio, USoundBase* Sound, float Radius, float Volume);
+	/** Plays one step for the ground underfoot, or the given fallback sound */
+	void PlayStep(USoundBase* Fallback, float Radius, float Volume);
+
+	/** Picks the entry of SurfaceSounds for the ground underfoot */
+	const FFootstepSurfaceSounds* FindGround() const;
+
+	/** Thud on landing, and remembers when the owner left the ground */
+	UFUNCTION()
+	void OnMovementModeChanged(ACharacter* Character, EMovementMode PrevMovementMode, uint8 PreviousCustomMode);
 };

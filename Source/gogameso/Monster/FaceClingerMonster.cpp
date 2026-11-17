@@ -18,6 +18,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
+#include "Components/AudioComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 AFaceClingerMonster::AFaceClingerMonster()
@@ -40,9 +41,26 @@ AFaceClingerMonster::AFaceClingerMonster()
 
 	// it moves without footsteps; only the giggle gives it away
 	MoveSound = nullptr;
-	// a stand-in giggle made up for now, until the real ones are recorded
-	static ConstructorHelpers::FObjectFinder<USoundBase> Giggle(TEXT("/Game/Monster/FaceClinger/S_FaceClinger_Giggle_01.S_FaceClinger_Giggle_01"));
-	if (Giggle.Succeeded()) GiggleSounds.Add(Giggle.Object);
+	FootstepSounds.Reset();
+	static ConstructorHelpers::FObjectFinder<USoundBase> Near1(TEXT("/Game/Audio/Monster/FaceClinger/FC_Near_01.FC_Near_01"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Near2(TEXT("/Game/Audio/Monster/FaceClinger/FC_Near_02.FC_Near_02"));
+	if (Near1.Succeeded()) GiggleSounds.Add(Near1.Object);
+	if (Near2.Succeeded()) GiggleSounds.Add(Near2.Object);
+	static ConstructorHelpers::FObjectFinder<USoundBase> Cling1(TEXT("/Game/Audio/Monster/FaceClinger/FC_Cling_01.FC_Cling_01"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Cling2(TEXT("/Game/Audio/Monster/FaceClinger/FC_Cling_02.FC_Cling_02"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> ClingLoop(TEXT("/Game/Audio/Monster/FaceClinger/FC_ClingLoop.FC_ClingLoop"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Execute1(TEXT("/Game/Audio/Monster/FaceClinger/FC_Execute_01.FC_Execute_01"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Execute2(TEXT("/Game/Audio/Monster/FaceClinger/FC_Execute_02.FC_Execute_02"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Pull(TEXT("/Game/Audio/Monster/FaceClinger/FC_Pull.FC_Pull"));
+	// it lands on the face with the same wet start as the light seeker's kill
+	static ConstructorHelpers::FObjectFinder<USoundBase> Latch(TEXT("/Game/Audio/Monster/LightSeeker/LS_Execute.LS_Execute"));
+	if (Cling1.Succeeded()) ClingSounds.Add(Cling1.Object);
+	if (Cling2.Succeeded()) ClingSounds.Add(Cling2.Object);
+	if (ClingLoop.Succeeded()) ClingLoopSound = ClingLoop.Object;
+	if (Execute1.Succeeded()) ExecuteSounds.Add(Execute1.Object);
+	if (Execute2.Succeeded()) ExecuteSounds.Add(Execute2.Object);
+	if (Pull.Succeeded()) PullSound = Pull.Object;
+	if (Latch.Succeeded()) LatchSound = Latch.Object;
 
 	// blood for the execution: plain drops drawn in world space, so they fly and lie where they land whatever the mask does
 	BloodDrops = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("BloodDrops"));
@@ -56,8 +74,12 @@ AFaceClingerMonster::AFaceClingerMonster()
 	if (Drop.Succeeded()) BloodDrops->SetStaticMesh(Drop.Object);
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DropMaterial(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	if (DropMaterial.Succeeded()) BloodDrops->SetMaterial(0, DropMaterial.Object);
-	static ConstructorHelpers::FObjectFinder<USoundBase> Squelch(TEXT("/Game/Audio/Monster/SW_SpiderSquelch_01.SW_SpiderSquelch_01"));
-	if (Squelch.Succeeded()) BloodSpurtSound = Squelch.Object;
+	for (int32 Index = 1; Index <= 3; ++Index)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Audio/Monster/FaceClinger/FC_BloodSpurt_%02d.FC_BloodSpurt_%02d"), Index, Index);
+		ConstructorHelpers::FObjectFinder<USoundBase> Spurt(*Path);
+		if (Spurt.Succeeded()) BloodSpurtSounds.Add(Spurt.Object);
+	}
 
 	WanderSpeed = CrawlSpeed;
 	ChaseSpeed = StalkSpeed;
@@ -156,6 +178,7 @@ void AFaceClingerMonster::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		ReleaseOnServer(false);
 	}
+	StopClingSounds();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -213,6 +236,7 @@ void AFaceClingerMonster::Tick(float DeltaTime)
 	if (GetNetMode() != NM_DedicatedServer)
 	{
 		UpdateGiggle();
+		UpdateClingSounds();
 		if (ClingVictim)
 		{
 			// the victim switching between their own eyes and a view of their body (third person, spectating) moves the mask between the camera and the head
@@ -318,9 +342,9 @@ void AFaceClingerMonster::UpdateBlood(float DeltaTime)
 	{
 		NextSpurtTime = Now + FMath::FRandRange(BloodSpurtInterval.X, BloodSpurtInterval.Y);
 		SpurtUntil = Now + BloodSpurtLength;
-		if (BloodSpurtSound)
+		if (BloodSpurtSounds.Num() > 0)
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, BloodSpurtSound, MaskMesh->GetComponentLocation(), FMath::FRandRange(0.7f, 1.0f), FMath::FRandRange(0.85f, 1.15f));
+			PlayMaskSound(BloodSpurtSounds[FMath::RandRange(0, BloodSpurtSounds.Num() - 1)], FMath::FRandRange(0.7f, 1.0f), 0.15f);
 		}
 		Jets.Reset();
 		const int32 JetCount = FMath::RandRange(FMath::Max(BloodJetsPerSpurt.X, 1), FMath::Max(BloodJetsPerSpurt.X, BloodJetsPerSpurt.Y));
@@ -925,25 +949,114 @@ void AFaceClingerMonster::OnRep_ClingVictim()
 	MaskMesh->SetVisibility(true);
 	PlaceMaskOnVictim();
 	NextGiggleTime = GetWorld()->GetTimeSeconds() + 0.3f;
+	NextClingSoundTime = GetWorld()->GetTimeSeconds() + 0.8f;
+	PlayMaskSound(LatchSound, 1.0f, 0.03f);
+}
+
+void AFaceClingerMonster::PlayMaskSound(USoundBase* Sound, float Volume, float PitchVariation)
+{
+	if (!Sound || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GiggleRadius);
+	UGameplayStatics::PlaySoundAtLocation(this, Sound, MaskMesh->IsVisible() ? MaskMesh->GetComponentLocation() : GetActorLocation(),
+		FRotator::ZeroRotator, Volume, 1.0f + FMath::FRandRange(-PitchVariation, PitchVariation), 0.0f, Attenuation);
 }
 
 void AFaceClingerMonster::UpdateGiggle()
 {
-	const bool bActive = ClingVictim || Holder || GetState() == EMonsterState::Linger;
+	// near a player, or wriggling in someone's hands. On a face the cling sounds take over
+	const bool bActive = !ClingVictim && (Holder || GetState() == EMonsterState::Linger);
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (!bActive || Now < NextGiggleTime)
+	if (!bActive || Now < NextGiggleTime || GiggleSounds.Num() == 0)
 	{
 		return;
 	}
-	// on the victim's own screen it giggles more and more often as time runs out
-	NextGiggleTime = Now + FMath::FRandRange(GiggleInterval.X, GiggleInterval.Y) / GetDreadTempo();
-	USoundBase* GiggleSound = GiggleSounds.Num() > 0 ? GiggleSounds[FMath::RandRange(0, GiggleSounds.Num() - 1)].Get() : nullptr;
-	if (GiggleSound)
+	// one at a time: the next waits for this one to finish
+	USoundBase* GiggleSound = GiggleSounds[FMath::RandRange(0, GiggleSounds.Num() - 1)];
+	PlayMaskSound(GiggleSound, 1.0f, 0.06f);
+	NextGiggleTime = Now + (GiggleSound ? GiggleSound->GetDuration() : 0.0f) + FMath::FRandRange(GiggleInterval.X, GiggleInterval.Y);
+}
+
+void AFaceClingerMonster::UpdateClingSounds()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	// the loop runs underneath for as long as it is on a face
+	if (ClingVictim && ClingLoopSound)
 	{
-		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
-		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GiggleRadius);
-		UGameplayStatics::PlaySoundAtLocation(this, GiggleSound, MaskMesh->IsVisible() ? MaskMesh->GetComponentLocation() : GetActorLocation(),
-			1.0f, FMath::FRandRange(0.9f, 1.15f), 0.0f, Attenuation);
+		if (!ClingLoopAudio)
+		{
+			USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(this);
+			Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GiggleRadius);
+			ClingLoopAudio = UGameplayStatics::SpawnSoundAttached(ClingLoopSound, MaskMesh, NAME_None, FVector::ZeroVector,
+				EAttachLocation::SnapToTarget, true, ClingLoopVolume, 1.0f, FMath::FRandRange(0.0f, 10.0f), Attenuation, nullptr, false);
+		}
+		else if (!ClingLoopAudio->IsPlaying())
+		{
+			ClingLoopAudio->FadeIn(0.3f, ClingLoopVolume, FMath::FRandRange(0.0f, 10.0f));
+		}
+	}
+	else if (ClingLoopAudio && ClingLoopAudio->IsPlaying())
+	{
+		ClingLoopAudio->FadeOut(0.4f, 0.0f);
+	}
+
+	// on top of it the two cries come and go at random, more and more often on the victim's own screen as time runs out
+	if (ClingVictim && ClingSounds.Num() > 0 && Now >= NextClingSoundTime)
+	{
+		USoundBase* Sound = ClingSounds[FMath::RandRange(0, ClingSounds.Num() - 1)];
+		PlayMaskSound(Sound, 1.0f, 0.08f);
+		NextClingSoundTime = Now + (Sound ? Sound->GetDuration() * 0.6f : 0.0f) + FMath::FRandRange(ClingSoundInterval.X, ClingSoundInterval.Y) / GetDreadTempo();
+	}
+
+	// the kill starts with one of the execution cries
+	if (ExecuteStartServerTime >= 0.0 && SoundExecuteStart < 0.0 && ExecuteSounds.Num() > 0)
+	{
+		PlayMaskSound(ExecuteSounds[FMath::RandRange(0, ExecuteSounds.Num() - 1)], 1.0f, 0.03f);
+	}
+	SoundExecuteStart = ExecuteStartServerTime;
+
+	// tearing at it while a teammate pulls, stopped as soon as they let go
+	if (Puller && ClingVictim && PullSound)
+	{
+		if (!IsValid(PullAudio) || !PullAudio->IsPlaying())
+		{
+			USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(this);
+			Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GiggleRadius);
+			// destroys itself once it has finished or faded out
+			PullAudio = UGameplayStatics::SpawnSoundAttached(PullSound, MaskMesh, NAME_None, FVector::ZeroVector,
+				EAttachLocation::SnapToTarget, true, 1.0f, 1.0f, 0.0f, Attenuation, nullptr, true);
+		}
+	}
+	else if (PullAudio)
+	{
+		if (IsValid(PullAudio)) PullAudio->FadeOut(0.25f, 0.0f);
+		PullAudio = nullptr;
+	}
+
+	// jumping down out of someone's hands, it giggles as it goes
+	if (bSoundWasHeld && !Holder && !ClingVictim && GiggleSounds.Num() > 0)
+	{
+		PlayMaskSound(GiggleSounds[FMath::RandRange(0, GiggleSounds.Num() - 1)], 1.0f, 0.06f);
+		NextGiggleTime = Now + 2.0f;
+	}
+	bSoundWasHeld = Holder != nullptr;
+}
+
+void AFaceClingerMonster::StopClingSounds()
+{
+	if (ClingLoopAudio)
+	{
+		ClingLoopAudio->Stop();
+		ClingLoopAudio = nullptr;
+	}
+	if (IsValid(PullAudio))
+	{
+		PullAudio->Stop();
+		PullAudio = nullptr;
 	}
 }
 

@@ -28,6 +28,26 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Music")
 	TSoftObjectPtr<USoundBase> GameAmbience;
 
+	/** Forest sounds that come and go on game maps, one at a time, with quiet in between. A stretch of one picked at random each time */
+	UPROPERTY(Config, EditAnywhere, Category="Ambience")
+	TArray<TSoftObjectPtr<USoundBase>> OccasionalAmbience;
+
+	/** How long each stretch of forest sound plays, picked at random between the two */
+	UPROPERTY(Config, EditAnywhere, Category="Ambience", meta = (Units = "s"))
+	FVector2D AmbienceLength = FVector2D(25.0f, 45.0f);
+
+	/** Quiet between two stretches, picked at random between the two */
+	UPROPERTY(Config, EditAnywhere, Category="Ambience", meta = (Units = "s"))
+	FVector2D AmbienceGap = FVector2D(20.0f, 50.0f);
+
+	/** Time each stretch takes to fade in and out */
+	UPROPERTY(Config, EditAnywhere, Category="Ambience", meta = (ClampMin = 0, Units = "s"))
+	float AmbienceFadeTime = 4.0f;
+
+	/** Loudness of the forest sounds, before the player's master volume */
+	UPROPERTY(Config, EditAnywhere, Category="Ambience", meta = (ClampMin = 0, ClampMax = 2))
+	float AmbienceVolume = 0.5f;
+
 	/** Loudness of the music, before the player's master volume */
 	UPROPERTY(Config, EditAnywhere, Category="Music", meta = (ClampMin = 0, ClampMax = 2))
 	float Volume = 0.5f;
@@ -56,4 +76,14 @@ private:
 	/** Music currently playing in this world */
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> Music;
+
+	/** Forest sound currently playing in this world, if any */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> Ambience;
+
+	/** Next stretch of forest sound */
+	FTimerHandle AmbienceTimer;
+
+	/** Starts a random stretch of one of the forest sounds and schedules the next */
+	void PlayAmbienceStretch();
 };

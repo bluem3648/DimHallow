@@ -8,6 +8,10 @@
 #include "TimerManager.h"
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundAttenuation.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Monster/SoundSourceSubsystem.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -53,6 +57,9 @@ AFlareItem::AFlareItem()
 
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultIgnite(TEXT("/Game/Audio/Items/SW_FlareIgnite.SW_FlareIgnite"));
 	if (DefaultIgnite.Succeeded()) IgniteSound = DefaultIgnite.Object;
+	// the ignition's own hiss, cut into a loop, keeps going while it burns
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultBurn(TEXT("/Game/Audio/Items/Flare_BurnLoop.Flare_BurnLoop"));
+	if (DefaultBurn.Succeeded()) BurnSound = DefaultBurn.Object;
 }
 
 void AFlareItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -131,6 +138,16 @@ void AFlareItem::ApplyLitState()
 	if (bLit && Smoke->GetAsset() && !Smoke->IsActive()) Smoke->Activate(true);
 	if (bLit && Sparks->GetAsset() && !Sparks->IsActive()) Sparks->Activate(true);
 	if (!bLit) return;
+
+	// the hiss keeps going after the strike for as long as it burns; it goes with the flare when it burns out
+	if (BurnSound && !BurnAudio && GetNetMode() != NM_DedicatedServer)
+	{
+		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(this);
+		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ItemSoundRadius);
+		BurnAudio = UGameplayStatics::SpawnSoundAttached(BurnSound, ItemMesh, NAME_None, FVector::ZeroVector,
+			EAttachLocation::SnapToTarget, true, BurnSoundVolume, 1.f, 0.f, Attenuation, nullptr, false);
+		if (BurnAudio) BurnAudio->FadeIn(1.5f, BurnSoundVolume);
+	}
 
 	// 던진 조명탄은 바닥과 벽에만 부딪힙니다. Visibility를 무시해서 줍기 대상에서 빠지고 빛도 가리지 않습니다.
 	ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);

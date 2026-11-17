@@ -26,7 +26,7 @@ AVendingMachineActor::AVendingMachineActor()
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPurchase(TEXT("/Game/Audio/Interaction/Item_Buy.Item_Buy"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPurchase(TEXT("/Game/Audio/Interaction/Shop_Buy.Shop_Buy"));
 	if (DefaultPurchase.Succeeded()) PurchaseSound = DefaultPurchase.Object;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
