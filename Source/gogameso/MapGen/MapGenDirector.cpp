@@ -22,6 +22,7 @@
 #include "Monster/SoundSeekerMonster.h"
 #include "Monster/ShotFearMonster.h"
 #include "Monster/FaceClingerMonster.h"
+#include "Monster/KidnapperMonster.h"
 #include "Components/CapsuleComponent.h"
 #include "LandscapeProxy.h"
 #include "Misc/Paths.h"
@@ -76,7 +77,7 @@ AMapGenDirector::AMapGenDirector()
 	bAlwaysRelevant = true;
 
 	// 괴물 4종을 기본 후보로 둡니다
-	MonsterClasses = { ALightSeekerMonster::StaticClass(), ALightFearMonster::StaticClass(), ASoundSeekerMonster::StaticClass(), AShotFearMonster::StaticClass(), AFaceClingerMonster::StaticClass() };
+	MonsterClasses = { ALightSeekerMonster::StaticClass(), ALightFearMonster::StaticClass(), ASoundSeekerMonster::StaticClass(), AShotFearMonster::StaticClass(), AFaceClingerMonster::StaticClass(), AKidnapperMonster::StaticClass() };
 }
 
 TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) const
