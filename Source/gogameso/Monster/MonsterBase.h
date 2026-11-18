@@ -139,6 +139,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation", meta = (ClampMin = 0, Units = "s"))
 	float AnimationBlendTime = 0.3f;
 
+	/** If true, the clips play exactly as made: none of the code-driven posture on top (hunch, steadied walk, head look-around and twitches, chase arm reach, jaw, alert head turn). The attack clip still blends onto the upper body */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation")
+	bool bPlayClipsAsMade = false;
+
 	/** Looping walk for moving slowly while not chasing. MoveAnimation takes over when chasing or above WalkMaxSpeed. Leave empty to always use MoveAnimation */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Walk")
 	TObjectPtr<UAnimSequence> WalkAnimation;
@@ -306,6 +310,10 @@ protected:
 	/** Bone the attack swing takes over from, with everything above it. The legs below keep walking or running */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack")
 	FName AttackUpperBodyBone = TEXT("spine_01");
+
+	/** If true, the attack clip plays on the whole body for its full length instead of being blended onto the upper body over the walk or run, and the body stays where it is while it plays. For a clip whose legs and hips are part of the move, such as a pounce */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack")
+	bool bFullBodyAttackAnimation = false;
 
 	/** How long the upper body takes to blend into and out of the swing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Attack", meta = (ClampMin = 0.01, Units = "s"))
@@ -863,6 +871,9 @@ protected:
 	/** World time at which the current swing started */
 	float AttackAnimationStartTime = -100.0f;
 
+	/** Start time of the swing the body is already playing, so a full body attack restarts for each new swing */
+	float PlayedSwingStartTime = -100.0f;
+
 	/** Player being executed. Replicated so every machine plays the grab and the bite on the right player */
 	UPROPERTY(ReplicatedUsing = OnRep_ExecuteVictim)
 	TObjectPtr<APawn> ExecuteVictim;
@@ -938,7 +949,7 @@ public:
 	FVector GetMouthLocation() const;
 
 	/** Seconds since the current execution started on this machine, or a negative number when there is none */
-	float GetExecuteTime() const { return ExecuteVictim ? GetWorld()->GetTimeSeconds() - ExecuteStartTime : -1.0f; }
+	virtual float GetExecuteTime() const { return ExecuteVictim ? GetWorld()->GetTimeSeconds() - ExecuteStartTime : -1.0f; }
 
 	/** Time into the execution when the mouth starts coming down over the player's head */
 	float GetExecuteDescendTime() const { return ExecuteBiteStart + ExecuteRearTime; }
@@ -1107,6 +1118,22 @@ protected:
 
 	/** Returns false to make this monster blind to a light source, both when it shines on us and when we see it */
 	virtual bool IsLightSourceRelevant(const ULightSourceComponent* LightSource) const { return true; }
+
+	/** Server: the attack caught this player. Return true to deal with them here instead of hurting them, the way the Kidnapper carries them off */
+	virtual bool TakeAttackVictim(class AgogamesoCharacter* Player) { return false; }
+
+public:
+
+	/** If true, a player held by this monster watches it from a spectator camera instead of having their view locked to its head */
+	virtual bool SpectatesWhileHeld() const { return false; }
+
+	/** Point the held player's spectator camera turns around */
+	virtual FVector GetSpectatePivot() const { return GetActorLocation(); }
+
+	/** How much of the hold this player is in is still to run, 1 at the grab down to 0 when it ends. Negative when nothing is holding anyone */
+	virtual float GetHeldProgress() const { return -1.0f; }
+
+protected:
 
 protected:
 

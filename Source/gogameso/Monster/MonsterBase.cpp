@@ -547,12 +547,24 @@ void AMonsterBase::UpdateMoveAnimation()
 		SwingAlpha = 0.0f;
 	}
 
+	// a full body attack clip drives the whole body, legs and all, for as long as it plays, but a
+	// posture takes the body straight back. The Kidnapper's grab must not keep the legs once the
+	// carry it just started runs off, which drags the grab pose across the ground
+	const bool bFullBodySwing = bSwinging && AttackAnimation && bFullBodyAttackAnimation && !bPlayingAttack && !Posture;
+
+	if (bFullBodySwing)
+	{
+		Wanted = AttackAnimation.Get();
+		bWalking = false;
+		bIdling = false;
+	}
+
 	if (bPlayingAttack)
 	{
 		bWalking = false;
 		bIdling = false;
 	}
-	else if (PlayingAnimation != Wanted || (bHitReact && bRestartHitReact))
+	else if (PlayingAnimation != Wanted || (bHitReact && bRestartHitReact) || (bFullBodySwing && PlayedSwingStartTime != AttackAnimationStartTime))
 	{
 		bRestartHitReact = false;
 
@@ -562,6 +574,13 @@ void AMonsterBase::UpdateMoveAnimation()
 
 		PlayingAnimation = Wanted;
 		GetMesh()->PlayAnimation(Wanted, true);
+
+		// the swing starts part way in, so the hit lands just as the windup ends
+		if (bFullBodySwing)
+		{
+			PlayedSwingStartTime = AttackAnimationStartTime;
+			GetMesh()->SetPosition(FMath::Max(AttackAnimationHitTime - AttackWindup * AttackAnimationRate, 0.0f), false);
+		}
 	}
 
 	// the alert starts here on every machine: the roar is heard where the monster stands
@@ -617,6 +636,10 @@ void AMonsterBase::UpdateMoveAnimation()
 			const float Since = GetWorld()->GetTimeSeconds() - ExecuteStartTime;
 			GetMesh()->SetPlayRate(Since >= GetExecuteFreezeTime() ? 0.0f : ExecuteAnimationRate);
 		}
+	}
+	else if (bFullBodySwing)
+	{
+		GetMesh()->SetPlayRate(AttackAnimationRate);
 	}
 	else if (bHitReact)
 	{
@@ -701,11 +724,19 @@ void AMonsterBase::ApplyFacePose()
 	// the engine hands these out read-only, but changing them right after the animation finishes still draws this frame
 	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(GetMesh()->GetComponentSpaceTransforms());
 
-	ApplyBodyPose(Pose);
-	ApplyHeadPose(Pose);
-	ApplyAlertHead(Pose);
-	ApplyMouthPose(Pose);
-	if (!ExecuteVictim)
+	if (bPlayClipsAsMade)
+	{
+		// only the attack clip goes on top
+		ApplyUpperBodySwing(Pose);
+	}
+	else
+	{
+		ApplyBodyPose(Pose);
+		ApplyHeadPose(Pose);
+		ApplyAlertHead(Pose);
+		ApplyMouthPose(Pose);
+	}
+	if (!ExecuteVictim && !bPlayClipsAsMade)
 	{
 		ApplyChasePose(Pose);
 	}
@@ -742,7 +773,8 @@ void AMonsterBase::ApplyFacePose()
 
 void AMonsterBase::ApplyUpperBodySwing(TArray<FTransform>& Pose)
 {
-	if (SwingAlpha <= 0.0f || !SwingPoseMesh)
+	// a full body attack clip is already playing on the real body, so there is nothing to lay on top
+	if (SwingAlpha <= 0.0f || !SwingPoseMesh || bFullBodyAttackAnimation)
 	{
 		return;
 	}
@@ -1601,11 +1633,20 @@ void AMonsterBase::StartAttack(const FVector& AimLocation)
 		Goal = AimLocation;
 	}
 
-	MoveToward(Goal, Pace, 10.0f);
+	if (bFullBodyAttackAnimation)
+	{
+		// the clip plants the feet and steps in by itself, so running on would slide the body out from under them
+		StopMove();
+		GetCharacterMovement()->StopMovementImmediately();
+	}
+	else
+	{
+		MoveToward(Goal, Pace, 10.0f);
 
-	// the state change stopped us for a moment; carry on straight at full pace (at least the chase speed) at once.
-	// Arriving at the end of the chase path can leave us standing, and speeding up again from there slowed the swing
-	GetCharacterMovement()->Velocity = Heading * Pace + FVector(0.0f, 0.0f, Velocity.Z);
+		// the state change stopped us for a moment; carry on straight at full pace (at least the chase speed) at once.
+		// Arriving at the end of the chase path can leave us standing, and speeding up again from there slowed the swing
+		GetCharacterMovement()->Velocity = Heading * Pace + FVector(0.0f, 0.0f, Velocity.Z);
+	}
 
 	// face the aim location, turning left and right only. If we're standing right on it, keep facing the way we came
 	AttackDirection = (AimLocation - GetActorLocation()).GetSafeNormal2D();
@@ -2083,6 +2124,13 @@ void AMonsterBase::PlayAttackAnimation()
 	const float Start = FMath::Max(AttackAnimationHitTime - AttackWindup * AttackAnimationRate, 0.0f);
 	bSwinging = true;
 	AttackAnimationStartTime = GetWorld()->GetTimeSeconds();
+
+	// the whole body plays it from UpdateMoveAnimation instead, so the hidden copy is not needed
+	if (bFullBodyAttackAnimation)
+	{
+		return;
+	}
+
 	SwingPoseMesh->PlayAnimation(AttackAnimation, false);
 	SwingPoseMesh->SetPosition(Start, false);
 	SwingPoseMesh->SetPlayRate(AttackAnimationRate);
@@ -2170,6 +2218,12 @@ void AMonsterBase::DealAttackDamage()
 			if (Player->IsBeingExecuted()) continue;
 			const float Distance = FVector::DistSquared(Player->GetActorLocation(), GetActorLocation());
 			if (Distance < ClosestDistance) { ClosestDistance = Distance; ClosestVictim = const_cast<AgogamesoCharacter*>(Player); }
+			continue;
+		}
+
+		// a monster that takes players rather than hurting them deals with this one itself
+		if (Player && TakeAttackVictim(const_cast<AgogamesoCharacter*>(Player)))
+		{
 			continue;
 		}
 

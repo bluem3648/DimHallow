@@ -22,6 +22,7 @@
 #include "gogameso.h"
 #include "Interaction/Interactable.h"
 #include "Engine/World.h"
+#include "DrawDebugHelpers.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "InputCoreTypes.h"
@@ -37,6 +38,7 @@
 #include "Multiplayer/PlayerOptions.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/MonsterBase.h"
+#include "Variant_Horror/UI/CarriedBarWidget.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerState.h"
 #include "UObject/ConstructorHelpers.h"
@@ -182,6 +184,9 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<float> CVarShotgunReloadPreview(TEXT("gogameso.ShotgunReloadPreview"), -1.0f,
 	TEXT("Development only: holds the shotgun reload pose at this progress (0 to 1) on every character with a shotgun. Negative plays real reloads"));
+
+static TAutoConsoleVariable<int32> CVarSpectateDebug(TEXT("gogameso.SpectateDebug"), 0,
+	TEXT("Development only: while a monster carries this player, marks the point the spectator camera turns about and the line out to the camera"));
 #endif
 
 namespace
@@ -265,6 +270,17 @@ void AgogamesoCharacter::BeginPlay()
 		else
 		{
 			UE_LOG(Loggogameso, Warning, TEXT("[Interaction] Item outline material missing: %s"), *ItemOutlineMaterial.ToString());
+		}
+	}
+	// 끌려가는 동안 남은 시간을 보여 주는 바입니다. 게임 모드마다 플레이어 컨트롤러가 달라서
+	// 컨트롤러가 아니라 캐릭터에서 만듭니다. 평소에는 아무것도 그리지 않습니다
+	if (IsLocallyControlled() && GetNetMode() != NM_DedicatedServer)
+	{
+		if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && !CarriedBar)
+		{
+			CarriedBar = CreateWidget<UCarriedBarWidget>(PC, UCarriedBarWidget::StaticClass());
+			if (CarriedBar) CarriedBar->AddToPlayerScreen(15);
+			UE_LOG(Loggogameso, Log, TEXT("[CarriedBar] created=%d on %s"), CarriedBar ? 1 : 0, *GetName());
 		}
 	}
 	// 애니메이션이 끝난 뒤 아이템을 든 오른팔 자세를 덧씌웁니다. 1인칭 팔(내 화면)과 몸(다른 사람 화면) 각각에 적용합니다.
@@ -381,8 +397,8 @@ void AgogamesoCharacter::LookInput(const FInputActionValue& Value)
 
 void AgogamesoCharacter::DoAim(float Yaw, float Pitch)
 {
-	// 둘러보는 동안에는 마우스가 캐릭터 대신 카메라를 돌립니다.
-	if (bDebugOrbit)
+	// 둘러보는 동안과 자루에 담겨 끌려가는 동안에는 마우스가 캐릭터 대신 카메라를 돌립니다.
+	if (bDebugOrbit || bSpectating)
 	{
 		DebugOrbitRotation.Yaw += Yaw;
 		DebugOrbitRotation.Pitch = FMath::Clamp(DebugOrbitRotation.Pitch + Pitch, -80.0f, 80.0f);
@@ -587,6 +603,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
 	if (bDebugOrbit) UpdateDebugOrbitCamera();
+	if (bSpectating) UpdateSpectateCamera(DeltaSeconds);
 	UpdateMaskPull(DeltaSeconds);
 	UpdateRepairPose(DeltaSeconds);
 	UpdateDownedAnimation();
@@ -607,8 +624,8 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	{
 		EndChoosingShells();
 	}
-	// 처형당하는 동안 내 시선은 괴물 머리를 향합니다.
-	if (Executor && IsLocallyControlled())
+	// 처형당하는 동안 내 시선은 괴물 머리를 향합니다. 자루에 담겨 끌려갈 때는 관전 카메라가 대신합니다.
+	if (Executor && IsLocallyControlled() && !bSpectating)
 	{
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
 		{
@@ -1524,7 +1541,9 @@ void AgogamesoCharacter::EndPlay(const EEndPlayReason::Type Reason)
 bool AgogamesoCharacter::IsShowingOwnBody() const
 {
 	const APlayerController* ViewPC = Cast<APlayerController>(GetController());
-	return bDebugOrbit || (ViewPC && ViewPC->IsLocalController() && ViewPC->GetViewTarget() != this);
+	// 관전 카메라로 끌려가는 걸 볼 때도 내 화면에는 내 3인칭 몸이 보입니다. 이때 뷰 타깃은 여전히 나 자신이라
+	// 아래 조건으로는 걸리지 않으므로 따로 봅니다
+	return bDebugOrbit || bSpectating || (ViewPC && ViewPC->IsLocalController() && ViewPC->GetViewTarget() != this);
 }
 
 void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
@@ -1532,6 +1551,8 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	// 1인칭 팔은 몸 자세를 복사해 옵니다. 내 몸까지 고치면 복사 시점에 따라 두 번 적용돼 떨리므로, 화면에 보이는 쪽만 고칩니다.
 	// 둘러보기 카메라를 켜면 내 화면에서도 3인칭 몸 자세를 그립니다.
 	// 내 카메라가 내 몸이 아닌 곳(관전 카메라 등)을 보고 있으면 내 화면에도 3인칭 몸이 보이므로 그쪽 자세를 그립니다.
+	// 관전 카메라로 끌려가는 걸 볼 때도 내 화면에 내 3인칭 몸이 보이므로, 그쪽 자세를 그려야 합니다.
+	// 빠뜨리면 어깨에 걸린 몸이 선 자세 그대로 그려져 공중에 떠 보입니다
 	const bool bSeeingOwnBody = IsShowingOwnBody();
 	const bool bShownMesh = bSeeingOwnBody ? PoseMesh == GetMesh() : (PoseMesh == FirstPersonMesh) == IsLocallyControlled();
 	if (!bShownMesh) return;
@@ -1773,6 +1794,172 @@ void AgogamesoCharacter::ApplyDebugOrbitVisibility()
 	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
 	// 기어가는 동안에는 1인칭 몸의 상체가 낮아진 카메라 앞을 가리므로 숨깁니다.
 	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit || bPlayingCrawl || (Part != FirstPersonMesh && bRepairHidesItem));
+}
+
+bool AgogamesoCharacter::IsSpectatingCaptor() const
+{
+	const AMonsterBase* Captor = Cast<AMonsterBase>(Executor);
+
+	return Captor && Captor->SpectatesWhileHeld();
+}
+
+void AgogamesoCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	// 끌려가는 동안에는 반드시 관전 카메라로 봅니다. 카메라 컴포넌트를 켜고 끄는 것만으로는
+	// 어느 쪽이 쓰일지 컴포넌트 등록 순서에 달려 있어서, 1인칭 카메라가 그대로 쓰이곤 했습니다
+	const AMonsterBase* Captor = bSpectating ? Cast<AMonsterBase>(Executor) : nullptr;
+
+	// 틱에서 잡아둔 자리를 쓰면 그 뒤에 괴물이 움직인 만큼 화면에서 밀립니다.
+	// 카메라를 계산하는 이 시점에 괴물의 현재 위치로 다시 구하면 지연이 없습니다
+	if (Captor && DebugOrbitCamera)
+	{
+		const FVector Target = Captor->GetSpectatePivot();
+		// 멀리 떨어졌으면(막 잡혔거나 순간이동) 바로 붙이고, 평소에는 부드럽게 따라갑니다.
+		// 괴물이 급히 방향을 꺾을 때 화면이 덜컥거리는 것을 눌러 줍니다
+		SpectatePivotNow = FVector::DistSquared(SpectatePivotNow, Target) > FMath::Square(400.0f)
+			? Target
+			: FMath::VInterpTo(SpectatePivotNow, Target, DeltaTime, SpectateFollowSpeed);
+
+		const FVector Eye = SpectatePivotNow - DebugOrbitRotation.Vector() * FMath::Max(SpectateCurrentDistance, SpectateMinDistance);
+		OutResult.Location = Eye;
+		OutResult.Rotation = (SpectatePivotNow - Eye).Rotation();
+		OutResult.FOV = DebugOrbitCamera->FieldOfView;
+		return;
+	}
+
+	Super::CalcCamera(DeltaTime, OutResult);
+}
+
+void AgogamesoCharacter::SetSpectatingCaptor(bool bOn)
+{
+	if (bSpectating == bOn || !IsLocallyControlled())
+	{
+		return;
+	}
+
+	bSpectating = bOn;
+	UE_LOG(Loggogameso, Log, TEXT("[Spectate] %s spectating=%d executor=%s"), *GetName(), bOn ? 1 : 0, *GetNameSafe(Executor));
+
+	// 어깨에 걸쳐진 동안 몸의 방향은 괴물이 정합니다. 그대로 두면 내 컨트롤러가 매 프레임
+	// 내 폰을 자기 시선 쪽으로 돌려놔서, 내 화면에서만 몸이 엉뚱한 방향을 봅니다
+	if (bOn)
+	{
+		bYawBeforeCarry = bUseControllerRotationYaw;
+		bUseControllerRotationYaw = false;
+	}
+	else
+	{
+		bUseControllerRotationYaw = bYawBeforeCarry;
+	}
+
+	// 어깨에 걸쳐진 내 몸은 내 화면에도 보여야 합니다. 1인칭 전용으로 그리던 것을 3인칭 몸으로 되돌립니다.
+	const EFirstPersonPrimitiveType BodyType = bOn ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh };
+	Body.Append(ThirdPersonReloadShells); Body.Append(ThirdPersonEjectShells);
+	for (UPrimitiveComponent* Part : Body)
+	{
+		if (!Part) continue;
+		Part->SetOwnerNoSee(!bOn && !bDebugOrbit);
+		Part->SetFirstPersonPrimitiveType(bDebugOrbit ? EFirstPersonPrimitiveType::None : BodyType);
+		if (Part != GetMesh()) Part->SetHiddenInGame(bRepairHidesItem);
+	}
+
+	// 내 화면만 1인칭에서 관전 카메라로 넘깁니다. 둘러보기(bDebugOrbit)를 켜 둔 상태라면 건드리지 않습니다.
+	if (!bDebugOrbit)
+	{
+		FirstPersonCameraComponent->SetActive(!bOn);
+		DebugOrbitCamera->SetActive(bOn);
+	}
+
+	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh };
+	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
+	for (UPrimitiveComponent* Part : Arms)
+	{
+		if (Part) Part->SetHiddenInGame(bOn || bDebugOrbit || bPlayingCrawl || (Part != FirstPersonMesh && bRepairHidesItem));
+	}
+
+	if (bOn)
+	{
+		// 괴물 뒤쪽 위에서 시작해, 끌려가는 방향이 보이게 합니다.
+		const FRotator Facing = Executor ? Executor->GetActorRotation() : GetActorRotation();
+		DebugOrbitRotation = FRotator(-12.0f, Facing.Yaw + 150.0f, 0.0f);
+		SpectateCurrentDistance = SpectateDistance;
+		// 첫 프레임은 보간하지 않고 괴물에 바로 맞춥니다
+		if (const AMonsterBase* Captor = Cast<AMonsterBase>(Executor)) SpectatePivotNow = Captor->GetSpectatePivot();
+		UpdateSpectateCamera(0.0f);
+	}
+	else if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		// 카메라가 돌려놓은 방향을 그대로 이어받아 1인칭으로 돌아갑니다.
+		FRotator Back = DebugOrbitRotation;
+		Back.Pitch = 0.0f;
+		Back.Roll = 0.0f;
+		PC->SetControlRotation(Back);
+	}
+}
+
+bool AgogamesoCharacter::GetSpectateView(FVector& OutEye, FRotator& OutRotation) const
+{
+	const AMonsterBase* Captor = Cast<AMonsterBase>(Executor);
+
+	if (!Captor)
+	{
+		return false;
+	}
+
+	// the distance was already eased in the tick; only where the monster is now matters here
+	const FVector Pivot = Captor->GetSpectatePivot();
+	OutEye = Pivot - DebugOrbitRotation.Vector() * FMath::Max(SpectateCurrentDistance, SpectateMinDistance);
+	OutRotation = (Pivot - OutEye).Rotation();
+	return true;
+}
+
+void AgogamesoCharacter::UpdateSpectateCamera(float DeltaSeconds)
+{
+	const AMonsterBase* Captor = Cast<AMonsterBase>(Executor);
+
+	if (!Captor)
+	{
+		return;
+	}
+
+	const FVector Pivot = Captor->GetSpectatePivot();
+	const FVector Back = -DebugOrbitRotation.Vector();
+
+	// 벽이나 바닥을 뚫지 않도록 괴물에서 카메라 자리까지 구를 굴려 봅니다.
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SpectateCamera), false, this);
+	Params.AddIgnoredActor(Captor);
+	if (Executor) Params.AddIgnoredActor(Executor);
+
+	float Wanted = SpectateDistance;
+
+	// 괴물 몸 안에서 시작하는 탐색은 첫 프레임부터 막힌 것으로 나옵니다. 그 경우는 무시해야
+	// 카메라가 최소 거리까지 당겨져 괴물 몸 안에 박히지 않습니다
+	if (GetWorld()->SweepSingleByChannel(Hit, Pivot, Pivot + Back * SpectateDistance, FQuat::Identity,
+		ECC_Camera, FCollisionShape::MakeSphere(SpectateProbeRadius), Params) && !Hit.bStartPenetrating)
+	{
+		Wanted = FMath::Max((Hit.Location - Pivot).Size(), SpectateMinDistance);
+	}
+
+	// 막히면 바로 당기고, 길이 열리면 천천히 다시 물러납니다. 그래야 모퉁이에서 화면이 덜컥거리지 않습니다
+	SpectateCurrentDistance = Wanted < SpectateCurrentDistance
+		? Wanted
+		: FMath::FInterpTo(SpectateCurrentDistance, Wanted, DeltaSeconds, SpectateReturnSpeed);
+
+	const FVector Eye = Pivot + Back * SpectateCurrentDistance;
+	DebugOrbitCamera->SetWorldLocationAndRotation(Eye, (Pivot - Eye).Rotation());
+
+#if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
+	// gogameso.SpectateDebug 1 로 켜면 카메라가 실제로 바라보는 지점이 화면에 표시됩니다.
+	// 그려진 괴물과 어긋나 있으면 중심점 계산이 틀린 것이고, 겹쳐 있으면 카메라는 맞는 것입니다
+	if (CVarSpectateDebug.GetValueOnGameThread() > 0)
+	{
+		DrawDebugSphere(GetWorld(), Pivot, 35.0f, 12, FColor::Red, false, -1.0f, 0, 3.0f);
+		DrawDebugLine(GetWorld(), Pivot, Eye, FColor::Cyan, false, -1.0f, 0, 2.0f);
+		DrawDebugSphere(GetWorld(), GetActorLocation(), 25.0f, 10, FColor::Yellow, false, -1.0f, 0, 2.0f);
+	}
+#endif
 }
 
 void AgogamesoCharacter::PlayHeldRecoil()
@@ -2160,6 +2347,9 @@ void AgogamesoCharacter::OnRep_Executor()
 	// 낮아진 카메라 앞에 내 얼굴과 상체가 보이지 않습니다.
 	ApplyDebugOrbitVisibility();
 	if (bHung && IsLocallyControlled()) FirstPersonMesh->SetHiddenInGame(true);
+	// 어깨에 메여 끌려가는 동안에는 내 화면을 관전 카메라로 바꿉니다. 위에서 되돌린 보이기 규칙 뒤에 와야
+	// 관전 중 몸과 팔을 어떻게 보일지가 덮이지 않습니다
+	SetSpectatingCaptor(IsSpectatingCaptor());
 	if (!Executor)
 	{
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))

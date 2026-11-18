@@ -75,6 +75,8 @@ public:
 	UFUNCTION(Exec) void TestSpawnLightSeeker(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("LightSeeker"), Distance, bRemoveOthers); }
 	/** Development only: TestSpawnMonster for the spider */
 	UFUNCTION(Exec) void TestSpawnSoundSeeker(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("SoundSeeker"), Distance, bRemoveOthers); }
+	/** Development only: TestSpawnMonster for the kidnapper */
+	UFUNCTION(Exec) void TestSpawnKidnapper(float Distance = 1500.0f, bool bRemoveOthers = false) { TestSpawnMonster(TEXT("Kidnapper"), Distance, bRemoveOthers); }
 	/** Development only: removes every monster from the map */
 	UFUNCTION(Exec) void TestClearMonsters() { TestSpawnMonster(TEXT("__none__"), 0.0f, true); }
 	/** Development only: puts a face clinger on your face at once (1: on the nearest other player instead), making one next to you if there is none */

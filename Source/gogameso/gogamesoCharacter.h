@@ -164,6 +164,9 @@ public:
 	/** Returns true while a monster is executing this player */
 	bool IsBeingExecuted() const { return Executor != nullptr; }
 
+	/** Monster holding this player right now, or null */
+	AActor* GetCaptor() const { return Executor; }
+
 	/** Development only: like holding E on the teammate's face clinger (nullptr lets go) */
 	void TestPullMask(AgogamesoCharacter* Victim) { bPullingMask = Victim != nullptr; ServerPullMask(Victim); }
 
@@ -467,6 +470,9 @@ protected:
 	/** Highest rate the crawl animation plays at, however fast the body moves */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation", meta=(ClampMin="0.1", Units="x"))
 	float DownedCrawlMaxPlayRate = 2.f;
+	/** Crooked bar counting down a monster carrying this player off. Made here, not on the controller, because the game modes use different controller classes */
+	UPROPERTY(Transient) TObjectPtr<class UCarriedBarWidget> CarriedBar;
+
 	/** How far the eyes drop while downed, so the view follows the crawling body's head toward the floor */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Animation", meta=(ClampMin="0", Units="cm"))
 	float DownedCameraDrop = 100.f;
@@ -1194,6 +1200,57 @@ protected:
 
 	/** Shows the owner's third person body and hides the first person arms, or the other way round */
 	void ApplyDebugOrbitVisibility();
+
+public:
+
+	/** True while a monster is carrying this player off and the view watches it from the outside */
+	bool IsSpectatingCaptor() const;
+
+	/** Hands the view to the spectator camera while a monster is carrying this player off */
+	virtual void CalcCamera(float DeltaTime, struct FMinimalViewInfo& OutResult) override;
+
+protected:
+
+	/** How far the spectator camera sits from the monster carrying this player */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spectate", meta=(ClampMin="50", Units="cm"))
+	float SpectateDistance = 320.0f;
+
+	/** Radius of the probe that keeps the spectator camera out of walls and floors */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spectate", meta=(ClampMin="1", Units="cm"))
+	float SpectateProbeRadius = 18.0f;
+
+	/** Closest the spectator camera is pulled in when something is in the way */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spectate", meta=(ClampMin="0", Units="cm"))
+	float SpectateMinDistance = 70.0f;
+
+	/** How fast the spectator camera slides back out once the way is clear again */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spectate", meta=(ClampMin="0"))
+	float SpectateReturnSpeed = 4.0f;
+
+	/** True while this machine is showing the spectator camera */
+	bool bSpectating = false;
+
+	/** Controller yaw setting from before the carry, put back when the monster lets go */
+	bool bYawBeforeCarry = false;
+
+	/** How far out the spectator camera is right now, pulled in by whatever is in the way */
+	float SpectateCurrentDistance = 0.0f;
+
+	/** How fast the spectator camera's aim follows the monster. Lower drifts behind, higher snaps */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spectate", meta=(ClampMin="1"))
+	float SpectateFollowSpeed = 14.0f;
+
+	/** Point the camera is aiming at right now, easing towards where the monster actually is */
+	FVector SpectatePivotNow = FVector::ZeroVector;
+
+	/** Turns the spectator camera on or off and hides or restores this player's body */
+	void SetSpectatingCaptor(bool bOn);
+
+	/** Places the spectator camera around the monster, kept clear of the geometry */
+	void UpdateSpectateCamera(float DeltaSeconds);
+
+	/** Where the spectator camera sits and which way it faces right now. False when nothing is carrying us */
+	bool GetSpectateView(FVector& OutEye, FRotator& OutRotation) const;
 
 public:
 

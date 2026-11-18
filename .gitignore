@@ -14,3 +14,9 @@
 
 # Blender 자동 백업
 *.blend1
+
+# AI 생성 원본 (고폴리, 용량 큼) — 정리된 결과만 커밋
+*_raw.blend
+
+# 파이썬 캐시 (Blender 스크립트 모듈 import 시 생성)
+__pycache__/

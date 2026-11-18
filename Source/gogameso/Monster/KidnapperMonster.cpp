@@ -1,0 +1,874 @@
+#include "Monster/KidnapperMonster.h"
+#include "Monster/HealthComponent.h"
+#include "Monster/LightSourceComponent.h"
+#include "gogamesoCharacter.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "Animation/AnimSequence.h"
+#include "Engine/SkeletalMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "NavigationSystem.h"
+#include "Net/UnrealNetwork.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Monster/SoundSourceSubsystem.h"
+#include "Monster/SoundSourceComponent.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
+#include "TimerManager.h"
+
+AKidnapperMonster::AKidnapperMonster()
+{
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/Kidnapper/SK_Kidnapper.SK_Kidnapper"));
+
+	if (BodyMesh.Succeeded())
+	{
+		// feet on the bottom of the capsule; the mesh faces +Y, so turn it to face forward
+		GetMesh()->SetSkeletalMeshAsset(BodyMesh.Object);
+		GetMesh()->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), FRotator(0.0f, -90.0f, 0.0f));
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Idle.A_Kidnapper_Idle"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Walk.A_Kidnapper_Walk"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> ChaseAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Chase.A_Kidnapper_Chase"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> GrabAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Grab.A_Kidnapper_Grab"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> CarryAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Carry.A_Kidnapper_Carry"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> CarryRunAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_CarryRun.A_Kidnapper_CarryRun"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Hit.A_Kidnapper_Hit"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> FleeAnim(TEXT("/Game/Monster/Kidnapper/Anims/A_Kidnapper_Flee.A_Kidnapper_Flee"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Laugh(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_Laugh_01.S_Kidnapper_Laugh_01"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Bells(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_Bells_01.S_Kidnapper_Bells_01"));
+
+	if (IdleAnim.Succeeded()) IdleAnimation = IdleAnim.Object;
+	if (WalkAnim.Succeeded()) WalkAnimation = WalkAnim.Object;
+	if (ChaseAnim.Succeeded()) MoveAnimation = ChaseAnim.Object;
+	if (GrabAnim.Succeeded()) AttackAnimation = GrabAnim.Object;
+	if (CarryAnim.Succeeded()) CarryAnimation = CarryAnim.Object;
+	if (CarryRunAnim.Succeeded()) CarryRunAnimation = CarryRunAnim.Object;
+	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
+	if (FleeAnim.Succeeded()) FleeRunAnimation = FleeAnim.Object;
+	if (Laugh.Succeeded()) LaughSound = Laugh.Object;
+
+	// bells where the other monsters have footsteps: the base class loops this for as long as it is moving,
+	// and the clip is a 3 s loop, so the rattle carries on without a seam. Heard further than footsteps,
+	// since the bells are what warns a player it is coming
+	if (Bells.Succeeded()) MoveSound = Bells.Object;
+	MoveSoundRadius = 3000.0f;
+
+	// the flinch runs 0.85 s: the arms fly up over its face, then the guard is held. It stands still for
+	// all of it, so the run away starts out of the guard rather than dragging it along the ground
+	HitReactDuration = 0.85f;
+	HitReactRate = 1.0f;
+
+	// the clips play as made
+	bPlayClipsAsMade = true;
+
+	// the walk covers about 146 cm/s at its normal rate. The chase covers 200 cm/s, and its asset already plays it 1.5 times as fast
+	WalkAnimationSpeed = 146.0f;
+	MoveAnimationSpeed = 300.0f;
+
+	// slower than a sprinting player, faster than a walking one
+	ChaseSpeed = 500.0f;
+
+	// the grab is a pounce: its legs and hips are part of the move, so the whole body plays it and stands still while it does
+	bFullBodyAttackAnimation = true;
+
+	// the arms clamp shut 0.68 s into the grab
+	AttackAnimationHitTime = 0.68f;
+	AttackAnimationRate = 1.0f;
+
+	// the clip starts 0.28 s in so the clamp lands as the windup ends, leaving 1.52 s of it to play out before the chase resumes
+	AttackResumeDelay = 1.52f;
+	AttackCooldown = 2.5f;
+
+	// it carries players off instead of hurting them
+	AttackDamage = 0.0f;
+
+	// head and shoulders over a player, so one slung over its shoulder reads as a load
+	// rather than a wrestle. This also grows the capsule: see the map module note in README.md
+	BodyScale = 1.45f;
+
+}
+
+void AKidnapperMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(AKidnapperMonster, CarriedPlayer);
+}
+
+void AKidnapperMonster::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// never leave a player locked to a monster that is going away
+	if (HasAuthority() && CarriedPlayer)
+	{
+		StopCarry();
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void AKidnapperMonster::OnRep_CarriedPlayer()
+{
+	// every machine starts the limp swing from the same moment it sees the load appear
+	CarryStartTime = GetWorld()->GetTimeSeconds();
+
+	// the player and this monster arrive in either order, so the player's own handler can run
+	// while it still thinks nobody has it. Make sure their capsule stops pushing off our body,
+	// which otherwise shoves them off the shoulder and leaves a gap
+	if (CarriedPlayer && CarriedPlayer->GetCapsuleComponent())
+	{
+		CarriedPlayer->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	}
+}
+
+PlayerBodyPose::FHangSettings AKidnapperMonster::GetVictimHangSettings() const
+{
+	// folded over the shoulder rather than speared: a deep fold, the head hanging down
+	// the monster's back and only a slow sway, since it is walking rather than thrashing
+	PlayerBodyPose::FHangSettings Settings;
+	Settings.FoldAngle = 72.0f;
+	Settings.HeadDrop = 30.0f;
+	Settings.SwingAngle = 9.0f;
+	Settings.SwingRate = 1.3f;
+	Settings.LegTrail = 0.55f;
+	return Settings;
+}
+
+float AKidnapperMonster::GetExecuteTime() const
+{
+	return CarriedPlayer ? GetWorld()->GetTimeSeconds() - CarryStartTime : Super::GetExecuteTime();
+}
+
+float AKidnapperMonster::GetHeldProgress() const
+{
+	if (!CarriedPlayer || CarryDuration <= 0.0f)
+	{
+		return -1.0f;
+	}
+
+	// CarryStartTime is set wherever the load is seen to appear, so this runs down the same on every machine
+	const float Gone = (GetWorld()->GetTimeSeconds() - CarryStartTime) / CarryDuration;
+	return FMath::Clamp(1.0f - Gone, 0.0f, 1.0f);
+}
+
+FVector AKidnapperMonster::GetSpectatePivot() const
+{
+	// Take it from the mesh, never from an actor location. A character's movement smooths its
+	// mesh by shifting it away from the capsule, so the root, the collision capsule, the debug
+	// draw and the replicated position all sit where the body is NOT drawn. Aiming the camera at
+	// any of those leaves the monster off to one side, by an amount that changes with the frame
+	// rate. The mesh component carries that smoothing, so it is where the body actually appears
+	// Take it from a bone, not from the component or the actor. Those three all sit in the same
+	// place, and the body is drawn well away from them: the skeleton carries the body off its
+	// own origin. The carried player is placed from these same bones and does ride on the
+	// shoulder you can see, so bones are what follows the drawn body
+	const USkeletalMeshComponent* Body = GetMesh();
+
+	if (Body && Body->GetSkeletalMeshAsset())
+	{
+		const FVector Shoulder = Body->GetBoneLocation(SeatShoulderBone);
+		const FVector Neck = Body->GetBoneLocation(SeatNeckBone);
+
+		if (!Shoulder.IsNearlyZero() && !Neck.IsNearlyZero())
+		{
+			return FMath::Lerp(Shoulder, Neck, 0.5f);
+		}
+	}
+
+	return GetActorLocation() + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.4f);
+}
+
+UAnimSequence* AKidnapperMonster::GetPostureAnimation(float& OutPlayRate) const
+{
+	const float Speed = GetVelocity().Size2D();
+	UAnimSequence* Clip = nullptr;
+	float ClipSpeed = 1.0f;
+
+	if (CarriedPlayer)
+	{
+		// which carry clip it is on comes from the speed rather than from the server's flee flag, so
+		// every machine picks the same one off replicated movement alone
+		const bool bRunning = CarryRunAnimation && Speed >= CarryRunMinSpeed;
+		Clip = bRunning ? CarryRunAnimation.Get() : CarryAnimation.Get();
+		ClipSpeed = bRunning ? CarryRunAnimationSpeed : CarryAnimationSpeed;
+	}
+	else if (FleeRunAnimation && GetState() == EMonsterState::Flee)
+	{
+		// running from a light or a shot. The state is replicated, so every machine agrees on it
+		Clip = FleeRunAnimation.Get();
+		ClipSpeed = FleeRunAnimationSpeed;
+	}
+
+	if (!Clip)
+	{
+		return nullptr;
+	}
+
+	// the clip takes over the whole body, paced by how fast it is actually moving so the feet stay with
+	// the ground, and capped so a clip never scurries when the speed outruns its stride
+	OutPlayRate = Speed >= MoveAnimationMinSpeed ? FMath::Min(Speed / FMath::Max(ClipSpeed, 1.0f), PostureAnimationMaxRate) : 0.0f;
+	return Clip;
+}
+
+void AKidnapperMonster::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	// the carried player rides on the shoulder. This runs on every machine, not just the server:
+	// it is worked out from replicated state, and the owning client would otherwise turn its own
+	// pawn back to face wherever its controller points
+	if (CarriedPlayer)
+	{
+		if (HasAuthority() && (!IsValid(CarriedPlayer) || !CarriedPlayer->CanPlay()))
+		{
+			StopCarry();
+		}
+		else if (IsValid(CarriedPlayer))
+		{
+			// ride on the shoulder. Taking the seat from two bones keeps it right whichever way
+			// the mesh's own axes point, and it follows the carry walk's heave by itself
+			const FVector Shoulder = GetMesh()->GetBoneLocation(SeatShoulderBone);
+			const FVector Neck = GetMesh()->GetBoneLocation(SeatNeckBone);
+			const FVector Seat = FMath::Lerp(Shoulder, Neck, SeatTowardNeck) + FVector(0.0f, 0.0f, SeatLift);
+			// the actor origin sits at the middle of their capsule, which is roughly their belly
+			CarriedPlayer->SetActorLocationAndRotation(Seat, FRotator(0.0f, GetActorRotation().Yaw + CarriedYaw, 0.0f),
+				false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+
+	// it laughs the moment it starts after someone. The state is replicated, so reading it here lets every
+	// machine play the laugh where the monster stands without an RPC of its own
+	if (GetState() != LaughedAtState)
+	{
+		if (GetState() == EMonsterState::Chase)
+		{
+			PlayChaseLaugh();
+		}
+
+		LaughedAtState = GetState();
+	}
+}
+
+void AKidnapperMonster::PlayChaseLaugh()
+{
+	UWorld* World = GetWorld();
+
+	// cosmetic, so the dedicated server stays quiet, and one laugh does not land on top of another
+	if (!LaughSound || !World || GetNetMode() == NM_DedicatedServer || World->GetTimeSeconds() < NextChaseSoundTime)
+	{
+		return;
+	}
+
+	NextChaseSoundTime = World->GetTimeSeconds() + ChaseSoundCooldown;
+
+	// out of its head, falling off over the same distance the other monsters' roars do
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ChaseSoundRadius);
+	ChaseSoundAudio = UGameplayStatics::SpawnSoundAttached(LaughSound, GetMesh(), HeadBone, FVector::ZeroVector,
+		EAttachLocation::SnapToTarget, true, 1.0f, 1.0f, 0.0f, Attenuation);
+
+	// only the opening of the clip is the laugh: it is faded out before the jingle behind it is heard
+	if (ChaseSoundAudio.IsValid())
+	{
+		World->GetTimerManager().SetTimer(ChaseSoundTimer, this, &AKidnapperMonster::FadeOutChaseLaugh, ChaseSoundLength, false);
+	}
+}
+
+void AKidnapperMonster::FadeOutChaseLaugh()
+{
+	if (UAudioComponent* Audio = ChaseSoundAudio.Get())
+	{
+		if (ChaseSoundFadeOut > 0.0f)
+		{
+			Audio->FadeOut(ChaseSoundFadeOut, 0.0f);
+		}
+		else
+		{
+			Audio->Stop();
+		}
+	}
+
+	ChaseSoundAudio = nullptr;
+}
+
+void AKidnapperMonster::StartScare(const FVector& ThreatLocation)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const bool bNewScare = Now >= ScaredUntilTime;
+
+	ScareFrom = ThreatLocation;
+	ScaredUntilTime = Now + ScaredDuration;
+
+	// whoever it was after is forgotten: it starts over once it has calmed down
+	ChaseTarget = nullptr;
+	SeenPlayers.Empty();
+
+	if (IsAttacking())
+	{
+		CancelAttack();
+	}
+
+	// a light held on it keeps the run going, but the arms only fly up the first time
+	if (bNewScare)
+	{
+		SetState(EMonsterState::Flee);
+		StopMove();
+		StartHitReact();
+	}
+}
+
+bool AKidnapperMonster::RunAlongFlee()
+{
+	bool bRunning = MoveToward(FleeGoal, FleeSpeed, 100.0f) && IsMoving();
+
+	// reached the end of what the navigation gave it: push the goal on along the same line
+	if (!bRunning && AdvanceFleeGoal())
+	{
+		bRunning = MoveToward(FleeGoal, FleeSpeed, 100.0f);
+	}
+
+	// that line is out of room: turn into whatever still leads away from the grab and carry on
+	if (!bRunning)
+	{
+		PickFleeDirection();
+		bRunning = AdvanceFleeGoal() && MoveToward(FleeGoal, FleeSpeed, 100.0f);
+	}
+
+	if (bRunning)
+	{
+		SetDebugTarget(FleeGoal);
+	}
+	else
+	{
+		ClearDebugTarget();
+	}
+
+	return bRunning;
+}
+
+void AKidnapperMonster::RunFromScare()
+{
+	FVector Away = (GetActorLocation() - ScareFrom).GetSafeNormal2D();
+
+	if (Away.IsNearlyZero())
+	{
+		Away = -GetActorForwardVector().GetSafeNormal2D();
+	}
+
+	// straight away from it where the navigation allows, else further and further off to either side
+	static const float YawOffsets[] = { 0.0f, 40.0f, -40.0f, 80.0f, -80.0f, 130.0f, -130.0f };
+
+	for (const float YawOffset : YawOffsets)
+	{
+		FVector Goal = GetActorLocation() + Away.RotateAngleAxis(YawOffset, FVector::UpVector) * ScaredDistance;
+
+		if (ProjectToNav(Goal) && MoveToward(Goal, ScaredSpeed))
+		{
+			SetDebugTarget(Goal);
+			return;
+		}
+	}
+}
+
+void AKidnapperMonster::OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser)
+{
+	// away from whoever fired, or failing that from whatever hit it
+	const APawn* Shooter = EventInstigator ? EventInstigator->GetPawn() : nullptr;
+	const AActor* Source = Shooter ? static_cast<const AActor*>(Shooter) : DamageCauser;
+	const FVector Threat = Source ? Source->GetActorLocation() : GetActorLocation() - GetActorForwardVector() * 100.0f;
+
+	if (!bFearsShots)
+	{
+		return;
+	}
+
+	// a shot while it has someone on its shoulder costs it the load
+	if (CarriedPlayer)
+	{
+		DropVictimAndFlee(Threat);
+		return;
+	}
+
+	StartScare(Threat);
+}
+
+bool AKidnapperMonster::FindLightThreat(FVector& OutThreat) const
+{
+	TArray<ULightSourceComponent*> Lights;
+	GetLightsShiningOnMe(Lights);
+
+	if (Lights.Num() == 0)
+	{
+		return false;
+	}
+
+	// the middle of them all, so two torches from either side do not cancel each other out into a
+	// direction it would run straight back along
+	FVector Threat = FVector::ZeroVector;
+
+	for (const ULightSourceComponent* Light : Lights)
+	{
+		Threat += Light->GetSourceLocation();
+	}
+
+	OutThreat = Threat / Lights.Num();
+	return true;
+}
+
+bool AKidnapperMonster::FindMusicBoxThreat(FVector& OutThreat) const
+{
+	const USoundSourceSubsystem* Sounds = GetWorld() ? GetWorld()->GetSubsystem<USoundSourceSubsystem>() : nullptr;
+
+	if (!Sounds)
+	{
+		return false;
+	}
+
+	// the music box calms the other monsters; this one runs from it. The nearest one playing is what it
+	// puts behind itself
+	float Nearest = TNumericLimits<float>::Max();
+
+	for (const TWeakObjectPtr<USoundSourceComponent>& WeakSource : Sounds->GetSoundSources())
+	{
+		const USoundSourceComponent* Source = WeakSource.Get();
+
+		if (!Source || !Source->bCalmsMonsters || !Source->IsPlaying() || !Source->IsPointInRange(GetActorLocation()))
+		{
+			continue;
+		}
+
+		const float Distance = FVector::DistSquared(Source->GetSourceLocation(), GetActorLocation());
+
+		if (Distance < Nearest)
+		{
+			Nearest = Distance;
+			OutThreat = Source->GetSourceLocation();
+		}
+	}
+
+	return Nearest < TNumericLimits<float>::Max();
+}
+
+bool AKidnapperMonster::FindStareThreat(FVector& OutThreat)
+{
+	const UWorld* World = GetWorld();
+
+	if (!World)
+	{
+		return false;
+	}
+
+	const float Limit = FMath::Cos(FMath::DegreesToRadians(StareAngle));
+	bool bStared = false;
+
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* PC = It->Get();
+		AgogamesoCharacter* Player = PC ? Cast<AgogamesoCharacter>(PC->GetPawn()) : nullptr;
+
+		// anyone in a monster's hands has their view taken off them, the player over its own shoulder most
+		// of all: a camera the game points at it is not a stare
+		if (!Player || !Player->CanPlay() || Player->IsBeingExecuted() || Player == CarriedPlayer)
+		{
+			continue;
+		}
+
+		FVector Eyes;
+		FRotator Look;
+		Player->GetActorEyesViewPoint(Eyes, Look);
+
+		const FVector ToMe = GetActorLocation() - Eyes;
+		const float Distance = ToMe.Size();
+
+		if (Distance > StareRange || Distance <= KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+
+		// how near the middle of their view it sits, and whether anything stands between the two of them
+		if (FVector::DotProduct(ToMe / Distance, Look.Vector()) < Limit
+			|| !CanSeePoint(Player->GetActorLocation(), Player, true, StareRange))
+		{
+			continue;
+		}
+
+		OutThreat = Eyes;
+		bStared = true;
+		break;
+	}
+
+	if (!bStared)
+	{
+		StaredAtSince = 0.0f;
+		return false;
+	}
+
+	// it takes a held look, not a glance. Once it has bolted, a look that keeps hold of it keeps it going
+	if (StaredAtSince <= 0.0f)
+	{
+		StaredAtSince = World->GetTimeSeconds();
+	}
+
+	return World->GetTimeSeconds() - StaredAtSince >= StareTime;
+}
+
+bool AKidnapperMonster::FindFearThreat(FVector& OutThreat)
+{
+	// in the order they reach it: the light on its face, the music it cannot stand, then the eyes on it
+	if (bFearsLight && FindLightThreat(OutThreat))
+	{
+		return true;
+	}
+
+	if (bFearsMusicBox && FindMusicBoxThreat(OutThreat))
+	{
+		return true;
+	}
+
+	// the stare is measured even while switched off, so its clock does not jump when it is turned back on
+	const bool bStared = FindStareThreat(OutThreat);
+
+	return bFearsStare && bStared;
+}
+
+void AKidnapperMonster::DropVictimAndFlee(const FVector& ThreatLocation)
+{
+	// setting them down starts the calm after a drop, so it leaves them alone while they get up and away.
+	// The fright takes over from the run the drop would have carried on with: this one has a direction of
+	// its own, away from whatever it was, and the arms go up first
+	StopCarry();
+	DropRunEndTime = 0.0f;
+	StartScare(ThreatLocation);
+}
+
+bool AKidnapperMonster::CanTouchAttack() const
+{
+	// it sets a player down right in front of itself, well inside its own reach, so walking into them
+	// has to count for nothing until the calm after a drop is over. Its eyes are closed to them too:
+	// see the calm in UpdateState
+	const UWorld* World = GetWorld();
+
+	return CarriedPlayer == nullptr && World && World->GetTimeSeconds() >= CalmUntilTime && World->GetTimeSeconds() >= ScaredUntilTime;
+}
+
+bool AKidnapperMonster::TakeAttackVictim(AgogamesoCharacter* Player)
+{
+	// the Kidnapper never hurts anyone: it takes the first player it catches and leaves the rest alone
+	if (HasAuthority() && !CarriedPlayer && IsValid(Player) && Player->CanPlay() && !Player->IsBeingExecuted())
+	{
+		StartCarry(Player);
+	}
+
+	return true;
+}
+
+void AKidnapperMonster::StartCarry(AgogamesoCharacter* Player)
+{
+	CarriedPlayer = Player;
+	CarryEndTime = GetWorld()->GetTimeSeconds() + CarryDuration;
+
+	// off at a run, one direction at a time, for as long as it has them. The first direction is picked
+	// while the others are still on record, so the run leads away from them
+	GrabLocation = GetActorLocation();
+	PickFleeDirection();
+	AdvanceFleeGoal();
+
+	ChaseTarget = nullptr;
+	SeenPlayers.Empty();
+
+	// locks their input and tells every machine they are held
+	Player->BeginExecutionOnServer(this);
+
+	OnRep_CarriedPlayer();
+	ForceNetUpdate();
+}
+
+void AKidnapperMonster::StopCarry()
+{
+	AgogamesoCharacter* Player = CarriedPlayer;
+	CarriedPlayer = nullptr;
+	OnRep_CarriedPlayer();
+
+	// set them down behind, on the ground rather than inside us. Behind, because it runs straight on from
+	// here: a player set down in front is something it then has to path around, or shoves along with it.
+	// The two capsules are kept clear of each other, so the drop never starts inside the monster
+	const float Clearance = GetCapsuleComponent()->GetScaledCapsuleRadius() + 10.0f
+		+ (IsValid(Player) ? Player->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.0f);
+	FVector Drop = GetActorLocation() - GetActorForwardVector().GetSafeNormal2D() * (DropDistance + Clearance);
+
+	if (!ProjectToNav(Drop))
+	{
+		Drop = GetActorLocation();
+	}
+
+	if (IsValid(Player))
+	{
+		Player->EndExecutionOnServer();
+		Player->SetActorLocation(Drop + FVector(0.0f, 0.0f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.0f),
+			false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	// leave them alone for a while instead of snatching them straight back up
+	CalmUntilTime = GetWorld()->GetTimeSeconds() + DropCalmTime;
+	ChaseTarget = nullptr;
+	SeenPlayers.Empty();
+	StopMove();
+
+	// and do not stand about where they were set down: it holds the way it was already running for a
+	// moment longer, so it disappears off instead of circling the spot it just left
+	DropRunEndTime = GetWorld()->GetTimeSeconds() + DropRunTime;
+	ForceNetUpdate();
+}
+
+void AKidnapperMonster::PickFleeDirection()
+{
+	// the room to run is read off the navigation, so measure from a point that is on it
+	FVector Origin = GetActorLocation();
+	ProjectToNav(Origin);
+
+	// the way it would rather go: away from the rest of the group, who are on record at the grab, and
+	// away from the grab spot itself, which only counts once it has already been running
+	FVector Preferred = FVector::ZeroVector;
+	const APawn* Victim = CarriedPlayer;
+
+	for (const TPair<TWeakObjectPtr<APawn>, FSeenPlayer>& Seen : SeenPlayers)
+	{
+		const APawn* Player = Seen.Key.Get();
+
+		if (Player && Player != Victim)
+		{
+			Preferred += (Origin - Player->GetActorLocation()).GetSafeNormal2D();
+		}
+	}
+
+	Preferred = (Preferred + (Origin - GrabLocation).GetSafeNormal2D()).GetSafeNormal2D();
+
+	// walk the circle from where it is facing and keep the way with the most room to run, counting a way
+	// that also leads away from the others as the better one
+	const int32 Tries = FMath::Max(FleeDirectionTries, 1);
+	const float StartYaw = GetActorRotation().Yaw;
+
+	FleeDirection = GetActorForwardVector().GetSafeNormal2D();
+	float BestScore = -1.0f;
+
+	for (int32 Try = 0; Try < Tries; ++Try)
+	{
+		const FVector Direction = FRotator(0.0f, StartYaw + 360.0f * Try / Tries, 0.0f).Vector();
+
+		// how far the navigation lets it run that way before the floor runs out
+		FVector Blocked;
+		const float Room = UNavigationSystemV1::NavigationRaycast(this, Origin, Origin + Direction * FleeDistance, Blocked)
+			? FVector::Dist2D(Origin, Blocked) : FleeDistance;
+
+		// room to run is what matters; pointing the way it would rather go only tips the balance
+		const float Openness = FleeDistance > 0.0f ? Room / FleeDistance : 0.0f;
+		const float Away = Preferred.IsNearlyZero() ? 1.0f : (FVector::DotProduct(Direction, Preferred) + 1.0f) * 0.5f;
+		const float Score = Openness * (1.0f - FleeAwayFromPlayersWeight + FleeAwayFromPlayersWeight * Away);
+
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			FleeDirection = Direction;
+		}
+	}
+}
+
+bool AKidnapperMonster::AdvanceFleeGoal()
+{
+	// a goal the navigation cannot reach is turned down outright, and on a map smaller than FleeDistance
+	// that would end the run before it began. So the goal is only ever the furthest spot along the line
+	// that the navigation really does reach, and it is pushed on again each time it is reached.
+	// There is no budget on the whole run: it goes on for as long as the caller keeps asking, which is
+	// until it sets its load down
+	FVector Origin = GetActorLocation();
+	ProjectToNav(Origin);
+
+	// stay clear of the edge the ray found, and don't bother running a step shorter than this
+	const float EdgeMargin = 80.0f;
+	const float MinStep = 200.0f;
+
+	if (FleeDirection.IsNearlyZero())
+	{
+		return false;
+	}
+
+	FVector Blocked;
+	const float Room = UNavigationSystemV1::NavigationRaycast(this, Origin, Origin + FleeDirection * FleeDistance, Blocked)
+		? FVector::Dist2D(Origin, Blocked) - EdgeMargin : FleeDistance;
+
+	if (Room < MinStep)
+	{
+		return false;
+	}
+
+	FleeGoal = Origin + FleeDirection * Room;
+	ProjectToNav(FleeGoal);
+	return true;
+}
+
+void AKidnapperMonster::UpdateState()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	// carrying someone off: it runs with them, and keeps running until it sets them down
+	if (CarriedPlayer)
+	{
+		// anything it is afraid of costs it the load: the player goes down where it stands and it runs
+		// on with nothing. A shot does the same, from OnHit
+		FVector Threat;
+
+		if (FindFearThreat(Threat))
+		{
+			DropVictimAndFlee(Threat);
+			return;
+		}
+
+		if (Now >= CarryEndTime)
+		{
+			StopCarry();
+			return;
+		}
+
+		// the state change stops the move it was on, so the run is asked for after it
+		SetState(EMonsterState::Flee);
+		RunAlongFlee();
+		return;
+	}
+
+	UpdateSeenPlayers();
+
+	// whatever frightens it keeps frightening it for as long as it is there
+	FVector Threat;
+
+	if (FindFearThreat(Threat))
+	{
+		StartScare(Threat);
+	}
+
+	// frightened: the arms go up on the spot, and the run starts as the flinch ends
+	if (Now < ScaredUntilTime)
+	{
+		if (IsHitReacting())
+		{
+			ClearDebugTarget();
+			StopMove();
+			return;
+		}
+
+		SetState(EMonsterState::Flee);
+
+		// one leg of the run at a time, so a light that follows it is answered on the next one
+		if (!IsMoving())
+		{
+			RunFromScare();
+		}
+
+		return;
+	}
+
+	// just set someone down: it keeps the direction it was carrying them in for a moment, so it leaves
+	// the spot behind rather than turning back round it
+	if (Now < DropRunEndTime)
+	{
+		SetState(EMonsterState::Flee);
+		RunAlongFlee();
+		return;
+	}
+
+	if (IsAttacking())
+	{
+		return;
+	}
+
+	// the run is over: leave everyone alone for the rest of the calm and walk off
+	if (Now < CalmUntilTime)
+	{
+		SeenPlayers.Empty();
+		ChaseTarget = nullptr;
+		ClearDebugTarget();
+		SetState(EMonsterState::Wander);
+		TickWander();
+		return;
+	}
+
+	// keep our target until we've lost them for LoseSightTime, which is when they drop out of the record.
+	// other players coming into sight or getting closer don't change it
+	if (!SeenPlayers.Contains(ChaseTarget))
+	{
+		ChaseTarget = nullptr;
+
+		// pick whoever came into sight first out of the players we can see right now
+		float EarliestTime = TNumericLimits<float>::Max();
+
+		for (const TPair<TWeakObjectPtr<APawn>, FSeenPlayer>& Seen : SeenPlayers)
+		{
+			if (Seen.Value.LastSeenTime == Now && Seen.Value.FirstSeenTime < EarliestTime)
+			{
+				EarliestTime = Seen.Value.FirstSeenTime;
+				ChaseTarget = Seen.Key;
+			}
+		}
+	}
+
+	if (const APawn* Target = ChaseTarget.Get())
+	{
+		SetDebugTarget(Target->GetActorLocation());
+
+		// no roar: the chase starts the moment we see them
+		if (FVector::Dist(GetActorLocation(), Target->GetActorLocation()) <= AttackStartRange)
+		{
+			StartAttack(Target->GetActorLocation());
+		}
+		else
+		{
+			SetState(EMonsterState::Chase);
+			MoveToward(Target->GetActorLocation(), ChaseSpeed, AttackStartRange * 0.5f);
+		}
+
+		return;
+	}
+
+	// nobody to chase
+	ClearDebugTarget();
+
+	SetState(EMonsterState::Wander);
+	TickWander();
+}
+
+void AKidnapperMonster::UpdateSeenPlayers()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	TArray<APawn*> VisiblePlayers;
+	GetVisiblePlayers(VisiblePlayers);
+
+	for (APawn* Player : VisiblePlayers)
+	{
+		FSeenPlayer* Seen = SeenPlayers.Find(Player);
+
+		// new to the record?
+		if (!Seen)
+		{
+			Seen = &SeenPlayers.Add(Player);
+			Seen->FirstSeenTime = Now;
+		}
+
+		Seen->LastSeenTime = Now;
+	}
+
+	// forget players who are gone, dead, or out of sight for too long. They start over if we see them again
+	for (auto It = SeenPlayers.CreateIterator(); It; ++It)
+	{
+		const APawn* Player = It.Key().Get();
+		const UHealthComponent* Health = Player ? Player->FindComponentByClass<UHealthComponent>() : nullptr;
+
+		const auto* Character = Cast<AgogamesoCharacter>(Player);
+		if (!Player || (Character && !Character->CanPlay()) || (Health && Health->IsDead()) || Now - It.Value().LastSeenTime > LoseSightTime)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
