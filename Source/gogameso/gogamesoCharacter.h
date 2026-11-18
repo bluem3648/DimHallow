@@ -521,6 +521,26 @@ protected:
 	bool bSoundWasDowned = false;
 	/** Heartbeat and crawling while downed. Every machine; the heartbeat only on the downed player's own */
 	void UpdateDownedSounds();
+	/** Local time of the last heartbeat, which pulses the downed darkness in a little */
+	float LastHeartbeatTime = -100.f;
+
+	/** Radius of the clear middle of the view just after going down, as a share of half the screen diagonal (1 reaches the corners) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Screen", meta=(ClampMin="0", ClampMax="1.5"))
+	float DownedClearRadius = 0.85f;
+	/** Width of the soft band between the clear middle and full black, as a share of half the screen diagonal */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Screen", meta=(ClampMin="0.01", ClampMax="1.5"))
+	float DownedDarknessFeather = 0.55f;
+	/** Share of the time to be revived after which the middle of the view starts going black as well, so it is fully black when the time runs out */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Screen", meta=(ClampMin="0", ClampMax="1"))
+	float DownedCenterDarkenStart = 0.8f;
+	/** How much each heartbeat pulls the darkness in, as a share of the clear radius */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Screen", meta=(ClampMin="0", ClampMax="0.5"))
+	float DownedHeartbeatPulse = 0.06f;
+	/** Overlay that closes the view in while downed. Created on the downed player's own machine */
+	UPROPERTY(Transient)
+	TObjectPtr<class UDownedDarknessWidget> DownedDarkness;
+	/** Closes the view in from the edges as the time to be revived runs out, black at the end. Local player only */
+	void UpdateDownedDarkness();
 
 	/** How far left or right of the generator the view may turn while repairing it. 60 lets the view sweep 120 degrees */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator", meta=(ClampMin="0", ClampMax="180", Units="deg"))

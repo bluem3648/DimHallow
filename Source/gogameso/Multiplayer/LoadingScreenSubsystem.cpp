@@ -76,6 +76,12 @@ static FAutoConsoleCommandWithWorld GLoadingHideCommand(
 ULoadingScreenSettings::ULoadingScreenSettings()
 {
 	CategoryName = TEXT("Game");
+	// the generated forest map the game starts on (Project Settings > Game > Multiplayer Maps)
+	FLoadingScreenMapInfo ForestMap;
+	ForestMap.Map = TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/MapGen/Level/Lv_MapGen_Main.Lv_MapGen_Main")));
+	ForestMap.DisplayName = FText::FromString(TEXT("Forbidden Forest"));
+	ForestMap.Image = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Game/UI/Loading/T_Map_ForbiddenForest.T_Map_ForbiddenForest")));
+	Maps.Add(ForestMap);
 	FLoadingScreenMapInfo TestMap;
 	TestMap.Map = TSoftObjectPtr<UWorld>(FSoftObjectPath(FString(UMultiplayerSessionSubsystem::GameMap) + TEXT(".") + FPackageName::GetShortName(UMultiplayerSessionSubsystem::GameMap)));
 	TestMap.DisplayName = FText::FromString(TEXT("테스트 맵"));
