@@ -115,7 +115,33 @@ protected:
 
 	/** How much leading away from the other players counts against open ground when picking that direction. 0 only looks for room to run */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, ClampMax = 1))
-	float FleeAwayFromPlayersWeight = 0.5f;
+	float FleeAwayFromPlayersWeight = 1.0f;
+
+	/** How long it may stand pushing against something on its run (wedged between a tree and a rock, say) before it gives that way up and picks another.
+	 *  Its body is wider than the navigation is built for, so the navigation sometimes leads it into gaps it cannot get through */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0.1, Units = "s"))
+	float FleeStuckTime = 0.7f;
+
+	/** Below this average speed over FleeStuckTime it counts as stuck */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm/s"))
+	float FleeStuckSpeed = 100.0f;
+
+	/** Server: world time of the last stuck check, or negative before the run's first */
+	float FleeStuckSince = -1.0f;
+
+	/** Server: where it stood at the last stuck check */
+	FVector FleeStuckFrom = FVector::ZeroVector;
+
+	/** Server: a way it just got stuck going, left out of the next pick */
+	FVector FleeAvoidDirection = FVector::ZeroVector;
+
+	/** Server: where it stood at a check while it was still running freely, put back to when it ends up wedged inside something with no way to run */
+	FVector FleeLastGoodLocation = FVector::ZeroVector;
+
+	/** Server: world time until which it keeps backing out */
+	float FleeEscapeUntil = 0.0f;
+
+
 
 	/** How far behind itself it sets the player down. Behind, so the player is not left standing in the way of the run it carries on with. Both capsule radii are allowed for on top of this */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "cm"))
@@ -274,6 +300,19 @@ protected:
 
 	/** Server: points the run at the furthest spot along that direction the navigation actually reaches. False when there is no room left to run that way */
 	bool AdvanceFleeGoal();
+
+	/** Server: while carrying someone, cuts Room short so the run ends inside the play area, never in the edge field where the hand would take the player */
+	float KeepRunInPlayArea(const FVector& Origin, const FVector& Direction, float Room) const;
+
+	/** How far inside the edge of the play area a run with someone on its shoulder stops */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "cm"))
+	float CarryPlayAreaMargin = 1000.0f;
+
+	/** The edge field on this map, found once. Its play area is where a run with someone on its shoulder stays */
+	mutable TWeakObjectPtr<class AEdgeFieldDeathZone> EdgeField;
+
+	/** If true, the edge field has been looked for */
+	mutable bool bLookedForEdgeField = false;
 
 	/** Server: puts the player in the sack and starts the clock */
 	void StartCarry(class AgogamesoCharacter* Player);

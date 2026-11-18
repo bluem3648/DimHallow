@@ -29,6 +29,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="EdgeField", meta=(ClampMin=0, Units="s"))
 	float EdgeDwellTime = 15.0f;
 
+	/** Seconds after a monster lets go of a player (such as the Kidnapper setting them down) before the edge field counts them again.
+	 *  While held they are not counted at all */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="EdgeField", meta=(ClampMin=0, Units="s"))
+	float HeldGraceTime = 10.0f;
+
 	/** Seconds between checks. Counting every frame would cost more than it is worth */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="EdgeField", meta=(ClampMin=0.05, Units="s"))
 	float CheckInterval = 0.25f;
@@ -133,6 +138,9 @@ protected:
 	/** Server: sends a hand down on this player */
 	void StrikeOnServer(class AgogamesoCharacter* Character);
 
-	/** Whether this player should be counted at all (alive, playing, not already struck) */
+	/** Whether this player should be counted at all (alive, playing, not held by a monster or just let go) */
 	bool IsCountable(const class AgogamesoCharacter* Character) const;
+
+	/** World time each player was last seen held by a monster, for HeldGraceTime. Every machine keeps its own */
+	mutable TMap<TWeakObjectPtr<const class AgogamesoCharacter>, double> LastHeldTime;
 };

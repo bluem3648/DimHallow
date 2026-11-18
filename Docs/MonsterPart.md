@@ -285,6 +285,8 @@
 
 - **추격:** 시야로만 찾고, 소리에는 반응하지 않습니다. 처음 본 플레이어를 놓칠 때까지(3초) 쫓습니다. 경계 포효 없이 바로 달려오며 웃음소리를 냅니다.
 - **잡기:** 2.5 m 안에서 덮치는 전신 모션(`bFullBodyAttackAnimation`, 발이 땅에 붙어 제자리에서 덮침)으로 잡습니다. 피해는 주지 않고(`TakeAttackVictim`) 어깨에 메고(`SeatShoulderBone`~`SeatNeckBone`) 다른 플레이어들에게서 먼 쪽으로 한 방향씩 달아납니다.
+- **메고 달리는 방향:** 길(내비게이션)이 괴물 주변 약 35m만 실행 중에 만들어져서, 속도를 올려도 실제로는 20초에 300~370m 정도만 달립니다. 길 끝에 닿을 때마다 방향을 다시 고르는데, 잡힌 곳에서 멀어지는 쪽을 강하게 선호합니다(`FleeAwayFromPlayersWeight` 1.0, 0.5일 때는 되돌아가 맵 안쪽에서 평균 71m, 1.0은 183m). 사람을 메고는 플레이 영역 끝 `CarryPlayAreaMargin`(10m) 안쪽까지만 갑니다.
+- **끼었을 때:** 몸이 길찾기 기준(반지름 약 34cm)보다 넓어 나무와 바위 사이 같은 틈에 낄 수 있습니다. `FleeStuckTime`(0.7초) 동안 `FleeStuckSpeed`(100cm/s)만큼도 못 움직이면 그 방향(앞뒤 45°)을 빼고 다시 고르고, 바위 충돌 안에 끼어 어느 쪽도 길이 없으면 마지막으로 잘 움직이던 자리(몇 m 뒤)로 옮겨 놓고 다시 고릅니다.
 - **메인 사람:** 조작이 잠기고, 괴물 둘레를 도는 관전 카메라(`SpectatesWhileHeld`)로 보며 남은 시간 바가 뜹니다. `CarryDuration`(20초)이 지나면 그 자리에 내려놓습니다(괴물 뒤쪽).
 - **겁먹기 (`Monster|Fear`):** 샷건(`bFearsShots`, 켜짐), 손전등(`bFearsLight`), 오르골(`bFearsMusicBox`), 쳐다보기(`bFearsStare`, 화면 가운데 12° 안에 0.3초) 넷이 있고 지금은 샷건만 켜져 있습니다. 겁먹으면 팔로 얼굴을 가리며 움찔한 뒤 위협 반대쪽으로 도망가고, 메고 있던 사람은 내려놓습니다.
 - **괴물 공통 코드 변경:** 납치범을 위해 `MonsterBase`에 `bPlayClipsAsMade`(코드 자세 덧씌우기 끔), `bFullBodyAttackAnimation`, `TakeAttackVictim`, `SpectatesWhileHeld`·`GetSpectatePivot`·`GetHeldProgress`가 생겼습니다. 모두 기본값이 꺼져 있어 다른 괴물에는 영향이 없습니다.

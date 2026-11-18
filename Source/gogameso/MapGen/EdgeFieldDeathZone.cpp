@@ -94,7 +94,16 @@ bool AEdgeFieldDeathZone::IsCountable(const AgogamesoCharacter* Character) const
 {
 	if (!Character || Character->IsDead() || Character->HasEscaped()) return false;
 	// A downed player is already out of the fight and crawls too slowly to get back inside.
-	return !Character->IsDowned();
+	if (Character->IsDowned()) return false;
+	// 괴물에게 잡혀 있는 동안(납치범에게 끌려가는 중 등)은 세지 않고, 놓인 뒤 HeldGraceTime 동안도 돌아올 시간을 줍니다
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Character->IsBeingExecuted())
+	{
+		LastHeldTime.Add(Character, Now);
+		return false;
+	}
+	const double* Held = LastHeldTime.Find(Character);
+	return !Held || Now - *Held >= HeldGraceTime;
 }
 
 float AEdgeFieldDeathZone::GetEdgeDwellSeconds(const AgogamesoCharacter* Character) const

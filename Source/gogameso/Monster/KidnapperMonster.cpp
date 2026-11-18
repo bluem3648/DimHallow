@@ -1,4 +1,5 @@
 #include "Monster/KidnapperMonster.h"
+#include "gogameso.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/LightSourceComponent.h"
 #include "gogamesoCharacter.h"
@@ -9,6 +10,9 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NavigationSystem.h"
+#include "AIController.h"
+#include "MapGen/EdgeFieldDeathZone.h"
+#include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Monster/SoundSourceSubsystem.h"
@@ -323,6 +327,47 @@ void AKidnapperMonster::StartScare(const FVector& ThreatLocation)
 
 bool AKidnapperMonster::RunAlongFlee()
 {
+	// 몸이 길찾기 기준보다 넓어서 나무와 바위 사이 같은 틈에 끼면 제자리에서 계속 밀기만 합니다.
+	// 달리는 중인데 FleeStuckTime 동안 거의 못 움직이면 그 방향을 버리고 다른 방향으로 다시 고릅니다
+	// 길을 따라가는 중인지와 상관없이, FleeStuckTime 동안 실제로 움직인 거리로 판정합니다
+	const float Now = GetWorld()->GetTimeSeconds();
+	// 끼인 곳에서 빠져나오는 중에는 그 이동을 끝까지 둡니다
+	if (Now < FleeEscapeUntil) return true;
+	if (FleeStuckSince < 0.0f || Now - FleeStuckSince >= FleeStuckTime)
+	{
+		const bool bStuck = FleeStuckSince >= 0.0f && FVector::Dist2D(GetActorLocation(), FleeStuckFrom) < FleeStuckSpeed * FleeStuckTime;
+		// 잘 움직이던 동안의 자리는, 끼었을 때 되돌아갈 곳으로 기억해 둡니다(지금 자리 말고 그 전 확인 자리: 끼기 직전일 수 있어서)
+		if (!bStuck && FleeStuckSince >= 0.0f) FleeLastGoodLocation = FleeStuckFrom;
+		FleeStuckSince = Now;
+		FleeStuckFrom = GetActorLocation();
+		if (bStuck)
+		{
+			// 끼인 쪽(지금 몸이 가려던 쪽)을 빼고 다시 고릅니다
+			const FVector Heading = (FleeGoal - GetActorLocation()).GetSafeNormal2D();
+			FleeAvoidDirection = Heading.IsNearlyZero() ? FleeDirection : Heading;
+			StopMove();
+			PickFleeDirection();
+			if (AdvanceFleeGoal() && MoveToward(FleeGoal, FleeSpeed, 100.0f))
+			{
+				SetDebugTarget(FleeGoal);
+				return true;
+			}
+			// 끼인 자리가 길(내비게이션) 밖으로 밀려나 있으면 어느 쪽도 길이 없다고 나옵니다.
+			// 길이 없으면 몸이 바위 같은 충돌 안에 끼어 어느 쪽으로도 못 움직이는 상태입니다.
+			// 마지막으로 잘 움직이던 자리로 옮겨 놓고(몇 m 뒤), 끼인 방향을 빼고 다시 고릅니다
+			if (!FleeLastGoodLocation.IsNearlyZero())
+			{
+				StopMove();
+				SetActorLocation(FleeLastGoodLocation, false, nullptr, ETeleportType::TeleportPhysics);
+				FleeStuckFrom = FleeLastGoodLocation;
+				PickFleeDirection();
+				if (AdvanceFleeGoal()) MoveToward(FleeGoal, FleeSpeed, 100.0f);
+				FleeEscapeUntil = Now + FleeStuckTime;
+				return true;
+			}
+		}
+	}
+
 	bool bRunning = MoveToward(FleeGoal, FleeSpeed, 100.0f) && IsMoving();
 
 	// reached the end of what the navigation gave it: push the goal on along the same line
@@ -570,6 +615,8 @@ void AKidnapperMonster::StartCarry(AgogamesoCharacter* Player)
 {
 	CarriedPlayer = Player;
 	CarryEndTime = GetWorld()->GetTimeSeconds() + CarryDuration;
+	FleeStuckSince = -1.0f;
+	FleeLastGoodLocation = GetActorLocation();
 
 	// off at a run, one direction at a time, for as long as it has them. The first direction is picked
 	// while the others are still on record, so the run leads away from them
@@ -659,10 +706,13 @@ void AKidnapperMonster::PickFleeDirection()
 	{
 		const FVector Direction = FRotator(0.0f, StartYaw + 360.0f * Try / Tries, 0.0f).Vector();
 
+		// 방금 끼었던 방향(앞뒤 약 45° 안)은 이번에는 고르지 않습니다
+		if (!FleeAvoidDirection.IsNearlyZero() && FVector::DotProduct(Direction, FleeAvoidDirection) > 0.7f) continue;
+
 		// how far the navigation lets it run that way before the floor runs out
 		FVector Blocked;
-		const float Room = UNavigationSystemV1::NavigationRaycast(this, Origin, Origin + Direction * FleeDistance, Blocked)
-			? FVector::Dist2D(Origin, Blocked) : FleeDistance;
+		const float Room = KeepRunInPlayArea(Origin, Direction, UNavigationSystemV1::NavigationRaycast(this, Origin, Origin + Direction * FleeDistance, Blocked)
+			? FVector::Dist2D(Origin, Blocked) : FleeDistance);
 
 		// room to run is what matters; pointing the way it would rather go only tips the balance
 		const float Openness = FleeDistance > 0.0f ? Room / FleeDistance : 0.0f;
@@ -675,6 +725,7 @@ void AKidnapperMonster::PickFleeDirection()
 			FleeDirection = Direction;
 		}
 	}
+	FleeAvoidDirection = FVector::ZeroVector;
 }
 
 bool AKidnapperMonster::AdvanceFleeGoal()
@@ -697,8 +748,8 @@ bool AKidnapperMonster::AdvanceFleeGoal()
 	}
 
 	FVector Blocked;
-	const float Room = UNavigationSystemV1::NavigationRaycast(this, Origin, Origin + FleeDirection * FleeDistance, Blocked)
-		? FVector::Dist2D(Origin, Blocked) - EdgeMargin : FleeDistance;
+	const float Room = KeepRunInPlayArea(Origin, FleeDirection, UNavigationSystemV1::NavigationRaycast(this, Origin, Origin + FleeDirection * FleeDistance, Blocked)
+		? FVector::Dist2D(Origin, Blocked) - EdgeMargin : FleeDistance);
 
 	if (Room < MinStep)
 	{
@@ -708,6 +759,33 @@ bool AKidnapperMonster::AdvanceFleeGoal()
 	FleeGoal = Origin + FleeDirection * Room;
 	ProjectToNav(FleeGoal);
 	return true;
+}
+
+float AKidnapperMonster::KeepRunInPlayArea(const FVector& Origin, const FVector& Direction, float Room) const
+{
+	// 사람을 멘 채로는 외곽 갈대밭으로 나가지 않습니다. 나가면 메인 사람이 외곽에 오래 머문 것으로 쳐져 하늘 손에 죽습니다
+	if (!CarriedPlayer || Room <= 0.0f) return Room;
+	if (!bLookedForEdgeField)
+	{
+		bLookedForEdgeField = true;
+		for (TActorIterator<AEdgeFieldDeathZone> It(GetWorld()); It; ++It)
+		{
+			EdgeField = *It;
+			break;
+		}
+	}
+	const AEdgeFieldDeathZone* Field = EdgeField.Get();
+	// 이미 밖에 있으면(밖에서 잡았으면) 막지 않습니다. 막으면 갈 곳이 없어 멈춰 버립니다
+	if (!Field || !Field->IsInsidePlayArea(Origin)) return Room;
+	// 그 방향으로 조금씩 나아가며 영역 밖으로 나가는 지점을 찾고, 그보다 CarryPlayAreaMargin 앞에서 멈춥니다
+	constexpr float Step = 200.0f;
+	for (float Along = Step; Along <= Room + Step; Along += Step)
+	{
+		const float Probe = FMath::Min(Along, Room) + CarryPlayAreaMargin;
+		if (!Field->IsInsidePlayArea(Origin + Direction * Probe))
+			return FMath::Max(0.0f, FMath::Min(Along, Room) - Step);
+	}
+	return Room;
 }
 
 void AKidnapperMonster::UpdateState()
