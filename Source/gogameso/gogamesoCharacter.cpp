@@ -11,6 +11,7 @@
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Variant_Horror/UI/BloodOverlayWidget.h"
+#include "Variant_Horror/UI/DownedDarknessWidget.h"
 #include "Components/CapsuleComponent.h"
 #include "PlayerBodyPose.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -554,6 +555,40 @@ void AgogamesoCharacter::UpdateClingRed()
 	bClingRedApplied = true;
 }
 
+void AgogamesoCharacter::UpdateDownedDarkness()
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	const bool bShow = PC && PC->IsLocalController() && bDowned && !bDead && !bEscaped;
+	if (!bShow)
+	{
+		if (DownedDarkness)
+		{
+			DownedDarkness->RemoveFromParent();
+			DownedDarkness = nullptr;
+		}
+		return;
+	}
+	if (!DownedDarkness)
+	{
+		DownedDarkness = CreateWidget<UDownedDarknessWidget>(PC, UDownedDarknessWidget::StaticClass());
+		if (!DownedDarkness) return;
+		DownedDarkness->SetVisibility(ESlateVisibility::HitTestInvisible);
+		// under the HUD, so the time left and the revive prompt stay readable
+		DownedDarkness->AddToPlayerScreen(5);
+	}
+
+	// 0 just after going down, 1 when the time to be revived runs out. Without a time limit it stays at the start
+	const float Remaining = GetBleedOutRemaining();
+	const float Elapsed = Remaining >= 0.f && BleedOutTime > 0.f ? 1.f - FMath::Clamp(Remaining / BleedOutTime, 0.f, 1.f) : 0.f;
+	const float Closing = 1.f - Elapsed;
+	// each heartbeat pulls the darkness in for a moment
+	const float Beat = FMath::Exp(-(GetWorld()->GetTimeSeconds() - LastHeartbeatTime) * 8.f);
+	const float Radius = DownedClearRadius * Closing * (1.f - DownedHeartbeatPulse * Beat);
+	const float Feather = FMath::Max(DownedDarknessFeather * FMath::Lerp(0.35f, 1.f, Closing), 0.02f);
+	const float Center = FMath::SmoothStep(DownedCenterDarkenStart, 1.f, Elapsed);
+	DownedDarkness->SetDarkness(Radius, Feather, Center);
+}
+
 void AgogamesoCharacter::UpdateBlood(float DeltaSeconds)
 {
 	const float Target = BloodTarget;
@@ -597,6 +632,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 		BloodTarget = FMath::Max(BloodTarget, ClingBlood * (0.85f + 0.15f * FMath::Sin(GetWorld()->GetTimeSeconds() * 3.0f)));
 	UpdateBlood(DeltaSeconds);
 	UpdateClingRed();
+	UpdateDownedDarkness();
 	UpdateMaskClaw(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
@@ -1535,6 +1571,12 @@ void AgogamesoCharacter::EndPlay(const EEndPlayReason::Type Reason)
 	if (FirstPersonMesh) FirstPersonMesh->UnregisterOnBoneTransformsFinalizedDelegate(ArmsHoldPoseHandle);
 	StopRepairOnServer();
 	SetFocusedInteractable(nullptr);
+	// the darkness belongs to the player's screen, not this body, so it would stay up after the body is gone
+	if (DownedDarkness)
+	{
+		DownedDarkness->RemoveFromParent();
+		DownedDarkness = nullptr;
+	}
 	Super::EndPlay(Reason);
 }
 
@@ -2547,6 +2589,7 @@ void AgogamesoCharacter::UpdateDownedSounds()
 		const float Left = Remaining >= 0.f && BleedOutTime > 0.f ? FMath::Clamp(Remaining / BleedOutTime, 0.f, 1.f) : 1.f;
 		NextHeartbeatTime = Now + FMath::Lerp(HeartbeatFastInterval, HeartbeatSlowInterval, Left);
 		UGameplayStatics::PlaySound2D(this, HeartbeatSound, HeartbeatVolume);
+		LastHeartbeatTime = Now;
 	}
 	// drags take turns while crawling, closer together when crawling faster
 	const float Speed = GetVelocity().Size2D();
