@@ -63,6 +63,10 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<class UMaterialInstanceDynamic> SheetMaterialInstance;
 
+	/** Sheet material for the map in someone else's hand: blank paper that does not glow, so it only shows where light falls */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> UnlitSheetMaterialInstance;
+
 	UPROPERTY(Transient)
 	TObjectPtr<class UTextureRenderTarget2D> SheetTarget;
 
@@ -115,6 +119,9 @@ protected:
 
 	/** Holder's computer: draws the live map onto the sheet in hand. Other computers keep the blank paper */
 	void UpdateSheetInHand(float DeltaSeconds);
+
+	/** Other computers: keeps the map in the holder's hand from glowing, so it looks like any other object in the dark */
+	void UpdateSheetInOtherHand();
 
 	/** Applies the sheet material to the mesh */
 	virtual void BeginPlay() override;
