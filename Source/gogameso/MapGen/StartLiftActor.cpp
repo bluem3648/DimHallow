@@ -15,6 +15,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Sound/SoundBase.h"
 
 AStartLiftActor::AStartLiftActor()
 {
@@ -33,6 +34,10 @@ AStartLiftActor::AStartLiftActor()
 	// 시작 리프트의 버튼은 모양만 있습니다. 상호작용 선에도 걸리지 않아 누를 수 없습니다.
 	LiftButton->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	LiftButton->SetVisibility(false);
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftMove(TEXT("/Game/Audio/Interaction/Lift_Move.Lift_Move"));
+	if (DefaultLiftMove.Succeeded()) LiftMoveSound = DefaultLiftMove.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftArrive(TEXT("/Game/Audio/Interaction/Lift_Arrive.Lift_Arrive"));
+	if (DefaultLiftArrive.Succeeded()) LiftArriveSound = DefaultLiftArrive.Object;
 }
 
 void AStartLiftActor::BeginPlay()
@@ -114,6 +119,17 @@ void AStartLiftActor::UpdateLift()
 	// 탈출 리프트와 같은 자리(기둥 상자 앞)에 버튼을 붙여 둡니다.
 	const FTransform Lift = LiftActor->GetActorTransform();
 	LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(-176.0f, 0.0f, 110.0f)), Lift.GetRotation());
+	// 올라가는 동안 모터가 돌고, 다 올라가는 순간 멈추며 잠기는 소리가 납니다. 각 컴퓨터가 같은 시각표로 틉니다
+	if (RiseStartTime >= 0.0 && GetNetMode() != NM_DedicatedServer)
+	{
+		FLiftRideSound::FSettings Settings;
+		Settings.Move = LiftMoveSound;
+		Settings.Arrive = LiftArriveSound;
+		Settings.ArriveLead = LiftArriveLead;
+		Settings.Radius = LiftSoundRadius;
+		Settings.Volume = LiftSoundVolume;
+		RiseSound.Update(this, LiftActor->GetRootComponent(), static_cast<float>(Now - RiseStartTime), RiseTime, Settings);
+	}
 }
 
 void AStartLiftActor::UpdateFade()

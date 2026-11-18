@@ -1,4 +1,5 @@
 #include "Monster/FootstepNoiseComponent.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Engine/World.h"
@@ -35,7 +36,7 @@ UFootstepNoiseComponent::UFootstepNoiseComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 
-	// the first is the forest floor, heard wherever nothing else is recognised. Concrete sounds like stone, hay like grass
+	// stone is heard wherever nothing else is recognised (DefaultSurface), dirt on the landscape. Concrete sounds like stone, hay like grass
 	AddSurface(SurfaceSounds, TEXT("Dirt"), 2, { TEXT("Dirt"), TEXT("Soil"), TEXT("Mud"), TEXT("Ground"), TEXT("Earth") });
 	AddSurface(SurfaceSounds, TEXT("Grass"), 1, { TEXT("Grass"), TEXT("Reed"), TEXT("Field"), TEXT("Hay"), TEXT("Straw") });
 	AddSurface(SurfaceSounds, TEXT("Gravel"), 4, { TEXT("Gravel"), TEXT("Pebble") });
@@ -147,7 +148,7 @@ const FFootstepSurfaceSounds* UFootstepNoiseComponent::FindGround() const
 
 	if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
 	{
-		return &SurfaceSounds[0];
+		return GetDefaultGround();
 	}
 
 	auto Match = [this](const FString& Name) -> const FFootstepSurfaceSounds*
@@ -197,8 +198,28 @@ const FFootstepSurfaceSounds* UFootstepNoiseComponent::FindGround() const
 		if (const FFootstepSurfaceSounds* Found = Match(Physical->GetName())) return Found;
 	}
 
-	// 3. otherwise the forest floor
-	return &SurfaceSounds[0];
+	// 3. the landscape is the forest floor; anything else unknown is the default ground (stone)
+	if (const UPrimitiveComponent* Component = Hit.GetComponent(); Component && Component->IsA<ULandscapeHeightfieldCollisionComponent>())
+	{
+		if (const FFootstepSurfaceSounds* Found = FindSurface(LandscapeSurface)) return Found;
+	}
+	return GetDefaultGround();
+}
+
+const FFootstepSurfaceSounds* UFootstepNoiseComponent::FindSurface(FName Name) const
+{
+	for (const FFootstepSurfaceSounds& Surface : SurfaceSounds)
+	{
+		if (Surface.Surface == Name) return &Surface;
+	}
+	return nullptr;
+}
+
+const FFootstepSurfaceSounds* UFootstepNoiseComponent::GetDefaultGround() const
+{
+	if (SurfaceSounds.Num() == 0) return nullptr;
+	const FFootstepSurfaceSounds* Found = FindSurface(DefaultSurface);
+	return Found ? Found : &SurfaceSounds[0];
 }
 
 FName UFootstepNoiseComponent::GetGroundSurface() const
@@ -217,10 +238,11 @@ void UFootstepNoiseComponent::PlayStep(USoundBase* Fallback, float Radius, float
 	const FFootstepSurfaceSounds* Ground = FindGround();
 	USoundBase* Sound = Ground && Ground->Sounds.Num() > 0 ? Ground->Sounds[FMath::RandRange(0, Ground->Sounds.Num() - 1)].Get() : Fallback;
 
-	// a ground with no steps of its own falls back to the forest floor's
-	if (!Sound && SurfaceSounds.Num() > 0 && SurfaceSounds[0].Sounds.Num() > 0)
+	// a ground with no steps of its own falls back to the default ground's
+	const FFootstepSurfaceSounds* Default = GetDefaultGround();
+	if (!Sound && Default && Default->Sounds.Num() > 0)
 	{
-		Sound = SurfaceSounds[0].Sounds[FMath::RandRange(0, SurfaceSounds[0].Sounds.Num() - 1)];
+		Sound = Default->Sounds[FMath::RandRange(0, Default->Sounds.Num() - 1)];
 	}
 	if (!Sound)
 	{

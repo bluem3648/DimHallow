@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Interaction/LiftRideSound.h"
 #include "StartLiftActor.generated.h"
 
 class AStaticMeshActor;
@@ -55,6 +56,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Start|Lift", meta = (ClampMin = 0, Units = "s"))
 	float FallbackStartDelay = 2.0f;
 
+	/** Lift motor while it rises, from the start of the ride */
+	UPROPERTY(EditAnywhere, Category="Start|Sound")
+	TObjectPtr<class USoundBase> LiftMoveSound;
+
+	/** Lift stopping and locking at the top */
+	UPROPERTY(EditAnywhere, Category="Start|Sound")
+	TObjectPtr<class USoundBase> LiftArriveSound;
+
+	/** Seconds into LiftArriveSound where the lift stops, so it starts that long before the lift reaches the top */
+	UPROPERTY(EditAnywhere, Category="Start|Sound", meta = (ClampMin = 0, Units = "s"))
+	float LiftArriveLead = 1.2f;
+
+	/** How far players hear the lift */
+	UPROPERTY(EditAnywhere, Category="Start|Sound", meta = (ClampMin = 1, Units = "cm"))
+	float LiftSoundRadius = 3000.0f;
+
+	/** How loud the lift is */
+	UPROPERTY(EditAnywhere, Category="Start|Sound", meta = (ClampMin = 0))
+	float LiftSoundVolume = 1.0f;
+
 private:
 
 	/** Finds the lift in this level and makes it movable. */
@@ -87,4 +108,7 @@ private:
 
 	/** Whether this machine already started the fade in. */
 	bool bFadedIn = false;
+
+	/** The lift's motor and stop on this machine */
+	FLiftRideSound RiseSound;
 };

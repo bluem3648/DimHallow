@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Interactable.h"
+#include "Interaction/LiftRideSound.h"
 #include "ExitGateActor.generated.h"
 
 // 맵에 배치된 모든 발전기가 켜지면 탈출할 수 있는 출구입니다.
@@ -118,8 +119,32 @@ protected:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Alarm", meta=(ClampMin="0.1", Units="s")) float SirenNoiseInterval = 1.0f;
     /** Siren, made in code, playing on every machine while it sounds */
     UPROPERTY(Transient) TObjectPtr<class UAudioComponent> SirenAudio;
-    /** Hatch motor, made in code, playing on every machine while the hatch swings open */
-    UPROPERTY(Transient) TObjectPtr<class UAudioComponent> HatchAudio;
+    /** Big machine press heard while the hatch swings open, ending in a slam as it opens fully */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sound") TObjectPtr<class USoundBase> HatchSound;
+    /** Seconds into HatchSound where the hatch is fully open: its last slam. Lined up with the end of HatchOpenTime */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sound", meta=(ClampMin="0", Units="s")) float HatchSoundOpenedAt = 9.71f;
+    /** How loud the hatch press is */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sound", meta=(ClampMin="0")) float HatchSoundVolume = 1.0f;
+    /** If true, this machine has played the hatch press for the current opening */
+    bool bHatchSoundPlayed = false;
+    /** Every machine: plays the hatch press so its last slam lands as the hatch opens fully */
+    void UpdateHatchSound(double Since);
+    /** Lift motor while the lift moves, from the start of the ride */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sound") TObjectPtr<class USoundBase> LiftMoveSound;
+    /** Lift stopping and locking at the top */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sound") TObjectPtr<class USoundBase> LiftArriveSound;
+    /** Seconds into LiftArriveSound where the lift stops, so it starts that long before the lift reaches the top */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sound", meta=(ClampMin="0", Units="s")) float LiftArriveLead = 1.2f;
+    /** How far players hear the lift */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sound", meta=(ClampMin="1", Units="cm")) float LiftSoundRadius = 3000.f;
+    /** How loud the lift is */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sound", meta=(ClampMin="0")) float LiftSoundVolume = 1.0f;
+    /** Lift coming up out of the shaft */
+    FLiftRideSound LiftRiseSound;
+    /** Lift going down with the escapers, cut off when the map is left */
+    FLiftRideSound LiftDescendSound;
+    /** Every machine: plays the lift's motor on the way up and down */
+    void UpdateLiftSounds(double Now, double Since);
     /** Height of the generator status sign above the shaft floor, floating over the hatch, and its text size */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Sign", meta=(ClampMin="0", Units="cm")) float SignHeight = 520.f;
     /** Text size of the generator status sign over the hatch */

@@ -13,6 +13,7 @@
 #include "Monster/SoundSourceSubsystem.h"
 #include "Monster/LightSourceComponent.h"
 #include "Interaction/ExitAlarmSound.h"
+#include "Interaction/LiftRideSound.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
@@ -57,6 +58,12 @@ AExitGateActor::AExitGateActor()
     Sign->SetWorldSize(24);
     static ConstructorHelpers::FObjectFinder<USoundBase> DefaultOpen(TEXT("/Game/Audio/Interaction/Door_Open.Door_Open"));
     if (DefaultOpen.Succeeded()) OpenSound = DefaultOpen.Object;
+    static ConstructorHelpers::FObjectFinder<USoundBase> DefaultHatch(TEXT("/Game/Audio/Interaction/Exit_HatchPress.Exit_HatchPress"));
+    if (DefaultHatch.Succeeded()) HatchSound = DefaultHatch.Object;
+    static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftMove(TEXT("/Game/Audio/Interaction/Lift_Move.Lift_Move"));
+    if (DefaultLiftMove.Succeeded()) LiftMoveSound = DefaultLiftMove.Object;
+    static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftArrive(TEXT("/Game/Audio/Interaction/Lift_Arrive.Lift_Arrive"));
+    if (DefaultLiftArrive.Succeeded()) LiftArriveSound = DefaultLiftArrive.Object;
     OnRep_Objectives();
 }
 
@@ -277,7 +284,7 @@ void AExitGateActor::UpdateLift()
 
 void AExitGateActor::UpdateAlarm(double Now)
 {
-    // 해치가 열리기 시작하면 사이렌이 울리고, 해치가 젖혀지는 동안 모터가 갈리는 소리가 납니다.
+    // 해치가 열리기 시작하면 사이렌이 울리고, 해치가 젖혀지는 동안 큰 기계 프레스가 돌다가 다 열리는 순간 쾅 하고 멈춥니다.
     const double Since = OpenStartTime >= 0.0 ? Now - OpenStartTime : -1.0;
     const bool bSiren = Since >= 0.0 && Since < SirenDuration && DepartTime < 0.0;
     const bool bHatch = Since >= HatchDelay && Since < HatchDelay + HatchOpenTime;
@@ -313,7 +320,58 @@ void AExitGateActor::UpdateAlarm(double Now)
         }
     };
     Drive(SirenAudio, bSiren, UExitSirenSound::StaticClass(), SirenVolume);
-    Drive(HatchAudio, bHatch, UExitHatchSound::StaticClass(), 1.0f);
+    UpdateHatchSound(Since);
+    UpdateLiftSounds(Now, Since);
+}
+
+void AExitGateActor::UpdateHatchSound(double Since)
+{
+    if (Since < 0.0)
+    {
+        bHatchSoundPlayed = false;
+        return;
+    }
+    if (bHatchSoundPlayed || !HatchSound) return;
+    // 소리 안에서 문이 다 열리는 지점(마지막 쾅)이 해치가 다 열리는 순간에 오게 맞춥니다.
+    // 해치가 여는 시간보다 그 지점이 늦으면 앞부분을 건너뛰고, 이르면 그만큼 늦게 틉니다.
+    const double PlayAt = HatchDelay + FMath::Max(0.0f, HatchOpenTime - HatchSoundOpenedAt);
+    if (Since < PlayAt) return;
+    bHatchSoundPlayed = true;
+    // 늦게 들어와 이미 한참 지났으면 틀지 않습니다
+    if (Since > PlayAt + 0.5) return;
+    USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+    Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(SirenSoundRadius);
+    const float StartAt = FMath::Max(0.0f, HatchSoundOpenedAt - HatchOpenTime) + static_cast<float>(Since - PlayAt);
+    UGameplayStatics::SpawnSoundAtLocation(this, HatchSound, LiftStart.GetLocation() + FVector(0, 0, 150), FRotator::ZeroRotator,
+        HatchSoundVolume, 1.0f, StartAt, Attenuation);
+}
+
+void AExitGateActor::UpdateLiftSounds(double Now, double Since)
+{
+    if (!LiftActor || Since < 0.0)
+    {
+        LiftRiseSound.Reset();
+        LiftDescendSound.Reset();
+        return;
+    }
+    FLiftRideSound::FSettings Settings;
+    Settings.Move = LiftMoveSound;
+    Settings.Arrive = LiftArriveSound;
+    Settings.ArriveLead = LiftArriveLead;
+    Settings.Radius = LiftSoundRadius;
+    Settings.Volume = LiftSoundVolume;
+    USceneComponent* Platform = LiftActor->GetRootComponent();
+    if (DepartTime < 0.0)
+    {
+        // 해치가 80% 열리면 올라오기 시작해서 LiftRiseTime 뒤에 멈춥니다(GetLiftHeight와 같은 시각)
+        const double RiseStart = HatchDelay + HatchOpenTime * 0.8;
+        LiftRiseSound.Update(this, Platform, static_cast<float>(Since - RiseStart), LiftRiseTime, Settings);
+        return;
+    }
+    // 출발하면 올라올 때 소리는 끊고 내려가는 소리를 처음부터 틉니다. 다 내려가기 전에 화면이 어두워지고 맵을 떠나므로 멈추는 소리는 없습니다
+    LiftRiseSound.Reset();
+    Settings.Arrive = nullptr;
+    LiftDescendSound.Update(this, Platform, static_cast<float>(Now - DepartTime), LiftDescendTime, Settings);
 }
 
 void AExitGateActor::FinishDeparture()

@@ -38,31 +38,3 @@ int32 UExitSirenSound::OnGeneratePCMAudio(TArray<uint8>& OutAudio, int32 NumSamp
 	}
 	return NumSamples;
 }
-
-UExitHatchSound::UExitHatchSound(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	SetSampleRate(ExitAlarm::SampleRate);
-	NumChannels = 1;
-	VirtualizationMode = EVirtualizationMode::PlayWhenSilent;
-	Duration = INDEFINITELY_LOOPING_DURATION;
-	bLooping = false;
-}
-
-int32 UExitHatchSound::OnGeneratePCMAudio(TArray<uint8>& OutAudio, int32 NumSamples)
-{
-	OutAudio.SetNumUninitialized(NumSamples * sizeof(int16));
-	for (int32 i = 0; i < NumSamples; ++i)
-	{
-		const double T = static_cast<double>(SampleIndex++) / ExitAlarm::SampleRate;
-		NoiseState = 1664525u * NoiseState + 1013904223u;
-		const float Noise = (NoiseState >> 8) / 8388607.5f - 1.f;
-		// 낮게 우는 모터와 거친 마찰음, 0.9초마다 쇠가 걸리며 쿵 하는 소리
-		Rumble = FMath::Lerp(Rumble, Noise, 0.04f);
-		const float Motor = 0.22f * FMath::Sin(UE_TWO_PI * 48.0 * T) + 0.10f * FMath::Sin(UE_TWO_PI * 96.0 * T + 0.3);
-		const float Strain = 0.5f + 0.5f * FMath::Sin(UE_TWO_PI * 0.7 * T);
-		const float Knock = FMath::Exp(-FMath::Fmod(T, 0.9) * 22.0) * (0.45f * FMath::Sin(UE_TWO_PI * 70.0 * T) + 0.2f * Noise);
-		ExitAlarm::Write(OutAudio, i, Motor + Rumble * (0.9f + 0.6f * Strain) + Knock);
-	}
-	return NumSamples;
-}

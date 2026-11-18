@@ -52,9 +52,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise", meta = (ClampMin = 0.05, Units = "s"))
 	float NoiseInterval = 0.4f;
 
-	/** Steps for each kind of ground. The first is the ground used when nothing underfoot is recognised */
+	/** Steps for each kind of ground */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
 	TArray<FFootstepSurfaceSounds> SurfaceSounds;
+
+	/** Ground of SurfaceSounds heard when nothing underfoot is recognised. The first ground if no ground has this name */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
+	FName DefaultSurface = TEXT("Stone");
+
+	/** Ground of SurfaceSounds heard on the map's landscape (the forest floor) when nothing else marks it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
+	FName LandscapeSurface = TEXT("Dirt");
 
 	/** Played on each running footstep if there are no surface sounds. It fades out to silence at the noise radius */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
@@ -139,6 +147,12 @@ protected:
 
 	/** Picks the entry of SurfaceSounds for the ground underfoot */
 	const FFootstepSurfaceSounds* FindGround() const;
+
+	/** The entry of SurfaceSounds for ground nothing is known about: DefaultSurface, or the first */
+	const FFootstepSurfaceSounds* GetDefaultGround() const;
+
+	/** The entry of SurfaceSounds with this name, or null */
+	const FFootstepSurfaceSounds* FindSurface(FName Name) const;
 
 	/** Thud on landing, and remembers when the owner left the ground */
 	UFUNCTION()
