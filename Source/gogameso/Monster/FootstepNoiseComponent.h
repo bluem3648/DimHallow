@@ -56,13 +56,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
 	TArray<FFootstepSurfaceSounds> SurfaceSounds;
 
-	/** Ground of SurfaceSounds heard when nothing underfoot is recognised. The first ground if no ground has this name */
+	/** Ground of SurfaceSounds heard when nothing underfoot, under it or before it was recognised. The first ground if no ground has this name */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
 	FName DefaultSurface = TEXT("Stone");
+
+	/** How many unknown things underfoot (stumps, props) are looked through to find the ground beneath them */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise", meta = (ClampMin = 0, ClampMax = 8))
+	int32 UnknownGroundLayers = 3;
+
+	/** How far below an unknown thing underfoot the ground beneath it is looked for */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise", meta = (ClampMin = 0, Units = "cm"))
+	float UnknownGroundSeeThrough = 300.0f;
 
 	/** Ground of SurfaceSounds heard on the map's landscape (the forest floor) when nothing else marks it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
 	FName LandscapeSurface = TEXT("Dirt");
+
+	/** Ground of SurfaceSounds heard in the reed field outside the play area (the edge field's band) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
+	FName EdgeFieldSurface = TEXT("Grass");
 
 	/** Played on each running footstep if there are no surface sounds. It fades out to silence at the noise radius */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Footstep Noise")
@@ -153,6 +165,18 @@ protected:
 
 	/** The entry of SurfaceSounds with this name, or null */
 	const FFootstepSurfaceSounds* FindSurface(FName Name) const;
+
+	/** The entry of SurfaceSounds the hit floor is recognised as, or null when nothing marks it */
+	const FFootstepSurfaceSounds* ClassifyGround(const FHitResult& Hit) const;
+
+	/** The last ground recognised underfoot, heard on unknown things with no known ground under them */
+	mutable FName LastKnownSurface;
+
+	/** The edge field on this map, found once. Its play area tells where the reed field starts */
+	mutable TWeakObjectPtr<class AEdgeFieldDeathZone> EdgeField;
+
+	/** If true, the edge field has been looked for */
+	mutable bool bLookedForEdgeField = false;
 
 	/** Thud on landing, and remembers when the owner left the ground */
 	UFUNCTION()

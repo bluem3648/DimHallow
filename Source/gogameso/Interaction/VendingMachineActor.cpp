@@ -213,6 +213,8 @@ void AVendingMachineActor::MulticastPurchaseEffect_Implementation(APawn* Buyer)
 	// the buyer's own machine lit up the moment they paid, so starting it again would flash twice
 	if (GetNetMode() == NM_DedicatedServer || (Buyer && Buyer->IsLocallyControlled())) return;
 	PurchaseFlashStart = GetWorld()->GetTimeSeconds();
+	// 산 사람은 돈을 낼 때 이미 들었으니, 다른 사람에게도 같은 소리가 납니다
+	if (PurchaseSound) UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation(), PurchaseSoundVolume);
 }
 
 const AItemBase* AVendingMachineActor::GetItemDefaults() const

@@ -1,5 +1,7 @@
 #include "Monster/FootstepNoiseComponent.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
+#include "MapGen/EdgeFieldDeathZone.h"
+#include "EngineUtils.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Engine/World.h"
@@ -36,7 +38,7 @@ UFootstepNoiseComponent::UFootstepNoiseComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 
-	// stone is heard wherever nothing else is recognised (DefaultSurface), dirt on the landscape. Concrete sounds like stone, hay like grass
+	// dirt on the landscape, grass in the edge field; on anything unknown the ground under it or the last known one, stone if none. Concrete sounds like stone, hay like grass
 	AddSurface(SurfaceSounds, TEXT("Dirt"), 2, { TEXT("Dirt"), TEXT("Soil"), TEXT("Mud"), TEXT("Ground"), TEXT("Earth") });
 	AddSurface(SurfaceSounds, TEXT("Grass"), 1, { TEXT("Grass"), TEXT("Reed"), TEXT("Field"), TEXT("Hay"), TEXT("Straw") });
 	AddSurface(SurfaceSounds, TEXT("Gravel"), 4, { TEXT("Gravel"), TEXT("Pebble") });
@@ -146,11 +148,27 @@ const FFootstepSurfaceSounds* UFootstepNoiseComponent::FindGround() const
 	Params.bReturnFaceIndex = true;
 	FHitResult Hit;
 
-	if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+	// 알 수 없는 물체(나무 그루터기, 이름 없는 소품 등)를 밟았으면 그것을 빼고 그 아래를 다시 봐서, 밑에 깔린 바닥 소리를 냅니다
+	FVector TraceEnd = End;
+	for (int32 Layer = 0; Layer <= UnknownGroundLayers; ++Layer)
 	{
-		return GetDefaultGround();
+		if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, TraceEnd, ECC_Visibility, Params)) break;
+		if (const FFootstepSurfaceSounds* Found = ClassifyGround(Hit))
+		{
+			LastKnownSurface = Found->Surface;
+			return Found;
+		}
+		Params.AddIgnoredComponent(Hit.GetComponent());
+		TraceEnd = FVector(End.X, End.Y, FMath::Min(End.Z, Hit.ImpactPoint.Z - UnknownGroundSeeThrough));
 	}
 
+	// 그래도 모르면 마지막으로 알아낸 바닥을 이어서 씁니다(공중에 떠 있을 때도). 처음부터 모르면 기본 바닥(돌)입니다
+	if (const FFootstepSurfaceSounds* Last = FindSurface(LastKnownSurface)) return Last;
+	return GetDefaultGround();
+}
+
+const FFootstepSurfaceSounds* UFootstepNoiseComponent::ClassifyGround(const FHitResult& Hit) const
+{
 	auto Match = [this](const FString& Name) -> const FFootstepSurfaceSounds*
 	{
 		for (const FFootstepSurfaceSounds& Surface : SurfaceSounds)
@@ -182,6 +200,21 @@ const FFootstepSurfaceSounds* UFootstepNoiseComponent::FindGround() const
 		}
 	}
 
+	// 외곽 갈대밭(플레이 영역 밖)은 풀 소리입니다. 갈대·풀 메시는 충돌이 없어 발밑이 그 아래 지형으로 잡히기 때문에 위치로 정합니다
+	if (!bLookedForEdgeField)
+	{
+		bLookedForEdgeField = true;
+		for (TActorIterator<AEdgeFieldDeathZone> It(GetWorld()); It; ++It)
+		{
+			EdgeField = *It;
+			break;
+		}
+	}
+	if (const AEdgeFieldDeathZone* Field = EdgeField.Get(); Field && !Field->IsInsidePlayArea(Hit.ImpactPoint))
+	{
+		if (const FFootstepSurfaceSounds* Found = FindSurface(EdgeFieldSurface)) return Found;
+	}
+
 	// 2. what the floor's material is called, such as MI_Cabin_FloorBoards or MI_Church_Stone
 	if (const UPrimitiveComponent* Component = Hit.GetComponent())
 	{
@@ -198,12 +231,12 @@ const FFootstepSurfaceSounds* UFootstepNoiseComponent::FindGround() const
 		if (const FFootstepSurfaceSounds* Found = Match(Physical->GetName())) return Found;
 	}
 
-	// 3. the landscape is the forest floor; anything else unknown is the default ground (stone)
+	// 3. the landscape is the forest floor
 	if (const UPrimitiveComponent* Component = Hit.GetComponent(); Component && Component->IsA<ULandscapeHeightfieldCollisionComponent>())
 	{
 		if (const FFootstepSurfaceSounds* Found = FindSurface(LandscapeSurface)) return Found;
 	}
-	return GetDefaultGround();
+	return nullptr;
 }
 
 const FFootstepSurfaceSounds* UFootstepNoiseComponent::FindSurface(FName Name) const

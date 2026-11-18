@@ -13,6 +13,7 @@
 | 소리에 반응하는 괴물 | `ASoundSeekerMonster` | 들은 소리 위치로 가서 공격. 시야는 쓰지 않음. 거미 모습이고 가끔 나무 줄기나 벽에 매달려 있다가 소리를 들으면 떨어져 덮침. 아래 "사운드 시커 연출" 참고 | 오르골(진정 소리) 범위 안에서는 공격성을 잃고 배회. 걸으면 들리지 않음 |
 | 총을 무서워하는 괴물 | `AShotFearMonster` | 시야에 먼저 들어온 플레이어를 발견하면 울음(`ChaseSound`)과 함께 추격·공격. 발굽 소리가 남. 사슴 모습이며 아래 "샷 피어 연출" 참고 | 피격되면 쏜 사람 쪽으로 돌아 앞다리를 들고 일어서서(약 1.7초) 휘젓다가 반대쪽으로 멀리 도주. 서 있을 때 또 맞으면 바로 내려와 도주, 5초 안 재피격은 일어서지 않음 |
 | 얼굴에 붙는 가면 괴물 | `AFaceClingerMonster` | 평소 완전 투명, 땅을 기어 다님. 플레이어를 보면 근처를 맴돌며 키득거리다 3~5초마다 50% 확률로 얼굴에 달려들어 붙음. 붙으면 그 사람 화면은 가면 안쪽 얼굴로 가려지고 천천히 걷기만 가능(달리기·아이템 불가), 화면 가장자리 피 효과. 아래 "가면 괴물" 참고 | 동료가 다가가 E를 5초 누르면 떨어져 떼어 준 동료 손에서 잠깐 발버둥친 뒤, 옆으로 폴짝 뛰어내려 투명해져 도망가거나(60초 동안 안 붙음) 30% 확률로 떼어 준 동료 얼굴에 옮겨 붙음(이때는 15초 만에 기절). 가면이 떨어진 사람은 반동으로 떼어 준 사람 반대쪽으로 살짝 뛰듯 물러남. 샷건은 효과 없음. 30초 못 떼면 처형(3초) 후 기절 |
+| 납치범(산타) | `AKidnapperMonster` | 시야만 씀(소리 무시, 경계 단계 없음). 처음 본 플레이어를 놓칠 때까지 매우 빠르게 추격(2500 cm/s, 달리는 플레이어의 4배 넘음)하고, 덮쳐 잡으면 다치게 하지 않고 어깨에 메고 20초 동안 도망쳐 아무 데나 내려놓음. 메인 사람은 관전 시점으로 보고 남은 시간 바가 뜸. 아래 "납치범" 참고 | 샷건에 맞으면 메고 있던 사람을 내려놓고 도망. 손전등·오르골·쳐다보기에 겁먹는 기능도 있지만 기본은 꺼짐. 내려놓은 뒤 45초 동안은 아무도 안 건드림 |
 
 공통 규칙:
 
@@ -42,8 +43,13 @@
 | 닿으면 공격하는 여유 거리 | 12 cm | `MonsterBase` |
 | 빛 발견 정지 / 머리 돌리는 시간 / 포효 시작 | 1.3 s / 0.12 s / 0.25 s | `MonsterBase` (`Monster|Alert`) |
 | 처형 길이 | 약 2.8 s (잡기 0.9 + 고개 들기 0.9 + 덮기 0.65 + 물기 0.15 + 0.2) | `MonsterBase` (`Monster|Execution`) |
-| 총 피격 시 도주 거리 | 6000 cm (테스트 레벨 개체만 2000) | `ShotFearMonster` |
-| 총 피격 시 도주 속도 / 최대 시간 | 650 cm/s / 10 s | `ShotFearMonster` |
+| 총 피격 시 도주 거리 | 12000 cm (테스트 레벨 개체만 2000) | `ShotFearMonster` |
+| 총 피격 시 도주 속도 / 최대 시간 | 650 cm/s / 20 s | `ShotFearMonster` |
+| 빛을 맞았을 때 도주 거리 / 최대 시간 | 7000 cm / 30 s | `LightFearMonster` |
+| 납치범 추격 / 메고 도망 / 총 맞고 도망 속도 | 2500 / 3750 / 3250 cm/s (배회 150) | `KidnapperMonster` |
+| 납치범 시야 거리 | 5000 cm (반각 130°, 놓친 뒤 3 s면 포기) | `KidnapperMonster` |
+| 납치범 메고 가는 시간 / 총 맞고 도망 시간 | 20 s / 2.4 s (움찔 포함) | `KidnapperMonster` |
+| 납치범 내려놓은 뒤 계속 달림 / 아무도 안 건드림 | 4 s / 45 s | `KidnapperMonster` |
 | 발소리가 나는 최소 속도 | 400 cm/s (걷기 250, 달리기 600) | `FootstepNoiseComponent` |
 | 발소리 반경 / 간격 | 1500 cm / 0.4 s | `FootstepNoiseComponent` |
 | 걷는 발소리 (괴물은 못 들음) | 50 cm/s 이상, 플레이어에게 800 cm까지, 0.6 s 간격 | `FootstepNoiseComponent` |
@@ -195,6 +201,7 @@
   - **공격·처형:** `AttackSound`는 휘두르기가 시작될 때(맞든 안 맞든), `ExecuteSound`는 처형이 시작될 때, `ExecuteBiteSound`는 턱이 머리 위로 닫히는 순간(`ExecuteBiteSoundTime`이 0 이상이면 그 시각)에 납니다. 라이트 시커·피어만 깨무는 소리가 있습니다.
   - **상태 변화:** `FleeSound`는 도망칠 때(라이트 피어), `ChaseSound`는 경계 단계 없이 바로 추격할 때(사슴) 납니다. 사슴이 총에 맞아 일어설 때 `RearSound`(울음).
   - **거미:** 땅에서 배회할 때 `IdleSoundInterval`(5~10초)마다 `IdleSounds` 중 하나, 매달렸다 떨어져 착지할 때 `LandSound`.
+  - **납치범:** 추격을 시작할 때 웃음(`LaughSound`, 4000 cm까지, 2.3초 뒤 페이드, 12초에 한 번), 움직이는 동안 방울 소리(`MoveSound`). 공용 `ChaseSound`와 이름이 겹쳐 웃음만 `LaughSound`로 따로 둡니다.
   - **가면:** 근처를 맴돌거나 손에 잡혀 있을 때 `GiggleSounds`(근처 1·2)를 하나씩(앞 소리가 끝나야 다음), 손에서 뛰어내릴 때도 하나. 얼굴에 붙는 순간 `LatchSound`(라이트 시커 처형 시작 소리), 붙어 있는 동안 `ClingLoopSound` 반복 + `ClingSounds`를 `ClingSoundInterval`마다(본인 화면에서는 시간이 줄수록 더 자주), 처형 시작에 `ExecuteSounds` 중 하나, 피가 뿜을 때마다 `BloodSpurtSounds` 중 하나, 동료가 떼는 동안 `PullSound`(놓으면 끊김).
 - 앞으로 공격음·울음소리를 괴물이 듣게 할 때는 낸 주체로 그 괴물 자신을 넘깁니다. 플레이어에게는 들리고 다른 괴물은 무시합니다.
 
@@ -215,7 +222,8 @@
 | `Monster.ShowSoundSources 1` | 발소리·소리 발생원 범위 표시 |
 | `Monster.ShowLightSources 1` | 괴물이 인식하는 빛 범위 표시 |
 | `Monster.ToggleCalmingSounds` | 오르골 켜기/끄기 (호스트에서 실행) |
-| `TestSpawnMonster 종류 [거리cm] [1]` | 내 앞에 괴물 소환. 종류는 `LightSeeker`·`LightFear`·`SoundSeeker`·`ShotFear`·`FaceClinger`, 거리 기본 1500, 마지막에 1을 주면 나머지 괴물을 모두 지움. `TestSpawnSoundSeeker` 등 종류별 명령도 있음 |
+| `TestSpawnMonster 종류 [거리cm] [1]` | 내 앞에 괴물 소환(나를 바라보게). 종류는 `LightSeeker`·`LightFear`·`SoundSeeker`·`ShotFear`·`FaceClinger`·`Kidnapper`, 거리 기본 1500, 마지막에 1을 주면 나머지 괴물을 모두 지움. `TestSpawnSoundSeeker` 등 종류별 명령도 있음 |
+| `TestSpawnSanta [거리cm] [1]` | 납치범 소환. 시야가 넓고 빨라서 기본 거리가 4000. `TestSpawnKidnapper`도 같음 |
 | `TestClearMonsters` | 맵의 괴물 모두 지우기 |
 | `TestThirdPerson [거리] [각도]` | 내 몸 둘레 3인칭 카메라 켜기/끄기. 각도는 시작 위치로 180이 정면, 90·270이 옆 |
 | `TestClingMask [1]` / `TestPullMask 1·0·2` | 가면 괴물을 내 얼굴(1이면 가장 가까운 동료)에 붙이기 / 가장 가까운 동료의 가면 떼기 시작·중지, 2는 방장에서 거꾸로 가장 가까운 동료가 내 가면을 떼기 시작(떼는 사람 앞모습 확인용) |
@@ -228,7 +236,7 @@
 
 - **오르골 효과:** README에는 "괴물 반응을 유발"로만 되어 있습니다. 현재 구현은 소리 괴물을 진정시키는 효과입니다.
 - **내비게이션:** 괴물마다 `NavInvoker`(Navigation Invoker)가 있어 주변 35m만 실행 중에 내비메시를 만들고 50m 밖은 지운다. 플레이어 주변은 40/60m. 프로젝트 설정은 `RuntimeGeneration=Dynamic`, `bGenerateNavigationOnlyAroundNavigationInvokers=True`, 지오메트리 수집은 워커 스레드(`bDoFullyAsyncNavDataGathering`)라서 맵에 내비메시를 미리 구워 둘 필요가 없고, 맵에는 범위(`NavMeshBoundsVolume`)만 있으면 된다. 게임 맵 로딩 화면은 첫 내비메시 작업이 끝날 때까지 기다린다(최대 15초). 맵 전체 빌드는 지형 충돌이 준비되기 전에 돌아 지형에 내비메시가 깔리지 않으므로 쓰지 않는다(아래 "내비메시 검사 테스트").
-- **생성:** 생성 맵(`Lv_MapGen_Main`)에서는 `AMapGenDirector`가 판 시작 때 5종 20마리(종류마다 최소 2, 모듈 근처 8, 시작 지점 근처 제외)를 놓고 판 내내 항상 활성으로 둔다(자세한 규칙은 `docs/MAP_GENERATION.md`). 플레이어 근처에서만 활성화하는 방식은 필요해지면 추가한다.
+- **생성:** 생성 맵(`Lv_MapGen_Main`)에서는 `AMapGenDirector`가 판 시작 때 6종(납치범 포함) 20마리(종류마다 최소 2, 모듈 근처 8, 시작 지점 근처 제외)를 놓고 판 내내 항상 활성으로 둔다(자세한 규칙은 `docs/MAP_GENERATION.md`). 플레이어 근처에서만 활성화하는 방식은 필요해지면 추가한다.
 - **스턴:** 사슴이 총에 맞을 때 일어서는 것만 있습니다. 다른 괴물의 샷건·조명탄 피격 스턴은 넣지 않기로 했습니다.
 - **사운드:** 2026-11-18 사용자가 고른 소리로 전부 교체했습니다(위 "괴물이 내는 소리"). 라이트 피어는 라이트 시커의 포효·휘두르기·깨무는 소리를 같이 씁니다.
 
@@ -236,7 +244,7 @@
 
 - 멀티플레이: 라이트 시커의 처형(잡힌 사람 시점·암전·옆에서 보는 화면)은 에디터 2인 PIE로 확인했습니다. 실제 두 PC(Steam) 환경과 소리 괴물·총 피격 괴물은 2인 이상으로 돌려 보지 않았습니다.
 - 멀티(2인 이상) 확인은 팀원들이 모일 때 한 번에 하기로 했습니다. 가면 괴물이 다른 사람 머리에 붙은 모습도 그때 확인합니다.
-- 플레이어 발소리는 바닥별입니다(`FootstepNoiseComponent::SurfaceSounds`: 흙·풀·자갈·나무·돌·금속, 콘크리트는 돌, 건초는 풀). 밟은 곳의 Physical Surface 이름(Project Settings > Physics에 6종 추가)을 먼저 보고, 없으면 재질 이름의 단어(예: `MI_Cabin_FloorBoards`→나무, `MI_Floor_Concrete`→돌), 그래도 없으면 흙입니다. 착지할 때는 그 바닥 발소리를 `LandingVolume`(1.4배)로 냅니다. 맵 재질에 Physical Material을 지정하는 일은 맵 담당 팀원과 맞춰야 합니다. 오르골은 `MusicBox_Loop`입니다.
+- 플레이어 발소리는 바닥별입니다(`FootstepNoiseComponent::SurfaceSounds`: 흙·풀·자갈·나무·돌·금속, 콘크리트는 돌, 건초는 풀). 밟은 곳의 Physical Surface 이름(Project Settings > Physics에 6종 추가)을 먼저 보고, 없으면 재질 이름의 단어(예: `MI_Cabin_FloorBoards`→나무, `MI_Floor_Concrete`→돌), 외곽 갈대밭(플레이 영역 밖, `EdgeFieldSurface`)은 위치로 판정해 풀이고(갈대·풀 메시는 충돌이 없음), 맵 지형(숲 바닥, `LandscapeSurface`)은 흙입니다. 나무 그루터기·이름 없는 소품처럼 알 수 없는 것을 밟으면 그것을 빼고 아래를 다시 봐서(`UnknownGroundLayers` 3겹, `UnknownGroundSeeThrough` 300cm) 밑에 깔린 바닥 소리를 내고, 그래도 모르면 마지막으로 알아낸 바닥을 이어서 씁니다. 처음부터 모를 때만 돌(`DefaultSurface`)입니다. 착지할 때는 그 바닥 발소리를 `LandingVolume`(1.4배)로 냅니다. 맵 재질에 Physical Material을 지정하는 일은 맵 담당 팀원과 맞춰야 합니다. 오르골은 `MusicBox_Loop`입니다.
 - 소리는 오프스크린 PIE에서 `au.DumpActiveSounds`로 재생 목록을 찍어 확인했습니다(괴물 발소리·거미·사슴·가면 붙음·발전기 폭발·심장·결과 화면 등). 라이트 시커 포효·공격, 라이트 피어 도망, 거미 공격·착지, 가면 처형·떼기, 아이템·상점 소리는 직접 재생되는 것까지는 보지 못했습니다.
 
 ## 내비메시 검사 테스트
@@ -270,3 +278,14 @@
   - 모든 단계는 시간이 아니라 진행도와 고정 길이 값으로 움직이므로, `PullTime`(5초)을 바꿔도 모션이 그대로 맞습니다(길어지면 당기는 횟수만 늘어남). 수치는 `Monster|Cling|Pull`(가면)과 `Mask|Pull`(플레이어)에 있습니다. 새로 복제하는 값은 떼는 사람이 설 자리(`PullSpot`) 하나이고, 나머지는 이미 복제되던 떼는 사람·시작 시각으로 각 컴퓨터가 계산합니다. 자동 테스트 `gogameso.Monster.FaceClingerPull`이 고정·자리·놓기를 확인합니다.
 - **소리:** 근처에서는 `FC_Near_01·02`를 하나씩 번갈아 냅니다(`GiggleSounds`). 나머지는 위 "괴물이 내는 소리"의 가면 항목 참고.
 - **테스트 명령:** `TestClingMask`(내 얼굴에 바로 붙이기), `TestPullMask 1/0`(가장 가까운 붙은 동료의 가면 떼기 시작/중지), `TestSpawnFaceClinger`는 없고 `TestSpawnMonster FaceClinger 거리 1`을 씁니다.
+
+## 납치범
+
+맵 생성 담당 팀원(`map_generation` 브랜치)이 만든 괴물을 2026-11-19 `YW_Branch`에 합쳤습니다. 모델·모션은 `Content/Monster/Kidnapper/`, 코드는 `KidnapperMonster`, 끌려가는 사람의 남은 시간 바는 `Variant_Horror/UI/CarriedBarWidget`입니다.
+
+- **추격:** 시야로만 찾고, 소리에는 반응하지 않습니다. 처음 본 플레이어를 놓칠 때까지(3초) 쫓습니다. 경계 포효 없이 바로 달려오며 웃음소리를 냅니다.
+- **잡기:** 2.5 m 안에서 덮치는 전신 모션(`bFullBodyAttackAnimation`, 발이 땅에 붙어 제자리에서 덮침)으로 잡습니다. 피해는 주지 않고(`TakeAttackVictim`) 어깨에 메고(`SeatShoulderBone`~`SeatNeckBone`) 다른 플레이어들에게서 먼 쪽으로 한 방향씩 달아납니다.
+- **메인 사람:** 조작이 잠기고, 괴물 둘레를 도는 관전 카메라(`SpectatesWhileHeld`)로 보며 남은 시간 바가 뜹니다. `CarryDuration`(20초)이 지나면 그 자리에 내려놓습니다(괴물 뒤쪽).
+- **겁먹기 (`Monster|Fear`):** 샷건(`bFearsShots`, 켜짐), 손전등(`bFearsLight`), 오르골(`bFearsMusicBox`), 쳐다보기(`bFearsStare`, 화면 가운데 12° 안에 0.3초) 넷이 있고 지금은 샷건만 켜져 있습니다. 겁먹으면 팔로 얼굴을 가리며 움찔한 뒤 위협 반대쪽으로 도망가고, 메고 있던 사람은 내려놓습니다.
+- **괴물 공통 코드 변경:** 납치범을 위해 `MonsterBase`에 `bPlayClipsAsMade`(코드 자세 덧씌우기 끔), `bFullBodyAttackAnimation`, `TakeAttackVictim`, `SpectatesWhileHeld`·`GetSpectatePivot`·`GetHeldProgress`가 생겼습니다. 모두 기본값이 꺼져 있어 다른 괴물에는 영향이 없습니다.
+- **주의:** 시작 리프트처럼 높은 곳이나 구조물 안에 있는 플레이어는 시야선이 막혀 쫓다가 놓칠 수 있습니다(정상 동작).

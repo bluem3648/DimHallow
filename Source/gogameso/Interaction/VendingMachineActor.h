@@ -199,7 +199,7 @@ public:
 	/** Server: records one bought item for the character. The server does not check money. Returns false if nothing was recorded */
 	bool TryPurchase(AgogamesoCharacter* Buyer);
 
-	/** Everyone but the buyer, who already saw it when paying: plays the purchase flash so the others see the machine light up too */
+	/** Everyone but the buyer, who already saw and heard it when paying: plays the purchase flash and sound so the others notice too */
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPurchaseEffect(APawn* Buyer);
 
