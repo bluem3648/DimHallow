@@ -88,7 +88,7 @@ AVendingMachineActor::AVendingMachineActor()
 	PurchaseFlash->SetRelativeLocation(FVector(45, 0, 110));
 	PurchaseFlash->SetIntensityUnits(ELightUnits::Candelas);
 	PurchaseFlash->SetIntensity(0.0f);
-	PurchaseFlash->SetAttenuationRadius(450.0f);
+	PurchaseFlash->SetAttenuationRadius(PurchaseFlashRadius);
 	PurchaseFlash->SetCastShadows(false);
 	PurchaseFlash->SetVisibility(false);
 
@@ -152,6 +152,7 @@ void AVendingMachineActor::Tick(float DeltaSeconds)
 	PurchaseFlash->SetVisibility(Flash > 0.0f);
 	if (Flash > 0.0f)
 	{
+		PurchaseFlash->SetAttenuationRadius(PurchaseFlashRadius);
 		PurchaseFlash->SetLightColor(PurchaseFlashColor);
 		PurchaseFlash->SetIntensity(PurchaseFlashIntensity * Flash);
 	}
@@ -203,7 +204,15 @@ bool AVendingMachineActor::TryPurchase(AgogamesoCharacter* Buyer)
 	State->AddPurchase(ItemClass);
 	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought: %s by %s / Owned now: %d"),
 		*GetNameSafe(ItemClass), *State->GetPlayerName(), State->GetPurchaseCount(ItemClass));
+	MulticastPurchaseEffect(Buyer);
 	return true;
+}
+
+void AVendingMachineActor::MulticastPurchaseEffect_Implementation(APawn* Buyer)
+{
+	// the buyer's own machine lit up the moment they paid, so starting it again would flash twice
+	if (GetNetMode() == NM_DedicatedServer || (Buyer && Buyer->IsLocallyControlled())) return;
+	PurchaseFlashStart = GetWorld()->GetTimeSeconds();
 }
 
 const AItemBase* AVendingMachineActor::GetItemDefaults() const

@@ -527,6 +527,23 @@ protected:
 	float RepairViewHalfAngle = 60.f;
 	/** If true, this machine has narrowed the view for a repair */
 	bool bRepairViewLimited = false;
+	/** Way the repair spot faces, which the narrowed view is centred on. Set once the repair has put us on the spot */
+	float RepairViewYaw = 0.f;
+	/** If true, RepairViewYaw is set for the repair in progress */
+	bool bRepairViewYawKnown = false;
+	/** Local: centres the narrowed view on Yaw, the way the repair spot faces */
+	void SetRepairViewCentre(float Yaw);
+	/** Furthest the head turns left or right of the body while repairing; the body itself stays facing the generator */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator", meta=(ClampMin="0", ClampMax="90", Units="deg"))
+	float RepairHeadMaxYaw = 70.f;
+	/** How far the view has turned from the body while repairing, for other machines to turn the head by. Sent by the server */
+	UPROPERTY(Replicated) float RepairHeadYaw = 0.f;
+	/** How far the head is turned from the body while repairing: from the controller where there is one, else from the server */
+	float GetRepairHeadYaw() const;
+	/** If true, the repair has stopped the body turning with the view */
+	bool bRepairLocksYaw = false;
+	/** Whether the body turned with the view before the repair stopped it */
+	bool bYawBeforeRepair = true;
 	/** Narrows the view to the front while this player repairs a generator, and frees it again after. Only on the player's own machine */
 	void UpdateRepairViewLimit();
 	/** Initial vertical jump speed, applied to the movement component on spawn. */

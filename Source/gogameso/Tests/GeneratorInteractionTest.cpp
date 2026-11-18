@@ -31,8 +31,10 @@ bool FGeneratorInteractionTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Invalid target rejected"), Character->ProcessInteractionRequest(nullptr));
 	TestTrue(TEXT("Nearby generator accepted"), Character->ProcessInteractionRequest(Generator));
 	// 수리를 시작하면 비어 있는 수리 자리로 붙습니다. 이후 검사는 원래 자리에서 다시 합니다.
-	TestTrue(TEXT("Repair puts the player at the repair spot"),
-		FVector::Dist2D(Character->GetActorLocation(), Generator->GetRepairSpot().GetLocation()) < 5.0f);
+	bool bOnSpot = false;
+	for (int32 Index = 0; Index < Generator->GetRepairSpotCount(); ++Index)
+		bOnSpot |= FVector::Dist2D(Character->GetActorLocation(), Generator->GetRepairSpotAt(Index).GetLocation()) < 5.0f;
+	TestTrue(TEXT("Repair puts the player at a repair spot"), bOnSpot);
 	Character->SetActorLocation(FVector(0, 0, 100));
 	TestTrue(TEXT("Generator remains in world"), IsValid(Generator) && !Generator->IsActorBeingDestroyed());
 	TestTrue(TEXT("Generator does not occupy inventory"), !Character->Inventory->Slots[0] && !Character->Inventory->Slots[1]);

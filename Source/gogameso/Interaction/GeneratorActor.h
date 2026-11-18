@@ -30,11 +30,22 @@ public:
 	// RPC가 아닙니다. 캐릭터의 서버 RPC가 거리/장애물 검사를 통과한 뒤 호출합니다.
 	bool HandleInteractionRequest(AgogamesoCharacter* RequestingCharacter);
 
-	/** Where a repairing player stands and which way they face, in world space */
+	/** Where a repairing player stands and which way they face, in world space. The first of the repair spots */
 	FTransform GetRepairSpot() const;
+
+	/** How many players can repair at once, one per repair spot */
+	int32 GetRepairSpotCount() const { return RepairSpots.Num(); }
+
+	/** One of the repair spots, in world space: two side by side in front of the open head and two behind it */
+	FTransform GetRepairSpotAt(int32 Index) const;
 
 	/** Where a repairing player puts their hands, in world space. Follows the shaking engine */
 	void GetRepairHandTargets(FVector& OutLeft, FVector& OutRight) const;
+
+	/** Where a player repairing from From puts their hands, in world space: on the rim of the open head on the side facing them,
+	 *  so a second repairer standing beside the first or across from them still gets their hands spread along the rim.
+	 *  Also gives the way into the head and the way along the rim from that side. From the repair spot this is GetRepairHandTargets */
+	void GetRepairHandTargetsFrom(const FVector& From, FVector& OutLeft, FVector& OutRight, FVector& OutInto, FVector& OutAlong) const;
 
 	/** Server, for tests: fails a skill check as if a repairer missed it, or sets the repair progress (1 powers it) */
 	UFUNCTION(BlueprintCallable, Category="Generator|Debug") void DebugFailCheck() { ApplySkillResult(3); }
@@ -146,12 +157,34 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Repair")
 	TObjectPtr<USceneComponent> RepairSpot;
 
+	/** The other repair spots: beside the first one in front of the head, and the two across from them behind it */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Repair")
+	TObjectPtr<USceneComponent> RepairSpot2;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Repair")
+	TObjectPtr<USceneComponent> RepairSpot3;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Repair")
+	TObjectPtr<USceneComponent> RepairSpot4;
+
+	/** All four repair spots, the first one first */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USceneComponent>> RepairSpots;
+
 	/** Where the repairing player's hands rest, on the rim of the open head */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Repair")
 	TObjectPtr<USceneComponent> RepairHandLeft;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Repair")
 	TObjectPtr<USceneComponent> RepairHandRight;
+
+	/** Half the size of the open head the hands rest on, along the generator's own X and Y. The hand points above sit on its edge nearest the repair spot */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Repair", meta = (ClampMin = 1, Units = "cm"))
+	FVector2D RepairHeadHalfSize = FVector2D(27.0f, 27.0f);
+
+	/** Closest the two hands come to each other along the rim, so a player at the end of the head still gets both hands on it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Repair", meta = (ClampMin = 1, Units = "cm"))
+	float RepairHandMinHalfSpread = 9.0f;
 
 	/** How fast the beacon turns, how bright its beams are and their colour */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp", meta=(ClampMin="0", Units="DegreesPerSecond"))

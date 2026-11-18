@@ -69,8 +69,9 @@ AKidnapperMonster::AKidnapperMonster()
 	WalkAnimationSpeed = 146.0f;
 	MoveAnimationSpeed = 300.0f;
 
-	// slower than a sprinting player, faster than a walking one
-	ChaseSpeed = 500.0f;
+	// far faster than a sprinting player: once it has seen someone, outrunning it is not an option
+	ChaseSpeed = 2500.0f;
+	SightRange = 5000.0f;
 
 	// the grab is a pounce: its legs and hips are part of the move, so the whole body plays it and stands still while it does
 	bFullBodyAttackAnimation = true;

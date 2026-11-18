@@ -27,7 +27,7 @@ protected:
 
 	/** How far to run from the light */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "cm"))
-	float FleeDistance = 3500.0f;
+	float FleeDistance = 7000.0f;
 
 	/** Min time to stay in the flee state */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
@@ -35,7 +35,7 @@ protected:
 
 	/** Longest it keeps running to get FleeDistance away from where the light shone, before giving up */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
-	float FleeMaxDuration = 15.0f;
+	float FleeMaxDuration = 30.0f;
 
 	/** How long to keep chasing a player we can no longer see */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "s"))

@@ -178,11 +178,21 @@ AGeneratorActor::AGeneratorActor()
 	FailSmoke->SetUsingAbsoluteRotation(true);
 	FailSmoke->SetAsset(ExhaustSmoke->GetAsset());
 
-	// 수리하는 자리: 열린 헤드 앞(-Y)에서 헤드를 바라보고, 두 손은 헤드 테두리 위에 올립니다.
-	RepairSpot = CreateDefaultSubobject<USceneComponent>(TEXT("RepairSpot"));
-	RepairSpot->SetupAttachment(GeneratorMesh);
-	RepairSpot->SetRelativeLocation(FVector(-40, -82, 0));
-	RepairSpot->SetRelativeRotation(FRotator(0, 90, 0));
+	// 수리하는 자리는 넷입니다: 열린 헤드 앞(-Y)에 둘, 뒤(+Y)에 둘이 나란히 서서 헤드 테두리를 반씩 잡습니다.
+	// 캡슐 반지름이 55cm라 나란히 선 두 사람이 겹치지 않게 110cm 떨어뜨립니다. 헤드 가운데(X -40)를 사이에 둡니다.
+	auto Spot = [this](const TCHAR* Name, const FVector& Where, float Yaw)
+	{
+		USceneComponent* C = CreateDefaultSubobject<USceneComponent>(Name);
+		C->SetupAttachment(GeneratorMesh);
+		C->SetRelativeLocation(Where);
+		C->SetRelativeRotation(FRotator(0, Yaw, 0));
+		return C;
+	};
+	RepairSpot = Spot(TEXT("RepairSpot"), FVector(-95, -82, 0), 90);
+	RepairSpot2 = Spot(TEXT("RepairSpot2"), FVector(15, -82, 0), 90);
+	RepairSpot3 = Spot(TEXT("RepairSpot3"), FVector(-95, 84, 0), -90);
+	RepairSpot4 = Spot(TEXT("RepairSpot4"), FVector(15, 84, 0), -90);
+	RepairSpots = { RepairSpot, RepairSpot2, RepairSpot3, RepairSpot4 };
 	RepairHandLeft = CreateDefaultSubobject<USceneComponent>(TEXT("RepairHandLeft"));
 	RepairHandLeft->SetupAttachment(BodyMesh);
 	// 헤드(+Y)를 바라보면 -X가 오른쪽입니다.
@@ -388,10 +398,50 @@ FTransform AGeneratorActor::GetRepairSpot() const
 	return RepairSpot->GetComponentTransform();
 }
 
+FTransform AGeneratorActor::GetRepairSpotAt(int32 Index) const
+{
+	return RepairSpots.IsValidIndex(Index) && RepairSpots[Index] ? RepairSpots[Index]->GetComponentTransform() : GetRepairSpot();
+}
+
 void AGeneratorActor::GetRepairHandTargets(FVector& OutLeft, FVector& OutRight) const
 {
 	OutLeft = RepairHandLeft->GetComponentLocation();
 	OutRight = RepairHandRight->GetComponentLocation();
+}
+
+void AGeneratorActor::GetRepairHandTargetsFrom(const FVector& From, FVector& OutLeft, FVector& OutRight, FVector& OutInto, FVector& OutAlong) const
+{
+	// 손 자리 둘은 수리 자리 쪽(-Y) 테두리에 있습니다. 헤드 가운데에서 그 사람이 선 쪽의 테두리를 고르고,
+	// 테두리를 따라 그 사람 앞 부분에 두 손을 벌립니다. 나란히 선 두 사람은 테두리를 반씩 잡고, 맞은편 사람은 반대쪽 테두리를 잡습니다.
+	const FTransform& Frame = RepairHandLeft->GetAttachParent() ? RepairHandLeft->GetAttachParent()->GetComponentTransform() : GetActorTransform();
+	const FVector LeftLocal = Frame.InverseTransformPosition(RepairHandLeft->GetComponentLocation());
+	const FVector RightLocal = Frame.InverseTransformPosition(RepairHandRight->GetComponentLocation());
+	const FVector RimMid = (LeftLocal + RightLocal) * 0.5f;
+	const float HalfSpread = FVector::Dist2D(LeftLocal, RightLocal) * 0.5f;
+	const FVector2D Head(RimMid.X, RimMid.Y + RepairHeadHalfSize.Y);
+	const FVector FromLocal = Frame.InverseTransformPosition(From);
+	FVector2D Side = FVector2D(FromLocal.X, FromLocal.Y) - Head;
+	if (!Side.Normalize()) Side = FVector2D(0.0f, -1.0f);
+	// 앞뒤(Y) 테두리인지 양 끝(X) 테두리인지는 그쪽으로 그은 선이 먼저 닿는 쪽입니다
+	const bool bLongSide = FMath::Abs(Side.Y) * RepairHeadHalfSize.X >= FMath::Abs(Side.X) * RepairHeadHalfSize.Y;
+	const float Out = bLongSide ? FMath::Sign(Side.Y) : FMath::Sign(Side.X);
+	// 테두리를 따라가는 방향은 그쪽에 선 사람의 왼쪽입니다
+	const FVector2D Along = bLongSide ? FVector2D(-Out, 0.0f) : FVector2D(0.0f, Out);
+	const FVector2D Normal = bLongSide ? FVector2D(0.0f, Out) : FVector2D(Out, 0.0f);
+	const float EdgeHalf = bLongSide ? RepairHeadHalfSize.X : RepairHeadHalfSize.Y;
+	const FVector2D EdgeMid = Head + Normal * (bLongSide ? RepairHeadHalfSize.Y : RepairHeadHalfSize.X);
+	// 그 사람 바로 앞의 테두리 지점. 테두리 끝 쪽에 선 사람도 두 손이 다 테두리에 올라가게 안쪽으로 당깁니다
+	const float Offset = FVector2D::DotProduct(FVector2D(FromLocal.X, FromLocal.Y) - EdgeMid, Along);
+	const float Nearest = FMath::Clamp(Offset, -EdgeHalf, EdgeHalf);
+	const float Half = FMath::Clamp(EdgeHalf - FMath::Abs(Nearest), FMath::Min(RepairHandMinHalfSpread, EdgeHalf), HalfSpread);
+	const float Centre = FMath::Clamp(Nearest, -EdgeHalf + Half, EdgeHalf - Half);
+	const FVector2D Rim2D = EdgeMid + Along * Centre;
+	const FVector Rim(Rim2D.X, Rim2D.Y, RimMid.Z);
+	const FVector Along3(Along.X, Along.Y, 0.0f);
+	OutLeft = Frame.TransformPosition(Rim + Along3 * Half);
+	OutRight = Frame.TransformPosition(Rim - Along3 * Half);
+	OutInto = Frame.TransformVectorNoScale(FVector(-Normal.X, -Normal.Y, 0.0f)).GetSafeNormal();
+	OutAlong = Frame.TransformVectorNoScale(Along3).GetSafeNormal();
 }
 
 void AGeneratorActor::GatherPoweredLights()

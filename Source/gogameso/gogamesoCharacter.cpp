@@ -1229,6 +1229,7 @@ void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AgogamesoCharacter, ClingingMask);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, RepairGenerator, COND_OwnerOnly);
 	DOREPLIFETIME(AgogamesoCharacter, RepairPoseGenerator);
+	DOREPLIFETIME_CONDITION(AgogamesoCharacter, RepairHeadYaw, COND_SkipOwner);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, SkillCheck, COND_OwnerOnly);
 }
 
@@ -1316,30 +1317,48 @@ void AgogamesoCharacter::BeginRepairOnServer(AGeneratorActor* Generator)
 	if (!HasAuthority() || !IsValid(Generator) || bDisconnectDropPending) return;
 	RepairGenerator = Generator;
 	RepairPoseGenerator = Generator;
-	// 수리 자리가 비어 있으면 그 자리로 붙어 헤드를 바라봅니다. 다른 사람이 쓰고 있으면 선 자리에서 발전기를 향합니다.
-	const FTransform Spot = Generator->GetRepairSpot();
-	bool bTaken = false;
-	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	// 비어 있는 수리 자리 중 가장 가까운 곳으로 붙어 헤드 테두리를 바라봅니다. 네 자리가 다 차 있으면 선 자리에서 발전기를 향합니다.
+	int32 Best = INDEX_NONE;
+	float BestDist = TNumericLimits<float>::Max();
+	for (int32 Index = 0; Index < Generator->GetRepairSpotCount(); ++Index)
 	{
-		const AgogamesoCharacter* Other = It->Get() ? Cast<AgogamesoCharacter>(It->Get()->GetPawn()) : nullptr;
-		if (Other && Other != this && Other->RepairPoseGenerator == Generator
-			&& FVector::Dist2D(Other->GetActorLocation(), Spot.GetLocation()) < 60.0f) bTaken = true;
+		const FVector SpotLocation = Generator->GetRepairSpotAt(Index).GetLocation();
+		bool bTaken = false;
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		{
+			const AgogamesoCharacter* Other = It->Get() ? Cast<AgogamesoCharacter>(It->Get()->GetPawn()) : nullptr;
+			if (Other && Other != this && Other->RepairPoseGenerator == Generator
+				&& FVector::Dist2D(Other->GetActorLocation(), SpotLocation) < 60.0f) bTaken = true;
+		}
+		const float Dist = FVector::Dist2D(GetActorLocation(), SpotLocation);
+		if (!bTaken && Dist < BestDist)
+		{
+			Best = Index;
+			BestDist = Dist;
+		}
 	}
 	FVector Where = GetActorLocation();
 	FRotator Facing = (Generator->GetActorLocation() - Where).Rotation();
-	if (!bTaken)
+	if (Best != INDEX_NONE)
 	{
 		// 발전기 반대편에서 눌러도 몸이 발전기에 걸리지 않게 순간 이동합니다. 그 자리가 막혀 있으면 가까운 빈자리로 옮겨집니다.
+		const FTransform Spot = Generator->GetRepairSpotAt(Best);
 		Where = FVector(Spot.GetLocation().X, Spot.GetLocation().Y, GetActorLocation().Z);
 		TeleportTo(Where, FRotator(0.0f, Spot.Rotator().Yaw, 0.0f));
 		Where = GetActorLocation();
 		Facing = Spot.Rotator();
 	}
+	// 몸은 내가 잡을 테두리 쪽을 정면으로 봅니다. 수리하는 동안 몸은 이 방향에 고정되고 고개만 돌아갑니다
+	FVector HandLeft, HandRight, IntoHead, AlongRim;
+	Generator->GetRepairHandTargetsFrom(Where, HandLeft, HandRight, IntoHead, AlongRim);
+	const FVector ToHands = ((HandLeft + HandRight) * 0.5f - Where).GetSafeNormal2D();
+	if (!ToHands.IsNearlyZero()) Facing = ToHands.Rotation();
 	GetCharacterMovement()->StopMovementImmediately();
 	Facing = FRotator(-25.0f, Facing.Yaw, 0.0f);
 	SetActorRotation(FRotator(0.0f, Facing.Yaw, 0.0f));
 	if (AController* PC = GetController()) PC->SetControlRotation(Facing);
 	if (!IsLocallyControlled()) ClientFaceRepairSpot(Where, Facing);
+	else SetRepairViewCentre(Facing.Yaw);
 	SkillCheck.bActive = false;
 	SkillCheck.Result = 0;
 	NextSkillCheckTime = GetRepairClock() + FMath::FRandRange(2.0f, 4.0f);
@@ -1367,8 +1386,26 @@ void AgogamesoCharacter::CancelRepair() { if (IsLocallyControlled()) ServerStopR
 void AgogamesoCharacter::ClientFaceRepairSpot_Implementation(FVector Location, FRotator Facing)
 {
 	SetActorLocation(Location);
+	SetActorRotation(FRotator(0.0f, Facing.Yaw, 0.0f));
 	GetCharacterMovement()->StopMovementImmediately();
 	if (AController* PC = GetController()) PC->SetControlRotation(Facing);
+	SetRepairViewCentre(Facing.Yaw);
+}
+
+void AgogamesoCharacter::SetRepairViewCentre(float Yaw)
+{
+	// 시야 제한은 수리 자리에 붙은 뒤의 방향을 기준으로 합니다. 버튼을 누른 자리나 발전기 원점 기준이면 한쪽으로 더 돌아갔습니다
+	RepairViewYaw = Yaw;
+	bRepairViewYawKnown = true;
+	bRepairViewLimited = false;
+}
+
+float AgogamesoCharacter::GetRepairHeadYaw() const
+{
+	// 몸은 수리 방향에 고정되어 있으니, 시선이 몸에서 돌아간 만큼이 고개를 돌린 만큼입니다
+	if (const AController* Own = GetController())
+		return FMath::Clamp(FRotator::NormalizeAxis(Own->GetControlRotation().Yaw - GetActorRotation().Yaw), -RepairHeadMaxYaw, RepairHeadMaxYaw);
+	return RepairHeadYaw;
 }
 
 bool AgogamesoCharacter::DebugStartRepair(AGeneratorActor* Generator)
@@ -1380,6 +1417,22 @@ void AgogamesoCharacter::UpdateRepairPose(float DeltaSeconds)
 {
 	const bool bPosing = RepairPoseGenerator && !IsDowned() && !HasEscaped();
 	RepairPoseAlpha = FMath::FInterpConstantTo(RepairPoseAlpha, bPosing ? 1.0f : 0.0f, DeltaSeconds, RepairPoseBlendSpeed);
+	// 수리하는 동안 몸은 헤드를 향한 채 두고, 시선을 돌리면 고개만 돌아갑니다. 몸이 따라 돌면 손은 발전기에 남은 채 팔이 꼬였습니다
+	if (bPosing != bRepairLocksYaw)
+	{
+		bRepairLocksYaw = bPosing;
+		if (bPosing)
+		{
+			bYawBeforeRepair = bUseControllerRotationYaw;
+			bUseControllerRotationYaw = false;
+		}
+		else if (!bDead && !bSpectating)
+		{
+			bUseControllerRotationYaw = bYawBeforeRepair;
+		}
+	}
+	// 다른 사람 화면의 몸이 고개를 돌릴 수 있게, 서버가 시선이 몸에서 돌아간 만큼을 나눠 줍니다
+	if (HasAuthority()) RepairHeadYaw = bPosing ? GetRepairHeadYaw() : 0.0f;
 	// 손이 발전기나 동료 얼굴의 가면에 가 있는 동안 들고 있던 아이템은 숨깁니다.
 	const bool bHide = RepairPoseAlpha > 0.0f || MaskPullAlpha > 0.0f;
 	if (bHide != bRepairHidesItem)
@@ -1410,8 +1463,9 @@ void AgogamesoCharacter::ApplyRepairArms(USkeletalMeshComponent* PoseMesh, const
 	const FVector EyeOffset = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetRelativeLocation() : FVector::ZeroVector;
 	const FVector Eye = PoseMesh->GetComponentSpaceTransforms()[Head].TransformPosition(EyeOffset);
 	auto FromEyes = [&](const FVector& World) { return Look.UnrotateVector(PoseMesh->GetComponentTransform().InverseTransformPosition(World) - Eye); };
-	FVector WorldLeft, WorldRight;
-	RepairPoseGenerator->GetRepairHandTargets(WorldLeft, WorldRight);
+	// 손 자리는 내가 선 쪽 테두리에서 잡습니다. 수리 자리를 다른 사람이 쓰고 있어 옆에서 고쳐도 두 손이 테두리를 따라 벌어집니다.
+	FVector WorldLeft, WorldRight, IntoHead, AlongRim;
+	RepairPoseGenerator->GetRepairHandTargetsFrom(GetActorLocation(), WorldLeft, WorldRight, IntoHead, AlongRim);
 	const float Time = GetWorld()->GetTimeSeconds();
 	const double Fail = RepairPoseGenerator->GetLastFailTime();
 	const float SinceFail = Fail >= 0.0 ? static_cast<float>(Time - Fail) : 100.0f;
@@ -1445,8 +1499,8 @@ void AgogamesoCharacter::ApplyRepairArms(USkeletalMeshComponent* PoseMesh, const
 		const int32 Turn = FMath::FloorToInt(Time / FMath::Max(RepairWorkCycle, 0.5f) + (bLeft ? 0.5f : 0.0f));
 		const float Slide = Spots[(Turn * 2 + (bLeft ? 1 : 0)) % UE_ARRAY_COUNT(Spots)] * RepairSlide * Work;
 		const float Sway = FMath::Sin(Time * 0.37f * UE_TWO_PI + (bLeft ? 1.7f : 0.0f)) * RepairSway;
-		const FVector Inside = Rim + (RepairPoseGenerator->GetActorRightVector() * RepairReachIn - FVector::UpVector * RepairReachDown) * Work
-			+ RepairPoseGenerator->GetActorForwardVector() * (Slide + Sway);
+		const FVector Inside = Rim + (IntoHead * RepairReachIn - FVector::UpVector * RepairReachDown) * Work
+			+ AlongRim * (Slide + Sway);
 		FVector Hand = FromEyes(bFirstPersonArms ? ToFirstPersonSpace(Inside) : Inside);
 		// 붙잡은 손은 조금씩 고쳐 잡고, 일하는 손은 비틀 때마다 살짝 밀었다 당깁니다.
 		const float Phase = Time * RepairRubRate * UE_TWO_PI + (bLeft ? PI : 0.0f);
@@ -1599,6 +1653,14 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	if (RepairPoseAlpha > 0.0f && RepairPoseGenerator)
 	{
 		ApplyRepairArms(PoseMesh, Look, RepairPoseAlpha);
+		// 몸은 헤드를 향해 고정되어 있으니, 다른 사람 화면에서는 시선을 돌린 만큼 목과 머리만 돌아갑니다
+		if (PoseMesh == GetMesh())
+		{
+			const float HeadYaw = GetRepairHeadYaw() * RepairPoseAlpha;
+			if (!FMath::IsNearlyZero(HeadYaw))
+				PlayerBodyPose::BendSpine(PoseMesh, MeshToActor * FRotator(0.0f, HeadYaw, 0.0f).Quaternion() * MeshToActor.Inverse(),
+					{ TEXT("neck_01"), TEXT("neck_02"), TEXT("head") });
+		}
 		return;
 	}
 
@@ -2518,11 +2580,11 @@ void AgogamesoCharacter::UpdateRepairViewLimit()
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	APlayerCameraManager* Camera = PC ? PC->PlayerCameraManager.Get() : nullptr;
 	if (!Camera) return;
-	const bool bWant = RepairPoseGenerator != nullptr && RepairViewHalfAngle < 180.f;
+	const bool bWant = RepairPoseGenerator != nullptr && bRepairViewYawKnown && RepairViewHalfAngle < 180.f;
 	if (bWant && !bRepairViewLimited)
 	{
-		// centred on the generator, as seen from where the repair put us
-		const float Yaw = (RepairPoseGenerator->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+		// centred on the way the repair spot faces, once the repair has put us there
+		const float Yaw = RepairViewYaw;
 		Camera->ViewYawMin = Yaw - RepairViewHalfAngle;
 		Camera->ViewYawMax = Yaw + RepairViewHalfAngle;
 		bRepairViewLimited = true;
@@ -2533,6 +2595,7 @@ void AgogamesoCharacter::UpdateRepairViewLimit()
 		Camera->ViewYawMin = Defaults->ViewYawMin;
 		Camera->ViewYawMax = Defaults->ViewYawMax;
 		bRepairViewLimited = false;
+		bRepairViewYawKnown = false;
 	}
 }
 

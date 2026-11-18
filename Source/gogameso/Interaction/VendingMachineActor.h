@@ -151,10 +151,14 @@ protected:
 
 	/** Peak brightness of the purchase flash, how long it lasts, and its colour */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Purchase Effect", meta = (ClampMin = 0, Units = "cd"))
-	float PurchaseFlashIntensity = 60.0f;
+	float PurchaseFlashIntensity = 150.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Purchase Effect", meta = (ClampMin = 0.05, Units = "s"))
-	float PurchaseFlashTime = 0.9f;
+	float PurchaseFlashTime = 2.0f;
+
+	/** How far the purchase flash reaches */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Purchase Effect", meta = (ClampMin = 0, Units = "cm"))
+	float PurchaseFlashRadius = 700.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Purchase Effect")
 	FLinearColor PurchaseFlashColor = FLinearColor(1.0f, 0.85f, 0.45f);
@@ -194,6 +198,10 @@ public:
 
 	/** Server: records one bought item for the character. The server does not check money. Returns false if nothing was recorded */
 	bool TryPurchase(AgogamesoCharacter* Buyer);
+
+	/** Everyone but the buyer, who already saw it when paying: plays the purchase flash so the others see the machine light up too */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPurchaseEffect(APawn* Buyer);
 
 	/** Returns the item this machine sells */
 	TSubclassOf<AItemBase> GetItemClass() const { return ItemClass; }

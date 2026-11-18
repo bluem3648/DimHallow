@@ -103,7 +103,7 @@ protected:
 
 	/** Run speed while it is carrying someone off, and while it is running from something that frightened it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm/s"))
-	float FleeSpeed = 750.0f;
+	float FleeSpeed = 3750.0f;
 
 	/** How far ahead each leg of that run aims, and how far it looks for room when it picks a direction */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm"))
@@ -151,11 +151,11 @@ protected:
 
 	/** How long it keeps running after a light has left it or a shot landed */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "s"))
-	float ScaredDuration = 6.0f;
+	float ScaredDuration = 2.4f;
 
 	/** Run speed while it is getting away from a light or a shot */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "cm/s"))
-	float ScaredSpeed = 650.0f;
+	float ScaredSpeed = 3250.0f;
 
 	/** How far ahead each leg of that run aims */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "cm"))
