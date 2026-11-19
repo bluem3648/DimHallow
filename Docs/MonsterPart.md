@@ -21,7 +21,7 @@
   - 휘두르는 동안 멈추지 않습니다. 공격 직전의 방향으로, 최소 추격 속도 이상을 유지하며 `AttackCarryDistance` 이상 계속 전진합니다. 멈춰 있었다면 바로 추격 속도로 나갑니다.
   - 피해 판정은 공격을 시작한 위치부터 판정 순간의 위치까지 달려온 길 전체에서 부채꼴로 검사합니다. 빠르게 달려 선딜 동안 플레이어를 지나쳐도, 그 길 앞에 있던 플레이어는 맞습니다.
   - 공격 시작 후 `AttackResumeDelay`(0.75초)부터 다시 주변을 인식하고 판단합니다. 다음 공격은 `AttackCooldown`(공격 시작 기준) 뒤에야 나가고, 그 전에 공격 범위에 들어오면 멈추지 않고 대상을 지나쳐 달립니다.
-- **몸에 닿으면 즉시 공격:** 상태와 상관없이(배회·추격·조명탄 공격 중 등) 플레이어 캡슐이 괴물 캡슐에 `TouchAttackMargin`(12 cm)만큼 가까워지면 그쪽으로 돌아 바로 공격합니다. 처형이 있는 괴물은 바로 처형에 들어갑니다.
+- **몸에 닿으면 즉시 공격:** 상태와 상관없이(배회·추격·조명탄 공격 중 등) 플레이어 캡슐이 괴물 캡슐에 `TouchAttackMargin`(12 cm)만큼 가까워지면 그쪽으로 돌아 바로 공격합니다. 처형이 있는 괴물은 바로 처형에 들어갑니다. 지난 확인 때 자리부터 지금까지 지나온 길 전체로 판정해서, 프레임이 낮아 한 번에 많이 움직여도 스친 사람을 놓치지 않습니다. 한 번에 `TouchSweepMaxDistance`(10m)보다 크게 옮겨졌으면(매달린 데서 떨어지기 등 순간 이동) 지금 자리만 봅니다.
 - 상태가 바뀌어도 이동 속도가 끊기지 않습니다(`SetState`가 속도를 유지).
 - 괴물끼리는 RVO 회피로 서로 비켜 갑니다(`bUseRVOAvoidance`, 고려 반경 300 cm).
 - 괴물은 체력이 없어 죽지 않습니다. 괴물끼리는 서로 피해를 주지 않고, 서로가 낸 소리도 듣지 않습니다.
@@ -45,6 +45,7 @@
 | 처형 길이 | 약 2.8 s (잡기 0.9 + 고개 들기 0.9 + 덮기 0.65 + 물기 0.15 + 0.2) | `MonsterBase` (`Monster|Execution`) |
 | 총 피격 시 도주 거리 | 12000 cm (테스트 레벨 개체만 2000) | `ShotFearMonster` |
 | 총 피격 시 도주 속도 / 최대 시간 | 650 cm/s / 20 s | `ShotFearMonster` |
+| 사슴 도망 구간 이어 주기 | 구간 끝에 닿기 0.4 s(+판단 간격) 전 (`FleeChainLeadTime`) | `ShotFearMonster` |
 | 빛을 맞았을 때 도주 거리 / 최대 시간 | 7000 cm / 30 s | `LightFearMonster` |
 | 납치범 추격 / 메고 도망 / 총 맞고 도망 속도 | 2500 / 3750 / 3250 cm/s (배회 150) | `KidnapperMonster` |
 | 납치범 시야 거리 | 5000 cm (반각 130°, 놓친 뒤 3 s면 포기) | `KidnapperMonster` |
@@ -197,7 +198,7 @@
 
 - 라이트 시커의 빛 발견 포효(`AlertSound`)는 모든 컴퓨터에서 괴물 머리에 붙여 재생하며, 괴물 감지에는 보고하지 않습니다.
 - 소리 에셋은 `Content/Audio/Monster/<괴물>/`에 있고, 원본을 자르고 단발로 나눈 wav는 `C:\SoundLibrary\prepared`(git 밖)에 있습니다. 모든 소리는 각 컴퓨터가 복제된 상태를 보고 직접 재생하며, 괴물 감지에는 보고하지 않습니다.
-  - **발소리 (`Monster|Sound`):** `FootstepSounds` 중 하나를 발이 땅에 닿는 순간마다 재생합니다. `FootstepBones`(다리 끝 뼈)의 몸 기준 높이가 스윙의 바닥에 닿는 순간을 잡습니다(`FootstepMinGap`, `FootstepMinLift`). 라이트 시커·피어는 `ball_l/r`에 공용 `MonsterStep_01~10`, 거미는 다리 끝 8개에 `SS_Step`, 사슴은 앞뒤 발 4개에 `SF_Step`. 뼈를 못 찾으면 `FootstepFallbackInterval` 간격으로 냅니다. `FootstepSounds`가 비어 있으면 예전처럼 `MoveSound`를 반복합니다.
+  - **발소리 (`Monster|Sound`):** `FootstepSounds` 중 하나를 발이 땅에 닿는 순간마다 재생합니다. 발이 움직이는 높이 범위를 잊는 속도(`FootstepRangeForgetRate`, 초당 3cm)가 시간 기준이라 프레임과 상관없이 같은 빠르기로 납니다. `log Loggogameso Verbose`를 켜면 발소리마다 `[Footstep]` 로그가 찍힙니다. `FootstepBones`(다리 끝 뼈)의 몸 기준 높이가 스윙의 바닥에 닿는 순간을 잡습니다(`FootstepMinGap`, `FootstepMinLift`). 라이트 시커·피어는 `ball_l/r`에 공용 `MonsterStep_01~10`, 거미는 다리 끝 8개에 `SS_Step`, 사슴은 앞뒤 발 4개에 `SF_Step`. 뼈를 못 찾으면 `FootstepFallbackInterval` 간격으로 냅니다. `FootstepSounds`가 비어 있으면 예전처럼 `MoveSound`를 반복합니다.
   - **공격·처형:** `AttackSound`는 휘두르기가 시작될 때(맞든 안 맞든), `ExecuteSound`는 처형이 시작될 때, `ExecuteBiteSound`는 턱이 머리 위로 닫히는 순간(`ExecuteBiteSoundTime`이 0 이상이면 그 시각)에 납니다. 라이트 시커·피어만 깨무는 소리가 있습니다.
   - **상태 변화:** `FleeSound`는 도망칠 때(라이트 피어), `ChaseSound`는 경계 단계 없이 바로 추격할 때(사슴) 납니다. 사슴이 총에 맞아 일어설 때 `RearSound`(울음).
   - **거미:** 땅에서 배회할 때 `IdleSoundInterval`(5~10초)마다 `IdleSounds` 중 하나, 매달렸다 떨어져 착지할 때 `LandSound`.
@@ -224,6 +225,7 @@
 | `Monster.ToggleCalmingSounds` | 오르골 켜기/끄기 (호스트에서 실행) |
 | `TestSpawnMonster 종류 [거리cm] [1]` | 내 앞에 괴물 소환(나를 바라보게). 종류는 `LightSeeker`·`LightFear`·`SoundSeeker`·`ShotFear`·`FaceClinger`·`Kidnapper`, 거리 기본 1500, 마지막에 1을 주면 나머지 괴물을 모두 지움. `TestSpawnSoundSeeker` 등 종류별 명령도 있음 |
 | `TestSpawnSanta [거리cm] [1]` | 납치범 소환. 시야가 넓고 빨라서 기본 거리가 4000. `TestSpawnKidnapper`도 같음 |
+| (소환 위치) | 모든 소환 명령은 앞쪽 지점에서 나무·바위를 건너뛰고 땅(지형)을 찾은 뒤 길찾기 지도 위로 맞춰 놓습니다 |
 | `TestClearMonsters` | 맵의 괴물 모두 지우기 |
 | `TestThirdPerson [거리] [각도]` | 내 몸 둘레 3인칭 카메라 켜기/끄기. 각도는 시작 위치로 180이 정면, 90·270이 옆 |
 | `TestClingMask [1]` / `TestPullMask 1·0·2` | 가면 괴물을 내 얼굴(1이면 가장 가까운 동료)에 붙이기 / 가장 가까운 동료의 가면 떼기 시작·중지, 2는 방장에서 거꾸로 가장 가까운 동료가 내 가면을 떼기 시작(떼는 사람 앞모습 확인용) |
@@ -285,7 +287,13 @@
 
 - **추격:** 시야로만 찾고, 소리에는 반응하지 않습니다. 처음 본 플레이어를 놓칠 때까지(3초) 쫓습니다. 경계 포효 없이 바로 달려오며 웃음소리를 냅니다.
 - **잡기:** 2.5 m 안에서 덮치는 전신 모션(`bFullBodyAttackAnimation`, 발이 땅에 붙어 제자리에서 덮침)으로 잡습니다. 피해는 주지 않고(`TakeAttackVictim`) 어깨에 메고(`SeatShoulderBone`~`SeatNeckBone`) 다른 플레이어들에게서 먼 쪽으로 한 방향씩 달아납니다.
-- **메고 달리는 방향:** 길(내비게이션)이 괴물 주변 약 35m만 실행 중에 만들어져서, 속도를 올려도 실제로는 20초에 300~370m 정도만 달립니다. 길 끝에 닿을 때마다 방향을 다시 고르는데, 잡힌 곳에서 멀어지는 쪽을 강하게 선호합니다(`FleeAwayFromPlayersWeight` 1.0, 0.5일 때는 되돌아가 맵 안쪽에서 평균 71m, 1.0은 183m). 사람을 메고는 플레이 영역 끝 `CarryPlayAreaMargin`(10m) 안쪽까지만 갑니다.
+- **메고 달리는 방향:** 길(내비게이션)은 괴물·플레이어 주변 약 35~40m만 실행 중에 만들어집니다. 그래서 메고 있는 동안은 다음을 함께 씁니다.
+  - 정찰점(`NavScoutActor`): 최고 속도로 `CarryNavScoutLeadTime`(1.5초) 거리 앞에 두어, 앞쪽 길을 반경 30m로 미리 만듭니다.
+  - 큰 방향: 잡을 때 다른 플레이어에게서 멀어지고, 바로 앞에 길이 있으며, 플레이 영역 끝까지 가장 멀리(`CarryBearingReach` 500m까지) 뻗는 방향을 고릅니다. 길 끝에서 다시 고를 때도 이 방향과 맞는 정도를 세제곱(`CarryBearingSharpness` 3)으로 강하게 반영해서, 돌아가더라도 다시 그 방향으로 갑니다.
+  - 이어 주기: 목표에 닿기 `FleeChainLeadTime`(0.4초)에 판단 간격을 더한 시간 전에 다음 목표를 넘겨, 구간마다 멈췄다 다시 달리지 않습니다.
+  - 가속력: 메고 있는 동안 `CarryMaxAcceleration`(8000)으로 올렸다가 내려놓으면 되돌립니다.
+  - 사람을 메고는 플레이 영역 끝 `CarryPlayAreaMargin`(10m) 안쪽까지만 갑니다.
+  - 결과(맵 안쪽 6곳 평균, 20초): 초당 50프레임 이상이면 약 400m(최고 490m), 초당 13프레임이면 약 250m. 낮은 프레임에서 짧은 건 길 조각이 지도에 붙는 속도가 프레임에 묶여 있어서이고, 길찾기 설정을 건드려야 해서 그대로 뒀습니다.
 - **끼었을 때:** 몸이 길찾기 기준(반지름 약 34cm)보다 넓어 나무와 바위 사이 같은 틈에 낄 수 있습니다. `FleeStuckTime`(0.7초) 동안 `FleeStuckSpeed`(100cm/s)만큼도 못 움직이면 그 방향(앞뒤 45°)을 빼고 다시 고르고, 바위 충돌 안에 끼어 어느 쪽도 길이 없으면 마지막으로 잘 움직이던 자리(몇 m 뒤)로 옮겨 놓고 다시 고릅니다.
 - **메인 사람:** 조작이 잠기고, 괴물 둘레를 도는 관전 카메라(`SpectatesWhileHeld`)로 보며 남은 시간 바가 뜹니다. `CarryDuration`(20초)이 지나면 그 자리에 내려놓습니다(괴물 뒤쪽).
 - **겁먹기 (`Monster|Fear`):** 샷건(`bFearsShots`, 켜짐), 손전등(`bFearsLight`), 오르골(`bFearsMusicBox`), 쳐다보기(`bFearsStare`, 화면 가운데 12° 안에 0.3초) 넷이 있고 지금은 샷건만 켜져 있습니다. 겁먹으면 팔로 얼굴을 가리며 움찔한 뒤 위협 반대쪽으로 도망가고, 메고 있던 사람은 내려놓습니다.

@@ -135,6 +135,58 @@ protected:
 	/** Server: a way it just got stuck going, left out of the next pick */
 	FVector FleeAvoidDirection = FVector::ZeroVector;
 
+	/** If true, while carrying it pushes an invisible point ahead that builds the navigation there, so it does not keep stopping at the edge of what is built around its own body */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry")
+	bool bCarryNavScout = true;
+
+	/** How far ahead of itself that point runs, as seconds at full carrying speed. With the point's 30 m radius, 1.5 s keeps the built ground unbroken from its own 35 m out */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "s"))
+	float CarryNavScoutLeadTime = 1.5f;
+
+	/** Server: the point building the way ahead, while carrying */
+	UPROPERTY(Transient)
+	TObjectPtr<class ANavScoutActor> NavScout;
+
+	/** Server: keeps the scout ahead along the way it is running */
+	void UpdateNavScout();
+
+	/** If true, it keeps the way picked at the grab as the run's overall bearing, and comes back to it after every detour */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee")
+	bool bKeepCarryBearing = true;
+
+	/** How hard a way off that bearing is marked down: the match (0 to 1) is raised to this power */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 1))
+	float CarryBearingSharpness = 3.0f;
+
+	/** Server: the overall bearing of the current carry */
+	FVector CarryBearing = FVector::ZeroVector;
+
+	/** If true, it picks that bearing as the way with the most play area ahead (up to CarryBearingReach), not just the most room nearby */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee")
+	bool bPickBearingByPlayArea = true;
+
+	/** How far ahead the play area counts when picking the bearing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 1000, Units = "cm"))
+	float CarryBearingReach = 50000.0f;
+
+	/** Server: the bearing with the most play area ahead, away from the others and with a way to start on */
+	FVector PickCarryBearing() const;
+
+	/** Acceleration while carrying, so it is back to full pace at once after every turn or snag. 0 keeps the usual */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0))
+	float CarryMaxAcceleration = 8000.0f;
+
+	/** Server: the acceleration before the carry, put back afterwards */
+	float SavedMaxAcceleration = 0.0f;
+
+	/** If true, it hands over to the next goal along the same way before reaching the current one, so it never brakes between legs */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee")
+	bool bChainFleeGoals = true;
+
+	/** How long before reaching the current goal the next one is handed over, on top of the time between two decisions */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "s"))
+	float FleeChainLeadTime = 0.4f;
+
 	/** Server: where it stood at a check while it was still running freely, put back to when it ends up wedged inside something with no way to run */
 	FVector FleeLastGoodLocation = FVector::ZeroVector;
 

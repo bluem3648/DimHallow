@@ -12,6 +12,7 @@
 #include "NavigationSystem.h"
 #include "AIController.h"
 #include "MapGen/EdgeFieldDeathZone.h"
+#include "Monster/NavScoutActor.h"
 #include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
@@ -368,6 +369,25 @@ bool AKidnapperMonster::RunAlongFlee()
 		}
 	}
 
+	// 목표에 닿기 전에(남은 시간이 FleeChainLeadTime 안쪽) 같은 방향으로 다음 목표를 미리 이어 줘서, 감속해 멈췄다 다시 가속하지 않게 합니다
+	// 기준은 거리 대신 "남은 시간"입니다. 이 판단은 PerceptionInterval이나 한 프레임 중 긴 쪽마다 한 번이라, 그 사이 갈 거리만큼 더 일찍 넘깁니다.
+	// 그래서 프레임이 낮은 컴퓨터에서도 목표를 지나치기 전에 이어 줍니다
+	const float ChainSpeed = FMath::Max(GetVelocity().Size2D(), 100.0f);
+	const float DecisionStep = FMath::Max(PerceptionInterval, GetWorld()->GetDeltaSeconds());
+	const float ChainDistance = ChainSpeed * (FleeChainLeadTime + DecisionStep);
+	if (bChainFleeGoals && IsMoving() && FVector::Dist2D(GetActorLocation(), FleeGoal) < ChainDistance)
+	{
+		const FVector OldGoal = FleeGoal;
+		if (AdvanceFleeGoal() && FVector::Dist2D(OldGoal, FleeGoal) > 200.0f)
+		{
+			MoveToward(FleeGoal, FleeSpeed, 100.0f);
+		}
+		else
+		{
+			FleeGoal = OldGoal;
+		}
+	}
+
 	bool bRunning = MoveToward(FleeGoal, FleeSpeed, 100.0f) && IsMoving();
 
 	// reached the end of what the navigation gave it: push the goal on along the same line
@@ -615,14 +635,34 @@ void AKidnapperMonster::StartCarry(AgogamesoCharacter* Player)
 {
 	CarriedPlayer = Player;
 	CarryEndTime = GetWorld()->GetTimeSeconds() + CarryDuration;
+
+	// 앞쪽 길을 미리 만들어 둘 정찰점을 띄웁니다. 메고 있는 동안만 있습니다
+	if (bCarryNavScout && !NavScout)
+	{
+		FActorSpawnParameters Spawn;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		NavScout = GetWorld()->SpawnActor<ANavScoutActor>(ANavScoutActor::StaticClass(), GetActorLocation(), FRotator::ZeroRotator, Spawn);
+	}
 	FleeStuckSince = -1.0f;
 	FleeLastGoodLocation = GetActorLocation();
 
 	// off at a run, one direction at a time, for as long as it has them. The first direction is picked
 	// while the others are still on record, so the run leads away from them
 	GrabLocation = GetActorLocation();
+	CarryBearing = FVector::ZeroVector;
 	PickFleeDirection();
+	CarryBearing = FleeDirection.GetSafeNormal2D();
+	// 큰 방향은 맵 안쪽으로 멀리 뻗을 수 있는 쪽으로 정하고, 첫 방향도 그쪽에 맞춰 다시 고릅니다
+	if (bPickBearingByPlayArea)
+	{
+		CarryBearing = PickCarryBearing();
+		PickFleeDirection();
+	}
 	AdvanceFleeGoal();
+
+	// 메고 있는 동안은 출발·재출발이 빠르게 가속력을 올립니다
+	SavedMaxAcceleration = GetCharacterMovement()->MaxAcceleration;
+	if (CarryMaxAcceleration > 0.0f) GetCharacterMovement()->MaxAcceleration = CarryMaxAcceleration;
 
 	ChaseTarget = nullptr;
 	SeenPlayers.Empty();
@@ -636,6 +676,16 @@ void AKidnapperMonster::StartCarry(AgogamesoCharacter* Player)
 
 void AKidnapperMonster::StopCarry()
 {
+	if (SavedMaxAcceleration > 0.0f)
+	{
+		GetCharacterMovement()->MaxAcceleration = SavedMaxAcceleration;
+		SavedMaxAcceleration = 0.0f;
+	}
+	if (NavScout)
+	{
+		NavScout->Destroy();
+		NavScout = nullptr;
+	}
 	AgogamesoCharacter* Player = CarriedPlayer;
 	CarriedPlayer = nullptr;
 	OnRep_CarriedPlayer();
@@ -694,6 +744,10 @@ void AKidnapperMonster::PickFleeDirection()
 
 	Preferred = (Preferred + (Origin - GrabLocation).GetSafeNormal2D()).GetSafeNormal2D();
 
+	// 메고 가는 동안은 잡을 때 정한 큰 방향을 기준으로 삼고, 거기서 벗어난 방향은 강하게 깎습니다(돌아가더라도 다시 그 방향으로)
+	const bool bUseBearing = CarriedPlayer && bKeepCarryBearing && !CarryBearing.IsNearlyZero();
+	if (bUseBearing) Preferred = CarryBearing;
+
 	// walk the circle from where it is facing and keep the way with the most room to run, counting a way
 	// that also leads away from the others as the better one
 	const int32 Tries = FMath::Max(FleeDirectionTries, 1);
@@ -716,7 +770,8 @@ void AKidnapperMonster::PickFleeDirection()
 
 		// room to run is what matters; pointing the way it would rather go only tips the balance
 		const float Openness = FleeDistance > 0.0f ? Room / FleeDistance : 0.0f;
-		const float Away = Preferred.IsNearlyZero() ? 1.0f : (FVector::DotProduct(Direction, Preferred) + 1.0f) * 0.5f;
+		float Away = Preferred.IsNearlyZero() ? 1.0f : (FVector::DotProduct(Direction, Preferred) + 1.0f) * 0.5f;
+		if (bUseBearing) Away = FMath::Pow(Away, CarryBearingSharpness);
 		const float Score = Openness * (1.0f - FleeAwayFromPlayersWeight + FleeAwayFromPlayersWeight * Away);
 
 		if (Score > BestScore)
@@ -788,6 +843,65 @@ float AKidnapperMonster::KeepRunInPlayArea(const FVector& Origin, const FVector&
 	return Room;
 }
 
+FVector AKidnapperMonster::PickCarryBearing() const
+{
+	// 각 방향으로 플레이 영역 끝까지 얼마나 남았는지 재고(최대 CarryBearingReach), 다른 플레이어들에게서 멀어지는 쪽과
+	// 바로 앞에 달릴 길이 있는 쪽을 함께 따져 큰 방향을 고릅니다. 맵 끝 가까운 쪽을 골라 금방 꺾이는 일을 줄입니다
+	FVector Origin = GetActorLocation();
+	ProjectToNav(Origin);
+	FVector AwayFromOthers = FVector::ZeroVector;
+	for (const TPair<TWeakObjectPtr<APawn>, FSeenPlayer>& Seen : SeenPlayers)
+	{
+		const APawn* Player = Seen.Key.Get();
+		if (Player && Player != CarriedPlayer) AwayFromOthers += (Origin - Player->GetActorLocation()).GetSafeNormal2D();
+	}
+	AwayFromOthers = AwayFromOthers.GetSafeNormal2D();
+
+	const AEdgeFieldDeathZone* Field = EdgeField.Get();
+	const int32 Tries = FMath::Max(FleeDirectionTries, 1);
+	FVector Best = FleeDirection.GetSafeNormal2D();
+	float BestScore = -1.0f;
+	for (int32 Try = 0; Try < Tries; ++Try)
+	{
+		const FVector Direction = FRotator(0.0f, 360.0f * Try / Tries, 0.0f).Vector();
+		// 플레이 영역 끝까지 남은 거리(10m 단위로 확인)
+		float Reach = CarryBearingReach;
+		if (Field && Field->IsInsidePlayArea(Origin))
+		{
+			for (float Along = 1000.0f; Along <= CarryBearingReach; Along += 1000.0f)
+			{
+				if (!Field->IsInsidePlayArea(Origin + Direction * (Along + CarryPlayAreaMargin)))
+				{
+					Reach = Along - 1000.0f;
+					break;
+				}
+			}
+		}
+		// 바로 앞에 길이 있는지(없으면 출발부터 꺾여야 함)
+		FVector Blocked;
+		const float Near = UNavigationSystemV1::NavigationRaycast(const_cast<AKidnapperMonster*>(this), Origin, Origin + Direction * 2000.0f, Blocked) ? FVector::Dist2D(Origin, Blocked) : 2000.0f;
+		const float Away = AwayFromOthers.IsNearlyZero() ? 1.0f : (FVector::DotProduct(Direction, AwayFromOthers) + 1.0f) * 0.5f;
+		const float Score = (Reach / CarryBearingReach) * (0.4f + 0.6f * Near / 2000.0f) * (0.5f + 0.5f * Away);
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = Direction;
+		}
+	}
+	return Best;
+}
+
+void AKidnapperMonster::UpdateNavScout()
+{
+	// 달리는 방향으로 최고 속도로 CarryNavScoutLeadTime 걸리는 거리 앞에 둡니다. 납치범이 거기 닿기 전에 길이 다 만들어져 있도록
+	if (!NavScout) return;
+	FVector Ahead = FleeDirection.GetSafeNormal2D();
+	if (Ahead.IsNearlyZero()) Ahead = GetVelocity().GetSafeNormal2D();
+	if (Ahead.IsNearlyZero()) Ahead = GetActorForwardVector().GetSafeNormal2D();
+	// 앞서는 거리는 시간으로 정합니다(최고 속도로 CarryNavScoutLeadTime 뒤에 닿을 곳). 길을 만드는 시간이 오래 걸리는 느린 컴퓨터에서도 미리 깔려 있게
+	NavScout->SetActorLocation(GetActorLocation() + Ahead * FleeSpeed * CarryNavScoutLeadTime);
+}
+
 void AKidnapperMonster::UpdateState()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -814,6 +928,7 @@ void AKidnapperMonster::UpdateState()
 		// the state change stops the move it was on, so the run is asked for after it
 		SetState(EMonsterState::Flee);
 		RunAlongFlee();
+		UpdateNavScout();
 		return;
 	}
 

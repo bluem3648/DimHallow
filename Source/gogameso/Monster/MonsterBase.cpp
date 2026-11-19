@@ -1,4 +1,5 @@
 #include "Monster/MonsterBase.h"
+#include "gogameso.h"
 #include "NavigationInvokerComponent.h"
 #include "Components/PointLightComponent.h"
 #include "gogamesoCharacter.h"
@@ -455,9 +456,11 @@ void AMonsterBase::UpdateFootsteps()
 			continue;
 		}
 
-		// the range the foot moves through, forgetting old extremes slowly so a change of gait is picked up
-		Track.Low = FMath::Min(Track.Low + 0.05f, Height);
-		Track.High = FMath::Max(Track.High - 0.05f, Height);
+		// the range the foot moves through, forgetting old extremes slowly so a change of gait is picked up.
+		// The forgetting is per second, not per frame, so the steps come out the same at any frame rate
+		const float Forget = FootstepRangeForgetRate * GetWorld()->GetDeltaSeconds();
+		Track.Low = FMath::Min(Track.Low + Forget, Height);
+		Track.High = FMath::Max(Track.High - Forget, Height);
 		const float Range = Track.High - Track.Low;
 
 		// lifted well clear of the ground since the last step
@@ -487,6 +490,7 @@ void AMonsterBase::UpdateFootsteps()
 void AMonsterBase::PlayFootstep(FName Bone)
 {
 	LastFootstepTime = GetWorld()->GetTimeSeconds();
+	UE_LOG(Loggogameso, Verbose, TEXT("[Footstep] %s"), *GetName());
 	USoundBase* Sound = FootstepSounds[FMath::RandRange(0, FootstepSounds.Num() - 1)];
 	PlayMonsterSound(Sound, MoveSoundRadius, MoveSoundVolume, Bone, FootstepPitchVariation);
 }
@@ -1776,6 +1780,15 @@ void AMonsterBase::ApplyAlertHead(TArray<FTransform>& Pose)
 
 void AMonsterBase::CheckTouchAttack()
 {
+	// 지난 확인 때 자리부터 지금 자리까지 지나온 길 전체에서 닿았는지 봅니다. 프레임이 낮아 한 번에 많이 움직여도 스친 사람을 놓치지 않습니다.
+	// 확인을 건너뛰는 동안(처형 중, 매달려 있는 중, 판 시작 전)에도 자리는 매번 갱신하고, 한 번에 TouchSweepMaxDistance보다 크게 옮겨졌으면
+	// (매달린 데서 떨어지기, 끼어서 되돌려 놓기 같은 순간 이동) 지나온 길로 보지 않고 지금 자리만 봅니다
+	const FVector Here = GetActorLocation();
+	FVector From = bHasTouchCheckLocation ? LastTouchCheckLocation : Here;
+	if (FVector::DistSquared(From, Here) > FMath::Square(TouchSweepMaxDistance)) From = Here;
+	LastTouchCheckLocation = Here;
+	bHasTouchCheckLocation = true;
+
 	// a monster mid-execution is busy; one without an execution waits for its attack to finish
 	if (!HasAuthority() || ExecuteVictim || !ARoundState::IsPlaying(GetWorld()) || (bAttacking && !ExecuteAnimation) || !CanTouchAttack())
 	{
@@ -1794,7 +1807,8 @@ void AMonsterBase::CheckTouchAttack()
 		}
 
 		const UCapsuleComponent* Other = Player->GetCapsuleComponent();
-		const FVector Offset = Player->GetActorLocation() - GetActorLocation();
+		const FVector Closest = FMath::ClosestPointOnSegment(Player->GetActorLocation(), From, Here);
+		const FVector Offset = Player->GetActorLocation() - Closest;
 		const float Reach = Body->GetScaledCapsuleRadius() + Other->GetScaledCapsuleRadius() + TouchAttackMargin;
 		const float Height = Body->GetScaledCapsuleHalfHeight() + Other->GetScaledCapsuleHalfHeight();
 

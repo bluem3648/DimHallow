@@ -736,6 +736,10 @@ private:
 	/** Plays a single footstep whenever a foot comes down while moving. Every machine with sound */
 	void UpdateFootsteps();
 
+	/** How fast the remembered range a foot moves through shrinks back, so a change of gait is picked up */
+	UPROPERTY(EditAnywhere, Category="Monster|Sound", meta = (ClampMin = 0, Units = "cm/s"))
+	float FootstepRangeForgetRate = 3.0f;
+
 	/** Plays one of the footstep sounds where the given bone is (or at the feet) */
 	void PlayFootstep(FName Bone);
 
@@ -824,6 +828,16 @@ private:
 
 	/** Server: attacks a player touching the body, in any state */
 	void CheckTouchAttack();
+
+	/** Where the monster stood at the last touch check, so a fast monster on a slow frame still touches players it passed */
+	FVector LastTouchCheckLocation = FVector::ZeroVector;
+
+	/** If true, LastTouchCheckLocation is set */
+	bool bHasTouchCheckLocation = false;
+
+	/** A move between two touch checks longer than this is a teleport (dropping from a perch, being put back after a snag), not ground it ran over */
+	UPROPERTY(EditAnywhere, Category="Monster|Attack", meta = (ClampMin = 0, Units = "cm"))
+	float TouchSweepMaxDistance = 1000.0f;
 
 protected:
 
@@ -1193,6 +1207,9 @@ protected:
 
 	/** Returns the AI controller driving this monster */
 	AAIController* GetAIController() const;
+
+	/** Gives the destination of the move in progress. False when there is none */
+	bool GetMoveGoal(FVector& OutGoal) const { OutGoal = LastMoveGoal; return bHasMoveGoal; }
 
 private:
 

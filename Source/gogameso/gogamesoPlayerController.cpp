@@ -2,6 +2,8 @@
 
 
 #include "gogamesoPlayerController.h"
+#include "NavigationSystem.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
 #include "gogamesoCharacter.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
@@ -804,7 +806,20 @@ void AgogamesoPlayerController::ServerTestSpawnMonster_Implementation(const FStr
 	FVector Spot = PlayerPawn->GetActorLocation() + View.Vector() * Distance;
 	FHitResult Ground;
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(TestSpawnMonster), false, PlayerPawn);
-	if (GetWorld()->LineTraceSingleByChannel(Ground, Spot + FVector(0, 0, 5000), Spot - FVector(0, 0, 20000), ECC_Visibility, Query)) Spot = Ground.ImpactPoint;
+	// 위에서 내려다보며 처음 닿는 것이 나무 꼭대기나 바위 위일 수 있어서, 지형(땅)에 닿을 때까지 그 사이 물체는 건너뜁니다.
+	// 그다음 괴물이 실제로 걸을 수 있는 길(내비게이션) 위로 맞춥니다. 숲에서 나무 위에 소환돼 안 보이던 문제 때문입니다
+	for (int32 Layer = 0; Layer < 8; ++Layer)
+	{
+		if (!GetWorld()->LineTraceSingleByChannel(Ground, Spot + FVector(0, 0, 5000), Spot - FVector(0, 0, 20000), ECC_Visibility, Query)) break;
+		Spot = Ground.ImpactPoint;
+		if (Ground.GetComponent() && Ground.GetComponent()->IsA<ULandscapeHeightfieldCollisionComponent>()) break;
+		Query.AddIgnoredComponent(Ground.GetComponent());
+	}
+	if (const UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	{
+		FNavLocation OnNav;
+		if (Nav->ProjectPointToNavigation(Spot, OnNav, FVector(500.0f, 500.0f, 300.0f))) Spot = OnNav.Location;
+	}
 	const FRotator Facing(0.0f, (PlayerPawn->GetActorLocation() - Spot).Rotation().Yaw, 0.0f);
 
 	const float HalfHeight = MonsterClass->GetDefaultObject<AMonsterBase>()->GetSimpleCollisionHalfHeight();

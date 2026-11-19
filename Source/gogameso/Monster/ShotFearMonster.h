@@ -241,6 +241,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm"))
 	float FleeStepDistance = 1500.0f;
 
+	/** How long before the end of a leg the next one is handed over, on top of the time between two decisions, so it runs on without braking */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "s"))
+	float FleeChainLeadTime = 0.4f;
+
 	/** How long it takes to rear up onto the hind legs when shot. 0 turns rearing off, so a shot only flinches */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, Units = "s"))
 	float RearRiseTime = 0.35f;

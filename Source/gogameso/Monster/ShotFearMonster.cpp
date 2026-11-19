@@ -599,6 +599,17 @@ void AShotFearMonster::UpdateState()
 			{
 				FleeStep();
 			}
+			else if (FVector Goal; GetMoveGoal(Goal))
+			{
+				// 한 구간 끝에 닿아 멈추기 전에 다음 구간을 이어 줍니다. 기준은 남은 시간이라(판단 간격이나 한 프레임 중 긴 쪽만큼 더 일찍),
+				// 프레임이 낮은 컴퓨터에서도 멈췄다 다시 달리지 않습니다
+				const float Speed = FMath::Max(GetVelocity().Size2D(), 100.0f);
+				const float Step = FMath::Max(PerceptionInterval, GetWorld()->GetDeltaSeconds());
+				if (FVector::Dist2D(GetActorLocation(), Goal) < Speed * (FleeChainLeadTime + Step))
+				{
+					FleeStep();
+				}
+			}
 
 			return;
 		}
