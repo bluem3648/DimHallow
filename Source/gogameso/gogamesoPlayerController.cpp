@@ -13,6 +13,7 @@
 #include "Multiplayer/PlayerOptions.h"
 #include "EngineUtils.h"
 #include "Match/RoundState.h"
+#include "Encounter/EncounterDirector.h"
 #include "Interaction/GeneratorRepairWidget.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -761,6 +762,68 @@ void AgogamesoPlayerController::ServerTestGoToExit_Implementation()
 	ClientSetRotation(View);
 	UE_LOG(Loggogameso, Log, TEXT("[Test] TestGoToExit: %s %s, unlocked %d, on lift %d"), *Gate->GetName(), bMoved ? TEXT("moved") : TEXT("blocked"),
 		Gate->IsUnlocked(), Gate->IsOnLift(PlayerPawn));
+#endif
+}
+
+void AgogamesoPlayerController::TestEncounter(int32 Dummies)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestEncounter(Dummies);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestEncounter_Implementation(int32 Dummies)
+{
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	AEncounterDirector* Director = nullptr;
+
+	for (TActorIterator<AEncounterDirector> It(World); It; ++It)
+	{
+		Director = *It;
+		break;
+	}
+
+	// -1 puts the level back the way it was
+	if (Dummies < 0)
+	{
+		if (Director)
+		{
+			Director->Destroy();
+		}
+
+		UE_LOG(Loggogameso, Log, TEXT("[Test] TestEncounter: harness off"));
+		return;
+	}
+
+	if (!Director)
+	{
+		Director = World->SpawnActor<AEncounterDirector>(AEncounterDirector::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator);
+	}
+
+	if (!Director)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("[Test] TestEncounter: could not spawn the director"));
+		return;
+	}
+
+	Director->StartHarness();
+	Director->SpawnDummies(Dummies);
+	Director->SetTopDownView(true);
+#endif
+}
+
+void AgogamesoPlayerController::TestEncounterTopDown(float WidthMetres)
+{
+#if !UE_BUILD_SHIPPING
+	// the director only exists on the server, so this is for the host's own screen
+	for (TActorIterator<AEncounterDirector> It(GetWorld()); It; ++It)
+	{
+		It->SetTopDownView(WidthMetres > 0.0f, WidthMetres);
+		return;
+	}
+
+	UE_LOG(Loggogameso, Warning, TEXT("[Test] TestEncounterTopDown: no director here. Run TestEncounter on the host first"));
 #endif
 }
 

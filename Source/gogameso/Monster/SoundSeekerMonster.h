@@ -623,6 +623,9 @@ protected:
 	/** Not while the body is up on the surface, away from the capsule */
 	virtual bool CanTouchAttack() const override { return Perch == ESoundSeekerPerch::None; }
 
+	/** Hanging from a tree owns the spider's position, so the encounter director leaves it alone until it comes down */
+	virtual bool CanRoam() const override { return Perch == ESoundSeekerPerch::None && Super::CanRoam(); }
+
 	/** Wraps the arms round the caught player one by one, pulls them against the flesh, then a hand covers their eyes */
 	virtual void ApplyExecutionPose(TArray<FTransform>& Pose) override;
 	virtual void UpdateExecutionHold() override;

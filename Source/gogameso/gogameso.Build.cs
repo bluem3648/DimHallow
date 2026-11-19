@@ -46,6 +46,7 @@ public class gogameso : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[] {
 			"gogameso",
+			"gogameso/Encounter",
 			"gogameso/Interaction",
 			"gogameso/Inventory",
 			"gogameso/Items",

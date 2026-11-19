@@ -1354,7 +1354,7 @@ void AMonsterBase::ApplyMouthPose(TArray<FTransform>& Pose)
 
 void AMonsterBase::TickWander()
 {
-	TickWanderAround(GetActorLocation(), WanderRadius);
+	TickWanderAround(GetWanderCentre(), WanderRadius);
 }
 
 void AMonsterBase::TickWanderAround(const FVector& Origin, float Radius)

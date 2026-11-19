@@ -87,6 +87,12 @@ public:
 	/** Development only: starts pulling the face clinger off the nearest teammate wearing one, or with 0 lets go, like holding and releasing E.
 	 *  With 2, on the host, the nearest teammate starts pulling the mask off the host's own face instead */
 	UFUNCTION(Exec) void TestPullMask(int32 bHold = 1);
+	/** Development only: starts the encounter harness in a test level. Builds the zone graph, spawns Dummies test players
+	 *  and shows the map from above as squares. 0 for Dummies spawns none, -1 turns the harness off */
+	UFUNCTION(Exec) void TestEncounter(int32 Dummies = 2);
+	/** Development only: the orthographic view from above on its own. Width is the span in metres, 0 turns it off */
+	UFUNCTION(Exec) void TestEncounterTopDown(float WidthMetres = 1000.0f);
+	UFUNCTION(Server, Reliable) void ServerTestEncounter(int32 Dummies);
 	UFUNCTION(Server, Reliable) void ServerTestSpawnMonster(const FString& Kind, float Distance, bool bRemoveOthers);
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
