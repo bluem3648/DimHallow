@@ -7,8 +7,10 @@
 | --- | --- | --- | --- |
 | `S_Kidnapper_Laugh_01.mp3` | `536245__cloud-10__ho-ho-ho-merry-christmas.mp3` | [freesound.org #536245](https://freesound.org/s/536245/) (cloud-10) | 저작권 없는 음원으로 받음 — 배포 전 라이선스(CC0/CC-BY) 확인 필요 |
 
-납치범이 추적을 시작할 때 재생합니다. 클립 앞부분만 쓰고 뒤에 붙은 징글은
-`AKidnapperMonster::ChaseSoundLength`(기본 2.3초)에서 페이드로 잘라냅니다.
+납치범이 추적을 시작할 때 재생합니다. 원본은 앞에 약 0.8초의 정적이 있고 뒤에는
+징글이 붙어 있어, 에셋을 자르지 않고 재생할 때 양쪽을 잘라냅니다.
+앞은 `ChaseSoundStartTime`(기본 0.8초)에서 시작하고, 뒤는
+`ChaseSoundLength`(기본 2.3초, 클립 시작 기준)에서 페이드로 끊습니다.
 
 | 파일 | 원본 | 출처 | 라이선스 |
 | --- | --- | --- | --- |

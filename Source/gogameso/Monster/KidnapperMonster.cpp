@@ -58,7 +58,10 @@ AKidnapperMonster::AKidnapperMonster()
 
 	// bells where the other monsters have footsteps: the base class loops this for as long as it is moving,
 	// and the clip is a 3 s loop, so the rattle carries on without a seam. Heard further than footsteps,
-	// since the bells are what warns a player it is coming
+	// since the bells are what warns a player it is coming. The base class fills FootstepSounds with the
+	// common monster steps, which take MoveSound's place when they are there, so clear them: this monster
+	// is heard by its bells and nothing else
+	FootstepSounds.Reset();
 	if (Bells.Succeeded()) MoveSound = Bells.Object;
 	MoveSoundRadius = 3000.0f;
 
@@ -74,8 +77,9 @@ AKidnapperMonster::AKidnapperMonster()
 	WalkAnimationSpeed = 146.0f;
 	MoveAnimationSpeed = 300.0f;
 
-	// far faster than a sprinting player: once it has seen someone, outrunning it is not an option
-	ChaseSpeed = 2500.0f;
+	// twice a sprinting player (600 cm/s): it still runs anyone down, and every speed it moves at is the
+	// same, so the bells and the run read at one pace whatever it is doing
+	ChaseSpeed = 1200.0f;
 	SightRange = 5000.0f;
 
 	// the grab is a pounce: its legs and hips are part of the move, so the whole body plays it and stands still while it does
@@ -273,13 +277,16 @@ void AKidnapperMonster::PlayChaseLaugh()
 	// out of its head, falling off over the same distance the other monsters' roars do
 	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
 	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ChaseSoundRadius);
+	// started at ChaseSoundStartTime, so the silence the recording opens with is never heard
 	ChaseSoundAudio = UGameplayStatics::SpawnSoundAttached(LaughSound, GetMesh(), HeadBone, FVector::ZeroVector,
-		EAttachLocation::SnapToTarget, true, 1.0f, 1.0f, 0.0f, Attenuation);
+		EAttachLocation::SnapToTarget, true, 1.0f, 1.0f, ChaseSoundStartTime, Attenuation);
 
-	// only the opening of the clip is the laugh: it is faded out before the jingle behind it is heard
+	// only the opening of the clip is the laugh: it is faded out before the jingle behind it is heard.
+	// Both times are measured from the clip's start, so the wait is what is left of the laugh from where it began
 	if (ChaseSoundAudio.IsValid())
 	{
-		World->GetTimerManager().SetTimer(ChaseSoundTimer, this, &AKidnapperMonster::FadeOutChaseLaugh, ChaseSoundLength, false);
+		const float LaughRemaining = FMath::Max(ChaseSoundLength - ChaseSoundStartTime, 0.01f);
+		World->GetTimerManager().SetTimer(ChaseSoundTimer, this, &AKidnapperMonster::FadeOutChaseLaugh, LaughRemaining, false);
 	}
 }
 

@@ -103,7 +103,7 @@ protected:
 
 	/** Run speed while it is carrying someone off, and while it is running from something that frightened it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm/s"))
-	float FleeSpeed = 3750.0f;
+	float FleeSpeed = 1200.0f;
 
 	/** How far ahead each leg of that run aims, and how far it looks for room when it picks a direction */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm"))
@@ -233,7 +233,7 @@ protected:
 
 	/** Run speed while it is getting away from a light or a shot */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "cm/s"))
-	float ScaredSpeed = 3250.0f;
+	float ScaredSpeed = 1200.0f;
 
 	/** How far ahead each leg of that run aims */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "cm"))
@@ -291,6 +291,10 @@ protected:
 	/** Radius at which players stop hearing the laugh */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))
 	float ChaseSoundRadius = 4000.0f;
+
+	/** How far into the clip the laugh is started, skipping the silence the recording opens with. Measured from the clip's start, the same as ChaseSoundLength */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "s"))
+	float ChaseSoundStartTime = 0.8f;
 
 	/** How much of the clip is the laugh itself. What follows it is a jingle, so the sound is faded out here rather than played out */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0.1, Units = "s"))
