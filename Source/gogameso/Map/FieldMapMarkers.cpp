@@ -2,25 +2,12 @@
 #include "MapGen/MapGenDirector.h"
 #include "Interaction/GeneratorActor.h"
 #include "Interaction/ExitGateActor.h"
-#include "Monster/MonsterBase.h"
-#include "Monster/LightSeekerMonster.h"
-#include "Monster/LightFearMonster.h"
-#include "Monster/SoundSeekerMonster.h"
-#include "Monster/ShotFearMonster.h"
 #include "gogamesoCharacter.h"
 #include "gogamesoPlayerState.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
-#include "HAL/IConsoleManager.h"
-
-#if !UE_BUILD_SHIPPING
-// 괴물 위치는 개발 확인용입니다. 배포 빌드에서는 이 변수와 그리는 코드가 함께 빠집니다.
-static TAutoConsoleVariable<int32> CVarFieldMapShowMonsters(
-	TEXT("gogameso.Map.ShowMonsters"), 1,
-	TEXT("Development only: draws monsters on the field map. 0 hides them."));
-#endif
 
 FFieldMapArea UFieldMapSubsystem::GetArea(const TArray<FFieldMapMarker>& Markers) const
 {
@@ -123,26 +110,5 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 		}
 	}
 
-	GatherDebugMonsters(OutMarkers);
 	OnGatherMarkers.Broadcast(Viewer, OutMarkers);
-}
-
-void UFieldMapSubsystem::GatherDebugMonsters(TArray<FFieldMapMarker>& OutMarkers) const
-{
-#if !UE_BUILD_SHIPPING
-	if (CVarFieldMapShowMonsters.GetValueOnGameThread() == 0) return;
-	// 클라이언트에는 가까운 괴물만 복제되므로, 방장 화면에서 전부 보입니다.
-	for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It)
-	{
-		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
-		Marker.Kind = EFieldMapMarkerKind::Monster;
-		Marker.Location = It->GetActorLocation();
-		Marker.Yaw = It->GetActorRotation().Yaw;
-		// 종류별 그림. 모르는 괴물은 기본 표시로 그립니다.
-		if (It->IsA<ALightSeekerMonster>()) Marker.IconKey = TEXT("MonsterLightSeeker");
-		else if (It->IsA<ALightFearMonster>()) Marker.IconKey = TEXT("MonsterLightFear");
-		else if (It->IsA<ASoundSeekerMonster>()) Marker.IconKey = TEXT("MonsterSoundSeeker");
-		else if (It->IsA<AShotFearMonster>()) Marker.IconKey = TEXT("MonsterShotFear");
-	}
-#endif
 }

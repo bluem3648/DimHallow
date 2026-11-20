@@ -469,17 +469,6 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 				if (M.Number > 0) Text(FString::FromInt(M.Number), P + FVector2D(8 * U, -7 * U), OldSmall, Alpha(Ink, 0.95f), false);
 				break;
 			}
-			case EFieldMapMarkerKind::Monster:
-			{
-				// 개발용: 종류별 붉은 그림. 그림이 없는 괴물은 붉은 눈 두 개
-				if (Icon(M.IconKey, P, IconExtent * 0.8)) break;
-				TArray<FVector2D> Smudge;
-				for (int32 i = 0; i <= 20; ++i) { const double A = 2 * PI * i / 20; Smudge.Add(P + FVector2D(FMath::Cos(A) * 8, FMath::Sin(A) * 5.5) * U); }
-				Fill(Smudge, FLinearColor(0.02f, 0.004f, 0.002f, 0.55f));
-				Fill(CirclePoints(P + FVector2D(-3 * U, 0), 1.5 * U, 10), Red);
-				Fill(CirclePoints(P + FVector2D(3 * U, 0), 1.5 * U, 10), Red);
-				break;
-			}
 			}
 		}
 	}

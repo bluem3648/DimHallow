@@ -22,9 +22,7 @@ enum class EFieldMapMarkerKind : uint8
 	/** Another player standing */
 	Teammate,
 	/** Another player down, waiting for a medkit */
-	DownedTeammate,
-	/** Development only: a monster */
-	Monster
+	DownedTeammate
 };
 
 /** One mark on the field map, in world space */
@@ -44,7 +42,7 @@ struct FFieldMapMarker
 	FText Label;
 	/** Side length of the area or slot on the ground, for sizing its mark */
 	float Size = 0.0f;
-	/** Which icon to draw (T_MapIcon_<IconKey>): the module kind for areas (Cabin, Clearing...), the monster kind for monsters. None draws the default mark */
+	/** Which icon to draw (T_MapIcon_<IconKey>): the module kind for areas (Cabin, Clearing...). None draws the default mark */
 	FName IconKey;
 };
 
@@ -80,8 +78,4 @@ public:
 
 	/** Collects every mark the viewer should see right now */
 	void GatherMarkers(const APlayerController* Viewer, TArray<FFieldMapMarker>& OutMarkers) const;
-
-private:
-	/** Development only: adds every monster this computer knows about, when gogameso.Map.ShowMonsters is on */
-	void GatherDebugMonsters(TArray<FFieldMapMarker>& OutMarkers) const;
 };
