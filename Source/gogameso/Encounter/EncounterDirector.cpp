@@ -638,9 +638,15 @@ bool AEncounterDirector::FindSpawnPoint(const FEncounterGroup& Group, FVector& O
 		}
 
 		// ground found from just above the point, not from the sky: a ray coming down from high up
-		// hits the roof of whatever the point is inside, and the monster ends up standing on it
+		// hits the roof of whatever the point is inside, and the monster ends up standing on it.
+		//
+		// The headroom is measured from the GROUP's height, not the candidate's, so it also decides
+		// how far uphill a candidate may be. Too little and the ray starts under the surface, finds
+		// nothing, and the candidate is dropped - which biases every spawn towards level and
+		// downhill ground without saying so. 20 m clears the slopes on this map. Raising it costs
+		// nothing: a roof found up there is not landscape, so the candidate is rejected either way
 		FHitResult Ground;
-		const FVector Top = Flat + FVector(0.0f, 0.0f, 1000.0f);
+		const FVector Top = Flat + FVector(0.0f, 0.0f, 2000.0f);
 		const FVector Bottom = Flat - FVector(0.0f, 0.0f, 8000.0f);
 
 		if (!World->LineTraceSingleByChannel(Ground, Top, Bottom, ECC_Visibility, Query) || Ground.ImpactNormal.Z < 0.8f)
