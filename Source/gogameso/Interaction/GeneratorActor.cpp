@@ -1,4 +1,4 @@
-#include "GeneratorActor.h"
+﻿#include "GeneratorActor.h"
 #include "Interaction/RepairLoopSound.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
@@ -83,6 +83,8 @@ AGeneratorActor::AGeneratorActor()
 	InstalledBattery->SetVisibility(false);
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLidClose(TEXT("/Game/Audio/Interaction/Generator_LidClose.Generator_LidClose"));
 	if (DefaultLidClose.Succeeded()) LidCloseSound = DefaultLidClose.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultBatteryInsert(TEXT("/Game/Audio/Interaction/Generator_BatteryInsert.Generator_BatteryInsert"));
+	if (DefaultBatteryInsert.Succeeded()) BatteryInsertSound = DefaultBatteryInsert.Object;
 	// 기둥 꼭대기의 회전 경광등. 가동되면 돌면서 주황빛을 휘두릅니다.
 	BeaconMesh = Part(TEXT("BeaconMesh"), TEXT("/Game/Generator/Meshes/SM_Gen_Beacon.SM_Gen_Beacon"), GeneratorMesh, FVector(107, 41.5, 247.5));
 	BeaconPivot = CreateDefaultSubobject<USceneComponent>(TEXT("BeaconPivot"));
@@ -242,7 +244,7 @@ void AGeneratorActor::BeginPlay()
 			BatteryBox->Setup(this, FVector(22.0f, 19.0f, 14.0f));
 		}
 	}
-	bLidClangPlayed = bBatteryInstalled;
+	bLidClangPlayed = bInsertClickPlayed = bBatteryInstalled;
 	OnRep_Battery();
 	UpdateLid();
 	// 처음 볼 때 이미 켜져 있던 발전기(나중에 들어온 플레이어)는 시동 연출 없이 켜진 모습으로 보입니다.
@@ -703,7 +705,7 @@ void AGeneratorActor::DebugInstallBattery()
 	if (!HasAuthority() || bBatteryInstalled) return;
 	bBatteryInstalled = true;
 	BatteryInstallTime = -100.0;
-	bLidClangPlayed = true;
+	bLidClangPlayed = bInsertClickPlayed = true;
 	OnRep_Battery();
 	ForceNetUpdate();
 }
@@ -734,17 +736,27 @@ void AGeneratorActor::UpdateLid()
 		const double Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 		const float T = BatteryInstallTime < 0.0 ? 1.0f : FMath::Clamp(static_cast<float>(Now - BatteryInstallTime - LidCloseDelay) / LidCloseTime, 0.0f, 1.0f);
 		Open = 1.0f - T * T;
+		// 나중에 들어와 이미 한참 지났으면 소리를 내지 않습니다
+		const bool bFresh = BatteryInstallTime >= 0.0 && Now - BatteryInstallTime < LidCloseDelay + LidCloseTime + 0.5;
+		if (!bInsertClickPlayed)
+		{
+			// 배터리가 들어가는 순간 철컥
+			bInsertClickPlayed = true;
+			if (bFresh && Now - BatteryInstallTime < 0.5) PlayBoxSound(BatteryInsertSound);
+		}
 		if (T >= 1.0f && !bLidClangPlayed)
 		{
 			bLidClangPlayed = true;
-			// 나중에 들어와 이미 한참 지났으면 소리를 내지 않습니다
-			if (Now - BatteryInstallTime < LidCloseDelay + LidCloseTime + 0.5 && LidCloseSound && GetNetMode() != NM_DedicatedServer)
-			{
-				USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
-				Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(LidNoiseRadius);
-				UGameplayStatics::SpawnSoundAtLocation(this, LidCloseSound, PanelLid->GetComponentLocation(), FRotator::ZeroRotator, 1.0f, 1.0f, 0.0f, Attenuation);
-			}
+			if (bFresh) PlayBoxSound(LidCloseSound);
 		}
 	}
 	PanelLid->SetRelativeRotation(FRotator(0.0f, 0.0f, LidOpenAngle * Open));
+}
+
+void AGeneratorActor::PlayBoxSound(USoundBase* Sound) const
+{
+	if (!Sound || GetNetMode() == NM_DedicatedServer) return;
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(LidNoiseRadius);
+	UGameplayStatics::SpawnSoundAtLocation(this, Sound, PanelLid->GetComponentLocation(), FRotator::ZeroRotator, 1.0f, 1.0f, 0.0f, Attenuation);
 }

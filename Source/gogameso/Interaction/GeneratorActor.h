@@ -102,6 +102,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery", meta=(ClampMin="0.05", Units="s"))
 	float LidCloseTime = 0.7f;
 
+	/** Click of the battery seating in the box, the moment it goes in */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery")
+	TObjectPtr<USoundBase> BatteryInsertSound;
+
 	/** Clang of the lid shutting */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery")
 	TObjectPtr<USoundBase> LidCloseSound;
@@ -116,6 +120,12 @@ protected:
 
 	/** If true, this machine has played the clang for the battery that is in */
 	bool bLidClangPlayed = false;
+
+	/** If true, this machine has played the click for the battery that is in */
+	bool bInsertClickPlayed = false;
+
+	/** Plays a battery-box sound at the lid, heard as far as the lid noise. Not on a dedicated server */
+	void PlayBoxSound(USoundBase* Sound) const;
 
 	/** Every machine: swings the lid for the battery state and plays the clang as it shuts */
 	void UpdateLid();
