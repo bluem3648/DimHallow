@@ -36,6 +36,7 @@
 #include "GameFramework/PlayerState.h"
 #include "gogamesoPlayerState.h"
 #include "Interaction/GeneratorActor.h"
+#include "Items/BatteryItem.h"
 #include "Interaction/ExitGateActor.h"
 #include "Monster/MonsterBase.h"
 #include "Monster/FaceClingerMonster.h"
@@ -587,7 +588,12 @@ void AgogamesoPlayerController::ServerTestRepairGenerator_Implementation()
 	PlayerPawn->TeleportTo(Spot.GetLocation() - Spot.GetRotation().GetForwardVector() * 40.0f + FVector(0, 0, PlayerPawn->GetSimpleCollisionHalfHeight() + 5.0f),
 		FRotator(0, Spot.Rotator().Yaw, 0));
 	SetControlRotation(FRotator(-25.0f, Spot.Rotator().Yaw, 0));
-	Nearest->DebugInstallBattery();
+	// 배터리가 없는 발전기는 앞으로 옮기기만 합니다. 배터리 넣기부터 직접 확인할 수 있습니다
+	if (!Nearest->HasBattery())
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Test] TestRepairGenerator: %s has no battery yet, moved there only"), *Nearest->GetName());
+		return;
+	}
 	const bool bStarted = PlayerPawn->DebugStartRepair(Nearest);
 	UE_LOG(Loggogameso, Log, TEXT("[Test] TestRepairGenerator: %s %s"), *Nearest->GetName(), bStarted ? TEXT("started") : TEXT("could not start"));
 #endif
@@ -955,5 +961,37 @@ void AgogamesoPlayerController::ServerTestInsertBattery_Implementation()
 			< FVector::DistSquared(Nearest->GetActorLocation(), PlayerPawn->GetActorLocation()))) Nearest = *It;
 	const bool bIn = Nearest && Nearest->InstallBattery(PlayerPawn);
 	UE_LOG(Loggogameso, Log, TEXT("[Test] TestInsertBattery: %s %s"), *GetNameSafe(Nearest), bIn ? TEXT("in") : TEXT("failed"));
+#endif
+}
+
+void AgogamesoPlayerController::TestSpawnBattery(int32 Count)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestSpawnBattery(Count);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestSpawnBattery_Implementation(int32 Count)
+{
+#if !UE_BUILD_SHIPPING
+	const APawn* PlayerPawn = GetPawn();
+	if (!PlayerPawn) return;
+	Count = FMath::Clamp(Count, 1, 10);
+	// 내 앞 1.5 m 바닥에 옆으로 나란히 놓습니다. 바닥은 위에서 아래로 쏴서 찾습니다
+	const FVector Forward = PlayerPawn->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right = PlayerPawn->GetActorRightVector().GetSafeNormal2D();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TestSpawnBattery), false, PlayerPawn);
+	int32 Spawned = 0;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const FVector Above = PlayerPawn->GetActorLocation() + Forward * 150.0f + Right * (Index - (Count - 1) * 0.5f) * 45.0f + FVector(0, 0, 100);
+		FHitResult Hit;
+		if (!GetWorld()->LineTraceSingleByChannel(Hit, Above, Above - FVector(0, 0, 600), ECC_Visibility, Params)) continue;
+		FActorSpawnParameters Spawn;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		// 배터리 기준점은 바닥면 가운데라 맞은 지점에 그대로 세웁니다
+		if (GetWorld()->SpawnActor<ABatteryItem>(ABatteryItem::StaticClass(), Hit.ImpactPoint, FRotator(0, PlayerPawn->GetActorRotation().Yaw + 90.0f, 0), Spawn)) ++Spawned;
+	}
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestSpawnBattery: %d/%d"), Spawned, Count);
 #endif
 }

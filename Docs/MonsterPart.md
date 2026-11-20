@@ -238,6 +238,7 @@
 | `TestDown` | 내 캐릭터 기절 |
 | `TestGiveItem 이름` | 아이템 받기 |
 | `TestGiveItem Battery` | 배터리 받기(바로 두 손으로 듦) |
+| `TestSpawnBattery 개수` | 내 앞 바닥에 배터리 놓기(기본 1개, 최대 10개) |
 | `TestInsertBattery` | 들고 있는 배터리를 가장 가까운 빈 발전기에 넣기 |
 
 괴물 머리 위에는 `종류: 상태`가 표시되고, 몸통 색·시야 원뿔·목표 지점 선이 상태에 맞춰 그려집니다. 괴물 개체의 `bShowDebug`(기본 꺼짐)로 켤 수 있습니다. 이름만 띄우려면 `bShowName`을 켭니다.

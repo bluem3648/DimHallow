@@ -51,12 +51,15 @@ public:
 	/** Development only: powers up every generator on the map. */
 	UFUNCTION(Exec) void TestPowerGenerators();
 	UFUNCTION(Server, Reliable) void ServerTestPowerGenerators();
-	/** Development only: moves you to the nearest generator that isn't running yet and starts repairing it, like pressing E there. */
+	/** Development only: moves you to the nearest generator that isn't running yet and starts repairing it, like pressing E there. If it has no battery yet you are only moved there */
 	UFUNCTION(Exec) void TestRepairGenerator();
 	UFUNCTION(Server, Reliable) void ServerTestRepairGenerator();
 	/** Test: puts the battery in my hands into the nearest generator that has none, as if E were pressed on its control box */
 	UFUNCTION(Exec) void TestInsertBattery();
 	UFUNCTION(Server, Reliable) void ServerTestInsertBattery();
+	/** Test: puts batteries on the ground in front of me, side by side, to pick up with E */
+	UFUNCTION(Exec) void TestSpawnBattery(int32 Count = 1);
+	UFUNCTION(Server, Reliable) void ServerTestSpawnBattery(int32 Count);
 	/** Development only: fails a skill check on the generator you are repairing, to see the sparks and the flinch. */
 	UFUNCTION(Exec) void TestFailGenerator();
 	UFUNCTION(Server, Reliable) void ServerTestFailGenerator();

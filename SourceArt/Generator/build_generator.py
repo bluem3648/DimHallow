@@ -62,7 +62,7 @@ PANEL_HINGE = (BOX_X, BOX_D / 2, BOX_Z + BOX_H / 2)
 BATTERY_SEAT = (BOX_X, 0.0, BOX_Z - BOX_H / 2 + 2.4)     # bottom centre of the battery once it is in
 
 MATS = ["M_Olive", "M_Blue", "M_Iron", "M_Rust", "M_Rubber", "M_Hazard", "M_Black", "M_Gauge", "M_Bulb", "M_Beacon", "M_Red",
-        "M_Case", "M_Lead", "M_Label"]
+        "M_Case", "M_Lead", "M_Label", "M_Top", "M_Vent"]
 
 
 def ibeam(b, c, length, axis, h=12.0, w=10.0, t=1.6, mat="M_Rust"):
@@ -312,28 +312,48 @@ def build_panel_lid():
     return b.finish(smooth=35)
 
 
+def label_uv(o, mat_index):
+    """Spreads the label picture over the front face of the label (u across, v up); its thin edges take a plain corner of it"""
+    me = o.data
+    uv = me.uv_layers.active.data
+    # 바깥을 보는 면(케이스에서 가장 먼 면)만 고릅니다. 블렌더와 언리얼의 Y 방향이 달라 법선 부호로는 고르지 않습니다
+    faces = [p for p in me.polygons if p.material_index == mat_index and abs(p.normal.y) > 0.5]
+    outer = max(abs(p.center.y) for p in faces)
+    front = [p for p in faces if abs(abs(p.center.y) - outer) < 1e-4]
+    front_ids = {p.index for p in front}
+    xs = [me.vertices[v].co.x for p in front for v in p.vertices]
+    zs = [me.vertices[v].co.z for p in front for v in p.vertices]
+    x0, x1, z0, z1 = min(xs), max(xs), min(zs), max(zs)
+    for p in me.polygons:
+        if p.material_index != mat_index:
+            continue
+        for li in p.loop_indices:
+            co = me.vertices[me.loops[li].vertex_index].co
+            uv[li].uv = ((x1 - co.x) / (x1 - x0), (co.z - z0) / (z1 - z0)) if p.index in front_ids else (0.02, 0.5)
+
+
 def build_battery():
     """Old lead-acid battery, pivot at the bottom centre. Carried in both hands by the grips on its short ends;
     nothing stands above the terminals, so it fits under the panel lid"""
     b = Builder("SM_Item_Battery", MATS)
     L, W, H = 28.0, 17.0, 18.0
     b.chamfer_box((0, 0, H / 2), (L, W, H), "M_Case", bev=0.8)
-    for i in range(7):                                                                   # moulded ribs on the long sides
-        x = -L / 2 + 3.0 + i * (L - 6.0) / 6
+    for x in (-12.0, -10.5, -9.0, 9.0, 10.5, 12.0):                                     # moulded ribs near the ends of the long sides
         for sy in (-1, 1):
             b.chamfer_box((x, sy * (W / 2 + 0.3), H / 2 - 1.0), (1.2, 0.8, H - 5.0), "M_Case", bev=0.2)
-    b.chamfer_box((0, 0, H + 0.4), (L - 1.0, W - 1.0, 0.8), "M_Case", bev=0.3)          # top cover
+    b.chamfer_box((0, 0, H + 0.4), (L - 1.0, W - 1.0, 0.8), "M_Top", bev=0.3)           # top cover, its own colour
     for i in range(6):                                                                   # cell vent caps
-        b.cyl((-10.0 + i * 4.0, 2.8, H + 1.1), 1.0, 0.8, "Z", "M_Black", seg=8, jitter=0.0)
+        b.cyl((-10.0 + i * 4.0, 2.8, H + 1.1), 1.0, 0.8, "Z", "M_Vent", seg=8, jitter=0.0)
     for x, mat in ((-10.5, "M_Red"), (10.5, "M_Black")):                                # lead terminals and their caps
         b.cyl((x, -5.0, H + 1.6), 1.25, 2.4, "Z", "M_Lead", seg=10, jitter=0.0)
         b.cyl((x, -5.0, H + 0.9), 2.0, 0.6, "Z", mat, seg=10, jitter=0.0)
-    b.box((0, -W / 2 - 0.05, H / 2 + 1.0), (14, 0.1, 6), "M_Label")                     # faded label on the front
+    b.box((0, -W / 2 - 0.05, H / 2 - 0.3), (14, 0.1, 8.2), "M_Label")                   # worn label on the front, between the ribs
     for sx in (-1, 1):                                                                   # grips on the short ends
         b.chamfer_box((sx * (L / 2 + 1.0), 0, H - 3.5), (2.0, 11.0, 1.4), "M_Case", bev=0.4)
         for sy in (-1, 1):
             b.chamfer_box((sx * (L / 2 + 0.6), sy * 5.0, H - 5.0), (1.2, 1.2, 3.0), "M_Case", bev=0.3)
     o = b.finish(smooth=35)
+    label_uv(o, MATS.index("M_Label"))
     ucx("SM_Item_Battery", 0, (0, 0, H / 2 + 1.2), (L + 3.0, W + 1.0, H + 2.4))
     return o
 
