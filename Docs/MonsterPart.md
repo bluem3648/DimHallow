@@ -197,7 +197,7 @@
   - 배터리는 일반 아이템처럼 E로 줍고 G로 버립니다. 주우면 바로 두 손으로 들고, 드는 동안은 걷기만 되며 칸 바꾸기·다른 아이템 줍기·수리가 막힙니다. 기절하거나 괴물에게 잡히면 발밑에 떨어집니다.
   - 상자(`AGeneratorBatteryBox`, 서버가 발전기마다 만들어 붙임)를 배터리를 든 채 E로 누르면 배터리가 상자 안으로 옮겨지고 뚜껑이 닫힙니다. 배터리 없이 보면 "배터리가 없습니다", 발전기를 보면 "배터리를 넣으세요"가 뜹니다.
   - 괴물이 듣는 소리: 배터리를 내려놓을 때(`DropNoiseRadius`, 1500 cm), 뚜껑이 닫힐 때(`LidNoiseRadius`, 1500 cm).
-  - 맵 생성 때 발전기 수 + `SpareBatteries`(1)개를 일반 아이템 자리에 먼저 놓습니다(`AMapGenDirector::BatteryItemClass`).
+  - 맵 생성 때 실제로 깔린 발전기 수(배터리가 필요한 것) + `SpareBatteries`(1)개를 일반 아이템 자리에 먼저 놓습니다. 발전기를 늘리면 배터리도 자동으로 늘어납니다(`AMapGenDirector::BatteryItemClass`).
   - 들기 자세는 화면 고정(`bFixedInView`)이고, 두 손이 배터리 아래 양쪽 모서리를 받칩니다. 손가락은 `HandFingerJointCurls`로 하나씩, 왼손 방향은 `SupportHandRotation`으로 정합니다.
 
 ### 괴물이 내는 소리

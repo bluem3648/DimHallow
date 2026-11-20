@@ -7,6 +7,7 @@
 #include "MapGen/MapGenStartPoint.h"
 #include "Items/ItemBase.h"
 #include "Items/BatteryItem.h"
+#include "Interaction/GeneratorActor.h"
 #include "Engine/World.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "EngineUtils.h"
@@ -423,7 +424,13 @@ void AMapGenDirector::SpawnItems()
 		Areas.Sort([](const AMapGenItemArea& A, const AMapGenItemArea& B) { return A.GetSeedKey() < B.GetSeedKey(); });
 		const FRandomStream BatteryRng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(FString(TEXT("Battery")))));
 		for (int32 i = Areas.Num() - 1; i > 0; --i) Areas.Swap(i, BatteryRng.RandRange(0, i));
-		const int32 Wanted = GeneratorCount + SpareBatteries;
+		// 실제로 깔린 발전기 중 배터리가 필요한 것을 셉니다. 모듈마다 발전기 수가 달라도, 발전기 수를 늘려도 그만큼 따라갑니다
+		int32 NeedBattery = 0;
+		for (TActorIterator<AGeneratorActor> It(World); It; ++It)
+			if (!It->HasBattery()) ++NeedBattery;
+		// 발전기를 못 찾으면(모듈 구성 오류 등) 설정한 발전기 수를 씁니다
+		if (NeedBattery == 0) NeedBattery = GeneratorCount;
+		const int32 Wanted = NeedBattery + SpareBatteries;
 		int32 Placed = 0;
 		for (int32 i = 0; i < Areas.Num() && Placed < Wanted;)
 		{

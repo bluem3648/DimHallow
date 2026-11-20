@@ -130,7 +130,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
 	TSubclassOf<AItemBase> BatteryItemClass;
 
-	/** Batteries placed beyond one per generator, so losing one is not the end of the round */
+	/** Batteries placed beyond one per generator, so losing one is not the end of the round. The generators are counted in the loaded map, so more generators get more batteries */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items", meta = (ClampMin = 0))
 	int32 SpareBatteries = 1;
 
