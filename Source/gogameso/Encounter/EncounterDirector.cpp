@@ -1,20 +1,24 @@
 #include "EncounterDirector.h"
 
-#include "MonsterBase.h"
+#include "ItemBase.h"
+#include "LightSourceComponent.h"
 #include "LightSourceSubsystem.h"
+#include "MapGenDirector.h"
+#include "MonsterBase.h"
 #include "gogameso.h"
 #include "gogamesoCharacter.h"
 
 #include "AIController.h"
 #include "Camera/CameraActor.h"
-#include "Components/SceneComponent.h"
 #include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SceneComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
-#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
+#include "LandscapeProxy.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
 
@@ -23,7 +27,7 @@ AEncounterDirector::AEncounterDirector()
 	PrimaryActorTick.bCanEverTick = true;
 	bReplicates = false;
 
-	// a root so the director can be placed and moved in a level: the grid is built around where it stands
+	// a root so the director can be placed in a level: the play area is measured from where it stands
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -33,7 +37,7 @@ void AEncounterDirector::BeginPlay()
 
 	if (HasAuthority())
 	{
-		StartHarness();
+		StartDirecting();
 
 		if (StartingDummies > 0)
 		{
@@ -44,12 +48,17 @@ void AEncounterDirector::BeginPlay()
 
 void AEncounterDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	// hand the monsters back their own wandering before going away
-	for (const FEncounterMonsterState& State : MonsterStates)
+	if (HasAuthority())
 	{
-		if (AMonsterBase* Monster = State.Monster.Get())
+		ReportRound();
+
+		// the round carries on without the director, so hand the monsters their own wandering back
+		for (const FEncounterMonsterState& State : MonsterStates)
 		{
-			Monster->ClearWanderAnchor();
+			if (AMonsterBase* Monster = State.Monster.Get())
+			{
+				Monster->ClearWanderAnchor();
+			}
 		}
 	}
 
@@ -59,31 +68,49 @@ void AEncounterDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AEncounterDirector::StartHarness()
+void AEncounterDirector::StartDirecting()
 {
 	Zones.BuildGrid(GetActorLocation(), GridColumns, GridRows, ZoneSize);
+
 	MonsterStates.Reset();
 	PlayerStates.Reset();
+	Groups.Reset();
 	RefreshTracking();
 
-	UE_LOG(Loggogameso, Log, TEXT("[Encounter] harness started: %d zones of %.0f cm, %d monsters"), Zones.Num(), ZoneSize, MonsterStates.Num());
+	UE_LOG(Loggogameso, Log, TEXT("[Encounter] directing: cap %d, ring %.0f~%.0f m, drought %.0f s, %d monsters already here"),
+		MonsterCap, SpawnRange.X / 100.0f, SpawnRange.Y / 100.0f, DroughtTime, MonsterStates.Num());
+}
+
+void AEncounterDirector::SetPlayArea(const FVector2D& HalfSize)
+{
+	PlayAreaHalfSize = FVector2D(FMath::Max(HalfSize.X, 0.0f), FMath::Max(HalfSize.Y, 0.0f));
 }
 
 void AEncounterDirector::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	if (HasAuthority() && Zones.IsBuilt())
+	if (HasAuthority())
 	{
-		UpdateAccumulator += DeltaTime;
+		// 9절: sighting is cheap and has to be responsive, everything else is measured in minutes
+		SightAccumulator += DeltaTime;
 
-		if (UpdateAccumulator >= UpdateInterval)
+		if (SightAccumulator >= SightInterval)
 		{
 			RefreshTracking();
-			UpdateRoaming(UpdateAccumulator);
+			UpdateEncounters(SightAccumulator);
+			UpdateLinger();
+			SightAccumulator = 0.0f;
+		}
+
+		OperateAccumulator += DeltaTime;
+
+		if (OperateAccumulator >= OperateInterval)
+		{
+			BuildGroups();
+			UpdateSpawning();
 			UpdateDummies();
-			UpdateEncounters(UpdateAccumulator);
-			UpdateAccumulator = 0.0f;
+			OperateAccumulator = 0.0f;
 		}
 	}
 
@@ -94,10 +121,12 @@ void AEncounterDirector::Tick(float DeltaTime)
 		bTopDownApplied = true;
 	}
 
+#if !UE_BUILD_SHIPPING
 	if (bShowDebug)
 	{
 		DrawDebugView();
 	}
+#endif
 }
 
 // ---------------------------------------------------------------------------- tracking
@@ -115,10 +144,26 @@ FEncounterMonsterState& AEncounterDirector::FindOrAddMonster(AMonsterBase* Monst
 	FEncounterMonsterState& State = MonsterStates.AddDefaulted_GetRef();
 	State.Monster = Monster;
 	State.Anchor = Monster->GetActorLocation();
-	State.ZoneIndex = Zones.FindZone(State.Anchor);
-	State.DwellEndTime = GetWorld()->GetTimeSeconds() + FMath::FRandRange(DwellTime.X, DwellTime.Y);
+	State.ArrivedTime = GetWorld()->GetTimeSeconds();
+
+	// pinned where it is, once, and never moved again. Without this a monster random walks away
+	// from the place players remember it being, which is the continuity the design is for (10절)
+	Monster->SetWanderAnchor(State.Anchor);
 
 	return State;
+}
+
+FEncounterMonsterState* AEncounterDirector::FindMonster(const AMonsterBase* Monster)
+{
+	for (FEncounterMonsterState& State : MonsterStates)
+	{
+		if (State.Monster.Get() == Monster)
+		{
+			return &State;
+		}
+	}
+
+	return nullptr;
 }
 
 FEncounterPlayerState& AEncounterDirector::FindOrAddPlayer(AgogamesoCharacter* Player)
@@ -152,114 +197,19 @@ void AEncounterDirector::RefreshTracking()
 
 	MonsterStates.RemoveAll([](const FEncounterMonsterState& State) { return !State.Monster.IsValid(); });
 	PlayerStates.RemoveAll([](const FEncounterPlayerState& State) { return !State.Player.IsValid(); });
-}
 
-// ---------------------------------------------------------------------------- roaming
-
-void AEncounterDirector::PickNextZone(FEncounterMonsterState& State)
-{
-	const FEncounterZone* Zone = Zones.GetZone(State.ZoneIndex);
-
-	if (!Zone || Zone->Neighbours.Num() == 0)
+	// monsters are removed and replaced all round, so the per monster books would grow forever
+	for (FEncounterPlayerState& State : PlayerStates)
 	{
-		return;
-	}
-
-	// steering will bend these odds toward the players later; for now every way out is as likely
-	TArray<int32> Candidates;
-	Candidates.Reserve(Zone->Neighbours.Num());
-
-	for (const int32 Neighbour : Zone->Neighbours)
-	{
-		if (Neighbour != State.PreviousZone)
+		for (auto It = State.Exposure.CreateIterator(); It; ++It)
 		{
-			Candidates.Add(Neighbour);
-		}
-	}
-
-	// a dead end leaves only the way we came
-	if (Candidates.Num() == 0)
-	{
-		Candidates = Zone->Neighbours;
-	}
-
-	State.TravelZone = Candidates[FMath::RandHelper(Candidates.Num())];
-}
-
-void AEncounterDirector::UpdateRoaming(float DeltaTime)
-{
-	const float Now = GetWorld()->GetTimeSeconds();
-	UNavigationSystemV1* NavSystem = UNavigationSystemV1::GetCurrent(GetWorld());
-
-	for (FEncounterMonsterState& State : MonsterStates)
-	{
-		AMonsterBase* Monster = State.Monster.Get();
-
-		if (!Monster)
-		{
-			continue;
+			if (!It.Key().IsValid()) It.RemoveCurrent();
 		}
 
-		// chasing, fleeing, hanging from a tree, carrying someone: the monster's own logic owns it
-		if (!Monster->CanRoam())
+		for (auto It = State.LastSeenTime.CreateIterator(); It; ++It)
 		{
-			if (State.bAnchored)
-			{
-				Monster->ClearWanderAnchor();
-				State.bAnchored = false;
-			}
-
-			// it may have ended up somewhere else entirely, so start again from where it stands
-			State.Anchor = Monster->GetActorLocation();
-			State.ZoneIndex = Zones.FindZone(State.Anchor);
-			State.TravelZone = INDEX_NONE;
-			State.PreviousZone = INDEX_NONE;
-			State.DwellEndTime = Now + FMath::FRandRange(DwellTime.X, DwellTime.Y);
-			continue;
+			if (!It.Key().IsValid()) It.RemoveCurrent();
 		}
-
-		if (!Zones.IsValidZone(State.ZoneIndex))
-		{
-			State.ZoneIndex = Zones.FindZone(Monster->GetActorLocation());
-			State.Anchor = Monster->GetActorLocation();
-		}
-
-		if (State.TravelZone == INDEX_NONE && Now >= State.DwellEndTime)
-		{
-			PickNextZone(State);
-		}
-
-		if (const FEncounterZone* Target = Zones.GetZone(State.TravelZone))
-		{
-			// the anchor slides over; the monster keeps wandering and only its average position moves
-			const FVector Goal(Target->Centre.X, Target->Centre.Y, State.Anchor.Z);
-			const FVector Step = (Goal - State.Anchor).GetSafeNormal2D() * TravelSpeed * DeltaTime;
-
-			State.Anchor += Step;
-
-			if (FVector::Dist2D(State.Anchor, Goal) <= ArriveDistance)
-			{
-				State.Anchor = Goal;
-				State.PreviousZone = State.ZoneIndex;
-				State.ZoneIndex = State.TravelZone;
-				State.TravelZone = INDEX_NONE;
-				State.DwellEndTime = Now + FMath::FRandRange(DwellTime.X, DwellTime.Y);
-			}
-		}
-
-		// keep the anchor somewhere the monster can actually stand
-		if (NavSystem && AnchorProjectReach > 0.0f)
-		{
-			FNavLocation Projected;
-
-			if (NavSystem->ProjectPointToNavigation(State.Anchor, Projected, FVector(AnchorProjectReach, AnchorProjectReach, AnchorProjectReach)))
-			{
-				State.Anchor = Projected.Location;
-			}
-		}
-
-		Monster->SetWanderAnchor(State.Anchor);
-		State.bAnchored = true;
 	}
 }
 
@@ -311,6 +261,50 @@ bool AEncounterDirector::CanSeeMonster(const AgogamesoCharacter* Player, const A
 	return !GetWorld()->LineTraceSingleByChannel(Hit, Eyes, Target, ECC_Visibility, Query);
 }
 
+void AEncounterDirector::RecordEncounter(FEncounterPlayerState& Seer, AMonsterBase* Monster, float Now)
+{
+	const float* LastSeen = Seer.LastSeenTime.Find(Monster);
+
+	if (LastSeen && Now - *LastSeen < SameMonsterCooldown)
+	{
+		return;
+	}
+
+	Seer.LastSeenTime.Add(Monster, Now);
+	++Seer.EncounterCount;
+
+	// 원칙 2: the group met it, not one person. Everybody standing with them has had the scare,
+	// so the whole cluster's clock goes back to zero
+	if (Groups.IsValidIndex(Seer.GroupIndex))
+	{
+		for (const int32 Member : Groups[Seer.GroupIndex].Members)
+		{
+			if (PlayerStates.IsValidIndex(Member))
+			{
+				PlayerStates[Member].LastEncounterTime = Now;
+			}
+		}
+	}
+	else
+	{
+		Seer.LastEncounterTime = Now;
+	}
+
+	// residency is owed from here. It starts where the monster ends up once it is free again,
+	// because what players remember is the place they shook it off, not where they spotted it
+	if (FEncounterMonsterState* State = FindMonster(Monster))
+	{
+		State->bLingerPending = true;
+	}
+
+	const AgogamesoCharacter* Player = Seer.Player.Get();
+
+	UE_LOG(Loggogameso, Log, TEXT("[Encounter] %s met %s (%.0f m), encounter %d for them"),
+		Player ? *Player->GetName() : TEXT("someone"), *Monster->GetClass()->GetName(),
+		Player ? FVector::Dist(Player->GetActorLocation(), Monster->GetActorLocation()) / 100.0f : 0.0f,
+		Seer.EncounterCount);
+}
+
 void AEncounterDirector::UpdateEncounters(float DeltaTime)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -319,16 +313,49 @@ void AEncounterDirector::UpdateEncounters(float DeltaTime)
 	{
 		AgogamesoCharacter* Player = PlayerState.Player.Get();
 
-		if (!Player || Player->IsDowned() || Player->IsDead())
+		if (!Player)
 		{
-			// a player who can do nothing is not kept waiting: the clock stops instead of running up
-			if (Player)
+			continue;
+		}
+
+		// where they have been going, smoothed, for the forward arc toggle. Their travel rather
+		// than their gaze: the flashlight sweeps about constantly and says nothing about intent
+		const FVector Where = Player->GetActorLocation();
+
+		if (PlayerState.bHasLastLocation)
+		{
+			const FVector Step = (Where - PlayerState.LastLocation) * FVector(1.0f, 1.0f, 0.0f);
+
+			if (Step.SizeSquared() > FMath::Square(5.0f))
 			{
-				PlayerState.LastEncounterTime = Now;
+				PlayerState.Heading = (PlayerState.Heading * 0.8f + Step.GetSafeNormal() * 0.2f).GetSafeNormal();
+			}
+		}
+
+		PlayerState.LastLocation = Where;
+		PlayerState.bHasLastLocation = true;
+
+		// 5절: the clock stops while they can do nothing. Stopped, not reset — a reset would hand
+		// somebody who just woke up a free stretch of quiet
+		AActor* Captor = Player->GetCaptor();
+
+		if (Player->IsDowned() || Player->IsDead() || Captor)
+		{
+			if (PlayerState.LastEncounterTime >= 0.0f)
+			{
+				PlayerState.LastEncounterTime += DeltaTime;
+			}
+
+			// being carried off by something is meeting it
+			if (AMonsterBase* CaptorMonster = Cast<AMonsterBase>(Captor))
+			{
+				RecordEncounter(PlayerState, CaptorMonster, Now);
 			}
 
 			continue;
 		}
+
+		PlayerState.LongestGap = FMath::Max(PlayerState.LongestGap, Now - PlayerState.LastEncounterTime);
 
 		for (const FEncounterMonsterState& MonsterState : MonsterStates)
 		{
@@ -358,23 +385,546 @@ void AEncounterDirector::UpdateEncounters(float DeltaTime)
 			}
 
 			Exposure = 0.0f;
+			RecordEncounter(PlayerState, Monster, Now);
+		}
+	}
+}
 
-			const float* LastSeen = PlayerState.LastSeenTime.Find(Monster);
+void AEncounterDirector::UpdateLinger()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
 
-			if (LastSeen && Now - *LastSeen < SameMonsterCooldown)
+	for (FEncounterMonsterState& State : MonsterStates)
+	{
+		AMonsterBase* Monster = State.Monster.Get();
+
+		if (!Monster || !State.bLingerPending || !Monster->CanRoam())
+		{
+			continue;
+		}
+
+		// a chase is the encounter carrying on, so the window opens where the chase ended
+		State.bLingerPending = false;
+		State.LingerUntil = Now + FMath::FRandRange(LingerTime.X, LingerTime.Y);
+		State.Anchor = Monster->GetActorLocation();
+		Monster->SetWanderAnchor(State.Anchor);
+		++LingersStarted;
+	}
+}
+
+// ---------------------------------------------------------------------------- groups
+
+void AEncounterDirector::BuildGroups()
+{
+	Groups.Reset();
+
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float JoinSq = FMath::Square(GroupDistance);
+
+	TArray<int32> Pending;
+
+	for (int32 Index = 0; Index < PlayerStates.Num(); ++Index)
+	{
+		PlayerStates[Index].GroupIndex = INDEX_NONE;
+
+		const AgogamesoCharacter* Player = PlayerStates[Index].Player.Get();
+
+		if (Player && !Player->IsDead())
+		{
+			Pending.Add(Index);
+		}
+	}
+
+	// plain flood fill. No hysteresis: a group only decides where the ring is centred, so flipping
+	// between one group and two at the boundary just wobbles that point a little
+	while (Pending.Num() > 0)
+	{
+		const int32 GroupIndex = Groups.Num();
+		FEncounterGroup& Group = Groups.AddDefaulted_GetRef();
+
+		TArray<int32> Frontier;
+		Frontier.Add(Pending[Pending.Num() - 1]);
+		Pending.RemoveAt(Pending.Num() - 1);
+
+		while (Frontier.Num() > 0)
+		{
+			const int32 Member = Frontier[Frontier.Num() - 1];
+			Frontier.RemoveAt(Frontier.Num() - 1);
+
+			Group.Members.Add(Member);
+			PlayerStates[Member].GroupIndex = GroupIndex;
+
+			const AgogamesoCharacter* Here = PlayerStates[Member].Player.Get();
+
+			if (!Here)
 			{
 				continue;
 			}
 
-			PlayerState.LastSeenTime.Add(Monster, Now);
-			PlayerState.LastEncounterTime = Now;
-			++PlayerState.EncounterCount;
+			for (int32 Slot = Pending.Num() - 1; Slot >= 0; --Slot)
+			{
+				const AgogamesoCharacter* Other = PlayerStates[Pending[Slot]].Player.Get();
 
-			UE_LOG(Loggogameso, Log, TEXT("[Encounter] %s saw %s (%.0f m away), encounter %d"),
-				*Player->GetName(), *Monster->GetClass()->GetName(),
-				FVector::Dist(Player->GetActorLocation(), Monster->GetActorLocation()) / 100.0f,
-				PlayerState.EncounterCount);
+				if (Other && FVector::DistSquared2D(Here->GetActorLocation(), Other->GetActorLocation()) <= JoinSq)
+				{
+					Frontier.Add(Pending[Slot]);
+					Pending.RemoveAtSwap(Slot);
+				}
+			}
 		}
+
+		FVector Sum = FVector::ZeroVector;
+		FVector Heading = FVector::ZeroVector;
+		float Latest = -1.0f;
+
+		for (const int32 Member : Group.Members)
+		{
+			const FEncounterPlayerState& State = PlayerStates[Member];
+
+			if (const AgogamesoCharacter* Player = State.Player.Get())
+			{
+				Sum += Player->GetActorLocation();
+			}
+
+			Heading += State.Heading;
+			Latest = FMath::Max(Latest, State.LastEncounterTime);
+		}
+
+		Group.Centre = Sum / FMath::Max(Group.Members.Num(), 1);
+		Group.Heading = Heading.GetSafeNormal2D();
+
+		// 5절: the MOST RECENT encounter in the group, not the hungriest member. Taking the
+		// hungriest would make a starved player joining a group that just had its scare trigger a
+		// spawn on the spot, which is "more people, more monsters" — exactly what 원칙 3 forbids
+		Group.Drought = Latest >= 0.0f ? Now - Latest : Now;
+		Group.Nearby = CountMonstersNear(Group.Centre, DensityRange);
+	}
+}
+
+// ---------------------------------------------------------------------------- the ring
+
+void AEncounterDirector::UpdateSpawning()
+{
+	if (!bSpawning)
+	{
+		return;
+	}
+
+	const float Ramp = FMath::Max(DroughtFullTime - DroughtTime, KINDA_SMALL_NUMBER);
+
+	for (const FEncounterGroup& Group : Groups)
+	{
+		if (Group.Members.Num() == 0 || Group.Drought < DroughtTime)
+		{
+			continue;
+		}
+
+		// 7절: how much crowding they will put up with grows with the drought, so a group that
+		// keeps walking past monsters is delayed rather than cut off
+		const float Alpha = FMath::Clamp((Group.Drought - DroughtTime) / Ramp, 0.0f, 1.0f);
+		const int32 Allowance = FMath::RoundToInt(FMath::Lerp(DensityAllowance.X, DensityAllowance.Y, Alpha));
+
+		if (Group.Nearby >= Allowance)
+		{
+			continue;
+		}
+
+		const TSubclassOf<AMonsterBase> Kind = PickMonsterClass();
+
+		if (!Kind)
+		{
+			continue;
+		}
+
+		AMonsterBase* Default = Kind->GetDefaultObject<AMonsterBase>();
+		const UCapsuleComponent* Capsule = Default ? Default->GetCapsuleComponent() : nullptr;
+
+		if (!Capsule)
+		{
+			continue;
+		}
+
+		const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+		const float Radius = Capsule->GetScaledCapsuleRadius();
+
+		FVector Where;
+
+		if (!FindSpawnPoint(Group, Where, HalfHeight, Radius))
+		{
+			// 원칙 5: nowhere it could appear unseen, so it does not appear. Late beats caught
+			++SkippedNoSpot;
+			continue;
+		}
+
+		// 9절: room is checked BEFORE placing. The population only grows by placing, so the cap
+		// can only be broken here — checking first means it never is, and no second pass is needed
+		int32 Doomed = INDEX_NONE;
+
+		if (MonsterStates.Num() >= MonsterCap)
+		{
+			Doomed = FindMonsterToRemove();
+
+			if (Doomed == INDEX_NONE)
+			{
+				++SkippedNoRoom;
+				continue;
+			}
+		}
+
+		if (Doomed != INDEX_NONE)
+		{
+			AMonsterBase* Going = MonsterStates[Doomed].Monster.Get();
+
+			UE_LOG(Loggogameso, Log, TEXT("[Encounter] removing %s, %.0f m from the nearest player"),
+				Going ? *Going->GetClass()->GetName() : TEXT("a monster"),
+				Going ? DistanceToNearestPlayer(Going->GetActorLocation()) / 100.0f : 0.0f);
+
+			if (Going)
+			{
+				Going->Destroy();
+			}
+
+			MonsterStates.RemoveAt(Doomed);
+			++Removals;
+		}
+
+		if (PlaceMonster(Where, Kind))
+		{
+			++RingSpawns;
+		}
+	}
+}
+
+bool AEncounterDirector::FindSpawnPoint(const FEncounterGroup& Group, FVector& OutLocation, float HalfHeight, float Radius) const
+{
+	UWorld* World = GetWorld();
+
+	if (!World)
+	{
+		return false;
+	}
+
+	const FVector Area = GetActorLocation();
+	const bool bArc = bForwardArc && !Group.Heading.IsNearlyZero();
+	const float ArcHalf = FMath::DegreesToRadians(ForwardArcHalfAngle);
+	const float Base = bArc ? FMath::Atan2(Group.Heading.Y, Group.Heading.X) : 0.0f;
+
+	const float Near = FMath::Min(SpawnRange.X, SpawnRange.Y);
+	const float Far = FMath::Max(SpawnRange.X, SpawnRange.Y);
+
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(EncounterSpawnPoint), false, this);
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World);
+
+	for (int32 Try = 0; Try < SpawnTries; ++Try)
+	{
+		const float Angle = bArc ? Base + FMath::FRandRange(-ArcHalf, ArcHalf) : FMath::FRandRange(0.0f, 2.0f * PI);
+		const FVector Flat = Group.Centre + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * FMath::FRandRange(Near, Far);
+
+		// cheap checks first: inside the area monsters are allowed in, and nobody close enough to
+		// sense it arriving. The second one is also why the flashlight is left out of the light
+		// check below: 18 m of torch can never reach a point kept 30 m from everyone
+		if (FMath::Abs(Flat.X - Area.X) > PlayAreaHalfSize.X || FMath::Abs(Flat.Y - Area.Y) > PlayAreaHalfSize.Y)
+		{
+			continue;
+		}
+
+		if (DistanceToNearestPlayer(Flat) < MinPlayerDistance)
+		{
+			continue;
+		}
+
+		// ground found from just above the point, not from the sky: a ray coming down from high up
+		// hits the roof of whatever the point is inside, and the monster ends up standing on it
+		FHitResult Ground;
+		const FVector Top = Flat + FVector(0.0f, 0.0f, 1000.0f);
+		const FVector Bottom = Flat - FVector(0.0f, 0.0f, 8000.0f);
+
+		if (!World->LineTraceSingleByChannel(Ground, Top, Bottom, ECC_Visibility, Query) || Ground.ImpactNormal.Z < 0.8f)
+		{
+			continue;
+		}
+
+		// the landscape and nothing else. This is the strong half of "no interiors, no roofs":
+		// a building floor or a prop is not landscape, so it is simply not a candidate
+		if (bLandscapeOnly && !Cast<ALandscapeProxy>(Ground.GetActor()))
+		{
+			continue;
+		}
+
+		const FVector Location = Ground.ImpactPoint + FVector(0.0f, 0.0f, HalfHeight + 5.0f);
+
+		// and open sky above, which catches what is left: under a roof, under an overhang
+		if (SkyCheckHeight > 0.0f)
+		{
+			FHitResult Ceiling;
+
+			if (World->LineTraceSingleByChannel(Ceiling, Location, Location + FVector(0.0f, 0.0f, SkyCheckHeight), ECC_Visibility, Query))
+			{
+				continue;
+			}
+		}
+
+		// room for the body, and not wedged in a gap between trees it cannot walk out of
+		if (World->OverlapBlockingTestByChannel(Location, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight), Query))
+		{
+			continue;
+		}
+
+		int32 Open = 0;
+
+		for (int32 Dir = 0; Dir < 8; ++Dir)
+		{
+			const FVector Out = FVector(1.0f, 0.0f, 0.0f).RotateAngleAxis(Dir * 45.0f, FVector::UpVector) * SpawnClearance;
+			FHitResult Block;
+
+			if (!World->SweepSingleByChannel(Block, Location, Location + Out, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight * 0.8f), Query))
+			{
+				++Open;
+			}
+		}
+
+		if (Open < 6)
+		{
+			continue;
+		}
+
+		// a world light on it would show it appearing
+		if (IsInWorldLight(Location))
+		{
+			continue;
+		}
+
+		// and nobody has a clear line to it
+		if (!IsHiddenFromEveryone(Location))
+		{
+			continue;
+		}
+
+		// somewhere it can actually walk
+		if (Nav)
+		{
+			FNavLocation Projected;
+
+			if (!Nav->ProjectPointToNavigation(Location, Projected, FVector(600.0f)))
+			{
+				continue;
+			}
+		}
+
+		OutLocation = Location;
+		return true;
+	}
+
+	return false;
+}
+
+bool AEncounterDirector::IsInWorldLight(const FVector& Point) const
+{
+	const ULightSourceSubsystem* Lights = GetWorld()->GetSubsystem<ULightSourceSubsystem>();
+
+	if (!Lights)
+	{
+		return false;
+	}
+
+	for (const TWeakObjectPtr<ULightSourceComponent>& Weak : Lights->GetLightSources())
+	{
+		const ULightSourceComponent* Source = Weak.Get();
+
+		if (!Source)
+		{
+			continue;
+		}
+
+		// carried lights do not suppress anything. Calling the subsystem's own IsPointLit would
+		// fold the flashlight in, and then a player sweeping their torch would shape the ring
+		const AItemBase* Item = Cast<AItemBase>(Source->GetOwner());
+
+		if (Item && Item->GetHolder())
+		{
+			continue;
+		}
+
+		if (Source->IsPointLit(Point))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool AEncounterDirector::IsHiddenFromEveryone(const FVector& Point) const
+{
+	UWorld* World = GetWorld();
+
+	for (const FEncounterPlayerState& State : PlayerStates)
+	{
+		const AgogamesoCharacter* Player = State.Player.Get();
+
+		if (!Player || Player->IsDead())
+		{
+			continue;
+		}
+
+		FVector Eyes;
+		FRotator View;
+		Player->GetActorEyesViewPoint(Eyes, View);
+
+		FHitResult Hit;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(EncounterSpawnHidden), false);
+		Query.AddIgnoredActor(Player);
+
+		// nothing in the way means they could turn round and watch it appear
+		if (!World->LineTraceSingleByChannel(Hit, Eyes, Point, ECC_Visibility, Query))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+int32 AEncounterDirector::CountMonstersNear(const FVector& Point, float Range) const
+{
+	const float RangeSq = FMath::Square(Range);
+	int32 Count = 0;
+
+	// 7절: chasing monsters count too. Something already going on nearby is supply, even when it
+	// is somebody else it is after
+	for (const FEncounterMonsterState& State : MonsterStates)
+	{
+		if (const AMonsterBase* Monster = State.Monster.Get())
+		{
+			if (FVector::DistSquared2D(Monster->GetActorLocation(), Point) <= RangeSq)
+			{
+				++Count;
+			}
+		}
+	}
+
+	return Count;
+}
+
+float AEncounterDirector::DistanceToNearestPlayer(const FVector& Point) const
+{
+	float Nearest = TNumericLimits<float>::Max();
+
+	for (const FEncounterPlayerState& State : PlayerStates)
+	{
+		const AgogamesoCharacter* Player = State.Player.Get();
+
+		if (!Player || Player->IsDead())
+		{
+			continue;
+		}
+
+		Nearest = FMath::Min(Nearest, static_cast<float>(FVector::Dist2D(Player->GetActorLocation(), Point)));
+	}
+
+	return Nearest;
+}
+
+int32 AEncounterDirector::FindMonsterToRemove() const
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	int32 Best = INDEX_NONE;
+
+	// anything nearer than this is never the one, however far it is compared to the rest
+	float BestDistance = RemoveMinDistance;
+
+	for (int32 Index = 0; Index < MonsterStates.Num(); ++Index)
+	{
+		const FEncounterMonsterState& State = MonsterStates[Index];
+		const AMonsterBase* Monster = State.Monster.Get();
+
+		// busy means somebody is dealing with it: chasing, attacking, carrying, perched, fleeing
+		if (!Monster || !Monster->CanRoam())
+		{
+			continue;
+		}
+
+		// and residency is the promise that "it was over there" stays true for a while
+		if (Now < State.LingerUntil)
+		{
+			continue;
+		}
+
+		const float Distance = DistanceToNearestPlayer(Monster->GetActorLocation());
+
+		if (Distance > BestDistance)
+		{
+			BestDistance = Distance;
+			Best = Index;
+		}
+	}
+
+	return Best;
+}
+
+bool AEncounterDirector::PlaceMonster(const FVector& Location, const TSubclassOf<AMonsterBase>& Kind)
+{
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+
+	AMonsterBase* Monster = GetWorld()->SpawnActor<AMonsterBase>(Kind, Location, FRotator(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f), Params);
+
+	if (!Monster)
+	{
+		return false;
+	}
+
+	FEncounterMonsterState& State = FindOrAddMonster(Monster);
+	State.bFromRing = true;
+
+	UE_LOG(Loggogameso, Log, TEXT("[Encounter] %s arrives %.0f m out, %d on the map"),
+		*Kind->GetName(), DistanceToNearestPlayer(Location) / 100.0f, MonsterStates.Num());
+
+	return true;
+}
+
+TSubclassOf<AMonsterBase> AEncounterDirector::PickMonsterClass() const
+{
+	// 16절: no rules per kind yet. Falling back to the generator's list keeps one place to edit
+	auto Valid = [](const TSubclassOf<AMonsterBase>& Kind) { return Kind != nullptr; };
+
+	TArray<TSubclassOf<AMonsterBase>> Kinds = MonsterClasses.FilterByPredicate(Valid);
+
+	if (Kinds.Num() == 0)
+	{
+		if (const AMapGenDirector* Generator = AMapGenDirector::Find(GetWorld()))
+		{
+			Kinds = Generator->MonsterClasses.FilterByPredicate(Valid);
+		}
+	}
+
+	return Kinds.Num() > 0 ? Kinds[FMath::RandHelper(Kinds.Num())] : nullptr;
+}
+
+// ---------------------------------------------------------------------------- report
+
+void AEncounterDirector::ReportRound() const
+{
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+
+	UE_LOG(Loggogameso, Log, TEXT("[Encounter] round over after %.0f s: %d placed, %d removed, %d on the map"),
+		Now, RingSpawns, Removals, MonsterStates.Num());
+
+	if (SkippedNoSpot > 0 || SkippedNoRoom > 0)
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Encounter] held back %d times for want of an unseen spot, %d times for want of room"),
+			SkippedNoSpot, SkippedNoRoom);
+	}
+
+	UE_LOG(Loggogameso, Log, TEXT("[Encounter] %d residencies started"), LingersStarted);
+
+	for (const FEncounterPlayerState& State : PlayerStates)
+	{
+		const AgogamesoCharacter* Player = State.Player.Get();
+
+		UE_LOG(Loggogameso, Log, TEXT("[Encounter]   %s: %d encounters, longest quiet stretch %.0f s"),
+			Player ? *Player->GetName() : TEXT("someone"), State.EncounterCount, State.LongestGap);
 	}
 }
 
@@ -548,11 +1098,14 @@ void AEncounterDirector::SetTopDownView(bool bEnable, float WidthMetres)
 
 // ---------------------------------------------------------------------------- debug view
 
+#if !UE_BUILD_SHIPPING
+
 void AEncounterDirector::DrawDebugView() const
 {
 	const UWorld* World = GetWorld();
 	const float Half = SquareSize * 0.5f;
 	const FVector Lift(0.0f, 0.0f, DrawHeight);
+	const float Now = World->GetTimeSeconds();
 
 	const float Border = FMath::Max(GridLineWidth, 1.0f) * 0.5f;
 	const FColor BorderColour(150, 150, 160);
@@ -583,10 +1136,9 @@ void AEncounterDirector::DrawDebugView() const
 		}
 
 		// red, brighter the more dangerous the state
-		const EMonsterState MonsterState = Monster->GetState();
 		FColor Colour(140, 30, 30);
 
-		switch (MonsterState)
+		switch (Monster->GetState())
 		{
 		case EMonsterState::Chase:  Colour = FColor(255, 60, 60); break;
 		case EMonsterState::Attack: Colour = FColor(255, 150, 60); break;
@@ -597,18 +1149,13 @@ void AEncounterDirector::DrawDebugView() const
 
 		DrawDebugSolidBox(World, Monster->GetActorLocation() + Lift, FVector(Half, Half, 10.0f), Colour, false, -1.0f, 0);
 
-		// where it is heading: body to anchor, anchor to the zone it is drifting into
-		if (State.bAnchored)
+		// the pin it wanders around, and a ring while it is protected from being removed
+		DrawDebugSolidBox(World, State.Anchor + Lift, FVector(Half * 0.3f, Half * 0.3f, 8.0f), FColor(200, 160, 90), false, -1.0f, 0);
+
+		if (Now < State.LingerUntil)
 		{
-			DrawDebugLine(World, Monster->GetActorLocation() + Lift, State.Anchor + Lift, FColor(90, 90, 90), false, -1.0f, 0, 8.0f);
-
-			// the anchor itself: this little square is what travel actually is
-			DrawDebugSolidBox(World, State.Anchor + Lift, FVector(Half * 0.35f, Half * 0.35f, 8.0f), FColor(200, 160, 90), false, -1.0f, 0);
-
-			if (const FEncounterZone* Target = Zones.GetZone(State.TravelZone))
-			{
-				DrawDebugLine(World, State.Anchor + Lift, Target->Centre + Lift, FColor(200, 120, 60), false, -1.0f, 0, 10.0f);
-			}
+			DrawDebugCircle(World, State.Anchor + Lift, Half * 1.6f, 16, FColor(230, 200, 120), false, -1.0f, 0, 8.0f,
+				FVector(1.0f, 0.0f, 0.0f), FVector(0.0f, 1.0f, 0.0f), false);
 		}
 	}
 
@@ -631,29 +1178,136 @@ void AEncounterDirector::DrawDebugView() const
 			FMath::DegreesToRadians(SightHalfAngle), FMath::DegreesToRadians(5.0f), 12, FColor(40, 80, 160), false, -1.0f, 0, 6.0f);
 	}
 
+	// one ring per group: where the next monster could come from, and how crowded they already are
+	for (const FEncounterGroup& Group : Groups)
+	{
+		const FVector Centre = Group.Centre + Lift;
+
+		DrawDebugCircle(World, Centre, SpawnRange.X, 48, FColor(90, 200, 140), false, -1.0f, 0, 10.0f,
+			FVector(1.0f, 0.0f, 0.0f), FVector(0.0f, 1.0f, 0.0f), false);
+		DrawDebugCircle(World, Centre, SpawnRange.Y, 48, FColor(90, 200, 140), false, -1.0f, 0, 10.0f,
+			FVector(1.0f, 0.0f, 0.0f), FVector(0.0f, 1.0f, 0.0f), false);
+		DrawDebugCircle(World, Centre, DensityRange, 48, FColor(70, 90, 110), false, -1.0f, 0, 6.0f,
+			FVector(1.0f, 0.0f, 0.0f), FVector(0.0f, 1.0f, 0.0f), false);
+
+		if (bForwardArc && !Group.Heading.IsNearlyZero())
+		{
+			DrawDebugLine(World, Centre, Centre + Group.Heading * SpawnRange.Y, FColor(140, 230, 170), false, -1.0f, 0, 12.0f);
+		}
+
+		if (bShowLabels)
+		{
+			DrawDebugString(World, Centre + FVector(0.0f, 0.0f, 200.0f),
+				FString::Printf(TEXT("%d players  quiet %.0f s  nearby %d"), Group.Members.Num(), Group.Drought, Group.Nearby),
+				nullptr, FColor(140, 230, 170), 0.0f, false, 1.4f);
+		}
+	}
+
 	if (!bShowLabels || !GEngine)
 	{
 		return;
 	}
 
-	const float Now = World->GetTimeSeconds();
 	int32 Key = 7700;
 
-	GEngine->AddOnScreenDebugMessage(Key++, UpdateInterval * 2.0f, FColor::White,
-		FString::Printf(TEXT("[Encounter] zones %d  monsters %d  players %d"), Zones.Num(), MonsterStates.Num(), PlayerStates.Num()));
+	GEngine->AddOnScreenDebugMessage(Key++, OperateInterval * 2.0f, FColor::White,
+		FString::Printf(TEXT("[Encounter] monsters %d/%d  groups %d  placed %d  removed %d  no spot %d"),
+			MonsterStates.Num(), MonsterCap, Groups.Num(), RingSpawns, Removals, SkippedNoSpot));
 
-	for (const FEncounterPlayerState& State : PlayerStates)
+	for (const FEncounterGroup& Group : Groups)
 	{
-		const AgogamesoCharacter* Player = State.Player.Get();
-
-		if (!Player)
-		{
-			continue;
-		}
-
-		GEngine->AddOnScreenDebugMessage(Key++, UpdateInterval * 2.0f, FColor(120, 180, 255),
-			FString::Printf(TEXT("  %s  zone %d  since last encounter %.0f s  encounters %d"),
-				*Player->GetName(), Zones.FindZone(Player->GetActorLocation()),
-				State.LastEncounterTime >= 0.0f ? Now - State.LastEncounterTime : 0.0f, State.EncounterCount));
+		GEngine->AddOnScreenDebugMessage(Key++, OperateInterval * 2.0f, FColor(140, 230, 170),
+			FString::Printf(TEXT("  group of %d  quiet %.0f s  nearby %d"), Group.Members.Num(), Group.Drought, Group.Nearby));
 	}
 }
+
+#else
+
+void AEncounterDirector::DrawDebugView() const
+{
+}
+
+#endif
+
+// ---------------------------------------------------------------------------- console
+
+#if !UE_BUILD_SHIPPING
+
+namespace
+{
+	AEncounterDirector* FindDirector(UWorld* World)
+	{
+		if (World)
+		{
+			for (TActorIterator<AEncounterDirector> It(World); It; ++It)
+			{
+				return *It;
+			}
+		}
+
+		UE_LOG(Loggogameso, Warning, TEXT("[Encounter] no director in the level"));
+		return nullptr;
+	}
+
+	bool ArgIsOn(const TArray<FString>& Args)
+	{
+		return Args.Num() == 0 || Args[0] != TEXT("0");
+	}
+}
+
+static FAutoConsoleCommandWithWorldAndArgs GEncounterSpawning(
+	TEXT("Encounter.Spawning"),
+	TEXT("Whether the ring places monsters at all. Encounter.Spawning 0 leaves everything already out there alone"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (AEncounterDirector* Director = FindDirector(World))
+		{
+			Director->SetSpawning(ArgIsOn(Args));
+		}
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs GEncounterForwardArc(
+	TEXT("Encounter.ForwardArc"),
+	TEXT("Place monsters only in the arc the group is walking into, instead of all the way round"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (AEncounterDirector* Director = FindDirector(World))
+		{
+			Director->SetForwardArc(ArgIsOn(Args));
+		}
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs GEncounterCap(
+	TEXT("Encounter.Cap"),
+	TEXT("How many monsters the map holds at once. Encounter.Cap 30"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (AEncounterDirector* Director = FindDirector(World))
+		{
+			Director->SetCap(Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 20);
+		}
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs GEncounterDebug(
+	TEXT("Encounter.Debug"),
+	TEXT("Draw the groups, the rings and the numbers"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (AEncounterDirector* Director = FindDirector(World))
+		{
+			Director->SetShowDebug(ArgIsOn(Args));
+		}
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs GEncounterDummies(
+	TEXT("Encounter.Dummies"),
+	TEXT("Spawn walking test dummies. Encounter.Dummies 0 removes them"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (AEncounterDirector* Director = FindDirector(World))
+		{
+			Director->SpawnDummies(Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 2);
+		}
+	}));
+
+#endif

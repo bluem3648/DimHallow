@@ -14,6 +14,7 @@
 #include "EngineUtils.h"
 #include "Match/RoundState.h"
 #include "Encounter/EncounterDirector.h"
+#include "MapGen/MapGenDirector.h"
 #include "Interaction/GeneratorRepairWidget.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -792,13 +793,18 @@ void AgogamesoPlayerController::ServerTestEncounter_Implementation(int32 Dummies
 			Director->Destroy();
 		}
 
-		UE_LOG(Loggogameso, Log, TEXT("[Test] TestEncounter: harness off"));
+		UE_LOG(Loggogameso, Log, TEXT("[Test] TestEncounter: director off"));
 		return;
 	}
 
+	// 맵 생성기가 이미 세워 둔 디렉터가 있으면 그것을 보기만 합니다. 없으면(테스트 레벨)
+	// 생성기 자리에 세워서 플레이 영역이 실제 괴물 배치 영역과 같게 맞춥니다
+	const AMapGenDirector* Generator = AMapGenDirector::Find(World);
+
 	if (!Director)
 	{
-		Director = World->SpawnActor<AEncounterDirector>(AEncounterDirector::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator);
+		Director = World->SpawnActor<AEncounterDirector>(AEncounterDirector::StaticClass(),
+			Generator ? Generator->GetActorLocation() : FVector::ZeroVector, FRotator::ZeroRotator);
 	}
 
 	if (!Director)
@@ -807,7 +813,13 @@ void AgogamesoPlayerController::ServerTestEncounter_Implementation(int32 Dummies
 		return;
 	}
 
-	Director->StartHarness();
+	if (Generator)
+	{
+		Director->SetPlayArea(FVector2D(Generator->MonsterAreaHalfSize, Generator->MonsterAreaHalfSize));
+	}
+
+	Director->StartDirecting();
+	Director->SetShowDebug(true);
 	Director->SpawnDummies(Dummies);
 	Director->SetTopDownView(true);
 #endif

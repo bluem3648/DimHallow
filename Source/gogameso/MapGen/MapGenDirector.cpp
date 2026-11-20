@@ -2,6 +2,7 @@
 
 
 #include "MapGen/MapGenDirector.h"
+#include "Encounter/EncounterDirector.h"
 #include "MapGen/MapGenAnchorSlot.h"
 #include "MapGen/MapGenItemArea.h"
 #include "MapGen/MapGenStartPoint.h"
@@ -78,6 +79,8 @@ AMapGenDirector::AMapGenDirector()
 
 	// 괴물 4종을 기본 후보로 둡니다
 	MonsterClasses = { ALightSeekerMonster::StaticClass(), ALightFearMonster::StaticClass(), ASoundSeekerMonster::StaticClass(), AShotFearMonster::StaticClass(), AFaceClingerMonster::StaticClass(), AKidnapperMonster::StaticClass() };
+
+	EncounterDirectorClass = AEncounterDirector::StaticClass();
 }
 
 TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) const
@@ -292,7 +295,13 @@ void AMapGenDirector::CheckReady()
 	if (HasAuthority() && GetWorld()->IsGameWorld())
 	{
 		SpawnItems();
-		SpawnMonsters();
+
+		if (bSpawnInitialMonsters)
+		{
+			SpawnMonsters();
+		}
+
+		SpawnEncounterDirector();
 		MovePlayersToStart();
 
 		// pawns of players who arrive later still begin at the start module
@@ -523,6 +532,40 @@ void AMapGenDirector::SpawnStartingItems(const TArray<AMapGenItemArea*>& Areas)
 	}
 
 	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: laid out %d of %d starting items in %d areas"), Spawned, StartingItems.Num(), Sorted.Num());
+}
+
+void AMapGenDirector::SpawnEncounterDirector()
+{
+	UWorld* World = GetWorld();
+	UClass* Class = EncounterDirectorClass ? EncounterDirectorClass.Get() : AEncounterDirector::StaticClass();
+
+	if (!bEncounterDirector || !World || !Class)
+	{
+		return;
+	}
+
+	// 테스트 레벨에 직접 놓아 둔 것이 있으면 그것을 씁니다
+	if (TActorIterator<AEncounterDirector>(World))
+	{
+		return;
+	}
+
+	// 괴물을 놓을 수 있는 영역을 넘긴 뒤에 BeginPlay가 돌도록 미뤄서 스폰합니다
+	const FTransform Where(GetActorLocation());
+	AEncounterDirector* Director = World->SpawnActorDeferred<AEncounterDirector>(Class, Where, nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+
+	if (!Director)
+	{
+		UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: 조우 디렉터를 세우지 못했습니다"));
+		return;
+	}
+
+	Director->SetPlayArea(FVector2D(MonsterAreaHalfSize, MonsterAreaHalfSize));
+	Director->FinishSpawning(Where);
+
+	UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: 조우 디렉터를 세웠습니다 (초기 배치 %s)"),
+		bSpawnInitialMonsters ? TEXT("켬") : TEXT("끔"));
 }
 
 void AMapGenDirector::SpawnMonsters()

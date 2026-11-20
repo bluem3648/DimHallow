@@ -10,9 +10,10 @@ class AgogamesoCharacter;
 class ACameraActor;
 
 /**
- *  What the director tracks for one monster as it roams the zone graph.
- *  The anchor is the point wandering is centred on: pushing it from zone to zone is the whole
- *  of "travel", so monsters never switch into a movement state that players could read
+ *  What the director remembers about one monster.
+ *
+ *  The anchor is set once, when the monster arrives, and is never moved again: that is what makes
+ *  "there was a spider by the church" stay true (Docs/MonsterEncounter.md section 10)
  */
 USTRUCT()
 struct FEncounterMonsterState
@@ -22,27 +23,24 @@ struct FEncounterMonsterState
 	/** The monster this is about */
 	TWeakObjectPtr<AMonsterBase> Monster;
 
-	/** Zone the monster belongs to right now */
-	int32 ZoneIndex = INDEX_NONE;
-
-	/** Zone the anchor is drifting toward, or INDEX_NONE while staying put */
-	int32 TravelZone = INDEX_NONE;
-
-	/** Zone the monster came from, avoided when picking the next one */
-	int32 PreviousZone = INDEX_NONE;
-
-	/** Point the monster wanders around */
+	/** Point its wandering is centred on */
 	FVector Anchor = FVector::ZeroVector;
 
-	/** World time when staying put ends and the monster picks a new zone */
-	float DwellEndTime = 0.0f;
+	/** World time it was put on the map */
+	float ArrivedTime = 0.0f;
 
-	/** True while the director is pushing this monster's anchor */
-	bool bAnchored = false;
+	/** World time residency ends. Until then it is never the one removed to make room */
+	float LingerUntil = -1.0f;
+
+	/** True once somebody has seen it and the residency window still has to start */
+	bool bLingerPending = false;
+
+	/** True if the ring put it there, false if it was already on the map when the round began */
+	bool bFromRing = false;
 };
 
 /**
- *  What the director tracks for one player (or test dummy)
+ *  What the director remembers about one player (or test dummy)
  */
 USTRUCT()
 struct FEncounterPlayerState
@@ -52,29 +50,63 @@ struct FEncounterPlayerState
 	/** The character this is about */
 	TWeakObjectPtr<AgogamesoCharacter> Player;
 
-	/** World time of the last encounter. Negative until the first one */
+	/** World time of the last encounter anyone in their group had. Negative until the first one */
 	float LastEncounterTime = -1.0f;
 
 	/** Encounters so far this round */
 	int32 EncounterCount = 0;
+
+	/** Longest stretch this round with nothing met, for the end of round report */
+	float LongestGap = 0.0f;
 
 	/** How long each monster has been in view, kept per monster so looking through trees still adds up */
 	TMap<TWeakObjectPtr<AMonsterBase>, float> Exposure;
 
 	/** Monsters counted as encountered recently, so one sighting is not counted twice */
 	TMap<TWeakObjectPtr<AMonsterBase>, float> LastSeenTime;
+
+	/** Smoothed direction they have been travelling in, for the forward arc toggle */
+	FVector Heading = FVector::ZeroVector;
+
+	/** Where they were at the previous think, for working out the heading */
+	FVector LastLocation = FVector::ZeroVector;
+
+	/** False until LastLocation means anything */
+	bool bHasLastLocation = false;
+
+	/** Group they belong to this cycle, or INDEX_NONE */
+	int32 GroupIndex = INDEX_NONE;
 };
 
 /**
- *  Server side harness for the encounter system (see Docs/MonsterEncounter.md).
+ *  A cluster of players standing close enough to share one ring. Rebuilt every operate cycle,
+ *  so merging and splitting needs no state of its own
+ */
+struct FEncounterGroup
+{
+	/** Indices into PlayerStates */
+	TArray<int32> Members;
+
+	/** Where the ring is centred */
+	FVector Centre = FVector::ZeroVector;
+
+	/** Average travel direction of the members, for the forward arc toggle */
+	FVector Heading = FVector::ZeroVector;
+
+	/** Seconds since the most recent encounter any member had */
+	float Drought = 0.0f;
+
+	/** Monsters within DensityRange of the centre, whatever they are doing */
+	int32 Nearby = 0;
+};
+
+/**
+ *  Server side population manager for monsters (see Docs/MonsterEncounter.md).
  *
- *  Three jobs, kept apart on purpose:
- *   - holds the zone graph and walks monsters along it by pushing their wander anchor
- *   - decides whether a player has SEEN a monster, which is what counts as an encounter
- *   - draws the whole thing from above as squares so the rhythm can be watched and explained
- *
- *  Steering (bending the next zone choice toward players) is not in yet: zones are picked evenly.
- *  Spawn it with the TestEncounter console command or place one in a test level
+ *  It does two things and nothing else: it puts a monster on the ring around a player group when
+ *  they have gone too long without meeting anything, and it removes the furthest monster to make
+ *  room. Between those two it never moves a monster: closing the last distance is the player's
+ *  own walking, which is what keeps avoidance working
  */
 UCLASS()
 class GOGAMESO_API AEncounterDirector : public AActor
@@ -84,11 +116,31 @@ class GOGAMESO_API AEncounterDirector : public AActor
 public:
 	AEncounterDirector();
 
-	/** Builds the zone graph and starts tracking. Safe to call again to rebuild */
+	/** Starts tracking and builds the measuring grid. Safe to call again */
 	UFUNCTION(BlueprintCallable, Category="Encounter")
-	void StartHarness();
+	void StartDirecting();
 
-	/** Spawns Count dummies spread over the zones, replacing any the director spawned before */
+	/** Half size of the area monsters may be placed in. Called by the map generator before play begins */
+	UFUNCTION(BlueprintCallable, Category="Encounter")
+	void SetPlayArea(const FVector2D& HalfSize);
+
+	/** Turns the ring on or off. Off leaves everything already on the map alone */
+	UFUNCTION(BlueprintCallable, Category="Encounter")
+	void SetSpawning(bool bEnable) { bSpawning = bEnable; }
+
+	/** Spawn only in the arc the group is walking into, instead of all the way round */
+	UFUNCTION(BlueprintCallable, Category="Encounter")
+	void SetForwardArc(bool bEnable) { bForwardArc = bEnable; }
+
+	/** How many monsters the map holds at once */
+	UFUNCTION(BlueprintCallable, Category="Encounter")
+	void SetCap(int32 Count) { MonsterCap = FMath::Max(Count, 0); }
+
+	/** Draw the groups, the rings and the numbers */
+	UFUNCTION(BlueprintCallable, Category="Encounter")
+	void SetShowDebug(bool bEnable) { bShowDebug = bEnable; }
+
+	/** Spawns Count dummies spread over the map, replacing any the director spawned before */
 	UFUNCTION(BlueprintCallable, Category="Encounter")
 	void SpawnDummies(int32 Count);
 
@@ -100,47 +152,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Encounter")
 	void SetTopDownView(bool bEnable, float WidthMetres = 1000.0f);
 
-	/** The zone graph, for other systems and tests to read */
+	/** The measuring grid, for tests and reports to read */
 	const FEncounterZoneGraph& GetZones() const { return Zones; }
 
 protected:
-	// ---------------------------------------------------------------- zones
+	// ---------------------------------------------------------------- grouping
 
-	/** Columns of test zones. The real map will take zones from the generated layout instead */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Zones", meta = (ClampMin = 1))
-	int32 GridColumns = 5;
+	/** Players this close to each other count as being in the same place and share one ring */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Grouping", meta = (ClampMin = 0, Units = "cm"))
+	float GroupDistance = 3500.0f;
 
-	/** Rows of test zones */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Zones", meta = (ClampMin = 1))
-	int32 GridRows = 5;
+	// ---------------------------------------------------------------- sighting
 
-	/** Side of one zone. Kept at the size of a place players name out loud, not a small cell */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Zones", meta = (ClampMin = 100, Units = "cm"))
-	float ZoneSize = 18000.0f;
-
-	// ---------------------------------------------------------------- roaming
-
-	/** Shortest and longest a monster stays in a zone before moving on */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Roaming", meta = (ClampMin = 0, Units = "s"))
-	FVector2D DwellTime = FVector2D(20.0f, 60.0f);
-
-	/** How fast the anchor crosses a zone. Kept at or below the walk animation's limit so travel never looks sped up */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Roaming", meta = (ClampMin = 1, Units = "cm/s"))
-	float TravelSpeed = 250.0f;
-
-	/** The anchor counts as arrived this close to the zone centre */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Roaming", meta = (ClampMin = 1, Units = "cm"))
-	float ArriveDistance = 600.0f;
-
-	/** The anchor is kept on the navigation mesh within this reach, so monsters never chase a point they cannot stand on */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Roaming", meta = (ClampMin = 0, Units = "cm"))
-	float AnchorProjectReach = 3000.0f;
-
-	// ---------------------------------------------------------------- encounters
-
-	/** A monster further than this is never seen, whatever the light */
+	/** A monster further than this is never seen, whatever the light. The flashlight only reaches 18 m */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Sighting", meta = (ClampMin = 0, Units = "cm"))
-	float SightRange = 6000.0f;
+	float SightRange = 2000.0f;
 
 	/** Half the angle of the player's view used for sighting */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Sighting", meta = (ClampMin = 1, ClampMax = 90, Units = "deg"))
@@ -162,23 +188,127 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Sighting", meta = (ClampMin = 0, Units = "s"))
 	float SameMonsterCooldown = 20.0f;
 
+	// ---------------------------------------------------------------- when to send one
+
+	/** A group that has gone this long without meeting anything may be sent a monster */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0, Units = "s"))
+	float DroughtTime = 150.0f;
+
+	/** The crowding a group puts up with reaches its maximum at this drought */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0, Units = "s"))
+	float DroughtFullTime = 300.0f;
+
+	/** Monsters this close to a group count as supply that could still deliver the encounter */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0, Units = "cm"))
+	float DensityRange = 7000.0f;
+
+	/** How many nearby monsters a group tolerates, at DroughtTime and at DroughtFullTime.
+	 *  A ramp rather than a limit: without it a group with monsters around it that it keeps
+	 *  missing would be cut off from new ones for good */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0))
+	FVector2D DensityAllowance = FVector2D(1.0f, 3.0f);
+
+	// ---------------------------------------------------------------- the ring
+
+	/** Whether the ring places monsters at all */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring")
+	bool bSpawning = true;
+
+	/** Nearest and furthest the ring places a monster. Above the 30 m senses, within a short walk */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 0, Units = "cm"))
+	FVector2D SpawnRange = FVector2D(4000.0f, 5000.0f);
+
+	/** No monster is ever placed closer than this to anybody, group or not. Must stay above the flashlight's reach */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 0, Units = "cm"))
+	float MinPlayerDistance = 3000.0f;
+
+	/** Points tried on the ring before giving up for this cycle */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 1))
+	int32 SpawnTries = 24;
+
+	/** How far up the sky has to be clear above a spawn point. This is what keeps monsters out of
+	 *  module interiors and off roofs; too high and the forest canopy rejects everything */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 0, Units = "cm"))
+	float SkyCheckHeight = 2000.0f;
+
+	/** Place monsters on the landscape only, never on a building or a prop */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring")
+	bool bLandscapeOnly = true;
+
+	/** How far the body is pushed in eight directions to check it is not wedged between trees */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 0, Units = "cm"))
+	float SpawnClearance = 200.0f;
+
+	/** Spawn only in the arc the group is walking into. Off by default: a miss is not wasted, it
+	 *  stays on the map and becomes the danger behind them when they come back this way */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring")
+	bool bForwardArc = false;
+
+	/** Half the arc used when bForwardArc is on */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 5, ClampMax = 180, Units = "deg"))
+	float ForwardArcHalfAngle = 90.0f;
+
+	/** Kinds the ring picks from. Empty takes the map generator's list */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring")
+	TArray<TSubclassOf<AMonsterBase>> MonsterClasses;
+
+	// ---------------------------------------------------------------- population
+
+	/** How many monsters the map holds at once. Not scaled by how many players there are */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Population", meta = (ClampMin = 0))
+	int32 MonsterCap = 20;
+
+	/** Nothing closer than this to a player is ever removed, even if it is the furthest one there is */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Population", meta = (ClampMin = 0, Units = "cm"))
+	float RemoveMinDistance = 9000.0f;
+
+	/** How long a monster somebody met stays protected from being removed. This is how long
+	 *  "something was over there" keeps being true */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Population", meta = (ClampMin = 0, Units = "s"))
+	FVector2D LingerTime = FVector2D(90.0f, 180.0f);
+
+	// ---------------------------------------------------------------- think rates
+
+	/** How often sighting is worked out. Cheap: a dot product per monster per player */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Rates", meta = (ClampMin = 0.01, Units = "s"))
+	float SightInterval = 0.1f;
+
+	/** How often grouping, the gates, the candidate checks and removal run. The drought is measured
+	 *  in minutes, so this does not need to be fast */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Rates", meta = (ClampMin = 0.1, Units = "s"))
+	float OperateInterval = 1.5f;
+
+	// ---------------------------------------------------------------- measuring grid
+
+	/** Columns of measuring zones. These do not affect play: they only say where things happened */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Measuring", meta = (ClampMin = 1))
+	int32 GridColumns = 5;
+
+	/** Rows of measuring zones */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Measuring", meta = (ClampMin = 1))
+	int32 GridRows = 5;
+
+	/** Side of one measuring zone */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Measuring", meta = (ClampMin = 100, Units = "cm"))
+	float ZoneSize = 18000.0f;
+
 	// ---------------------------------------------------------------- dummies
 
 	/** Character used for test dummies. Falls back to the game mode's default pawn when empty */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Dummies")
 	TSubclassOf<AgogamesoCharacter> DummyClass;
 
-	/** Dummies spawned when the harness starts */
+	/** Dummies spawned when the director starts. Zero for a real round */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Dummies", meta = (ClampMin = 0))
-	int32 StartingDummies = 2;
+	int32 StartingDummies = 0;
 
 	// ---------------------------------------------------------------- debug view
 
-	/** Draw the zones, the squares and the numbers */
+	/** Draw the groups, the rings, the squares and the numbers. Off in a real round */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Debug")
-	bool bShowDebug = true;
+	bool bShowDebug = false;
 
-	/** Draw zone names and the per player numbers */
+	/** Draw zone names and the per group numbers */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Debug")
 	bool bShowLabels = true;
 
@@ -186,7 +316,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Debug", meta = (ClampMin = 10, Units = "cm"))
 	float SquareSize = 500.0f;
 
-	/** Width of the zone borders. They are drawn as thin solid strips because plain debug lines are too fine to read from above */
+	/** Width of the zone borders. Drawn as thin solid strips because plain debug lines are too fine to read from above */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Debug", meta = (ClampMin = 1, Units = "cm"))
 	float GridLineWidth = 120.0f;
 
@@ -202,16 +332,12 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Debug", meta = (ClampMin = 0, Units = "cm"))
 	float DrawHeight = 150.0f;
 
-	/** How often the director thinks. Drawing still happens every frame */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Debug", meta = (ClampMin = 0.01, Units = "s"))
-	float UpdateInterval = 0.1f;
-
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 
 private:
-	/** The zone graph this round */
+	/** The measuring grid this round */
 	FEncounterZoneGraph Zones;
 
 	/** Monsters the director knows about */
@@ -220,41 +346,91 @@ private:
 	/** Players and dummies the director knows about */
 	TArray<FEncounterPlayerState> PlayerStates;
 
+	/** Player clusters as of the last operate cycle */
+	TArray<FEncounterGroup> Groups;
+
 	/** Dummies this director spawned, removed with it */
 	TArray<TWeakObjectPtr<AgogamesoCharacter>> Dummies;
 
 	/** Camera used by the view from above */
 	TWeakObjectPtr<ACameraActor> TopDownCamera;
 
-	/** Time left over since the last think */
-	float UpdateAccumulator = 0.0f;
+	/** Half size of the area monsters may be placed in */
+	FVector2D PlayAreaHalfSize = FVector2D(46000.0f, 46000.0f);
+
+	/** Time left over since the last sighting pass and the last operate cycle */
+	float SightAccumulator = 0.0f;
+	float OperateAccumulator = 0.0f;
 
 	/** True once the view from above has been turned on for the local player */
 	bool bTopDownApplied = false;
 
+	// ---------------------------------------------------------------- round report
+	int32 RingSpawns = 0;
+	int32 Removals = 0;
+	int32 SkippedNoRoom = 0;
+	int32 SkippedNoSpot = 0;
+	int32 LingersStarted = 0;
+
 	/** Picks up monsters and characters that appeared, drops the ones that went away */
 	void RefreshTracking();
-
-	/** Walks every monster along the graph by pushing its anchor */
-	void UpdateRoaming(float DeltaTime);
-
-	/** Moves one monster on to its next zone */
-	void PickNextZone(FEncounterMonsterState& State);
 
 	/** Counts time in view and records encounters */
 	void UpdateEncounters(float DeltaTime);
 
-	/** Sends idle dummies off to a new spot, so they cross the map the way players do */
-	void UpdateDummies();
+	/** Books one encounter: resets the whole group's clock and puts the monster's residency on order */
+	void RecordEncounter(FEncounterPlayerState& Seer, AMonsterBase* Monster, float Now);
+
+	/** Starts the residency window once a monster somebody met is free again */
+	void UpdateLinger();
+
+	/** Clusters players by distance and works out each group's drought and crowding */
+	void BuildGroups();
+
+	/** Decides whether each group gets a monster, and removes one to make room */
+	void UpdateSpawning();
+
+	/** A point on the ring that passes every check, or false if there is none this cycle */
+	bool FindSpawnPoint(const FEncounterGroup& Group, FVector& OutLocation, float HalfHeight, float Radius) const;
+
+	/** True if a world light shines on the point. Carried lights, the flashlight above all, do not count */
+	bool IsInWorldLight(const FVector& Point) const;
+
+	/** True if nobody could see the point from where they stand */
+	bool IsHiddenFromEveryone(const FVector& Point) const;
+
+	/** Monsters within Range of the point, whatever they are doing */
+	int32 CountMonstersNear(const FVector& Point, float Range) const;
+
+	/** Distance from the monster to the nearest player, or a huge number if there are none */
+	float DistanceToNearestPlayer(const FVector& Point) const;
+
+	/** Index of the monster furthest from everyone that may be removed, or INDEX_NONE */
+	int32 FindMonsterToRemove() const;
+
+	/** Puts one monster on the map and pins its wandering there */
+	bool PlaceMonster(const FVector& Location, const TSubclassOf<AMonsterBase>& Kind);
+
+	/** A kind to place, from this director's list or the map generator's */
+	TSubclassOf<AMonsterBase> PickMonsterClass() const;
 
 	/** True if this player can see the monster right now: range, view, line of sight and light */
 	bool CanSeeMonster(const AgogamesoCharacter* Player, const AMonsterBase* Monster) const;
 
-	/** Draws the zones, the squares and the numbers */
+	/** Sends idle dummies off to a new spot, so they cross the map the way players do */
+	void UpdateDummies();
+
+	/** Draws the groups, the rings, the squares and the numbers */
 	void DrawDebugView() const;
+
+	/** What happened this round, once, on the way out */
+	void ReportRound() const;
 
 	/** The state for this monster, added if new */
 	FEncounterMonsterState& FindOrAddMonster(AMonsterBase* Monster);
+
+	/** The state for this monster, or null if the director does not know it */
+	FEncounterMonsterState* FindMonster(const AMonsterBase* Monster);
 
 	/** The state for this character, added if new */
 	FEncounterPlayerState& FindOrAddPlayer(AgogamesoCharacter* Player);
