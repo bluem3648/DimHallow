@@ -132,6 +132,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Encounter")
 	void SetForwardArc(bool bEnable) { bForwardArc = bEnable; }
 
+	/** Half the arc used while the forward arc is on. Narrow is nearly certain but reads as placed,
+	 *  wide is a passing chance. Which one feels right is a question for play, so it is settable here.
+	 *  Plain accessors rather than UFUNCTIONs: the console is the only caller, and reflection changes
+	 *  mean the editor has to be closed for a full build */
+	void SetForwardArcHalfAngle(float Degrees) { ForwardArcHalfAngle = FMath::Clamp(Degrees, 5.0f, 180.0f); }
+
+	/** Whether monsters are placed only in the arc the group is walking into */
+	bool IsForwardArc() const { return bForwardArc; }
+
+	/** Half the arc used while the forward arc is on */
+	float GetForwardArcHalfAngle() const { return ForwardArcHalfAngle; }
+
 	/** How many monsters the map holds at once */
 	UFUNCTION(BlueprintCallable, Category="Encounter")
 	void SetCap(int32 Count) { MonsterCap = FMath::Max(Count, 0); }

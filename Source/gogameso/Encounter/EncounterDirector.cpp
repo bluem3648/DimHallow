@@ -79,6 +79,10 @@ void AEncounterDirector::StartDirecting()
 
 	UE_LOG(Loggogameso, Log, TEXT("[Encounter] directing: cap %d, ring %.0f~%.0f m, drought %.0f s, %d monsters already here"),
 		MonsterCap, SpawnRange.X / 100.0f, SpawnRange.Y / 100.0f, DroughtTime, MonsterStates.Num());
+
+	UE_LOG(Loggogameso, Log, TEXT("[Encounter] ring is %s"), bForwardArc
+		? *FString::Printf(TEXT("the forward arc, half angle %.0f deg"), ForwardArcHalfAngle)
+		: TEXT("the whole way round"));
 }
 
 void AEncounterDirector::SetPlayArea(const FVector2D& HalfSize)
@@ -1211,8 +1215,9 @@ void AEncounterDirector::DrawDebugView() const
 	int32 Key = 7700;
 
 	GEngine->AddOnScreenDebugMessage(Key++, OperateInterval * 2.0f, FColor::White,
-		FString::Printf(TEXT("[Encounter] monsters %d/%d  groups %d  placed %d  removed %d  no spot %d"),
-			MonsterStates.Num(), MonsterCap, Groups.Num(), RingSpawns, Removals, SkippedNoSpot));
+		FString::Printf(TEXT("[Encounter] monsters %d/%d  groups %d  placed %d  removed %d  no spot %d  ring %s"),
+			MonsterStates.Num(), MonsterCap, Groups.Num(), RingSpawns, Removals, SkippedNoSpot,
+			bForwardArc ? *FString::Printf(TEXT("arc +-%.0f"), ForwardArcHalfAngle) : TEXT("full")));
 
 	for (const FEncounterGroup& Group : Groups)
 	{
@@ -1268,12 +1273,23 @@ static FAutoConsoleCommandWithWorldAndArgs GEncounterSpawning(
 
 static FAutoConsoleCommandWithWorldAndArgs GEncounterForwardArc(
 	TEXT("Encounter.ForwardArc"),
-	TEXT("Place monsters only in the arc the group is walking into, instead of all the way round"),
+	TEXT("Place monsters only in the arc the group is walking into. Encounter.ForwardArc 1 [half angle in degrees], 0 goes back to the whole ring"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		if (AEncounterDirector* Director = FindDirector(World))
 		{
 			Director->SetForwardArc(ArgIsOn(Args));
+
+			// the half angle is the thing actually worth trying values of, so it rides along here
+			// rather than needing the actor's Details and a trip through the editor
+			if (Args.Num() > 1)
+			{
+				Director->SetForwardArcHalfAngle(FCString::Atof(*Args[1]));
+			}
+
+			UE_LOG(Loggogameso, Log, TEXT("[Encounter] ring is %s"), Director->IsForwardArc()
+				? *FString::Printf(TEXT("the forward arc, half angle %.0f deg"), Director->GetForwardArcHalfAngle())
+				: TEXT("the whole way round"));
 		}
 	}));
 
