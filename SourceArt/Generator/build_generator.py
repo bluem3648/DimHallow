@@ -15,6 +15,10 @@ Meshes (UE cm, each with its own pivot):
     SM_Gen_Needle     one gauge needle, swings around Y (the gauge faces -Y).                  pivot: gauge centre
     SM_Gen_Beacon     rotating warning beacon on top of the lamp pole; its dome lights once running.
                                                                                                pivot: base bottom
+    SM_Gen_PanelLid   lid of the control box, swings up and back around X on the box's +Y top edge.
+                                                                                               pivot: hinge line
+    SM_Item_Battery   two-handed lead-acid battery that goes into the control box. 28 x 17 x 18 cm case,
+                      terminals 2.4 cm above it, grips on both short ends.                     pivot: bottom centre
 
 Material slots (mapped in UE):
     M_Olive   engine paint            -> MI_Prop_SupplyPaint
@@ -26,6 +30,10 @@ Material slots (mapped in UE):
     M_Black   dark insides            -> MI_Lib_Rubber
     M_Gauge   gauge faces             -> MI_Lib_PaintWhite
     M_Bulb    bulb glass              -> MI_Exit_LampOff (MI_Lamp_BulbWarm when lit)
+    M_Red     red cable clamp, + cap  -> MI_Gen_PaintRed
+    M_Case    battery case            -> MI_Item_BatteryCase
+    M_Lead    battery terminals       -> MI_Gen_Iron
+    M_Label   faded battery label     -> MI_Lib_PaintWhite
     M_Beacon  beacon dome             -> MI_Exit_LampOff (orange emissive when running)
 
 Run headless:
@@ -48,8 +56,13 @@ LAMP_X, LAMP_Y, LAMP_Z = 74.0, 28.0, 226.0     # socket top of the bulb
 
 GAUGE_XS, GAUGE_Y, GAUGE_Z = (52.0, 70.0), -18.6, ALT_Z + ALT_R + 14
 BEACON = (POLE_X - 1.0, POLE_Y - 0.5, POLE_TOP + 2.5)
+# control box on the alternator: open-topped, the lid is SM_Gen_PanelLid hinged on its +Y top edge, the battery sits inside
+BOX_X, BOX_Z, BOX_W, BOX_D, BOX_H = 62.0, ALT_Z + ALT_R + 12, 40.0, 34.0, 24.0
+PANEL_HINGE = (BOX_X, BOX_D / 2, BOX_Z + BOX_H / 2)
+BATTERY_SEAT = (BOX_X, 0.0, BOX_Z - BOX_H / 2 + 2.4)     # bottom centre of the battery once it is in
 
-MATS = ["M_Olive", "M_Blue", "M_Iron", "M_Rust", "M_Rubber", "M_Hazard", "M_Black", "M_Gauge", "M_Bulb", "M_Beacon"]
+MATS = ["M_Olive", "M_Blue", "M_Iron", "M_Rust", "M_Rubber", "M_Hazard", "M_Black", "M_Gauge", "M_Bulb", "M_Beacon", "M_Red",
+        "M_Case", "M_Lead", "M_Label"]
 
 
 def ibeam(b, c, length, axis, h=12.0, w=10.0, t=1.6, mat="M_Rust"):
@@ -183,13 +196,27 @@ def build_body():
     for side in (-1, 1):
         for i in range(6):
             b.box((ALT_X0 + 6, side * (ALT_R - 1), ALT_Z - 12 + i * 4.8), (10, 2, 2), "M_Black")
-    # ---- control box on top of the alternator, gauges facing the repair side
-    b.chamfer_box((62, 0, ALT_Z + ALT_R + 12), (40, 34, 24), "M_Blue", bev=1.2)
+    # ---- control box on top of the alternator, gauges facing the repair side. Open-topped: the battery goes in from above
+    # and SM_Gen_PanelLid closes over it. Cable clamps wait over the back wall for the battery terminals
+    cx, cz, W, D, H, T = BOX_X, BOX_Z, BOX_W, BOX_D, BOX_H, 1.5
+    b.chamfer_box((cx, 0, cz - H / 2 + T / 2), (W, D, T), "M_Blue", bev=0.4)                      # floor
+    for sy in (-1, 1):
+        b.chamfer_box((cx, sy * (D / 2 - T / 2), cz), (W, T, H), "M_Blue", bev=0.4)              # long walls (gauges on -Y)
+    for sx in (-1, 1):
+        b.chamfer_box((cx + sx * (W / 2 - T / 2), 0, cz), (T, D - 2 * T, H), "M_Blue", bev=0.4)
+    b.box((cx, 0, cz - H / 2 + T + 0.3), (W - 2 * T - 0.2, D - 2 * T - 0.2, 0.6), "M_Black")        # dark floor inside
+    b.box((cx, 0, cz - H / 2 + T + 0.9), (31, 20, 0.6), "M_Rubber")                               # pad the battery sits on
+    for sy in (-1, 1):                                                                               # rim the lid closes on
+        b.box((cx, sy * (D / 2 - T - 0.5), cz + H / 2 - 1.0), (W - 2 * T, 1.0, 2.0), "M_Iron")
+    for x, mat in ((cx - 10.0, "M_Red"), (cx + 10.0, "M_Black")):
+        b.tube([(x, 14.5, cz - 4), (x, 15.5, cz + 8), (x, 13.5, cz + 10.4), (x, 9.0, cz + 9.0), (x, 6.5, cz + 4.0)],
+               [0.9, 0.9, 0.9, 0.9, 0.9], "M_Rubber", seg=6)
+        b.chamfer_box((x, 6.5, cz + 2.6), (2.4, 3.2, 2.6), mat, bev=0.4)
+        b.chamfer_box((x, 6.5, cz + 1.0), (1.4, 2.2, 1.0), "M_Iron", bev=0.2)
     b.box((62, 0, ALT_Z + ALT_R + 0.5), (34, 28, 3), "M_Iron")
     for x in (52.0, 70.0):
         b.cyl((x, -17.4, ALT_Z + ALT_R + 14), 5.2, 1.0, "Y", "M_Iron", seg=16, jitter=0.0)
         b.cyl((x, -18.0, ALT_Z + ALT_R + 14), 4.4, 0.6, "Y", "M_Gauge", seg=16, jitter=0.0)
-    b.cyl((62, 0, ALT_Z + ALT_R + 24.8), 1.8, 1.6, "Z", "M_Iron", seg=10, jitter=0.0)   # indicator socket
     b.cyl((78, 14, ALT_Z + ALT_R + 20), 1.6, 3, "Y", "M_Rubber", seg=8, jitter=0.0)     # cable gland
     o = b.finish(smooth=35)
     ucx("SM_Gen_Body", 0, (-40, 0, 62), (92, 62, 84))
@@ -274,11 +301,52 @@ def build_beacon():
     return b.finish(smooth=40)
 
 
+def build_panel_lid():
+    """Pivot on the hinge line (top of the box's +Y wall). Closed it lies flat over the box towards -Y"""
+    b = Builder("SM_Gen_PanelLid", MATS)
+    b.chamfer_box((0, -BOX_D / 2, 0.75), (BOX_W + 0.6, BOX_D + 0.6, 1.5), "M_Blue", bev=0.5)
+    b.cyl((0, -BOX_D / 2, 2.3), 1.8, 1.6, "Z", "M_Iron", seg=10, jitter=0.0)           # indicator socket
+    b.chamfer_box((0, -BOX_D + 0.6, 1.6), (10, 1.6, 1.4), "M_Iron", bev=0.3)           # pull tab on the free edge
+    for x in (-14.0, 14.0):                                                              # hinge knuckles
+        b.cyl((x, 0.0, 0.75), 1.1, 6.0, "X", "M_Iron", seg=8, jitter=0.0)
+    return b.finish(smooth=35)
+
+
+def build_battery():
+    """Old lead-acid battery, pivot at the bottom centre. Carried in both hands by the grips on its short ends;
+    nothing stands above the terminals, so it fits under the panel lid"""
+    b = Builder("SM_Item_Battery", MATS)
+    L, W, H = 28.0, 17.0, 18.0
+    b.chamfer_box((0, 0, H / 2), (L, W, H), "M_Case", bev=0.8)
+    for i in range(7):                                                                   # moulded ribs on the long sides
+        x = -L / 2 + 3.0 + i * (L - 6.0) / 6
+        for sy in (-1, 1):
+            b.chamfer_box((x, sy * (W / 2 + 0.3), H / 2 - 1.0), (1.2, 0.8, H - 5.0), "M_Case", bev=0.2)
+    b.chamfer_box((0, 0, H + 0.4), (L - 1.0, W - 1.0, 0.8), "M_Case", bev=0.3)          # top cover
+    for i in range(6):                                                                   # cell vent caps
+        b.cyl((-10.0 + i * 4.0, 2.8, H + 1.1), 1.0, 0.8, "Z", "M_Black", seg=8, jitter=0.0)
+    for x, mat in ((-10.5, "M_Red"), (10.5, "M_Black")):                                # lead terminals and their caps
+        b.cyl((x, -5.0, H + 1.6), 1.25, 2.4, "Z", "M_Lead", seg=10, jitter=0.0)
+        b.cyl((x, -5.0, H + 0.9), 2.0, 0.6, "Z", mat, seg=10, jitter=0.0)
+    b.box((0, -W / 2 - 0.05, H / 2 + 1.0), (14, 0.1, 6), "M_Label")                     # faded label on the front
+    for sx in (-1, 1):                                                                   # grips on the short ends
+        b.chamfer_box((sx * (L / 2 + 1.0), 0, H - 3.5), (2.0, 11.0, 1.4), "M_Case", bev=0.4)
+        for sy in (-1, 1):
+            b.chamfer_box((sx * (L / 2 + 0.6), sy * 5.0, H - 5.0), (1.2, 1.2, 3.0), "M_Case", bev=0.3)
+    o = b.finish(smooth=35)
+    ucx("SM_Item_Battery", 0, (0, 0, H / 2 + 1.2), (L + 3.0, W + 1.0, H + 2.4))
+    return o
+
+
 def build_all():
     names = ("SM_Gen_", "UCX_SM_Gen_")
     for o in [o for o in bpy.data.objects if o.name.startswith(names)]:
         bpy.data.objects.remove(o, do_unlink=True)
-    made = [build_skid(), build_body(), build_flywheel(), build_rocker(), build_cap(), build_bulb(), build_needle(), build_beacon()]
+    names = names + ("SM_Item_", "UCX_SM_Item_")
+    for o in [o for o in bpy.data.objects if o.name.startswith(names)]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    made = [build_skid(), build_body(), build_flywheel(), build_rocker(), build_cap(), build_bulb(), build_needle(), build_beacon(),
+            build_panel_lid(), build_battery()]
     for o in bpy.data.objects:
         if o.name.startswith("UCX_"):
             o.hide_set(True)

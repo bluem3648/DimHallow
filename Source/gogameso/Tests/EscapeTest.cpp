@@ -37,6 +37,8 @@ bool FEscapeTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("No generators does not unlock exit"), Exit->IsUnlocked());
     auto* First = World->SpawnActor<AGeneratorActor>(AGeneratorActor::StaticClass(), FVector(1000, 1000, 100), FRotator::ZeroRotator, Spawn);
     auto* Second = World->SpawnActor<AGeneratorActor>(AGeneratorActor::StaticClass(), FVector(1200, 1000, 100), FRotator::ZeroRotator, Spawn);
+    First->DebugInstallBattery();
+    Second->DebugInstallBattery();
     TestFalse(TEXT("Locked exit rejects interaction"), Character->ProcessInteractionRequest(Exit));
     First->SetProgress(1.f);
     Exit->RefreshObjectives();

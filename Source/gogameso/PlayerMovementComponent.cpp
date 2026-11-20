@@ -12,6 +12,8 @@ float UPlayerMovementComponent::GetMaxSpeed() const
 		if (Cling >= 0.f) return FMath::Min(Cling, Super::GetMaxSpeed());
 		const float Reading = Player->GetMapReadingMoveSpeed();
 		if (Reading >= 0.f) return FMath::Min(Reading, Super::GetMaxSpeed());
+		const float Carry = Player->GetCarryMoveSpeed();
+		if (Carry >= 0.f) return FMath::Min(Carry, Super::GetMaxSpeed());
 	}
 	return Super::GetMaxSpeed();
 }

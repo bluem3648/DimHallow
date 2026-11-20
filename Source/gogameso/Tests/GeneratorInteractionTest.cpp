@@ -1,4 +1,5 @@
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Items/BatteryItem.h"
 #include "Misc/AutomationTest.h"
 #include "gogamesoCharacter.h"
 #include "Inventory/InventoryComponent.h"
@@ -29,6 +30,24 @@ bool FGeneratorInteractionTest::RunTest(const FString& Parameters)
 	const FVector Eye = Character->GetPawnViewLocation();
 	AGeneratorActor* Generator = World->SpawnActor<AGeneratorActor>(AGeneratorActor::StaticClass(), Eye + FVector(140, 0, 0), FRotator::ZeroRotator, Spawn);
 	TestFalse(TEXT("Invalid target rejected"), Character->ProcessInteractionRequest(nullptr));
+	// 배터리를 넣기 전에는 고칠 수 없습니다
+	TestFalse(TEXT("No battery, no repair"), Character->ProcessInteractionRequest(Generator));
+	UInventoryComponent* Inventory = Character->FindComponentByClass<UInventoryComponent>();
+	AItemBase* Other = World->SpawnActor<AItemBase>(ItemClass, FVector(0, 0, -500), FRotator::ZeroRotator, Spawn);
+	TestTrue(TEXT("Other item picked up"), Inventory->TryAddItem(Other) != INDEX_NONE);
+	ABatteryItem* Battery = World->SpawnActor<ABatteryItem>(ABatteryItem::StaticClass(), FVector(0, 0, -600), FRotator::ZeroRotator, Spawn);
+	TestTrue(TEXT("Battery picked up"), Inventory->TryAddItem(Battery) != INDEX_NONE);
+	TestTrue(TEXT("Battery goes straight into both hands"), Inventory->GetEquippedItem() == Battery && Inventory->IsHoldingHeavyItem());
+	TestTrue(TEXT("Battery holder walks"), Character->GetCarryMoveSpeed() > 0.0f);
+	AItemBase* Third = World->SpawnActor<AItemBase>(ItemClass, FVector(0, 0, -700), FRotator::ZeroRotator, Spawn);
+	TestEqual(TEXT("Nothing else picked up while holding the battery"), Inventory->TryAddItem(Third), (int32)INDEX_NONE);
+	Third->Destroy();
+	TestFalse(TEXT("Battery holder cannot repair"), Generator->CanRepair(Character));
+	TestTrue(TEXT("Battery goes in"), Generator->InstallBattery(Character));
+	TestTrue(TEXT("Generator has its battery"), Generator->HasBattery());
+	TestFalse(TEXT("Battery left the hands"), Inventory->IsHoldingHeavyItem());
+	Inventory->RemoveItem(Other);
+	Other->Destroy();
 	TestTrue(TEXT("Nearby generator accepted"), Character->ProcessInteractionRequest(Generator));
 	// 수리를 시작하면 비어 있는 수리 자리로 붙습니다. 이후 검사는 원래 자리에서 다시 합니다.
 	bool bOnSpot = false;

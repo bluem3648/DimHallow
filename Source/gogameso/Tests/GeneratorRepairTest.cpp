@@ -29,6 +29,7 @@ bool FGeneratorRepairTest::RunTest(const FString& Parameters)
 	PC->Possess(Character);
 	const FVector Eye = Character->GetPawnViewLocation();
 	AGeneratorActor* Generator = World->SpawnActor<AGeneratorActor>(AGeneratorActor::StaticClass(), Eye + FVector(140, 0, 0), FRotator::ZeroRotator, Spawn);
+	Generator->DebugInstallBattery();
 	TestTrue(TEXT("Start repair"), Character->ProcessInteractionRequest(Generator));
 	TestFalse(TEXT("Repairing player can't move"), Character->CanMoveInCurrentState());
 	TestTrue(TEXT("Active repair emits light and noise"), Generator->RepairLight->IsVisible() && Generator->RepairNoise->IsPlaying());

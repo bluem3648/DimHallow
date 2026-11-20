@@ -57,6 +57,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -30, ClampMax = 90, Units = "deg"))
 	float HandFingerCurl = 35.0f;
 
+	/** Bend of each finger on its own instead of HandFingerCurl, in the order index, middle, ring, pinky: X the knuckle, Y the middle joint, Z the tip joint. Needs all four entries */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	TArray<FVector> HandFingerJointCurls;
+
 	/** How far the holder's thumb bends over the item. Negative bends it back */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
 	float HandThumbCurl = 15.0f;
@@ -103,6 +107,14 @@ protected:
 	/** Where the holder's other hand holds a two-handed item, such as under the shotgun's forend. On the moving part if there is one, else on the item. Zero lets the holder place the hand */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
 	FVector SupportHandPoint = FVector::ZeroVector;
+
+	/** If true, the other hand also turns to SupportHandRotation on the item, such as gripping a handle from the side, instead of cupping it from below */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	bool bTurnSupportHand = false;
+
+	/** Turn of the other hand's bone on the item, in item space, while bTurnSupportHand is set */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (EditCondition = "bTurnSupportHand"))
+	FRotator SupportHandRotation = FRotator::ZeroRotator;
 
 	/** Moves the holder's hand for this item along the look direction: X forward, Y right, Z up. Used to keep the arm low when the hand turns */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
@@ -164,6 +176,7 @@ public:
 
 	/** Returns how far the holder's fingers close around the item */
 	float GetHandFingerCurl() const { return HandFingerCurl; }
+	const TArray<FVector>& GetHandFingerJointCurls() const { return HandFingerJointCurls; }
 
 	/** Returns how far the holder's thumb bends over the item */
 	float GetHandThumbCurl() const { return HandThumbCurl; }
@@ -200,6 +213,8 @@ public:
 
 	/** Returns where the holder's other hand holds a two-handed item, or zero to let the holder place it */
 	FVector GetSupportHandPoint() const { return SupportHandPoint; }
+	bool TurnsSupportHand() const { return bTurnSupportHand; }
+	FRotator GetSupportHandRotation() const { return SupportHandRotation; }
 
 	/** Returns how far the holder's hand moves for this item */
 	FVector GetHandShift() const { return HandShift; }

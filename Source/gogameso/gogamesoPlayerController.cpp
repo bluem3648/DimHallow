@@ -553,6 +553,7 @@ void AgogamesoPlayerController::ServerTestPowerGenerators_Implementation()
 	int32 Count = 0;
 	for (TActorIterator<AGeneratorActor> It(GetWorld()); It; ++It)
 	{
+		It->DebugInstallBattery();
 		for (int32 Guard = 0; Guard < 100 && !It->IsPowered(); ++Guard) It->ApplySkillResult(2);
 		++Count;
 	}
@@ -586,6 +587,7 @@ void AgogamesoPlayerController::ServerTestRepairGenerator_Implementation()
 	PlayerPawn->TeleportTo(Spot.GetLocation() - Spot.GetRotation().GetForwardVector() * 40.0f + FVector(0, 0, PlayerPawn->GetSimpleCollisionHalfHeight() + 5.0f),
 		FRotator(0, Spot.Rotator().Yaw, 0));
 	SetControlRotation(FRotator(-25.0f, Spot.Rotator().Yaw, 0));
+	Nearest->DebugInstallBattery();
 	const bool bStarted = PlayerPawn->DebugStartRepair(Nearest);
 	UE_LOG(Loggogameso, Log, TEXT("[Test] TestRepairGenerator: %s %s"), *Nearest->GetName(), bStarted ? TEXT("started") : TEXT("could not start"));
 #endif
@@ -933,4 +935,25 @@ void AgogamesoPlayerController::ServerSetMenuOpen_Implementation(bool bOpen)
                 if (auto* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
         }
     }
+}
+
+void AgogamesoPlayerController::TestInsertBattery()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestInsertBattery();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestInsertBattery_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	if (!PlayerPawn) return;
+	AGeneratorActor* Nearest = nullptr;
+	for (TActorIterator<AGeneratorActor> It(GetWorld()); It; ++It)
+		if (!It->HasBattery() && (!Nearest || FVector::DistSquared(It->GetActorLocation(), PlayerPawn->GetActorLocation())
+			< FVector::DistSquared(Nearest->GetActorLocation(), PlayerPawn->GetActorLocation()))) Nearest = *It;
+	const bool bIn = Nearest && Nearest->InstallBattery(PlayerPawn);
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestInsertBattery: %s %s"), *GetNameSafe(Nearest), bIn ? TEXT("in") : TEXT("failed"));
+#endif
 }

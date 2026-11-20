@@ -2,6 +2,7 @@
 #include "Items/ItemBase.h"
 #include "Items/AmmoItem.h"
 #include "Items/ShotgunItem.h"
+#include "Items/BatteryItem.h"
 #include "Shop/ShopSettings.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -64,6 +65,8 @@ int32 UInventoryComponent::TryAddItem(AItemBase* Item)
 {
 	APawn* Pawn = GetOwnerPawn();
 	if (!GetOwner()->HasAuthority() || bLocked || !Pawn || !IsValid(Item) || Item->GetHolder()) return INDEX_NONE;
+	// 배터리를 안고 있으면 손이 비지 않아 아무것도 줍지 못합니다
+	if (IsHoldingHeavyItem()) return INDEX_NONE;
 
 	// 총이 있으면 총알은 칸을 차지하지 않고 바로 총의 예비탄이 됩니다.
 	if (AAmmoItem* Ammo = Cast<AAmmoItem>(Item))
@@ -122,6 +125,8 @@ int32 UInventoryComponent::TryAddItem(AItemBase* Item)
 	// 월드 액터를 제거하지 않고 숨겨서 보관합니다. 탄약 같은 아이템 상태가 그대로 유지됩니다.
 	Slots[EmptySlot] = Item;
 	Item->OnPickedUp(Pawn);
+	// 배터리는 주우면 바로 두 팔로 안습니다(주머니에 넣을 수 없습니다)
+	if (Item->IsA<ABatteryItem>()) SelectedSlotIndex = EmptySlot;
 	CommitSlotsChange();
 
 	// 옮긴 총알은 장착 해제가 끝난 뒤에 제거합니다.
@@ -192,6 +197,8 @@ void UInventoryComponent::ServerCycleSlot_Implementation(int32 Step)
 void UInventoryComponent::ServerSelectSlot_Implementation(int32 SlotIndex)
 {
 	if (bLocked && !bDropWhileLocked) return;
+	// 배터리를 안고 있는 동안은 다른 칸으로 바꿀 수 없습니다. 내려놓아야(G) 합니다
+	if (IsHoldingHeavyItem() && SlotIndex != SelectedSlotIndex) return;
 	if (!CanOwnerUseInventory() || (SlotIndex != INDEX_NONE && !Slots.IsValidIndex(SlotIndex)))
 	{
 		UE_LOG(Loggogameso, Warning, TEXT("[Equipment][Server] %s rejected slot: %d"), *GetNameSafe(GetOwner()), SlotIndex);
@@ -482,4 +489,15 @@ bool UInventoryComponent::IsSlotSelected(int32 SlotIndex) const
 AItemBase* UInventoryComponent::GetSlotItem(int32 SlotIndex) const
 {
 	return Slots.IsValidIndex(SlotIndex) ? Slots[SlotIndex].Get() : nullptr;
+}
+
+bool UInventoryComponent::DropItem(AItemBase* Item)
+{
+	const int32 SlotIndex = Item ? Slots.IndexOfByKey(Item) : INDEX_NONE;
+	return SlotIndex != INDEX_NONE && TryDropSlot(SlotIndex, false);
+}
+
+bool UInventoryComponent::IsHoldingHeavyItem() const
+{
+	return EquippedItem && EquippedItem->IsA<ABatteryItem>();
 }

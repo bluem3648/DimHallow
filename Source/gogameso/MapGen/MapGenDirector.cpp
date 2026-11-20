@@ -6,6 +6,7 @@
 #include "MapGen/MapGenItemArea.h"
 #include "MapGen/MapGenStartPoint.h"
 #include "Items/ItemBase.h"
+#include "Items/BatteryItem.h"
 #include "Engine/World.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "EngineUtils.h"
@@ -68,6 +69,7 @@ namespace MapGen
 
 AMapGenDirector::AMapGenDirector()
 {
+	BatteryItemClass = ABatteryItem::StaticClass();
 	PrimaryActorTick.bCanEverTick = false;
 
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
@@ -414,6 +416,32 @@ void AMapGenDirector::SpawnItems()
 		(It->bStartingItems ? StartAreas : Areas).Add(*It);
 	}
 	SpawnStartingItems(StartAreas);
+
+	// 발전기마다 배터리 하나 + 여분을 먼저 아무 아이템 자리에 놓습니다. 그 자리는 아래 일반 뽑기에서 빠집니다
+	if (BatteryItemClass && Areas.Num() > 0)
+	{
+		Areas.Sort([](const AMapGenItemArea& A, const AMapGenItemArea& B) { return A.GetSeedKey() < B.GetSeedKey(); });
+		const FRandomStream BatteryRng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(FString(TEXT("Battery")))));
+		for (int32 i = Areas.Num() - 1; i > 0; --i) Areas.Swap(i, BatteryRng.RandRange(0, i));
+		const int32 Wanted = GeneratorCount + SpareBatteries;
+		int32 Placed = 0;
+		for (int32 i = 0; i < Areas.Num() && Placed < Wanted;)
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AItemBase* Battery = World->SpawnActor<AItemBase>(BatteryItemClass, Areas[i]->GetActorTransform(), Params);
+			if (Battery && Areas[i]->PlaceItem(Battery, BatteryRng))
+			{
+				SpawnedItems.Add(Battery);
+				++Placed;
+				Areas.RemoveAt(i);
+				continue;
+			}
+			if (Battery) Battery->Destroy();
+			++i;
+		}
+		UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: left %d/%d batteries"), Placed, Wanted);
+	}
 
 	float TotalWeight = 0.0f;
 	for (const FMapGenItemEntry& Entry : ItemTable)
