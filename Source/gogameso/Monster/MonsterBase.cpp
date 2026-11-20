@@ -167,6 +167,9 @@ void AMonsterBase::OnConstruction(const FTransform& Transform)
 void AMonsterBase::BeginPlay()
 {
 	Super::BeginPlay();
+	// 바닥 데칼이 바닥 가까이 있는 몸(기절해 쓰러진 사슴, 바닥에 붙은 가면 등)에 바닥 무늬로 찍히지 않게 합니다
+	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
+	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
 
 	// every machine animates the body itself, driven by the replicated movement
 	if (HasAnimatedBody())

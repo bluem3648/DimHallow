@@ -145,6 +145,9 @@ public:
 	/** Constructor */
 	AItemBase();
 
+	/** Keeps every part of the item, such as the shotgun's barrel, from taking the ground decals' pattern */
+	virtual void BeginPlay() override;
+
 	/** Replicated properties */
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 

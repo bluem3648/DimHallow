@@ -136,6 +136,7 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	LocalHeldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	LocalHeldMesh->SetGenerateOverlapEvents(false);
 	LocalHeldMesh->SetCastShadow(false);
+	LocalHeldMesh->SetReceivesDecals(false);
 	LocalHeldMesh->SetVisibility(false);
 	LocalHeldMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
 
@@ -146,6 +147,8 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	ThirdPersonHeldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ThirdPersonHeldMesh->SetGenerateOverlapEvents(false);
 	ThirdPersonHeldMesh->SetCastShadow(false);
+	// 바닥 데칼 무늬가 손에 든 아이템에 찍히지 않게 합니다
+	ThirdPersonHeldMesh->SetReceivesDecals(false);
 	ThirdPersonHeldMesh->SetVisibility(false);
 	ThirdPersonHeldMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
 
@@ -157,6 +160,7 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetGenerateOverlapEvents(false);
 		Part->SetCastShadow(false);
+		Part->SetReceivesDecals(false);
 		Part->SetVisibility(false);
 		if (bFirstPerson) Part->SetOnlyOwnerSee(true);
 		else Part->SetOwnerNoSee(true);
@@ -246,6 +250,9 @@ namespace
 void AgogamesoCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	// 바닥 자갈·흙 데칼은 바닥 위 약 80 cm까지 투사됩니다. 쓰러지거나 죽어 누운 몸에 바닥 무늬가 찍히지 않게 몸의 모든 메시가 데칼을 받지 않습니다
+	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
+	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
 	// characters without footsteps of their own, such as the lobby's, get the same steps as in the game
 	if (!FindComponentByClass<UFootstepNoiseComponent>())
 	{
