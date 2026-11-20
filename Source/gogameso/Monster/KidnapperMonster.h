@@ -38,6 +38,10 @@ public:
 	virtual float GetVictimHangAlpha() const override { return CarriedPlayer ? 1.0f : 0.0f; }
 	virtual float GetExecuteTime() const override;
 	virtual float GetHeldProgress() const override;
+protected:
+	/** Also lets out the jump scare on the machine of the player it is lunging at */
+	virtual void PlayAttackAnimation() override;
+public:
 	//~End AMonsterBase interface
 
 	/** Player riding in the sack right now, or null */
@@ -287,6 +291,36 @@ protected:
 	/** Ho-ho-ho it lets out the moment it starts after someone, heard from its head wherever it is */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
 	TObjectPtr<class USoundBase> LaughSound;
+
+	/** Jump scare the caught player alone hears, the moment they are snatched up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> GrabScareSound;
+
+	/** How far from it a player can stand, as it starts to lunge, and still get the jump scare */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float GrabScareRange = 400.0f;
+
+	/** World time this machine last played the jump scare, so a lunge and the catch after it do not both play it */
+	float LastGrabScareTime = -100.0f;
+
+	/** How loud that jump scare is */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0))
+	float GrabScareVolume = 1.0f;
+
+	/** Pounding beat the caught player alone hears for as long as they are carried. Cut off when they are set down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> CarryTensionSound;
+
+	/** How loud that beat is */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0))
+	float CarryTensionVolume = 0.8f;
+
+	/** How long the beat takes to die away once the player is set down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "s"))
+	float CarryTensionFadeOut = 0.6f;
+
+	/** The beat playing on this machine, when it is the caught player's */
+	TWeakObjectPtr<class UAudioComponent> CarryTensionAudio;
 
 	/** Radius at which players stop hearing the laugh */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))

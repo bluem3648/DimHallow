@@ -1023,8 +1023,8 @@ protected:
 	/** Lowers the hips during the attack when a leg can't reach the ground from where the swing put them */
 	void LowerHipsToGround(TArray<FTransform>& Pose);
 
-	/** Plays the attack swing from just before its hit, so the hit lines up with the end of the windup */
-	void PlayAttackAnimation();
+	/** Plays the attack swing from just before its hit, so the hit lines up with the end of the windup. Runs on every machine as the swing starts */
+	virtual void PlayAttackAnimation();
 
 	/** If true, the idle is playing */
 	bool bIdling = false;

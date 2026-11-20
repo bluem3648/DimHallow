@@ -55,6 +55,10 @@ AKidnapperMonster::AKidnapperMonster()
 	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
 	if (FleeAnim.Succeeded()) FleeRunAnimation = FleeAnim.Object;
 	if (Laugh.Succeeded()) LaughSound = Laugh.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> GrabScare(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_GrabScare.S_Kidnapper_GrabScare"));
+	if (GrabScare.Succeeded()) GrabScareSound = GrabScare.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> CarryTension(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_CarryTension.S_Kidnapper_CarryTension"));
+	if (CarryTension.Succeeded()) CarryTensionSound = CarryTension.Object;
 
 	// bells where the other monsters have footsteps: the base class loops this for as long as it is moving,
 	// and the clip is a 3 s loop, so the rattle carries on without a seam. Heard further than footsteps,
@@ -77,10 +81,9 @@ AKidnapperMonster::AKidnapperMonster()
 	WalkAnimationSpeed = 146.0f;
 	MoveAnimationSpeed = 300.0f;
 
-	// twice a sprinting player (600 cm/s): it still runs anyone down, and every speed it moves at is the
-	// same, so the bells and the run read at one pace whatever it is doing
-	ChaseSpeed = 1200.0f;
-	SightRange = 5000.0f;
+	// the chase runs anyone down from far off; carrying a player away (FleeSpeed) stays at the slower 1200
+	ChaseSpeed = 2500.0f;
+	SightRange = 7500.0f;
 
 	// the grab is a pounce: its legs and hips are part of the move, so the whole body plays it and stands still while it does
 	bFullBodyAttackAnimation = true;
@@ -116,6 +119,10 @@ void AKidnapperMonster::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		StopCarry();
 	}
+	if (UAudioComponent* Audio = CarryTensionAudio.Get())
+	{
+		Audio->Stop();
+	}
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -131,6 +138,40 @@ void AKidnapperMonster::OnRep_CarriedPlayer()
 	if (CarriedPlayer && CarriedPlayer->GetCapsuleComponent())
 	{
 		CarriedPlayer->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	}
+
+	// 잡힌 사람 화면에서만 잡히는 순간 점프스케어 소리를 냅니다
+	// 메고 가는 동안은 잡힌 사람에게만 쿵쿵거리는 긴장음이 깔리고, 내려지면 서서히 꺼집니다
+	const bool bCarryingMe = CarriedPlayer && CarriedPlayer->IsLocallyControlled();
+	if (bCarryingMe && !CarryTensionAudio.IsValid())
+	{
+		// 덮칠 때 이미 냈으면 다시 내지 않습니다(덮치는 걸 못 본 경우만 여기서)
+		if (GrabScareSound && GetWorld()->GetTimeSeconds() - LastGrabScareTime > 3.0f)
+		{
+			UGameplayStatics::PlaySound2D(this, GrabScareSound, GrabScareVolume);
+			LastGrabScareTime = GetWorld()->GetTimeSeconds();
+		}
+		if (CarryTensionSound) CarryTensionAudio = UGameplayStatics::SpawnSound2D(this, CarryTensionSound, CarryTensionVolume);
+	}
+	else if (!bCarryingMe && CarryTensionAudio.IsValid())
+	{
+		CarryTensionAudio->FadeOut(CarryTensionFadeOut, 0.0f);
+		CarryTensionAudio = nullptr;
+	}
+}
+
+void AKidnapperMonster::PlayAttackAnimation()
+{
+	Super::PlayAttackAnimation();
+
+	// 덮치기 시작하는 순간, 바로 앞에 있던 사람 화면에서만 점프스케어 소리를 냅니다
+	if (!GrabScareSound || GetNetMode() == NM_DedicatedServer) return;
+	const APlayerController* Local = GetWorld()->GetFirstPlayerController();
+	const AgogamesoCharacter* Me = Local ? Cast<AgogamesoCharacter>(Local->GetPawn()) : nullptr;
+	if (Me && Me->CanPlay() && FVector::Dist(Me->GetActorLocation(), GetActorLocation()) <= GrabScareRange)
+	{
+		UGameplayStatics::PlaySound2D(this, GrabScareSound, GrabScareVolume);
+		LastGrabScareTime = GetWorld()->GetTimeSeconds();
 	}
 }
 
