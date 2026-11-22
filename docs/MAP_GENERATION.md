@@ -76,6 +76,7 @@
 | Start | M | Start | - | `Modules/Start/Lv_Start_M01` (시작 지점 리프트, 아래 "시작 모듈" 참고) |
 | Clearing_S / M / L | S / M / L | Normal | 2 / 2 / 1 | `Modules/Clearing/Lv_Clearing_{S01,M01,L01}` (가중치 1.0 / 0.7 / 0.7) |
 | Pylon | M | Normal | 1 | `Modules/Pylon/Lv_Pylon_M01` (쓰러진 송전탑, 가중치 1.0. 폴더 이름표가 코드에 없어서 `MapLabel`을 "송전탑"으로 넣음) |
+| Greenhouse | S | Normal | 1 | `Modules/Greenhouse/Lv_Greenhouse_S01` (버려진 유리온실 + 분갈이 헛간, 가중치 1.0, `MapLabel` "온실") |
 
 - 배치 순서 (같은 시드 → 항상 같은 결과)
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
@@ -188,6 +189,7 @@
 | `Lv_Church_L01` | 4 | 모두 예배당 안. 제단 위(01, 윗면 z 139, 촛대 사이), 신자석 `Pew_07`·`Pew_04` 앉는 판 위(02, 03, z 56, 영역을 신자석 방향으로 길게 110×9), 동쪽 구석 상자 위(04, `Crate_A_01`). 묘지 나무 통·작은 상자는 장식으로 남김 |
 | `Lv_Clearing_S01` / `M01` / `L01` | 1 | 모닥불 옆 상자 위 (2.3m 떨어진 곳) |
 | `Lv_Pylon_M01` | 3 | 케이블 드럼 윗면(01, `CableDrum_01`, 윗면 96 → 영역 z 111, 90×90), 드럼 옆 상자 위(02, `Crate_A_01`), 기초 옆 상자 위(03, `Crate_A_02`). 상자 영역은 z 77. 드럼 옆 작은 상자 `Crate_B_01`은 장식 |
+| `Lv_Greenhouse_S01` | 3 | 모두 건물 안. 유리온실 재배대 위 2(01 +Y 쪽, 02 −Y 쪽, 윗면 85), 헛간 작업대 위(03, `Workbench_01`, 윗면 98). 헛간 나무 통과 바깥 빗물통은 장식 |
 | `Lv_Forest_*` | 0 | 없음 |
 
 - 맨바닥에는 영역을 두지 않는다. 상자·나무 통·책상·의자·서랍장·작업대·제단·신자석처럼 가구 윗면에 둔다.
@@ -267,6 +269,7 @@
 - 미리보기는 `Lv_Modules`에 Level Instance로 배치해서 확인한다. 우리 작업분(송전탑부터)은 `Lv_Modules2`에서 미리본다. `Lv_Modules`는 다른 사람이 작업 중이라 건드리지 않는다.
   - `Lv_Modules2`(`/Game/MapGen/Level/Lv_Modules2`, 2026-11-22): `Lv_Modules`를 복제한 뒤 보기용 환경만 남기고 모듈 Level Instance·갤러리·진열 소품·이름표·숲 샘플은 모두 지웠다. 남긴 환경 액터는 `Lighting` 폴더의 `Moonlight`(Directional Light), `SkyLight`, `SkyAtmosphere`, `HeightFog`, 그리고 `Preview/PlayerStart`(1500, −1500, yaw 135로 옮김)와 WorldSettings 등 레벨 기본 액터. `Lv_Modules`에는 Post Process Volume이나 `Preview_DayLight` 같은 야간 미리보기 액터가 원래 없어서 따로 남은 것은 없다
   - 원점에 40m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Pylon`(`/Engine/BasicShapes/Cube`, 스케일 (40, 40, 0.1), z −7, `MI_Ground_Main`. 기존 `Showcase_Floor_Start`를 옮겨 이름을 바꿈)과 그 위 `Modules/LI_Pylon_M`(원점)
+  - (4000, 0)에 20m 바닥판 `Showcase_Floor_Greenhouse`와 `Modules/LI_Greenhouse_S` (아래 "버려진 온실" 참고)
 - 모델 원본(.blend)과 FBX는 `SourceArt/MapGen/<모듈명>/`에 둔다. Blender 공용 도우미(메시 빌더, 텍스처 생성, FBX 내보내기)는 `SourceArt/MapGen/Tools/mapgen_blender.py`에 있다. Blender에서는 1 단위 = 1m이고 UE의 +Y가 Blender의 -Y가 되도록 만든다. UE 충돌은 `UCX_<메시명>_##` 박스로 넣는다.
 
 ### 바닥 머티리얼 `M_MapGen_Ground`
@@ -488,6 +491,7 @@
 | 숲 | S/M/L | `/Game/MapGen/Modules/Forest/Lv_Forest_{S01,M01,L01}` | 1차 모델 | 슬롯을 주변 숲처럼 채우는 "빈 자리" 모듈. `PCG_Forest`와 같은 밀도(30㎡당 1그루, 간격 3.5m, V3 나무 5종을 가문비 35·소나무 25·부러진 나무 15·그루터기 15·고사목 10 비율로, 20~40cm 묻음, 크기 0.85~1.15), 쓰러진 통나무 1/2/3개, 바위(120㎡당 1개). 아이템 영역 없음. 액터 수 S 22, M 72, L 156 |
 | 공터 | S/M/L | `/Game/MapGen/Modules/Clearing/Lv_Clearing_{S01,M01,L01}` | 1차 모델 | 숲 속 빈터. 가운데 근처에 꺼진 모닥불 자리(작은 돌 8개 원, 탄 나뭇가지 3개, 그을린 바닥·밟힌 풀 데칼), 바깥 28% 띠에만 숲의 12% 밀도로 나무를 둬서 숲으로 이어짐. 그루터기 2/3/5, 쓰러진 통나무 1/1/2, 작은 바위 3/5/8, 풀 덤불(14㎡당 1개). 아이템 영역 1곳(모닥불 옆) |
 | 쓰러진 송전탑 | M | `/Game/MapGen/Modules/Pylon/Lv_Pylon_M01` | 1차 모델 | 154kV급 사각 격자탑(몸체 36.5m, 완금 3단, 가공지선 꼭대기)이 9m에서 꺾여 윗부분이 경사로처럼 땅에 박힌 모습(시안 2 "허리 꺾임"). 아래 "쓰러진 송전탑" 참고 |
+| 버려진 온실 | S | `/Game/MapGen/Modules/Greenhouse/Lv_Greenhouse_S01` | 1차 모델 | 벽돌 밑벽 위 흰 칠 나무 틀 유리온실(7×12m)과 벽돌 분갈이 헛간. 유리 절반이 금 가거나 깨지거나 빠짐. 아래 "버려진 온실" 참고 |
 
 - 숲·공터 미리보기: `Lv_Modules`의 Y −17000 줄(기존 갤러리 남쪽)에 Level Instance 6개(`LI_Forest_L/M/S`, `LI_Clearing_S/M/L`)와 바닥판 `Showcase_Floor_ForestClearing`. 그 동쪽 (23000, −17000)에 시작 모듈 `LI_Start_M`
 
@@ -527,6 +531,45 @@
   - 프로젝트는 Lumen + `r.AllowStaticLighting=False`라 라이트맵 UV·LightMapResolution은 상관없다. 슬롯 재질은 모두 제대로 연결돼 있다
   - `MI_Lib_Galv`의 실제 알베도는 텍스처 평균 sRGB 161 × `Tint` 0.5 ≈ sRGB 117(아래쪽 70cm만 때·이끼)이라 목표(120~140)와 거의 같다
   - SkyLight Intensity를 3으로 올리면(잠깐 시험만 함, 저장 안 함) 그늘 쪽 철골이 회색으로 보이지만 바닥판이 푸르게 바랜다. 미리보기 조명을 바꿀지는 정하지 않았다
+
+### 버려진 온실 `Greenhouse_S01` (시안 A, 1차 모델)
+- 시안 A "작은 유리온실 + 분갈이 헛간", S 등급(20m). S 일반 자리가 판마다 5개라 M보다 자주 나온다
+- 원본: `SourceArt/MapGen/Greenhouse/build_greenhouse.py` → `Greenhouse_S01.blend`, FBX 6개. 백그라운드 실행은 `blender -b --python SourceArt/MapGen/Greenhouse/run_greenhouse.py`(환경 변수 `GH_PREVIEW_DIR`를 주면 검토용 Workbench 렌더도 저장)
+- 떨어진 문짝은 슬롯(±1000)을 넘지 않게 벽을 따라 +Y 쪽으로 눕혔다(x 860~930, y 80~285)
+- 모듈 좌표: 원점은 슬롯 중심 지면, 유리온실 문이 +X, 용마루가 X 방향. Main·Shed·Pots는 **원점 (0,0,0), yaw 0**에 같이 놓는다. 나머지 배치는 스크립트의 `LAYOUT`, 재사용 소품은 `LAYOUT_PROPS`
+- 유리온실: x −400~800, y ±340(7×12m), 벽돌 밑벽 60cm, 처마 220, 용마루 380. 150cm 칸마다 기둥, 칸 가운데 유리 살. 유리 칸은 다섯 상태 중 하나(`glaze()`, `random.Random(2611)`): 온전함 약 50%, 금 감(충격점에서 방사형 금 5~8줄 + 안쪽 고리 금, 조각을 0.45cm씩 떼어 금이 선으로 보임), 구멍 남(가운데가 뚫리고 바깥 조각 일부도 빠짐), 아래쪽 조각만 남음, 통째로 빠짐. 지붕은 빠진 칸이 더 많다. 헛간 창과 열린 문짝 유리도 같은 방식으로 깼다. 양쪽 재배대 윗면 85cm(한 장짜리 평평한 판), +Y 재배대 x −250~−100은 썩어 V자로 꺼짐
+- 헛간: x −825~−400, 처마 250, 용마루 420. 유리온실과 맞댄 벽에 140cm 문, +Y 벽 쪽문(x −660~−520, 밖으로 열림), −Y 벽 창(작업대 위)
+
+| 메시 | 내용 | 삼각형 | UCX |
+|---|---|---|---|
+| `SM_Greenhouse_Main` | 밑벽, 칠한 나무 틀, 유리, +X 문(한 짝 열림, 한 짝 떨어져 누움), 재배대 2, 벽돌 길, 난방 파이프, 홈통(−Y는 빠져서 처짐), 바닥·재배대 위 유리 조각 | 약 8.2천 | 9 (벽, 문 옆 박공, 재배대, 열린 문짝) |
+| `SM_Greenhouse_Shed` | 벽돌 벽·박공, 굴뚝, 골함석 지붕(+Y 한 장 빠짐, −Y 한 장 미끄러짐), 쪽문, 깨진 창, 선반, 주철 보일러, 콘크리트 바닥 | 약 4.4천 | 15 |
+| `SM_Greenhouse_Pots` | 재배대·선반 위 화분과 죽은 식물, 넘어진 화분, 매달린 바구니 3, 겹친 화분·모판. 아이템 자리 반경 70cm는 비움. **충돌 없음** | 약 2.3만 | 0 |
+| `SM_Greenhouse_ColdFrame` | 벽돌 냉상 2개(왼쪽 뚜껑 덮임, 오른쪽 뚜껑 떨어져 기댐) | 약 1.7천 | 1 |
+| `SM_Greenhouse_PotStack` | 겹친 화분 더미, 깨진 화분 조각, 모판, 넘어져 흙 쏟아진 큰 화분 | 약 5.9천 | 1 |
+| `SM_Greenhouse_Wheelbarrow` | 녹슨 외바퀴 손수레 | 약 0.7천 | 1 |
+
+- 재질 슬롯(메시 기본값): `M_Brick`→`MI_Wall_Brick`, `M_Frame`→`MI_Lib_PaintWhite`, `M_Wood`→`MI_Lib_Wood`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Concrete`→`MI_Exit_Concrete`, `M_Glass`→`MI_Greenhouse_Glass`, `M_Clay`→`MI_Lib_Terracotta`, `M_Soil`→`MI_Greenhouse_Soil`, `M_Plant`→`MI_Greenhouse_DeadPlant`
+- 유리벽은 빠진 칸이 있어도 충돌은 벽 전체를 막는다(사람이 깨진 칸으로 드나들지 않음)
+
+#### UE 배치 (2026-11-22)
+- 메시: `/Game/MapGen/Modules/Greenhouse/Meshes`에 FBX 6개. Nanite 끔, LightMapResolution 64. UCX가 그대로 들어왔다(Main 9, Shed 15, 나머지 1). `SM_Greenhouse_Pots`는 충돌을 지웠고 레벨 컴포넌트도 `NoCollision`
+- 새 머티리얼 `/Game/MapGen/Materials/M_MapGen_Glass`: 반투명(`BLEND_Translucent`, `TLM_Surface`). `GrimeNoise`(`T_MapGen_GrimeNoise`, UV × `GrimeTiling` 0.6) × `GrimeAmount` 1.2로 때 마스크를 만들고 `Tint`→`GrimeColor`, `Opacity` 0.2→`GrimeOpacity` 0.75, `Roughness` 0.08→`GrimeRoughness` 0.75를 섞는다. `Specular` 0.6
+- 새 인스턴스
+  - `Modules/Greenhouse/Materials/MI_Greenhouse_Glass`(`M_MapGen_Glass` 기본값)
+  - `MI_Greenhouse_Soil`(`MI_Lib_StoneDark` 복제, `Tint` (0.09, 0.065, 0.045), 이끼 0.3)
+  - `MI_Greenhouse_DeadPlant`(`MI_Lib_Straw` 복제, `Tint` (0.28, 0.22, 0.14), `Desaturation` 0.35)
+  - 공용 `Materials/Instances/MI_Lib_Terracotta`(`MI_Lib_Stone` 복제, `Tint` (0.62, 0.27, 0.15), `Desaturation` 0, 이끼 0.25)
+- 레벨 `Lv_Greenhouse_S01`: `Lv_Pylon_M01`을 복제한 뒤 액터의 메시만 바꿔 재사용했다(데칼·아이템 영역 설정이 그대로 이어짐). 지면·조명·하늘·안개 없음
+  - `Greenhouse`: `Greenhouse_Main`·`Greenhouse_Shed`·`Greenhouse_Pots` 원점 yaw 0
+  - `Props`: `ColdFrame_01` (150, 640), `PotStack_01` (620, −600) yaw 20, `Wheelbarrow_01` (880, 430) yaw 115, 빗물통 `WaterButt_01`(`SM_Prop_BarrelWood`) (−880, 480)
+  - `ItemProps`: `Workbench_01`(`SM_Prop_Workbench`) (−680, −262, **8**) yaw 180, `BarrelWood_01` (−480, −265, 8). 헛간 콘크리트 바닥 윗면이 8cm라서 z 8에 놓았다
+  - `Ground` 데칼: 문 앞 밟힌 풀 `GroundDecal_Door`(Trampled, (930, 0), 320×320), 쪽문 앞 진흙 `GroundDecal_ShedDoor`(Mud, (−590, 470)), 냉상 둘레 흙 `GroundDecal_ColdFrame`(Dirt), 화분 더미 자갈 `GroundDecal_PotStack`(Gravel)
+  - `ItemAreas`: `ItemArea_01` (140, 240, 100) 90×80, `ItemArea_02` (550, −240, 100) 90×80 — 재배대 윗면 85 / `ItemArea_03` (−680, −248, 113) 110×32 — 작업대 윗면 98(작업대 앞쪽 평평한 부분만, 뒤 공구걸이 피함). 세 영역 모두 네 모서리에서 아래로 쏜 검사가 윗면에 닿는 것을 확인했다
+  - 모든 메시 컴포넌트는 `Receives Decals` 끔
+- `DA_MapGen_Modules`: `Greenhouse / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "온실"
+- 미리보기: `Lv_Modules2`의 (4000, 0)에 `Modules/LI_Greenhouse_S`와 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Greenhouse`(큐브 스케일 (20, 20, 0.1), z −7, `MI_Ground_Main`)
+- 확인: 바깥·안·유리벽 근접 화면에서 유리가 때 낀 반투명으로 보이고 금 간 칸·구멍 난 칸이 보이는 것을 봤다. 게임(PIE)에서 아이템이 실제로 놓이는지는 아직 확인하지 않았다
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
