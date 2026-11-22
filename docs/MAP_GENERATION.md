@@ -75,6 +75,7 @@
 | Forest_S / M / L | S / M / L | Normal | 3 / 2 / 1 | `Modules/Forest/Lv_Forest_{S01,M01,L01}` (가중치 1.5 / 1.0 / 1.0) |
 | Start | M | Start | - | `Modules/Start/Lv_Start_M01` (시작 지점 리프트, 아래 "시작 모듈" 참고) |
 | Clearing_S / M / L | S / M / L | Normal | 2 / 2 / 1 | `Modules/Clearing/Lv_Clearing_{S01,M01,L01}` (가중치 1.0 / 0.7 / 0.7) |
+| Pylon | M | Normal | 1 | `Modules/Pylon/Lv_Pylon_M01` (쓰러진 송전탑, 가중치 1.0. 폴더 이름표가 코드에 없어서 `MapLabel`을 "송전탑"으로 넣음) |
 
 - 배치 순서 (같은 시드 → 항상 같은 결과)
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
@@ -186,6 +187,7 @@
 | `Lv_Barn_L01` | 5 | 모두 헛간 안. 칸막이 속 상자 위 2(01, 02), 칸막이 속 나무 통 위(03), 정면 입구 옆 벽에 붙인 작업대 위(04, `Workbench_01`), 칸막이 속 상자 위(05). 2026-11-13에 바깥(우리, 트랙터 옆)에 있던 03~05를 안으로 옮김. 나무 통 `BarrelWood_01`과 상자 `Crate_A_01`도 같이 옮겼고, 트랙터 옆 쌓은 상자(`Crate_03`, `Crate_04`)는 장식으로 남김 |
 | `Lv_Church_L01` | 4 | 모두 예배당 안. 제단 위(01, 윗면 z 139, 촛대 사이), 신자석 `Pew_07`·`Pew_04` 앉는 판 위(02, 03, z 56, 영역을 신자석 방향으로 길게 110×9), 동쪽 구석 상자 위(04, `Crate_A_01`). 묘지 나무 통·작은 상자는 장식으로 남김 |
 | `Lv_Clearing_S01` / `M01` / `L01` | 1 | 모닥불 옆 상자 위 (2.3m 떨어진 곳) |
+| `Lv_Pylon_M01` | 3 | 케이블 드럼 윗면(01, `CableDrum_01`, 윗면 96 → 영역 z 111, 90×90), 드럼 옆 상자 위(02, `Crate_A_01`), 기초 옆 상자 위(03, `Crate_A_02`). 상자 영역은 z 77. 드럼 옆 작은 상자 `Crate_B_01`은 장식 |
 | `Lv_Forest_*` | 0 | 없음 |
 
 - 맨바닥에는 영역을 두지 않는다. 상자·나무 통·책상·의자·서랍장·작업대·제단·신자석처럼 가구 윗면에 둔다.
@@ -262,7 +264,9 @@
 - 레벨 원점(0,0,0)이 슬롯 중심이자 지면 높이다. 모듈 전체가 슬롯 크기 등급 안에 들어가야 한다.
 - 모듈 레벨에는 지면, 조명, 하늘, 안개를 넣지 않는다. 지면은 Landscape가, 조명은 메인 레벨이 담당한다.
   - 예외: 모듈 바닥(흙길, 진흙, 자갈, 톱밥)은 바닥판을 놓지 않고 **데칼**(`MI_GroundDecal_*`, 아래 "모듈 바닥 데칼")로 넣는다. 데칼은 그 아래 Landscape에 투영되므로 지형 높이와 상관없이 바닥에 붙는다.
-- 미리보기는 `Lv_Modules`에 Level Instance로 배치해서 확인한다.
+- 미리보기는 `Lv_Modules`에 Level Instance로 배치해서 확인한다. 우리 작업분(송전탑부터)은 `Lv_Modules2`에서 미리본다. `Lv_Modules`는 다른 사람이 작업 중이라 건드리지 않는다.
+  - `Lv_Modules2`(`/Game/MapGen/Level/Lv_Modules2`, 2026-11-22): `Lv_Modules`를 복제한 뒤 보기용 환경만 남기고 모듈 Level Instance·갤러리·진열 소품·이름표·숲 샘플은 모두 지웠다. 남긴 환경 액터는 `Lighting` 폴더의 `Moonlight`(Directional Light), `SkyLight`, `SkyAtmosphere`, `HeightFog`, 그리고 `Preview/PlayerStart`(1500, −1500, yaw 135로 옮김)와 WorldSettings 등 레벨 기본 액터. `Lv_Modules`에는 Post Process Volume이나 `Preview_DayLight` 같은 야간 미리보기 액터가 원래 없어서 따로 남은 것은 없다
+  - 원점에 40m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Pylon`(`/Engine/BasicShapes/Cube`, 스케일 (40, 40, 0.1), z −7, `MI_Ground_Main`. 기존 `Showcase_Floor_Start`를 옮겨 이름을 바꿈)과 그 위 `Modules/LI_Pylon_M`(원점)
 - 모델 원본(.blend)과 FBX는 `SourceArt/MapGen/<모듈명>/`에 둔다. Blender 공용 도우미(메시 빌더, 텍스처 생성, FBX 내보내기)는 `SourceArt/MapGen/Tools/mapgen_blender.py`에 있다. Blender에서는 1 단위 = 1m이고 UE의 +Y가 Blender의 -Y가 되도록 만든다. UE 충돌은 `UCX_<메시명>_##` 박스로 넣는다.
 
 ### 바닥 머티리얼 `M_MapGen_Ground`
@@ -341,6 +345,7 @@
 | 벌목장 | Clearing Dirt (100,-100) 1100×1100, Sawdust (-650,800) 750×650, Track Track (1150,-650) 900×150 |
 | 헛간 | Front Dirt (1750,0) 650×800, 우리 Pen Mud (75,-1500) 1050×650, Side Dirt (1400,1200) 700×450 |
 | 폐교회 | 자갈길 Path Gravel (2100,0) 750×220, 계단 앞 Steps Dirt (1650,0) 300×350 |
+| 송전탑 | 기초 둘레 Base Gravel (-1200,-1200) 650×650 yaw 45, 꼭대기가 박힌 곳 Tip Mud (1027,1027) 500×380 yaw 45, 잔해 밑 Scar Dirt (-420,-980) 380×250 yaw 20, 드럼·상자 자리 Drum Dirt (-1580,250) 380×420 |
 
 - 확인용 배치 (`Lv_Modules`)
   - 데칼은 아래 "바닥 갤러리"에서 한꺼번에 볼 수 있다.
@@ -482,8 +487,46 @@
 | 폐교회 | L | `/Game/MapGen/Modules/Church/Lv_Church_L01` | 1차 모델 | 돌로 쌓은 본당(22×11m, 처마 7.8m, 용마루 13.5m)과 정면(+X) 종탑(20m, 첨탑과 철 십자가, 꼭대기 30m). 양옆 벽에 뾰족 아치 창 5개씩, 제단 쪽 박공에 큰 창. 남쪽(-Y) 벽 일부가 들쭉날쭉 무너졌고 지붕은 절반 이상 내려앉아 서까래만 남음. 종탑 아래 정문(문짝 하나 열림, 하나 떨어져 누움)과 계단. 내부: 신도석 10개(일부 쓰러지고 부서짐), 제단과 나무 십자가, 무너진 벽 아래 돌무더기와 들보, 떨어진 종. 바깥: 묘지(비석 3종 40기, 기울어진 것 포함), 철제 울타리 둘레(+X 입구, 빠지거나 쓰러진 칸), 자갈길, 고사목. 소품 9종은 중간 디테일로 다시 깎음(신도석: 곡선 옆판·둥근 좌석·등판 3장·책 선반, 부서진 것은 꺾여 처진 조각과 나뭇조각 / 제단: 2단 단상, 아치 패널 3개, 상판, 나무 십자가, 촛대 / 비석: 둥근 머리 비석과 봉분 테두리·금 간 덮개돌, 끝이 퍼진 십자가, 계단 받침 오벨리스크 / 철제 울타리: 돌 기둥과 창끝 살, 빠진 살 2개 / 돌무더기: 둔덕 위 깬 돌·부러진 서까래·슬레이트 / 종: 속이 빈 회전체 종, 추, 나무 헤드스톡, 약 3천 삼각형). 재질은 `MI_Lib_*`(신도석 WoodDark, 제단 StoneDark·WoodDark·Bronze, 비석 Stone, 울타리 Iron·StoneDark, 종 Bronze·WoodDark·Iron). 떨어진 종은 본당 벽에 묻혀 있어 종탑 바닥(1330,-90)으로 옮김. 메시 11종은 `Modules/Church/Meshes`, 생성 스크립트 `SourceArt/MapGen/Church/build_church.py`. 외벽: 본당 벽(슬롯 `M_Stone`)은 `MI_Wall_Rubble`, 종탑 벽(슬롯 `M_WallTower`)은 `MI_Wall_Ashlar`. 벽 상자는 `world_uv`로 만들어 40cm 기둥 사이에서 무늬가 이어진다 |
 | 숲 | S/M/L | `/Game/MapGen/Modules/Forest/Lv_Forest_{S01,M01,L01}` | 1차 모델 | 슬롯을 주변 숲처럼 채우는 "빈 자리" 모듈. `PCG_Forest`와 같은 밀도(30㎡당 1그루, 간격 3.5m, V3 나무 5종을 가문비 35·소나무 25·부러진 나무 15·그루터기 15·고사목 10 비율로, 20~40cm 묻음, 크기 0.85~1.15), 쓰러진 통나무 1/2/3개, 바위(120㎡당 1개). 아이템 영역 없음. 액터 수 S 22, M 72, L 156 |
 | 공터 | S/M/L | `/Game/MapGen/Modules/Clearing/Lv_Clearing_{S01,M01,L01}` | 1차 모델 | 숲 속 빈터. 가운데 근처에 꺼진 모닥불 자리(작은 돌 8개 원, 탄 나뭇가지 3개, 그을린 바닥·밟힌 풀 데칼), 바깥 28% 띠에만 숲의 12% 밀도로 나무를 둬서 숲으로 이어짐. 그루터기 2/3/5, 쓰러진 통나무 1/1/2, 작은 바위 3/5/8, 풀 덤불(14㎡당 1개). 아이템 영역 1곳(모닥불 옆) |
+| 쓰러진 송전탑 | M | `/Game/MapGen/Modules/Pylon/Lv_Pylon_M01` | 1차 모델 | 154kV급 사각 격자탑(몸체 36.5m, 완금 3단, 가공지선 꼭대기)이 9m에서 꺾여 윗부분이 경사로처럼 땅에 박힌 모습(시안 2 "허리 꺾임"). 아래 "쓰러진 송전탑" 참고 |
 
 - 숲·공터 미리보기: `Lv_Modules`의 Y −17000 줄(기존 갤러리 남쪽)에 Level Instance 6개(`LI_Forest_L/M/S`, `LI_Clearing_S/M/L`)와 바닥판 `Showcase_Floor_ForestClearing`. 그 동쪽 (23000, −17000)에 시작 모듈 `LI_Start_M`
+
+### 쓰러진 송전탑 `Pylon_M01`
+- 원본: `SourceArt/MapGen/Pylon/build_pylon.py` → `Pylon_M01.blend`, FBX 5개. 백그라운드 실행은 `blender -b --python SourceArt/MapGen/Pylon/run_pylon.py`
+- 탑 기준 좌표: 원점은 탑 중심 지면, 탑은 **+X로 쓰러짐**, 완금은 Y 방향. 모듈 배치는 탑 원점 (-1200, -1200, 0), yaw 45로 슬롯 대각선을 따라 눕는다. Base·Upper·Cables는 **같은 원점이라 같은 위치·회전으로 놓는다**(스크립트의 `LAYOUT`).
+
+| 메시 | 내용 | 삼각형 |
+|---|---|---|
+| `SM_Pylon_Base` | 콘크리트 기초 4개(뒤 2개는 4° 기울어지며 뽑혀 올라옴), 9m 밑동(꼭대기는 찢기고 찌그러짐), 4m 높이 승탑 방지대(가시와 철선, 한 가닥 끊어져 늘어짐), 뒤 왼쪽 다리 발판 볼트, 앞 다리의 번호판·위험 표지판 | 약 4.8천 |
+| `SM_Pylon_Upper` | 앞 다리를 축으로 108° 접혀 땅에 박힌 윗몸통(꺾인 쪽 찌그러짐), 완금 3단, 가공지선 꼭대기, 중력 방향으로 늘어진 자기 애자줄 6개(낮은 것은 땅에 눕는다). 아래로 지나갈 수 있다(꺾인 곳 약 9m에서 끝으로 갈수록 낮아짐) | 약 3.1만 |
+| `SM_Pylon_Cables` | 전선 6가닥과 가공지선 2가닥이 앞쪽으로 땅을 따라 슬롯 경계(1940cm)까지 가서 땅속으로 묻힘. 일부는 반대쪽에 끊겨 말린 꼬리. **충돌 없음**으로 쓸 것 | 약 2.3천 |
+| `SM_Pylon_Debris` | 꺾인 곳에서 떨어진 휜 형강, 찢긴 거셋판, 깨진 애자 조각, 볼트. 원점은 중심 지면. 배치 (-420, -980), yaw 20 | 약 1.6천 |
+| `SM_Prop_CableDrum` | 눕힌 나무 케이블 드럼(지름 1.84m). 윗면은 **높이 96cm에서 평평**(허브판도 평평)해서 아이템 영역을 올릴 수 있다. 배치 (-1480, 260) | 약 2.6천 |
+
+- 부재는 ㄱ형강(두 판)과 거셋판으로 만든다. 꺾인 곳 근처일수록 휘거나 빠진 보강재가 많고 15%는 녹슨 재질이다. 다시 만들어도 같은 모양(`random.Random(1547)`)
+- 충돌(UCX 29개): 기초 4, 밑동 다리 4, 윗몸통 패널마다 상자 1개(격자 안으로 들어가지 못하게 하고 아래로는 지나가게), 완금 6, 드럼 2(팔각), 잔해 1
+- 재질 슬롯: `M_Galv`→`MI_Lib_Galv`, `M_Rust`→`MI_Lib_Rust`, `M_Concrete`→`MI_Exit_Concrete`, `M_Porcelain`→`MI_Pylon_Porcelain`(갈색 유약 자기, 아래 참고), `M_Cable`→`MI_Lib_Iron`, `M_PaintWhite`/`M_PaintRed`→`MI_Lib_PaintWhite`/`MI_Lib_PaintRed`, 드럼 `M_Wood`→`MI_Lib_Wood`, `M_Iron`→`MI_Lib_Iron`
+
+#### UE 배치 (2026-11-22)
+- 메시: `/Game/MapGen/Modules/Pylon/Meshes`에 FBX 5개. 다른 모듈 메시처럼 Nanite 끔, LightMapResolution 64. UCX 29개가 그대로 들어왔다(Base 8, Upper 18, Debris 1, Drum 2)
+  - `SM_Pylon_Cables`는 임포트 때 자동 충돌이 하나 생겨서 지우고, 바디 설정을 `NoCollision`으로 했다(레벨의 컴포넌트도 `NoCollision`)
+- `MI_Pylon_Porcelain`: `/Game/MapGen/Modules/Pylon/Materials`. `MI_Lib_PaintRed`를 복제해서 칠 텍스처는 그대로 쓰고(벗겨진 곳이 깨진 유약처럼 보임) `Tint` (0.08, 0.028, 0.016), `Desaturation` 0, `NormalStrength` 0.4, `MossAmount` 0.15
+  - `M_MapGen_Horror`에는 거칠기 배율이 없어서, 습기 얼룩을 메시 전체에 덮어 광택을 냈다: `GrimeHeight` 2500(메시 높이보다 큼), `GrimeFalloff` 0.3, `GrimeStrength` 0.25(색은 조금만 어둡게), `Wetness` 1, `GrimeColor` (0.2, 0.17, 0.14)
+- 레벨 `Lv_Pylon_M01`: 빈 레벨을 만드는 MCP 도구가 없어서 `Lv_Well_S01`을 복제한 뒤 액터를 모두 지우고 새로 놓았다. 지면·조명·하늘·안개 없음
+  - `Pylon` 폴더: `Pylon_Base`·`Pylon_Upper`·`Pylon_Cables` (-1200,-1200,0) yaw 45, `Pylon_Debris` (-420,-980) yaw 20
+  - `Props`: `CableDrum_01` (-1480,260). `Props/Crates`: `Crate_A_01` (-1700,450) yaw 10, `Crate_B_01` (-1610,545) yaw −25, `Crate_A_02` (-1750,-400) yaw −15
+  - `Trees`(탑에 깔려 부러진 나무): 그루터기 `SM_Forest_Stump_E_V3` 3개 `Stump_01` (-846,568,−20), `Stump_02` (1133,−422,−25), `Stump_03` (179,1522,−20). 통나무 `SM_Log_Long` 3개 `Log_01` (851,1063) yaw 125(꼭대기 밑에 깔림), `Log_02` (957,−811) yaw 60, `Log_03` (−634,1487) yaw 30
+  - `Ground`: 데칼 4개(위 "모듈 바닥 데칼" 표). `ItemAreas`: 영역 3곳(위 "아이템 영역" 표)
+  - 모든 메시 컴포넌트는 `Receives Decals` 끔
+- `DA_MapGen_Modules`: `Pylon / M / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "송전탑"
+- 미리보기: `Lv_Modules2`의 원점에 `LI_Pylon_M`을 놓고 40m 숲 바닥판 `Showcase_Floor_Pylon`(`MI_Ground_Main`)을 깔았다(위 "모듈 제작 규칙" 참고). 공용 `Lv_Modules`에는 넣지 않는다
+- 확인: 꼭대기가 땅에 박히고 애자줄이 늘어진 모습, 통나무가 꼭대기 밑에 깔린 것, 전선이 40m 판 안에서 끝나는 것, 아이템 영역이 드럼·상자 윗면 위에 있는 것을 봤다. 게임(PIE)에서 아이템이 실제로 놓이는지는 아직 확인하지 않았다
+- "철골이 검게 보임" 조사 (2026-11-22): **메시·재질 문제가 아니라 `Lv_Modules2` 조명 때문**이다. 고친 것은 없다
+  - 같은 재질을 쓰는 기존 메시(`SM_Barn_Trough`·`MI_Lib_Galv`, `SM_Exit_Barrier`·`MI_Exit_Concrete`)를 옆에 놓고 비교하니 그늘 쪽 면이 똑같이 어둡다(화면 sRGB 약 30~45: 물통 45, 방호벽 30, 송전탑 기초 37, 철골 약 70). 해를 등지고 보면 송전탑도 기존 메시도 거의 흰색이다
+  - 해(Directional, 10 lux, yaw 40)를 마주 보는 쪽에서 보면 해가 안 닿는 면만 보인다. 이 면은 SkyLight(1.0)만 받아서 검푸르게 나오고, 바닥판은 윗면이 해를 받아서 밝다
+  - 프로젝트는 Lumen + `r.AllowStaticLighting=False`라 라이트맵 UV·LightMapResolution은 상관없다. 슬롯 재질은 모두 제대로 연결돼 있다
+  - `MI_Lib_Galv`의 실제 알베도는 텍스처 평균 sRGB 161 × `Tint` 0.5 ≈ sRGB 117(아래쪽 70cm만 때·이끼)이라 목표(120~140)와 거의 같다
+  - SkyLight Intensity를 3으로 올리면(잠깐 시험만 함, 저장 안 함) 그늘 쪽 철골이 회색으로 보이지만 바닥판이 푸르게 바랜다. 미리보기 조명을 바꿀지는 정하지 않았다
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
