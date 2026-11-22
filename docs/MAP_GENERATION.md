@@ -77,6 +77,7 @@
 | Clearing_S / M / L | S / M / L | Normal | 2 / 2 / 1 | `Modules/Clearing/Lv_Clearing_{S01,M01,L01}` (가중치 1.0 / 0.7 / 0.7) |
 | Pylon | M | Normal | 1 | `Modules/Pylon/Lv_Pylon_M01` (쓰러진 송전탑, 가중치 1.0. 폴더 이름표가 코드에 없어서 `MapLabel`을 "송전탑"으로 넣음) |
 | Greenhouse | S | Normal | 1 | `Modules/Greenhouse/Lv_Greenhouse_S01` (버려진 유리온실 + 분갈이 헛간, 가중치 1.0, `MapLabel` "온실") |
+| Hunter | S | Normal | 1 | `Modules/Hunter/Lv_Hunter_S01` (버려진 사냥꾼 작업장 + 훈제실, 가중치 1.0, `MapLabel` "사냥꾼 작업장") |
 
 - 배치 순서 (같은 시드 → 항상 같은 결과)
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
@@ -190,6 +191,7 @@
 | `Lv_Clearing_S01` / `M01` / `L01` | 1 | 모닥불 옆 상자 위 (2.3m 떨어진 곳) |
 | `Lv_Pylon_M01` | 3 | 케이블 드럼 윗면(01, `CableDrum_01`, 윗면 96 → 영역 z 111, 90×90), 드럼 옆 상자 위(02, `Crate_A_01`), 기초 옆 상자 위(03, `Crate_A_02`). 상자 영역은 z 77. 드럼 옆 작은 상자 `Crate_B_01`은 장식 |
 | `Lv_Greenhouse_S01` | 3 | 모두 건물 안. 유리온실 재배대 위 2(01 +Y 쪽, 02 −Y 쪽, 윗면 85), 헛간 작업대 위(03, `Workbench_01`, 윗면 98). 헛간 나무 통과 바깥 빗물통은 장식 |
+| `Lv_Hunter_S01` | 4 | 모두 건물 안. 작업장 작업대 위(01, `Workbench_01`, 윗면 110), 탄약 장전대 왼쪽(02, `ReloadBench_01`, 110, 오른쪽 압착기는 피함), 궤짝 위(03, `Trunk_01`, 75), 훈제실 나무 통 위(04, `BarrelWood_01`, 86) |
 | `Lv_Forest_*` | 0 | 없음 |
 
 - 맨바닥에는 영역을 두지 않는다. 상자·나무 통·책상·의자·서랍장·작업대·제단·신자석처럼 가구 윗면에 둔다.
@@ -270,6 +272,7 @@
   - `Lv_Modules2`(`/Game/MapGen/Level/Lv_Modules2`, 2026-11-22): `Lv_Modules`를 복제한 뒤 보기용 환경만 남기고 모듈 Level Instance·갤러리·진열 소품·이름표·숲 샘플은 모두 지웠다. 남긴 환경 액터는 `Lighting` 폴더의 `Moonlight`(Directional Light), `SkyLight`, `SkyAtmosphere`, `HeightFog`, 그리고 `Preview/PlayerStart`(1500, −1500, yaw 135로 옮김)와 WorldSettings 등 레벨 기본 액터. `Lv_Modules`에는 Post Process Volume이나 `Preview_DayLight` 같은 야간 미리보기 액터가 원래 없어서 따로 남은 것은 없다
   - 원점에 40m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Pylon`(`/Engine/BasicShapes/Cube`, 스케일 (40, 40, 0.1), z −7, `MI_Ground_Main`. 기존 `Showcase_Floor_Start`를 옮겨 이름을 바꿈)과 그 위 `Modules/LI_Pylon_M`(원점)
   - (4000, 0)에 20m 바닥판 `Showcase_Floor_Greenhouse`와 `Modules/LI_Greenhouse_S` (아래 "버려진 온실" 참고)
+  - (7000, 0)에 20m 바닥판 `Showcase_Floor_Hunter`와 `Modules/LI_Hunter_S` (아래 "버려진 사냥꾼 작업장" 참고)
 - 모델 원본(.blend)과 FBX는 `SourceArt/MapGen/<모듈명>/`에 둔다. Blender 공용 도우미(메시 빌더, 텍스처 생성, FBX 내보내기)는 `SourceArt/MapGen/Tools/mapgen_blender.py`에 있다. Blender에서는 1 단위 = 1m이고 UE의 +Y가 Blender의 -Y가 되도록 만든다. UE 충돌은 `UCX_<메시명>_##` 박스로 넣는다.
 
 ### 바닥 머티리얼 `M_MapGen_Ground`
@@ -492,6 +495,7 @@
 | 공터 | S/M/L | `/Game/MapGen/Modules/Clearing/Lv_Clearing_{S01,M01,L01}` | 1차 모델 | 숲 속 빈터. 가운데 근처에 꺼진 모닥불 자리(작은 돌 8개 원, 탄 나뭇가지 3개, 그을린 바닥·밟힌 풀 데칼), 바깥 28% 띠에만 숲의 12% 밀도로 나무를 둬서 숲으로 이어짐. 그루터기 2/3/5, 쓰러진 통나무 1/1/2, 작은 바위 3/5/8, 풀 덤불(14㎡당 1개). 아이템 영역 1곳(모닥불 옆) |
 | 쓰러진 송전탑 | M | `/Game/MapGen/Modules/Pylon/Lv_Pylon_M01` | 1차 모델 | 154kV급 사각 격자탑(몸체 36.5m, 완금 3단, 가공지선 꼭대기)이 9m에서 꺾여 윗부분이 경사로처럼 땅에 박힌 모습(시안 2 "허리 꺾임"). 아래 "쓰러진 송전탑" 참고 |
 | 버려진 온실 | S | `/Game/MapGen/Modules/Greenhouse/Lv_Greenhouse_S01` | 1차 모델 | 벽돌 밑벽 위 흰 칠 나무 틀 유리온실(7×12m)과 벽돌 분갈이 헛간. 유리 절반이 금 가거나 깨지거나 빠짐. 아래 "버려진 온실" 참고 |
+| 사냥꾼 작업장 | S | `/Game/MapGen/Modules/Hunter/Lv_Hunter_S01` | 1차 모델 | 판자벽 작업장(8×6m)과 앞 차양에 매단 사슴 3마리, 그을린 훈제실, 가죽 건조틀. 아래 "버려진 사냥꾼 작업장" 참고 |
 
 - 숲·공터 미리보기: `Lv_Modules`의 Y −17000 줄(기존 갤러리 남쪽)에 Level Instance 6개(`LI_Forest_L/M/S`, `LI_Clearing_S/M/L`)와 바닥판 `Showcase_Floor_ForestClearing`. 그 동쪽 (23000, −17000)에 시작 모듈 `LI_Start_M`
 
@@ -570,6 +574,59 @@
 - `DA_MapGen_Modules`: `Greenhouse / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "온실"
 - 미리보기: `Lv_Modules2`의 (4000, 0)에 `Modules/LI_Greenhouse_S`와 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Greenhouse`(큐브 스케일 (20, 20, 0.1), z −7, `MI_Ground_Main`)
 - 확인: 바깥·안·유리벽 근접 화면에서 유리가 때 낀 반투명으로 보이고 금 간 칸·구멍 난 칸이 보이는 것을 봤다. 게임(PIE)에서 아이템이 실제로 놓이는지는 아직 확인하지 않았다
+
+### 버려진 사냥꾼 작업장 `Hunter_S01` (시안 A, 1차 모델)
+- 시안 A "사냥꾼 오두막 + 훈제실", S 등급(20m). 오두막(Cabin)과 크기가 같아서 앞 차양에 매단 사슴, 훈제실, 가죽 건조틀로 실루엣을 다르게 했다
+- 원본: `SourceArt/MapGen/Hunter/build_hunter.py` → `Hunter_S01.blend`, FBX 11개. 백그라운드 실행은 `blender -b --python SourceArt/MapGen/Hunter/run_hunter.py`(환경 변수 `HU_PREVIEW_DIR`를 주면 검토용 Workbench 렌더 8장도 저장)
+- 모듈 좌표: 원점은 슬롯 중심 지면, 작업장 정문이 +X, 용마루가 X 방향. Workshop·Clutter는 **원점 (0,0,0), yaw 0**. 나머지는 스크립트의 `LAYOUT`, 재사용 소품은 `LAYOUT_PROPS`
+- 작업장: 벽 바깥면 x −700~100, y −600~0(8×6m), 바닥 윗면 20(판자 `M_Floor`), 처마 250, 용마루 385. 세로 판자벽(판 24cm, 이음매마다 덧댄 쫄대, 안쪽 샛기둥), 일부 판자는 아래가 차여 뚫리거나 위가 쪼개짐(`board_wall`의 `dmg`). 녹슨 골함석 지붕은 +Y 쪽 한 장이 빠져(해체 탁자 위) 빛이 들고, −Y 쪽 한 장은 40cm 미끄러져 용마루에 틈이 남
+  - 문: 정문 +X(y −210~−100, 밖으로 97° 열림), 쪽문 +Y(x −560~−450, 밖으로 72°, 판자 하나 부러짐). 높이 205
+  - 창: −Y(작업대 위, 깨짐 + 대각선 판자), +X(차양 쪽, 금 감), +Y(판자로 막음), −X(유리 없음, 궤짝 위)
+  - 앞 차양: 데크 x 100~385(윗면 18), 기둥 3개 x 365, 들보 밑면 222. 들보의 고리 3개(y −530, −457, −385)에 사슴이 매달린다
+  - 실내: 가운데 해체 탁자(200×90, 높이 95)와 그 위 고리 레일, 빈 총 거치대(−X 벽), 선반(+Y 벽)과 그 아래 걸린 덫, 사슴뿔 박제, 벽에 못 박은 가죽, 들보에 매단 등
+- 훈제실: 중심 (450, 450), 3×3m, 처마 205, 용마루 300, 그을린 판자벽, 판자 지붕 위 찢긴 타르지(한 장 처마에 늘어짐), 용마루 환기구. 문은 −X(폭 92). 흙바닥에 돌 둘레 화덕과 재, 레일 2줄에 훈제 고기, 고리에 넓적다리 하나
+
+| 메시 | 내용 | 삼각형 | UCX |
+|---|---|---|---|
+| `SM_Hunter_Workshop` | 바닥, 판자벽·샛기둥, 지붕, 차양(데크·기둥·들보·고리), 문 2, 창 4, 해체 탁자, 고리 레일, 총 거치대, 선반 | 약 1.6만 | 30 (벽, 바닥, 데크, 계단, 기둥, 문짝, 탁자) |
+| `SM_Hunter_Clutter` | 사슴뿔 박제(안 3, +X 박공 바깥 3), 벽 가죽 2, 덫 3, 병·탄약 상자, 등, 피 양동이 2, 칼·뼈톱·두개골, 훈제실 뒤 뼈 더미. **충돌 없음** | 약 6.4천 | 0 |
+| `SM_Hunter_Smokehouse` | 훈제실 전체(벽·지붕·문짝·화덕·고기) | 약 4.3천 | 7 |
+| `SM_Hunter_Carcass_A` | 뿔 달린 수사슴, 가죽째 뒷다리(오금)를 갈고리 막대에 꿰어 머리를 아래로. 원점 = 고리 지점 | 약 1.5천 | 1 |
+| `SM_Hunter_Carcass_B` | 가죽 벗긴 암사슴(머리·다리 끝만 가죽), 배가 갈라짐 | 약 1.3천 | 1 |
+| `SM_Hunter_HideFrame_A` / `_B` | 장대 건조틀에 끈으로 묶은 사슴 가죽 / 기둥 하나 부러지고 아래 절반이 뜯긴 검은 가죽. 가죽이 +X를 봄 | 약 0.7천 | 1 |
+| `SM_Hunter_Woodpile` | 말뚝 사이 장작더미, 끝이 무너져 굴러떨어진 장작 | 약 2천 | 1 |
+| `SM_Hunter_ChoppingBlock` | 도끼가 박힌 모탕, 쪼갠 장작, 통나무 2 | 약 0.4천 | 1 |
+| `SM_Hunter_ReloadBench` | 탄약 장전대. 상판 90(한 장 평판, 아이템 자리), 오른쪽 끝 압착기, 뒤 칸막이 선반에 탄약 상자, 아래 화약 통. 앞면 +Y | 약 0.7천 | 2 |
+| `SM_Hunter_Trunk` | 쇠띠 두른 나무 궤짝, 뚜껑 윗면 55 평평. 앞면 +Y | 약 0.4천 | 1 |
+
+- 배치(`LAYOUT`): 사슴 A 2개 (365, −530 / −385, z 202) yaw 15 / −30, 사슴 B (365, −457, 202) yaw 8. 건조틀 A (−520, 470) yaw −70, (−280, 520) yaw −50, B (−40, 590) yaw −25. 장작더미 (−190, 42), 모탕 (−30, 175) yaw 20, 장전대 (−330, −560, 20), 궤짝 (−662, −260, 20) yaw −90
+- 재사용 소품(`LAYOUT_PROPS`): 작업대 `SM_Prop_Workbench` (−560, −538, 20) yaw 180, 나무 통 `SM_Prop_BarrelWood` (540, 540, 0, 훈제실 안), 난로 `SM_Cabin_Stove` (30, −530, 20) yaw 90
+- 아이템 자리 4곳(`ITEM_SPOTS`, 모두 건물 안): 작업대 (−560, −524) 윗면 110 / 장전대 왼쪽 (−355, −555) 110 / 궤짝 (−662, −260) 75 / 훈제실 나무 통 (540, 540) 86. Blender에서 각 자리 세 점을 45cm 위에서 아래로 쏴서 모두 그 윗면(법선 z 1.0)에 닿는 것을 확인했다(위에 걸린 것 없음)
+- 재질 슬롯: `M_Board`→`MI_Wall_WoodGrey`, `M_Trim`→`MI_Lib_WoodDark`, `M_Wood`→`MI_Lib_Wood`, `M_Floor`→`MI_Floor_Planks`, `M_Rust`→`MI_Lib_Rust`, `M_Iron`→`MI_Lib_Iron`, `M_Galv`→`MI_Lib_Galv`, `M_Rope`→`MI_Lib_Rope`, `M_Glass`→`MI_Greenhouse_Glass`, `M_Tar`→`MI_Lib_Rubber`, `M_Stone`→`MI_Lib_StoneDark`, `M_Paper`→`MI_Lib_PaintCream`, `M_Brass`→`MI_Prop_Brass`. 새로 만들 것: `M_Soot`(그을린 판자), `M_Hide`·`M_HideDark`(털가죽), `M_Meat`·`M_Smoked`(생고기·훈제), `M_Bone`(뿔·뼈), `M_Ash`(재)
+- 바닥 판(`M_Floor`)은 위에서 투영하는 `MI_Floor_Planks`용이라 옆면은 `M_Wood`로 나눴다(`side_mat`)
+
+#### UE 배치 (2026-11-23)
+- 메시: `/Game/MapGen/Modules/Hunter/Meshes`에 FBX 11개. Nanite 끔, LightMapResolution 64. UCX가 그대로 들어왔다(Workshop 30, Smokehouse 7, ReloadBench 2, 나머지 1). `SM_Hunter_Clutter`는 임포트 때 생긴 자동 충돌을 지우고 바디 설정을 `NoCollision`으로 했다(레벨 컴포넌트도 `NoCollision`)
+- 새 인스턴스 `/Game/MapGen/Modules/Hunter/Materials` (모두 기존 `MI_Lib_*`를 복제해 `Tint` 등만 바꿈)
+
+| 인스턴스 | 원본 | 바꾼 값 |
+|---|---|---|
+| `MI_Hunter_Soot` | `MI_Lib_WoodDark` | `Tint` (0.11, 0.09, 0.075), `Desaturation` 0.5, `MossAmount` 0.15, `GrimeStrength` 0.5 |
+| `MI_Hunter_Hide` | `MI_Lib_Straw`(가닥 무늬가 털처럼 보임) | `Tint` (0.42, 0.28, 0.17), `Desaturation` 0, `NormalStrength` 1.2, `GrimeStrength` 0.2, `Wetness` 0.2 |
+| `MI_Hunter_HideDark` | `MI_Lib_Straw` | `Tint` (0.12, 0.1, 0.085), 나머지는 Hide와 같음(`Desaturation` 0.2) |
+| `MI_Hunter_Meat` | `MI_Lib_PaintRed` | `Tint` (0.3, 0.045, 0.035), `Desaturation` 0.1, `MossAmount` 0, `Wetness` 1, `GrimeStrength` 0.3 |
+| `MI_Hunter_Smoked` | `MI_Lib_Rust` | `Tint` (0.2, 0.09, 0.06), `MossAmount` 0, `Wetness` 0.6, `GrimeStrength` 0.4 |
+| `MI_Hunter_Bone` | `MI_Lib_Stone` | `Tint` (0.82, 0.76, 0.62), `MossAmount` 0.1, `GrimeStrength` 0.4 |
+| `MI_Hunter_Ash` | `MI_Lib_StoneDark` | `Tint` (0.22, 0.21, 0.2), `Desaturation` 0.8, `MossAmount` 0, `Wetness` 0 |
+
+- 사슴 메시는 원점(고리 지점)이 위에 있고 몸이 z 음수 쪽이라, `M_MapGen_Horror`의 로컬 높이 습기 얼룩이 전체에 걸린다. 그래서 Hide/Meat의 `GrimeStrength`를 낮췄다
+- 레벨 `Lv_Hunter_S01`: `Lv_Greenhouse_S01`을 복제한 뒤 액터의 메시만 바꿔 재사용했다(라벨·폴더·트랜스폼은 위 `LAYOUT`/`LAYOUT_PROPS`). 새로 놓은 것은 건조틀 2, 장작더미, 모탕, 난로, 장전대, 궤짝, 아이템 영역 04. 지면·조명·하늘·안개 없음. 모든 메시 컴포넌트는 `Receives Decals` 끔
+  - 폴더: `Hunter`(본채·훈제실·잡동사니), `Carcasses`(`Carcass_01~03`), `Props`(건조틀 3, 장작더미, 모탕, 난로 `Stove_01`), `ItemProps`(작업대, 나무 통, 장전대, 궤짝), `Ground`, `ItemAreas`
+  - `Ground` 데칼: 정면 오솔길 `GroundDecal_Path`(Trampled, (1050, −155), 반 크기 650×93, 슬롯 밖 1.7m까지 이어짐), 마당 흙 `GroundDecal_Yard`(Dirt, (−250, 330), 480×380), 훈제실 문 앞 진흙 `GroundDecal_SmokeDoor`(Mud, (230, 450), 120×160, SortOrder 1), 모탕 둘레 나무 부스러기 `GroundDecal_Chips`(Sawdust, (−60, 170), 170×170, SortOrder 2)
+  - `ItemAreas`: `ItemArea_01` (−560, −524, 125) 110×32 / `_02` (−358, −552, 125) 64×30 / `_03` (−662, −260, 90) 36×70 / `_04` (540, 540, 101) 36×36. 모두 `BoxExtent` Z 30, `bRandomYaw`. 에디터에서 각 영역 가운데와 네 모서리에서 아래로 쏜 트레이스가 모두 그 윗면(110 / 110 / 75 / 86)에 닿는 것을 확인했다
+- `DA_MapGen_Modules`: `Hunter / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "사냥꾼 작업장"
+- 미리보기: `Lv_Modules2`의 (7000, 0)에 `Modules/LI_Hunter_S`와 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Hunter`(큐브 스케일 (20, 20, 0.1), z −7, `MI_Ground_Main`)
+- 확인: 바깥(판자벽·깨진 창·녹슨 지붕·연통), 안(아이템 영역 3곳, 해체 탁자, 고리 레일, 등), 차양의 사슴을 에디터 화면으로 봤다. 게임(PIE)에서 아이템이 실제로 놓이는지는 아직 확인하지 않았다
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
