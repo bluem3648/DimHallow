@@ -496,6 +496,7 @@
 | 쓰러진 송전탑 | M | `/Game/MapGen/Modules/Pylon/Lv_Pylon_M01` | 1차 모델 | 154kV급 사각 격자탑(몸체 36.5m, 완금 3단, 가공지선 꼭대기)이 9m에서 꺾여 윗부분이 경사로처럼 땅에 박힌 모습(시안 2 "허리 꺾임"). 아래 "쓰러진 송전탑" 참고 |
 | 버려진 온실 | S | `/Game/MapGen/Modules/Greenhouse/Lv_Greenhouse_S01` | 1차 모델 | 벽돌 밑벽 위 흰 칠 나무 틀 유리온실(7×12m)과 벽돌 분갈이 헛간. 유리 절반이 금 가거나 깨지거나 빠짐. 아래 "버려진 온실" 참고 |
 | 사냥꾼 작업장 | S | `/Game/MapGen/Modules/Hunter/Lv_Hunter_S01` | 1차 모델 | 판자벽 작업장(8×6m)과 앞 차양에 매단 사슴 3마리, 그을린 훈제실, 가죽 건조틀. 아래 "버려진 사냥꾼 작업장" 참고 |
+| 버려진 야영지 | S | `/Game/MapGen/Modules/Campsite/Lv_Campsite_S01` | 1차 모델 | 큰 바위에 기댄 타프 은신처, 한쪽이 처지고 세 줄로 찢긴 벨 텐트, 꺼진 모닥불, 나무 사이에 매단 얼룩진 자루. 아래 "버려진 야영지" 참고 |
 
 - 숲·공터 미리보기: `Lv_Modules`의 Y −17000 줄(기존 갤러리 남쪽)에 Level Instance 6개(`LI_Forest_L/M/S`, `LI_Clearing_S/M/L`)와 바닥판 `Showcase_Floor_ForestClearing`. 그 동쪽 (23000, −17000)에 시작 모듈 `LI_Start_M`
 
@@ -627,6 +628,50 @@
 - `DA_MapGen_Modules`: `Hunter / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "사냥꾼 작업장"
 - 미리보기: `Lv_Modules2`의 (7000, 0)에 `Modules/LI_Hunter_S`와 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Hunter`(큐브 스케일 (20, 20, 0.1), z −7, `MI_Ground_Main`)
 - 확인: 바깥(판자벽·깨진 창·녹슨 지붕·연통), 안(아이템 영역 3곳, 해체 탁자, 고리 레일, 등), 차양의 사슴을 에디터 화면으로 봤다. 게임(PIE)에서 아이템이 실제로 놓이는지는 아직 확인하지 않았다
+
+### 버려진 야영지 `Campsite_S01` (시안 E, Blender 1차 모델)
+- 시안 E "바위 밑 은신 야영지", S 등급(20m). 혼자 버티던 사람이 큰 바위에 기대어 친 야영지. 공터 모듈의 꺼진 모닥불 자리와 달리 텐트·타프·생활 흔적으로 구분한다. 모닥불은 다른 모듈처럼 **꺼진 상태**(빛 없음)
+- 원본: `SourceArt/MapGen/Campsite/build_campsite.py` → `Campsite_S01.blend`, FBX 7개. 백그라운드 실행은 `blender -b --python SourceArt/MapGen/Campsite/run_campsite.py`(환경 변수 `CS_PREVIEW_DIR`를 주면 검토용 Workbench 렌더 12장도 저장. 렌더는 뒷면 컬링을 켜서 뒤집힌 면이 구멍으로 보인다)
+- 모듈 좌표: 원점은 슬롯 중심 지면, 오솔길은 +X에서 들어온다. Boulder·Shelter·Clutter는 **원점 (0,0,0), yaw 0**(은신처 뒤 기둥은 바위 면에 맞춰 레이캐스트로 세웠다). 나머지 배치는 스크립트의 `LAYOUT`, 재사용 소품은 `LAYOUT_PROPS`
+- 배치: 바위 중심 (−580, −560), 은신처 x −660~−210 / y 바위 면~−20, 벨 텐트 중심 (400, −300) yaw 115(문이 모닥불 쪽), 모닥불 (100, 350), 자루 줄 (0, 700) yaw −5
+
+| 메시 | 내용 | 삼각형 | UCX |
+|---|---|---|---|
+| `SM_Camp_Boulder` | 4.5m 화강암 바위(7×5.4m), +Y(은신처) 쪽으로 기울어 위가 60cm 내밀림. 쪼개진 평면 10개. +X 면에 길이 1m 남짓한 긁힌 자국 4줄(`M_Scratch`) | 약 2.4천 | 3 (높이별 볼록 껍질, 내민 부분 아래는 비움) |
+| `SM_Camp_Shelter` | 바위 앞 기둥 2개 위 마룻대, 갈래 기둥 2개 위 앞대, 앞으로 늘어진 타프(+X 앞 모서리 찢김), −X 옆 가림막(밑단 너덜), 고정줄과 말뚝, 가문비 가지 잠자리와 침낭·베개, 앞대에 매단 등 | 약 5천 | 4 (기둥) |
+| `SM_Camp_BellTent` | 지름 5.5m 벨 텐트(벽 1.5m, 꼭대기 3.4m, 문 쪽 A자 박공 2.45m, 폭 96cm). 로컬 −X 쪽이 처져 내려앉음(가이 로프 3개 끊기거나 말뚝 뽑힘), 로컬 −70° 벽에 세 줄 찢김(검은 틈 + 말려 나온 천 조각), 가운데 기둥과 등, 바닥 깔개, 야전침대와 담요, 바닥의 옷·책 | 약 8.4천 | 19 (기둥, 침대, 벽 둘레 17칸. 둘레는 반지름 230에 두고 문 쪽 ±10°는 비움. 처진 쪽은 반지름 160~230을 막음) |
+| `SM_Camp_Firepit` | 돌 12개 원, 재, 탄 장작 6, 갈래 막대 꼬챙이와 매단 냄비, 앉는 통나무 | 약 1.4천 | 2 |
+| `SM_Camp_BearHang` | 9m 떨어진 어린 고사목 2그루(6m), 처진 줄과 카라비너, 3.3m 높이에 매단 아래가 젖은 자루와 핏방울, 줄 끝을 +X 나무에 묶음, 바닥의 찢긴 자루와 흩어진 통조림 | 약 1.8천 | 2 (줄기) |
+| `SM_Camp_Footlocker` | 올리브색 군용 궤짝, 뚜껑 윗면 44 평평. 앞면 +Y | 약 0.3천 | 1 |
+| `SM_Camp_Clutter` | 커피 주전자·컵·통조림, 엎어진 프라이팬, 배낭과 침낭 말이, 텐트 문 앞 장화 한 켤레, 은신처 앞에 쓰러진 등. **충돌 없음** | 약 2.2천 | 0 |
+
+- 텐트 천은 두께 2cm 두 겹 판이다. 0.8cm로 했더니 문 박공과 원뿔이 만나는 접힌 곳에서 안쪽 면이 비쳐 얼룩이 생겼다. 박공은 원뿔과 부드러운 최댓값(k 45)으로 이었다
+- 아이템 자리 3곳(`ITEM_SPOTS`): 벨 텐트 안 궤짝 (571, −264) 윗면 45.2 / 벨 텐트 안 나무 통 (505, −146) 87.2 — 둘 다 바닥 깔개(1.2cm) 위에 놓으므로 z 1.2 / 타프 아래 상자 `SM_Prop_Crate_A` (−300, −140) yaw 8, 62. Blender에서 각 자리 다섯 점을 45cm 위에서 아래로 쏴서 모두 그 윗면에 닿는 것을 확인했다(위에 걸린 것 없음)
+- 재사용 소품(`LAYOUT_PROPS`): 상자 `SM_Prop_Crate_A`, 나무 통 `SM_Prop_BarrelWood`(텐트 안), 모닥불 옆 앉는 돌 `SM_Forest_Rock_D` (230, 445)
+- 재질 슬롯: `M_Rock`→`MI_Forest_Rock`, `M_Scratch`→`MI_Lib_Stone`, `M_Wood`→`MI_Lib_Wood`, `M_Trim`→`MI_Lib_WoodDark`, `M_Bark`→`MI_Forest_BarkV3`, `M_EndGrain`→`MI_Forest_EndGrain`, `M_Rope`→`MI_Lib_Rope`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Galv`→`MI_Lib_Galv`, `M_Paint`→`MI_Lib_PaintGreen`, `M_Stone`→`MI_Lib_StoneDark`, `M_Ash`→`MI_Hunter_Ash`, `M_Char`→`MI_Hunter_Soot`, `M_Stain`→`MI_Hunter_Smoked`, `M_Bough`→`MI_Greenhouse_DeadPlant`, `M_Glass`→`MI_Greenhouse_Glass`, `M_Paper`→`MI_Lib_PaintCream`. 새로 만들 것: `M_Canvas`(바랜 생지 캔버스), `M_CanvasDirty`(밑단 흙물), `M_Tarp`(국방색 방수포), `M_Cloth`(검붉은 모포)
+
+#### UE 배치 (2026-11-23)
+- 메시: `/Game/MapGen/Modules/Campsite/Meshes`에 FBX 7개. Nanite 끔, LightMapResolution 64. UCX가 그대로 들어왔다. `SM_Camp_Clutter`는 자동 충돌을 지우고 바디 설정과 레벨 컴포넌트를 `NoCollision`으로 했다
+- 새 인스턴스 `/Game/MapGen/Modules/Campsite/Materials` (기존 `MI_Lib_*` 복제)
+
+| 인스턴스 | 원본 | 바꾼 값 |
+|---|---|---|
+| `MI_Camp_Canvas` | `MI_Lib_Stone`(얼룩진 풍화 무늬가 낡은 천처럼 보임) | `Tint` (0.42, 0.38, 0.3), `Desaturation` 0.3, `NormalStrength` 0.35, `MossAmount` 0.12, `GrimeStrength` 0.35, `Wetness` 0.15 |
+| `MI_Camp_CanvasDirty` | `MI_Lib_Stone` | `Tint` (0.24, 0.19, 0.14), `Desaturation` 0.2, `NormalStrength` 0.35, `MossAmount` 0.25, `GrimeStrength` 0.5, `Wetness` 0.4 |
+| `MI_Camp_Tarp` | `MI_Lib_Rubber` | `Tint` (0.22, 0.25, 0.15), `Desaturation` 0.1, `NormalStrength` 0.5, `MossAmount` 0.1, `Wetness` 0.5 |
+| `MI_Camp_Cloth` | `MI_Lib_Straw`(가닥 무늬가 모포 올처럼 보임) | `Tint` (0.26, 0.06, 0.05), `Desaturation` 0.1, `NormalStrength` 0.6, `MossAmount` 0, `GrimeStrength` 0.3, `Wetness` 0.1 |
+
+- 캔버스 `Tint`는 처음 0.6으로 했다가 햇빛 받은 면이 하얗게 떠서 0.42로 낮췄다
+- 레벨 `Lv_Campsite_S01`: `Lv_Hunter_S01`을 복제한 뒤 메시 액터를 모두 지우고 새로 놓았다. 데칼 4개와 아이템 영역 3개는 복제본을 고쳐 썼다(영역 04는 지움). 지면·조명·하늘·안개 없음. 모든 메시 컴포넌트는 `Receives Decals` 끔
+  - `Camp`: `Camp_Boulder`·`Camp_Shelter`·`Camp_Clutter` 원점, `Camp_BellTent` (400, −300) yaw 115, `Camp_Firepit` (100, 350), `Camp_BearHang` (0, 700) yaw −5
+  - `ItemProps`: `Footlocker_01` (570.98, −264.41, 1.2) yaw 115, `BarrelWood_01` (504.86, −146.28, 1.2), `Crate_A_01` (−300, −140) yaw 8
+  - `Props`: 앉는 돌 `SeatRock_01`(`SM_Forest_Rock_D`) (230, 445) yaw 20
+  - `Trees`(숲 V3, 20~30cm 묻음): 가문비 `Tree_Spruce_01` (−880, 420), 소나무 `Tree_Pine_01` (850, −850), 부러진 나무 `Tree_Broken_01` (−250, 920), 고사목 `Tree_Snag_01` (900, 620), 그루터기 `Stump_01` (700, 880), `Stump_02` (−100, −880)
+  - `Ground` 데칼: 오솔길 `GroundDecal_Path`(Trampled, (800, 230), 560×93, 슬롯 밖 3.6m까지), 마당 `GroundDecal_Yard`(Dirt, (0, 200), 420×330), 텐트 문 앞 `GroundDecal_TentDoor`(Mud, (258, 4), 110×110, SortOrder 1), 은신처 바닥 `GroundDecal_Shelter`(Dirt, (−430, −150), 280×160, SortOrder 1)
+  - `ItemAreas`: `ItemArea_01` (570.98, −264.41, 60.2) yaw 115, 35×16 — 궤짝 윗면 45.2 / `_02` (504.86, −146.28, 102.2) 18×18 — 나무 통 87.2 / `_03` (−300, −140, 77) yaw 8, 30×20 — 상자 62. 모두 `BoxExtent` Z 30. 각 영역 가운데와 네 모서리에서 아래로 쏜 트레이스가 윗면에 닿았다(상자 가운데 한 점만 뚜껑 틈으로 7.6. 위 "상자 뚜껑" 주의 참고)
+- `DA_MapGen_Modules`: `Campsite / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "야영지"
+- 미리보기: `Lv_Modules2`의 (10000, 0)에 `Modules/LI_Campsite_S`와 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Campsite`(큐브 스케일 (20, 20, 0.1), z −7, `MI_Ground_Main`)
+- 확인: 오솔길 쪽 전경, 모닥불 쪽에서 본 은신처(바위 긁힌 자국, 상자 위 영역), 텐트 문 안(궤짝·나무 통 영역)을 에디터 화면으로 봤다. 텐트 문은 수평 트레이스로 확인했다(문 중심과 좌우 ±30cm, 높이 40·120·185에서 바깥 4.5m → 안 0.6m까지 막힘 없음, 옆벽은 막힘). 게임(PIE)에서 실제로 걸어 들어가는지와 아이템이 놓이는지는 아직 확인하지 않았다
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
