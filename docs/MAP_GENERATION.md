@@ -192,6 +192,7 @@
 | `Lv_Pylon_M01` | 3 | 케이블 드럼 윗면(01, `CableDrum_01`, 윗면 96 → 영역 z 111, 90×90), 드럼 옆 상자 위(02, `Crate_A_01`), 기초 옆 상자 위(03, `Crate_A_02`). 상자 영역은 z 77. 드럼 옆 작은 상자 `Crate_B_01`은 장식 |
 | `Lv_Greenhouse_S01` | 3 | 모두 건물 안. 유리온실 재배대 위 2(01 +Y 쪽, 02 −Y 쪽, 윗면 85), 헛간 작업대 위(03, `Workbench_01`, 윗면 98). 헛간 나무 통과 바깥 빗물통은 장식 |
 | `Lv_Hunter_S01` | 4 | 모두 건물 안. 작업장 작업대 위(01, `Workbench_01`, 윗면 110), 탄약 장전대 왼쪽(02, `ReloadBench_01`, 110, 오른쪽 압착기는 피함), 궤짝 위(03, `Trunk_01`, 75), 훈제실 나무 통 위(04, `BarrelWood_01`, 86) |
+| `Lv_Ritual_S01` | 2 | 건물 없음. 제단 윗면(01, `Altar_01`, 80, 양 끝 초를 피해 가운데 50×80), 뿌리 사이 궤짝 뚜껑(02, `Chest_01`, 36) |
 | `Lv_Forest_*` | 0 | 없음 |
 
 - 맨바닥에는 영역을 두지 않는다. 상자·나무 통·책상·의자·서랍장·작업대·제단·신자석처럼 가구 윗면에 둔다.
@@ -497,6 +498,7 @@
 | 버려진 온실 | S | `/Game/MapGen/Modules/Greenhouse/Lv_Greenhouse_S01` | 1차 모델 | 벽돌 밑벽 위 흰 칠 나무 틀 유리온실(7×12m)과 벽돌 분갈이 헛간. 유리 절반이 금 가거나 깨지거나 빠짐. 아래 "버려진 온실" 참고 |
 | 사냥꾼 작업장 | S | `/Game/MapGen/Modules/Hunter/Lv_Hunter_S01` | 1차 모델 | 판자벽 작업장(8×6m)과 앞 차양에 매단 사슴 3마리, 그을린 훈제실, 가죽 건조틀. 아래 "버려진 사냥꾼 작업장" 참고 |
 | 버려진 야영지 | S | `/Game/MapGen/Modules/Campsite/Lv_Campsite_S01` | 1차 모델 | 큰 바위에 기댄 타프 은신처, 한쪽이 처지고 세 줄로 찢긴 벨 텐트, 꺼진 모닥불, 나무 사이에 매단 얼룩진 자루. 아래 "버려진 야영지" 참고 |
+| 숲속 의식터 | S | `/Game/MapGen/Modules/Ritual/Lv_Ritual_S01` | 1차 모델 | 무릎 높이 돌 고리 안 거대한 죽은 참나무, 뿌리 사이 돌 제단과 촛농, 가지마다 매단 나무 인형과 뼈 풍경, 줄기에 새긴 문양. 아래 "숲속 의식터" 참고 |
 
 - 숲·공터 미리보기: `Lv_Modules`의 Y −17000 줄(기존 갤러리 남쪽)에 Level Instance 6개(`LI_Forest_L/M/S`, `LI_Clearing_S/M/L`)와 바닥판 `Showcase_Floor_ForestClearing`. 그 동쪽 (23000, −17000)에 시작 모듈 `LI_Start_M`
 
@@ -672,6 +674,44 @@
 - `DA_MapGen_Modules`: `Campsite / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "야영지"
 - 미리보기: `Lv_Modules2`의 (10000, 0)에 `Modules/LI_Campsite_S`와 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Campsite`(큐브 스케일 (20, 20, 0.1), z −7, `MI_Ground_Main`)
 - 확인: 오솔길 쪽 전경, 모닥불 쪽에서 본 은신처(바위 긁힌 자국, 상자 위 영역), 텐트 문 안(궤짝·나무 통 영역)을 에디터 화면으로 봤다. 텐트 문은 수평 트레이스로 확인했다(문 중심과 좌우 ±30cm, 높이 40·120·185에서 바깥 4.5m → 안 0.6m까지 막힘 없음, 옆벽은 막힘). 게임(PIE)에서 실제로 걸어 들어가는지와 아이템이 놓이는지는 아직 확인하지 않았다
+
+### 숲속 의식터 `Ritual_S01` (시안 B, Blender 1차 모델)
+- 시안 B "고목 아래 제단", S 등급(20m). 사람이 살던 흔적이 아니라 "무언가 있었다"는 공포 연출. 거대한 죽은 참나무가 주인공이고, 돌 고리는 무릎 높이로 낮게 둘러 나무를 감싼다. 초는 모두 **꺼진 상태**(빛 없음, 다른 모듈의 모닥불과 같음). 켤지는 아직 정하지 않았다(켜면 괴물 빛 감지 `LightSourceComponent`의 광원이 된다)
+- 원본: `SourceArt/MapGen/Ritual/build_ritual.py` → `Ritual_S01.blend`, FBX 6개. 백그라운드 실행은 `blender -b --python SourceArt/MapGen/Ritual/run_ritual.py`(환경 변수 `RT_PREVIEW_DIR`를 주면 검토용 Workbench 렌더 9장도 저장)
+- 모듈 좌표: 원점은 슬롯 중심 지면, 입구는 +X(돌 고리의 +X 칸이 비어 있음). Oak·Hangings·Stones·Clutter는 **원점 (0,0,0), yaw 0**(인형은 참나무 가지에, 촛불은 뿌리에 맞춰 놓았다). 제단·궤짝은 스크립트의 `LAYOUT`
+- 배치: 참나무 중심 (−250, 0), 돌 고리 중심 (−150, 0) 반지름 6m(14칸 중 +X 1칸 비움), 제단 (5, 0) yaw 0(긴 변이 Y, 앞면 +X), 궤짝 (−295, 235) yaw 12, 14cm 묻음
+
+| 메시 | 내용 | 삼각형 | UCX |
+|---|---|---|---|
+| `SM_Ritual_Oak` | 높이 약 9m 죽은 참나무. 밑동 지름 2.6m(판근 5갈래), 4.4m에서 갈라지는 굵은 가지 6개와 낮은 가지 1개, 꺾인 원줄기(쪼개진 가시), 부러진 가지 토막, 땅 위로 드러났다 묻히는 뿌리 9개(제단 옆으로 비켜 감). +X 면 높이 1.5~2.8m에 원과 세로 획의 문양을 새김(`M_Carve`) | 약 8.9천 | 3 (밑동 상자 2개 45° 엇갈림, 위 줄기 1) |
+| `SM_Ritual_Hangings` | 가지에 밧줄로 매단 18개: 목을 맨 나무 인형 10(일부는 붉은 천옷, 불에 지진 눈), 나뭇가지를 묶은 인형 5, 뼈 풍경 3(작은 짐승 두개골). 밑단 높이 1.9~3.3m, 넷 중 하나는 머리 높이까지 내려옴. 제단·궤짝 위(반지름 1.2m / 0.9m)에는 매달지 않음. **충돌 없음** | 약 1.1만 | 0 |
+| `SM_Ritual_Stones` | 무릎~허벅지 높이(0.6~0.95m) 선돌 13개. 넓은 면 두 개와 비스듬한 윗면을 깎은 모양, 하나는 22° 기욺 | 약 5.5천 | 13 (돌마다 하나) |
+| `SM_Ritual_Altar` | 막돌 받침 2개 위 두꺼운 판석(180×100, 윗면 80 평평). 양 끝과 뒤쪽 가장자리에 초 동강과 촛농, 옆·뒤로 흘러내린 촛농, 앞면으로 흘러내린 오래된 얼룩, 끝에 뼈 2개. 가운데(아이템 자리)는 비움. 피벗 바닥 중앙 | 약 3.8천 | 1 |
+| `SM_Ritual_Chest` | 쇠띠 두른 짙은 나무 궤짝(90×52×50). 뚜껑 윗면 50 평평(위에는 아무것도 없음), 몸통을 두 번 감은 밧줄, 걸쇠에 매단 나뭇가지·뼈 부적. 앞면 +Y | 약 1천 | 1 |
+| `SM_Ritual_Clutter` | 뿌리 윗면 초 26개와 뿌리 옆으로 흘러내린 촛농, 땅의 촛농 웅덩이 5곳, 줄기에 못 박은 인형 4, 바닥에 떨어진 인형 2, 줄기 뒤 뼈 더미·갈비뼈, 줄기 앞 사슴 두개골, 고리 안 흩어진 뼈, 입구 양옆 작은 돌탑 2(꼭대기에 초). **충돌 없음** | 약 1.3만 | 0 |
+
+- 아이템 자리 2곳(`ITEM_SPOTS`): 제단 윗면 (13, 0) 80 / 궤짝 뚜껑 (−295, 235) 36(50 − 묻은 14). Blender에서 각 자리 다섯 점(가운데와 ±18, ±14)을 45cm 위에서 아래로 쏴서 모두 그 윗면(법선 z 1.0)에 닿는 것을 확인했다. UE 영역 크기는 제단 50×80(초를 피함), 궤짝 70×36 정도로 잡는다
+- 재질 슬롯: `M_Bark`→`MI_Forest_Bark`(세로 골 껍질, 참나무에 맞음), `M_EndGrain`→`MI_Forest_EndGrain`, `M_Carve`→`MI_Lib_Wood`, `M_Rock`→`MI_Forest_Rock`, `M_Stone`→`MI_Lib_StoneDark`, `M_Wood`·`M_Twig`→`MI_Lib_WoodDark`, `M_Rope`→`MI_Lib_Rope`, `M_Iron`→`MI_Lib_Iron`, `M_Rust`→`MI_Lib_Rust`, `M_Cloth`→`MI_Camp_Cloth`, `M_Bone`→`MI_Hunter_Bone`, `M_Stain`→`MI_Hunter_Smoked`, `M_Char`→`MI_Hunter_Soot`. 새로 만들 것: `M_Doll`(햇볕에 바랜 밝은 나무), `M_Wax`(누렇게 변한 촛농)
+- 주의: 빌더 좌표의 bmesh에서 `BVHTree.FromBMesh`로 레이를 쏠 때는 먼저 `bm.normal_update()`를 해야 한다. 안 하면 히트 법선이 0이라 표면에 붙이는 획(문양)이 하나도 안 만들어진다
+
+#### UE 배치 (2026-11-23)
+- 메시: `/Game/MapGen/Modules/Ritual/Meshes`에 FBX 6개. Nanite 끔, LightMapResolution 64. UCX가 그대로 들어왔다(Oak 3, Stones 13, Altar 1, Chest 1). `SM_Ritual_Hangings`·`SM_Ritual_Clutter`는 자동 충돌을 지우고 바디 설정(`NoCollision`, Visibility·Camera 무시)과 레벨 컴포넌트를 `NoCollision`으로 했다
+- 새 인스턴스 `/Game/MapGen/Modules/Ritual/Materials`
+
+| 인스턴스 | 원본 | 바꾼 값 |
+|---|---|---|
+| `MI_Ritual_Doll` | `MI_Lib_Wood` | `Tint` (0.85, 0.8, 0.7), `Desaturation` 0.45, `MossAmount` 0.05, `GrimeStrength` 0.35, `Wetness` 0.3 |
+| `MI_Ritual_Wax` | `MI_Lib_PaintCream` | `Tint` (0.72, 0.64, 0.45), `Desaturation` 0.2, `NormalStrength` 0.3, `MossAmount` 0, `GrimeStrength` 0.3, `Wetness` 0.5 |
+
+- 레벨 `Lv_Ritual_S01`: `Lv_Campsite_S01`을 복제한 뒤 캠프 메시와 소품을 지우고 새로 놓았다. 숲 나무 6개·데칼 4개·아이템 영역 2개는 복제본을 옮겨 썼다(영역 03은 지움). 지면·조명·하늘·안개 없음. 모든 메시 컴포넌트는 `Receives Decals` 끔
+  - `Ritual`: `Ritual_Oak`·`Ritual_Hangings`·`Ritual_Stones`·`Ritual_Clutter` 모두 원점
+  - `ItemProps`: `Altar_01` (5, 0, 0), `Chest_01` (−295, 235, −14) yaw 12
+  - `Trees`(숲 V3, 20~30cm 묻음): 가문비 `Tree_Spruce_01` (760, −800), 소나무 `Tree_Pine_01` (820, 780), 부러진 나무 `Tree_Broken_01` (−880, 820), 고사목 `Tree_Snag_01` (−860, −820), 그루터기 `Stump_01` (420, −700), `Stump_02` (300, 820). 모두 돌 고리와 참나무 가지 밖
+  - `Ground` 데칼: 오솔길 `GroundDecal_Path`(Trampled, (700, 0), 560×90, 슬롯 밖 2.6m까지), 고리 안 맨흙 `GroundDecal_Yard`(Dirt, (−150, 0), 560×560), 제단 앞 진흙 `GroundDecal_AltarFront`(Mud, (95, 0), 70×130, SortOrder 1), 참나무 밑동 `GroundDecal_OakFoot`(Dirt, (−250, 0), 260×260, SortOrder 1)
+  - `ItemAreas`: `ItemArea_01` (13, 0, 95) 25×40 — 제단 윗면 80 / `_02` (−295, 235, 51) yaw 12, 32×16 — 궤짝 뚜껑 36. 모두 `BoxExtent` Z 30, `bRandomYaw`. 에디터에서 각 영역 가운데와 네 모서리에서 아래로 쏜 트레이스가 모두 그 윗면에 닿았다
+- `DA_MapGen_Modules`: `Ritual / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "의식터"
+- 미리보기: `Lv_Modules2`의 (13000, 0)에 `Modules/LI_Ritual_S`와 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Ritual`(큐브 스케일 (20, 20, 0.1), z −7, `MI_Ground_Main`)
+- 확인: 입구 쪽 전경과 제단 앞(아이템 영역 2곳, 문양, 매단 인형, 촛농)을 에디터 화면으로 봤다. 주변 숲 V3 나무(20m 넘음)에 비해 참나무(9m)가 낮아서 "거대한 고목" 느낌은 줄기 굵기와 가지 폭으로만 난다. 게임(PIE)에서 아이템이 실제로 놓이는지는 아직 확인하지 않았다
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
