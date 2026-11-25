@@ -210,8 +210,14 @@ protected:
 	/** Keeps the player's voice sending in step with the talk mode, the push-to-talk key and the radio. */
 	virtual void PlayerTick(float DeltaTime) override;
 
-	/** Hides or shows the HUD widgets this controller made, following the HUD option in the settings. */
+	/** Hides or shows the HUD widgets, following the HUD option in the settings. */
 	void UpdateHUDVisibility();
+	/** HUD widgets collapsed by the HUD option, with the visibility each had, to put back when the HUD is turned on. */
+	TMap<TWeakObjectPtr<UUserWidget>, ESlateVisibility> HUDHiddenVisibility;
+	/** HUD widgets made elsewhere (the inventory blueprint, the character's carry bar and shell count), found by class. */
+	TArray<TWeakObjectPtr<UUserWidget>> ExtraHUDWidgets;
+	/** Real time of the next search for those widgets. */
+	double NextHUDWidgetScan = 0.0;
 
 	/** The server turns voice on for every arriving player. The talk mode in the settings decides instead. */
 	virtual void ClientEnableNetworkVoice_Implementation(bool bEnable) override;

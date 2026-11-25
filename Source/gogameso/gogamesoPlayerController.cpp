@@ -26,6 +26,9 @@
 #include "Multiplayer/LobbyHUDWidget.h"
 #include "Shop/ShopStatusWidget.h"
 #include "Interaction/SurvivalHUDWidget.h"
+#include "Inventory/InventoryWidget.h"
+#include "Inventory/ShellDropWidget.h"
+#include "Variant_Horror/UI/CarriedBarWidget.h"
 #include "Voice/MicrophoneIndicatorWidget.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Multiplayer/GameSettingsWidget.h"
@@ -62,11 +65,37 @@ void AgogamesoPlayerController::PlayerTick(float DeltaTime)
 
 void AgogamesoPlayerController::UpdateHUDVisibility()
 {
-	// 위젯이 스스로 정하는 표시 여부는 그대로 두고, 투명도만 바꿔서 숨깁니다. 메뉴·결산·설정 창은 늘 보입니다.
-	const float Opacity = UPlayerOptions::Get()->bShowHUD ? 1.f : 0.f;
-	for (UUserWidget* Widget : { (UUserWidget*)GeneratorRepairUI.Get(), (UUserWidget*)LobbyHUD.Get(), (UUserWidget*)ShopStatus.Get(),
-		(UUserWidget*)LobbyMicrophone.Get(), (UUserWidget*)SurvivalHUD.Get() })
-		if (Widget && Widget->GetRenderOpacity() != Opacity) Widget->SetRenderOpacity(Opacity);
+	const bool bShow = UPlayerOptions::Get()->bShowHUD;
+	if (bShow)
+	{
+		// 숨기기 전의 표시 상태로 되돌립니다. 블루프린트가 스스로 숨겨 둔 위젯은 그대로 숨겨진 채 남습니다.
+		for (const TPair<TWeakObjectPtr<UUserWidget>, ESlateVisibility>& Hidden : HUDHiddenVisibility)
+			if (UUserWidget* Widget = Hidden.Key.Get()) Widget->SetVisibility(Hidden.Value);
+		HUDHiddenVisibility.Reset();
+		return;
+	}
+
+	// 인벤토리(WBP_Inventory)는 블루프린트 컨트롤러가, 들고 가는 막대와 탄피 표시는 캐릭터가 만들므로 1초마다 종류로 찾아 둡니다.
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (Now >= NextHUDWidgetScan)
+	{
+		NextHUDWidgetScan = Now + 1.0;
+		ExtraHUDWidgets.Reset();
+		for (TObjectIterator<UUserWidget> It; It; ++It)
+			if (It->GetOwningPlayer() == this && (It->IsA<UInventoryWidget>() || It->IsA<UCarriedBarWidget>() || It->IsA<UShellDropWidget>()))
+				ExtraHUDWidgets.Add(*It);
+	}
+
+	// 투명도로 숨기면 둥근 테두리 선이 남으므로 아예 접어 둡니다. 메뉴·결산·설정 창과 화면 효과는 늘 보입니다.
+	TArray<UUserWidget*, TInlineAllocator<12>> Widgets = { GeneratorRepairUI.Get(), LobbyHUD.Get(), ShopStatus.Get(), LobbyMicrophone.Get(), SurvivalHUD.Get() };
+	for (const TWeakObjectPtr<UUserWidget>& Extra : ExtraHUDWidgets) Widgets.Add(Extra.Get());
+	for (UUserWidget* Widget : Widgets)
+	{
+		if (!Widget || Widget->GetVisibility() == ESlateVisibility::Collapsed) continue;
+		// 위젯이 숨긴 사이 스스로 다시 보이게 했으면 그 상태를 되돌릴 값으로 기억합니다.
+		HUDHiddenVisibility.Add(Widget, Widget->GetVisibility());
+		Widget->SetVisibility(ESlateVisibility::Collapsed);
+	}
 }
 
 void AgogamesoPlayerController::ClientEnableNetworkVoice_Implementation(bool bEnable)
