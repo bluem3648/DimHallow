@@ -190,6 +190,64 @@ void UFieldMapWidget::BuildForest()
 		if (Mask[PY * W + PX] < 0.9f) continue;
 		Trees.Add(FVector3f(Area.Center.X + (U * 2.0f - 1.0f) * Half.X, Area.Center.Y + (V * 2.0f - 1.0f) * Half.Y, 0.35f + R.FRand() * 0.25f));
 	}
+	BuildTreeLayer();
+}
+
+void UFieldMapWidget::BuildTreeLayer()
+{
+	// 소나무 기호 1400개를 매번 선으로 그리면 패키징 게임에서 한 번에 100ms 넘게 걸려서, 배치가 바뀔 때 한 번만 그림으로 찍어 둡니다.
+	using namespace FieldMap;
+	const FVector2D Half = Area.HalfSize;
+	if (Half.X <= 0.0 || Half.Y <= 0.0) return;
+	const int32 W = TreeLayerResolution, H = FMath::Max(16, FMath::RoundToInt(TreeLayerResolution * Half.Y / Half.X));
+	const double PxPerCm = W / (Half.X * 2.0);
+	// 화면에 그릴 때와 같은 크기: 격자 한 칸의 1/55가 단위
+	const double Unit = GridCell / 55.0 * PxPerCm;
+	const double S = 2.3 * Unit;
+
+	TArray<float> Cover;
+	Cover.SetNumZeroed(W * H);
+	auto Segment = [&](const FVector2D& A, const FVector2D& B, double HalfWidth, float Strength)
+	{
+		const int32 X0 = FMath::Max(0, FMath::FloorToInt(FMath::Min(A.X, B.X) - HalfWidth - 1)), X1 = FMath::Min(W - 1, FMath::CeilToInt(FMath::Max(A.X, B.X) + HalfWidth + 1));
+		const int32 Y0 = FMath::Max(0, FMath::FloorToInt(FMath::Min(A.Y, B.Y) - HalfWidth - 1)), Y1 = FMath::Min(H - 1, FMath::CeilToInt(FMath::Max(A.Y, B.Y) + HalfWidth + 1));
+		for (int32 Y = Y0; Y <= Y1; ++Y)
+			for (int32 X = X0; X <= X1; ++X)
+			{
+				const double D = SegmentDistance(FVector2D(X + 0.5, Y + 0.5), A, B);
+				const float C = FMath::Clamp(float(HalfWidth + 0.5 - D), 0.0f, 1.0f) * Strength;
+				float& Out = Cover[Y * W + X];
+				Out = FMath::Max(Out, C);
+			}
+	};
+	for (const FVector3f& Tree : Trees)
+	{
+		const FVector2D P((Tree.X - Area.Center.X + Half.X) * PxPerCm, (Tree.Y - Area.Center.Y + Half.Y) * PxPerCm);
+		const FVector2D Top = P + FVector2D(0, -S);
+		Segment(P + FVector2D(-S * 0.7, S * 0.35), Top, 0.4 * Unit, Tree.Z);
+		Segment(Top, P + FVector2D(S * 0.7, S * 0.35), 0.4 * Unit, Tree.Z);
+		Segment(P + FVector2D(0, S * 0.35), P + FVector2D(0, S * 0.8), 0.35 * Unit, Tree.Z);
+	}
+
+	TArray<FColor> Pixels;
+	Pixels.SetNumUninitialized(W * H);
+	for (int32 i = 0; i < W * H; ++i)
+	{
+		FLinearColor C = Pine;
+		C.A = Pine.A * Cover[i];
+		Pixels[i] = C.ToFColor(true);
+	}
+	TreeLayer = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8);
+	if (!TreeLayer) return;
+	TreeLayer->SRGB = true;
+	TreeLayer->Filter = TF_Bilinear;
+	void* Data = TreeLayer->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+	FMemory::Memcpy(Data, Pixels.GetData(), Pixels.Num() * sizeof(FColor));
+	TreeLayer->GetPlatformData()->Mips[0].BulkData.Unlock();
+	TreeLayer->UpdateResource();
+	TreeBrush = FSlateBrush();
+	TreeBrush.SetResourceObject(TreeLayer);
+	TreeBrush.ImageSize = FVector2D(W, H);
 }
 
 void UFieldMapWidget::BuildPaper(int32 Seed)
@@ -357,13 +415,7 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 	// 숲: 물감처럼 칠한 녹색과 그 위에 찍힌 작은 소나무
 	if (Forest) FSlateDrawElement::MakeBox(Elements, L, Geometry.ToPaintGeometry(BottomRight - TopLeft, FSlateLayoutTransform(TopLeft)), &ForestBrush, ESlateDrawEffect::None, Tint);
 	++L;
-	for (const FVector3f& Tree : Trees)
-	{
-		const FVector2D P = ToSheet(FVector(Tree.X, Tree.Y, 0));
-		const double S = 2.3 * U;
-		Lines({ P + FVector2D(-S * 0.7, S * 0.35), P + FVector2D(0, -S), P + FVector2D(S * 0.7, S * 0.35) }, Alpha(Pine, Tree.Z), float(0.8 * U));
-		Lines({ P + FVector2D(0, S * 0.35), P + FVector2D(0, S * 0.8) }, Alpha(Pine, Tree.Z), float(0.7 * U));
-	}
+	if (TreeLayer) FSlateDrawElement::MakeBox(Elements, L, Geometry.ToPaintGeometry(BottomRight - TopLeft, FSlateLayoutTransform(TopLeft)), &TreeBrush, ESlateDrawEffect::None, Tint);
 
 	// 100m 좌표 격자와 테두리, 가장자리의 A.. / 1.. 글자
 	{
@@ -399,7 +451,12 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 				// 모듈: 종류별 그림과 이름. 공터는 작게, 이름 없이 그립니다.
 				const bool bClearing = M.IconKey == TEXT("Clearing");
 				const double Extent = IconExtent * (bClearing ? 0.7 : 1.0);
-				if (!Icon(M.IconKey, P, Extent))
+				if (M.IconKey == TEXT("Unknown"))
+				{
+					// 무엇인지 숨긴 모듈: 손으로 쓴 듯한 물음표만 찍습니다
+					Text(TEXT("?"), P, SilentFog::OldMapFont(FMath::RoundToInt(Extent * 0.95)), Alpha(Ink, 0.9f));
+				}
+				else if (!Icon(M.IconKey, P, Extent))
 				{
 					const double W = Extent * 0.8;
 					Lines({ P + FVector2D(-W / 2, -W / 3), P + FVector2D(W / 2, -W / 3), P + FVector2D(W / 2, W / 3), P + FVector2D(-W / 2, W / 3), P + FVector2D(-W / 2, -W / 3) }, Alpha(Ink, 0.7f), float(U));

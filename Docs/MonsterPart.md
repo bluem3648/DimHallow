@@ -208,7 +208,7 @@
   - **공격·처형:** `AttackSound`는 휘두르기가 시작될 때(맞든 안 맞든), `ExecuteSound`는 처형이 시작될 때, `ExecuteBiteSound`는 턱이 머리 위로 닫히는 순간(`ExecuteBiteSoundTime`이 0 이상이면 그 시각)에 납니다. 라이트 시커·피어만 깨무는 소리가 있습니다.
   - **상태 변화:** `FleeSound`는 도망칠 때(라이트 피어), `ChaseSound`는 경계 단계 없이 바로 추격할 때(사슴) 납니다. 사슴이 총에 맞아 일어설 때 `RearSound`(울음).
   - **거미:** 땅에서 배회할 때 `IdleSoundInterval`(5~10초)마다 `IdleSounds` 중 하나, 매달렸다 떨어져 착지할 때 `LandSound`.
-  - **납치범:** 추격을 시작할 때 웃음(`LaughSound`, 4000 cm까지, 12초에 한 번), 움직이는 동안 방울 소리(`MoveSound`, 3000 cm까지 반복). 발소리는 내지 않습니다 — 공용 `FootstepSounds`를 비워 방울 소리만 남깁니다. 웃음 원본 클립은 앞에 약 0.8초의 정적이 있고 뒤에 징글이 붙어 있어, 에셋을 자르는 대신 재생할 때 양쪽을 잘라냅니다: `ChaseSoundStartTime`(0.8초)에서 시작해 `ChaseSoundLength`(2.3초, 둘 다 클립 시작 기준)에서 `ChaseSoundFadeOut`(0.35초)으로 페이드아웃합니다. 공용 `ChaseSound`와 이름이 겹쳐 웃음만 `LaughSound`로 따로 둡니다.
+  - **납치범:** 추격을 시작할 때 웃음(`LaughSound`, 8000 cm까지, 12초에 한 번), 움직이는 동안 방울 소리(`MoveSound`, 3000 cm까지 반복). 발소리는 내지 않습니다 — 공용 `FootstepSounds`를 비워 방울 소리만 남깁니다. 웃음 원본 클립은 앞에 약 0.8초의 정적이 있고 뒤에 징글이 붙어 있어, 에셋을 자르는 대신 재생할 때 양쪽을 잘라냅니다: `ChaseSoundStartTime`(0.8초)에서 시작해 `ChaseSoundLength`(2.3초, 둘 다 클립 시작 기준)에서 `ChaseSoundFadeOut`(0.35초)으로 페이드아웃합니다. 공용 `ChaseSound`와 이름이 겹쳐 웃음만 `LaughSound`로 따로 둡니다.
   - **가면:** 근처를 맴돌거나 손에 잡혀 있을 때 `GiggleSounds`(근처 1·2)를 하나씩(앞 소리가 끝나야 다음), 손에서 뛰어내릴 때도 하나. 얼굴에 붙는 순간 `LatchSound`(라이트 시커 처형 시작 소리), 붙어 있는 동안 `ClingLoopSound` 반복 + `ClingSounds`를 `ClingSoundInterval`마다(본인 화면에서는 시간이 줄수록 더 자주), 처형 시작에 `ExecuteSounds` 중 하나, 피가 뿜을 때마다 `BloodSpurtSounds` 중 하나, 동료가 떼는 동안 `PullSound`(놓으면 끊김).
 - 앞으로 공격음·울음소리를 괴물이 듣게 할 때는 낸 주체로 그 괴물 자신을 넘깁니다. 플레이어에게는 들리고 다른 괴물은 무시합니다.
 
@@ -295,7 +295,7 @@
 맵 생성 담당 팀원(`map_generation` 브랜치)이 만든 괴물을 2026-11-19 `YW_Branch`에 합쳤습니다. 모델·모션은 `Content/Monster/Kidnapper/`, 코드는 `KidnapperMonster`, 끌려가는 사람의 남은 시간 바는 `Variant_Horror/UI/CarriedBarWidget`입니다.
 
 - **추격:** 시야로만 찾고, 소리에는 반응하지 않습니다. 처음 본 플레이어를 놓칠 때까지(3초) 쫓습니다. 경계 포효 없이 바로 달려오며 웃음소리를 냅니다.
-- **잡기:** 2.5 m 안에서 덮치는 전신 모션(`bFullBodyAttackAnimation`, 발이 땅에 붙어 제자리에서 덮침)으로 잡습니다. 피해는 주지 않고(`TakeAttackVictim`) 어깨에 메고(`SeatShoulderBone`~`SeatNeckBone`) 다른 플레이어들에게서 먼 쪽으로 한 방향씩 달아납니다.
+- **잡기:** 3 m 안에서 덮치는(잡는 범위는 반경 4 m, 앞쪽 좌우 90°) 전신 모션(`bFullBodyAttackAnimation`, 발이 땅에 붙어 제자리에서 덮침)으로 잡습니다. 피해는 주지 않고(`TakeAttackVictim`) 어깨에 메고(`SeatShoulderBone`~`SeatNeckBone`) 다른 플레이어들에게서 먼 쪽으로 한 방향씩 달아납니다.
 - **메고 달리는 방향:** 길(내비게이션)은 괴물·플레이어 주변 약 35~40m만 실행 중에 만들어집니다. 그래서 메고 있는 동안은 다음을 함께 씁니다.
   - 정찰점(`NavScoutActor`): 최고 속도로 `CarryNavScoutLeadTime`(1.5초) 거리 앞에 두어, 앞쪽 길을 반경 30m로 미리 만듭니다.
   - 큰 방향: 잡을 때 다른 플레이어에게서 멀어지고, 바로 앞에 길이 있으며, 플레이 영역 끝까지 가장 멀리(`CarryBearingReach` 500m까지) 뻗는 방향을 고릅니다. 길 끝에서 다시 고를 때도 이 방향과 맞는 정도를 세제곱(`CarryBearingSharpness` 3)으로 강하게 반영해서, 돌아가더라도 다시 그 방향으로 갑니다.

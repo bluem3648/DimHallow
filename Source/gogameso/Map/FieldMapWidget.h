@@ -85,6 +85,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, ClampMax = 6000))
 	int32 TreeMarks = 1400;
 
+	/** Width of the texture the pine marks are printed into once per layout. Drawing them as lines every time was far too slow in packaged games */
+	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 256, ClampMax = 4096))
+	int32 TreeLayerResolution = 1536;
+
 	/** Grid cell on the ground */
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 1000, Units = "cm"))
 	float GridCell = 10000.0f;
@@ -122,6 +126,13 @@ private:
 	FSlateBrush ForestBrush;
 	uint32 ForestSignature = 0;
 	TArray<FVector3f> Trees;
+
+	/** The pine marks printed once into a texture over the play area, drawn as a single image */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> TreeLayer;
+	FSlateBrush TreeBrush;
+
+	/** Prints the pine marks into TreeLayer */
+	void BuildTreeLayer();
 
 	/** Loaded icons and their brushes; a key maps to null when its icon doesn't exist */
 	UPROPERTY(Transient) TMap<FName, TObjectPtr<UTexture2D>> IconTextures;

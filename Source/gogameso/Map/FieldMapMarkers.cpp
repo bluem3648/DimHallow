@@ -88,6 +88,12 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 				Marker.Label = Label;
 				Marker.Size = AMapGenAnchorSlot::GetHalfExtentCm(Slot.Size) * 2.0f;
 				Marker.IconKey = Slot.Role == EMapGenModuleRole::Start ? FName(TEXT("Start")) : ModuleKind;
+				// 설정에서 괴물 표시를 끄면 모듈이 무엇인지도 숨기고 물음표로만 보여 줍니다
+				if (Slot.Role == EMapGenModuleRole::Normal && !UPlayerOptions::Get()->bShowMapMonsters)
+				{
+					Marker.Label = FText::GetEmpty();
+					Marker.IconKey = FName(TEXT("Unknown"));
+				}
 			}
 		}
 	}

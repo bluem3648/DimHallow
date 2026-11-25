@@ -324,7 +324,7 @@ protected:
 
 	/** Radius at which players stop hearing the laugh */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))
-	float ChaseSoundRadius = 4000.0f;
+	float ChaseSoundRadius = 8000.0f;
 
 	/** How far into the clip the laugh is started, skipping the silence the recording opens with. Measured from the clip's start, the same as ChaseSoundLength */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "s"))

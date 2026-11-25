@@ -85,6 +85,11 @@ AKidnapperMonster::AKidnapperMonster()
 	ChaseSpeed = 2500.0f;
 	SightRange = 7500.0f;
 
+	// it arrives at 2500 cm/s, so the grab reaches wider and further than the base swing, or it closes on thin air too often
+	AttackStartRange = 300.0f;
+	AttackHitRadius = 400.0f;
+	AttackHitHalfAngle = 90.0f;
+
 	// the grab is a pounce: its legs and hips are part of the move, so the whole body plays it and stands still while it does
 	bFullBodyAttackAnimation = true;
 
