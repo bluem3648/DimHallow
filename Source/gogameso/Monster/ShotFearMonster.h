@@ -231,11 +231,11 @@ protected:
 
 	/** How far from where we were hit we need to get before we stop fleeing. Lower it on small maps */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm"))
-	float FleeDistance = 12000.0f;
+	float FleeDistance = 20000.0f;
 
 	/** Longest time to keep fleeing, in case there's no way to get far enough */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "s"))
-	float FleeMaxDuration = 20.0f;
+	float FleeMaxDuration = 35.0f;
 
 	/** Length of each leg of the run. A new leg is picked every time one ends, always heading away from whoever hit us */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm"))
@@ -303,7 +303,7 @@ protected:
 
 	/** How far away the rearing cry can be heard */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Stun", meta = (ClampMin = 0, Units = "cm"))
-	float RearSoundRadius = 3000.0f;
+	float RearSoundRadius = 6000.0f;
 
 	/** How long to keep chasing a player we can no longer see */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "s"))

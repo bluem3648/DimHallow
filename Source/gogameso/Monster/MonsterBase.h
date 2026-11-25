@@ -193,7 +193,7 @@ protected:
 
 	/** Radius at which players stop hearing the roar */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 1, Units = "cm"))
-	float AlertSoundRadius = 3500.0f;
+	float AlertSoundRadius = 7000.0f;
 
 	/** Footsteps looped while the monster moves. Left empty for a monster that moves without a sound */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")

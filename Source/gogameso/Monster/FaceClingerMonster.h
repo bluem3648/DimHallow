@@ -205,7 +205,7 @@ protected:
 
 	/** How long it leaves everyone alone once it comes off a face */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, Units = "s"))
-	float RestTime = 60.0f;
+	float RestTime = 120.0f;
 
 	/** Run speed while getting away after coming off a face */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, Units = "cm/s"))

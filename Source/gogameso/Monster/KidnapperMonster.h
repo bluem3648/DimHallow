@@ -237,7 +237,11 @@ protected:
 
 	/** How long it keeps running after a shot lands; longer than a light's, so a hit really sends it off */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "s"))
-	float ShotScaredDuration = 7.0f;
+	float ShotScaredDuration = 15.0f;
+
+	/** How long after a shot's run is over before it hunts again. While this runs it wanders and leaves everyone alone */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "s"))
+	float ShotCalmTime = 30.0f;
 
 	/** Server: world time until which it is running from whatever frightened it */
 	float ScaredUntilTime = 0.0f;
@@ -346,11 +350,11 @@ protected:
 
 	/** How long it keeps running the way it was already going after setting someone down, before the wandering starts */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "s"))
-	float DropRunTime = 4.0f;
+	float DropRunTime = 15.0f;
 
 	/** How long after setting someone down before it hunts again. While this runs it neither looks for players nor grabs the ones it walks into, so the player it let go gets a head start */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "s"))
-	float DropCalmTime = 45.0f;
+	float DropCalmTime = 90.0f;
 
 	/** Player in the sack. Replicated, so every machine shows the sack and hides that player */
 	UPROPERTY(ReplicatedUsing = OnRep_CarriedPlayer)

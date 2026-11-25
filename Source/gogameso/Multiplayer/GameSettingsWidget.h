@@ -106,6 +106,8 @@ protected:
 	UFUNCTION() void HandleMicrophoneVolumeChanged(float Value);
 	/** Applies the game volume while its slider moves. */
 	UFUNCTION() void HandleVolumeChanged(float Value);
+	/** Applies the voice chat volume while its slider moves. */
+	UFUNCTION() void HandleVoiceVolumeChanged(float Value);
 	/** Applies the brightness while its slider moves. */
 	UFUNCTION() void HandleBrightnessChanged(float Value);
 	/** Applies the field of view while its slider moves. */
@@ -176,11 +178,14 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<USlider> MicrophoneVolumeSlider;
 	/** Slider for the volume of every sound in the game. */
 	UPROPERTY(Transient) TObjectPtr<USlider> VolumeSlider;
+	/** Slider for how loud the other players' voices play. */
+	UPROPERTY(Transient) TObjectPtr<USlider> VoiceVolumeSlider;
 	/** Slider for mouse and gamepad look speed. */
 	UPROPERTY(Transient) TObjectPtr<USlider> AimSensitivitySlider;
 	/** Value shown to the right of each slider. */
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> MicrophoneVolumeText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> VolumeText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> VoiceVolumeText;
 	/** Field beside the aim sensitivity slider that shows the value and also takes a typed one. */
 	UPROPERTY(Transient) TObjectPtr<UEditableText> AimSensitivityInput;
 	/** Speaker ids shown in the speaker dropdown, in the same order. Empty for the system default */

@@ -33,6 +33,14 @@ public:
 	static constexpr float MaxFieldOfView = 110.0f;
 	static constexpr float MinPlayerVoiceVolume = 0.0f;
 	static constexpr float MaxPlayerVoiceVolume = 3.0f;
+	static constexpr float MinVoiceVolume = 0.0f;
+	static constexpr float MaxVoiceVolume = 2.0f;
+
+	/** What the microphone volume is multiplied by before it is sent, so 100% is as loud as the old 200% top. Headset microphones came through far too quietly */
+	static constexpr float MicrophoneBaseGain = 2.0f;
+
+	/** What each player's voice volume is multiplied by when it plays, so 100% is as loud as the old 300% top */
+	static constexpr float VoicePlaybackBaseGain = 3.0f;
 
 	/**
 	 * Microphone level, before the microphone gain, from which the voice counts as speech and is sent.
@@ -40,7 +48,7 @@ public:
 	 */
 	static constexpr float VoiceDetectionThreshold = 0.025f;
 
-	/** Screen brightness. 1 keeps the engine's display gamma, lower is darker and higher is brighter */
+	/** Scene brightness, as a multiplier on the camera exposure. 1 leaves the level's exposure, lower is darker and higher is brighter */
 	UPROPERTY(Config)
 	float Brightness = 1.0f;
 
@@ -52,9 +60,13 @@ public:
 	UPROPERTY(Config)
 	TMap<FString, float> PlayerVoiceVolumes;
 
-	/** Volume of every sound in the game, voices included */
+	/** Volume of every sound in the game except the other players' voices */
 	UPROPERTY(Config)
 	float MasterVolume = 1.0f;
+
+	/** Volume of the other players' voices, on top of each player's own volume. Not changed by MasterVolume */
+	UPROPERTY(Config)
+	float VoiceVolume = 1.0f;
 
 	/** How much the player's own microphone is amplified before it is sent. 1 leaves it as recorded */
 	UPROPERTY(Config)
@@ -97,6 +109,15 @@ public:
 	/** Volume picked for a player's voice, 1 when none has been picked */
 	static float GetPlayerVoiceVolume(const class APlayerState* Player);
 
+	/** Volume a player's voice actually plays at: the picked volume times VoicePlaybackBaseGain */
+	static float GetPlayerVoicePlaybackVolume(const class APlayerState* Player);
+
+	/** Sound class the voices play in, kept apart from the one MasterVolume turns down */
+	static class USoundClass* GetVoiceSoundClass();
+
+	/** Moves a voice that has started playing into the voice sound class, so MasterVolume leaves it alone */
+	static void UseVoiceSoundClass(class UAudioComponent* VoiceAudio);
+
 	/** Sets a player's voice volume. Saved by the caller once the player stops adjusting it */
 	static void SetPlayerVoiceVolume(const class APlayerState* Player, float Volume);
 };
@@ -135,7 +156,7 @@ private:
 	/** Applies any option that differs from what was last applied */
 	bool Tick(float DeltaTime);
 
-	/** Sets the volume of the current world's audio device */
+	/** Sets the volume of the game's sounds, which every sound but the voices plays in */
 	void ApplyVolume();
 
 	/** Points the voice chat's microphone capture at the chosen device */
@@ -144,7 +165,7 @@ private:
 	/** Switches sound to the chosen speakers */
 	void ApplySpeakerDevice();
 
-	/** Sets the engine's display gamma from the brightness */
+	/** Puts the brightness modifier on this computer's camera, and keeps the display gamma at the engine's */
 	void ApplyBrightness();
 
 	/** Sets the field of view of the local player's camera */
@@ -157,11 +178,7 @@ private:
 	/** Handle for the regular check */
 	FTSTicker::FDelegateHandle TickHandle;
 
-	/** Audio device and volume last applied */
-	uint32 AppliedVolumeDeviceId = INDEX_NONE;
-	float AppliedVolume = -1.0f;
-
-	/** World the volume was last applied in. A new world applies it again, since a camera fade can leave the device silent */
+	/** World the device volume was last reset in. A new world resets it, since a camera fade can leave the device silent */
 	TWeakObjectPtr<UWorld> AppliedVolumeWorld;
 
 	/** Microphone capture and device last applied, so a capture the engine recreates gets the device again */

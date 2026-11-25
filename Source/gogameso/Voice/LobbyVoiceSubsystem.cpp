@@ -78,7 +78,7 @@ bool ULobbyVoiceSubsystem::Tick(float DeltaTime)
 
 		if (UAudioComponent* Audio = Entry.Audio.Get())
 		{
-			Audio->SetVolumeMultiplier(UPlayerOptions::GetPlayerVoiceVolume(Player));
+			Audio->SetVolumeMultiplier(UPlayerOptions::GetPlayerVoicePlaybackVolume(Player));
 		}
 	}
 
@@ -94,7 +94,8 @@ void ULobbyVoiceSubsystem::HandleTalkingBegin(UAudioComponent* AudioComponent, T
 
 	if (AudioComponent)
 	{
-		AudioComponent->SetVolumeMultiplier(UPlayerOptions::GetPlayerVoiceVolume(Player.Get()));
+		UPlayerOptions::UseVoiceSoundClass(AudioComponent);
+		AudioComponent->SetVolumeMultiplier(UPlayerOptions::GetPlayerVoicePlaybackVolume(Player.Get()));
 	}
 }
 

@@ -381,6 +381,13 @@ void AKidnapperMonster::StartScare(const FVector& ThreatLocation, float Duration
 		SetState(EMonsterState::Flee);
 		StopMove();
 		StartHitReact();
+
+		// a fright during the run after a drop cuts that run short, and the new one picks its own way off
+		DropRunEndTime = 0.0f;
+		if (bScareRunning)
+		{
+			EndScareRun();
+		}
 	}
 }
 
@@ -537,6 +544,8 @@ void AKidnapperMonster::OnHit(float Damage, AController* EventInstigator, AActor
 	}
 
 	StartScare(Threat, ShotScaredDuration);
+	// once the run is over it keeps to itself for a while longer instead of coming straight back
+	CalmUntilTime = FMath::Max(CalmUntilTime, GetWorld()->GetTimeSeconds() + ShotScaredDuration + ShotCalmTime);
 }
 
 bool AKidnapperMonster::FindLightThreat(FVector& OutThreat) const
@@ -796,6 +805,8 @@ void AKidnapperMonster::StopCarry()
 	// and do not stand about where they were set down: it holds the way it was already running for a
 	// moment longer, so it disappears off instead of circling the spot it just left
 	DropRunEndTime = GetWorld()->GetTimeSeconds() + DropRunTime;
+	// the run picks its way away from where they were set down, which is behind it
+	ScareFrom = Drop;
 	ForceNetUpdate();
 }
 
@@ -1046,18 +1057,23 @@ void AKidnapperMonster::UpdateState()
 		return;
 	}
 
-	if (bScareRunning)
-	{
-		EndScareRun();
-	}
-
-	// just set someone down: it keeps the direction it was carrying them in for a moment, so it leaves
-	// the spot behind rather than turning back round it
+	// just set someone down: it keeps running the way it was carrying them, the same way it runs with
+	// them on its shoulder, so it leaves the spot far behind rather than turning back round it
 	if (Now < DropRunEndTime)
 	{
 		SetState(EMonsterState::Flee);
+		if (!bScareRunning)
+		{
+			BeginScareRun();
+		}
 		RunAlongFlee();
+		UpdateNavScout();
 		return;
+	}
+
+	if (bScareRunning)
+	{
+		EndScareRun();
 	}
 
 	if (IsAttacking())
