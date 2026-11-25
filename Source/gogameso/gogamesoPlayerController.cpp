@@ -42,6 +42,8 @@
 #include "Items/BatteryItem.h"
 #include "Interaction/ExitGateActor.h"
 #include "Monster/MonsterBase.h"
+#include "Kismet/GameplayStatics.h"
+#include "GameFramework/DamageType.h"
 #include "Monster/FaceClingerMonster.h"
 #include "UObject/UObjectIterator.h"
 #include "Match/RoundResultsWidget.h"
@@ -886,6 +888,51 @@ void AgogamesoPlayerController::ServerTestSpawnMonster_Implementation(const FStr
 		}
 	}
 	UE_LOG(Loggogameso, Log, TEXT("[Test] TestSpawnMonster: %s %s %.0f cm ahead"), *MonsterClass->GetName(), Monster ? TEXT("placed") : TEXT("failed"), Distance);
+#endif
+}
+
+void AgogamesoPlayerController::TestSantaShotFlee(int32 Rounds, float Delay)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority() || Rounds <= 0) return;
+	FTimerDelegate Next = FTimerDelegate::CreateUObject(this, &AgogamesoPlayerController::RunSantaShotFleeStep, Rounds, 0);
+	if (Delay > 0.0f) GetWorldTimerManager().SetTimer(SantaFleeTimer, Next, Delay, false);
+	else RunSantaShotFleeStep(Rounds, 0);
+#endif
+}
+
+void AgogamesoPlayerController::RunSantaShotFleeStep(int32 RoundsLeft, int32 Step)
+{
+#if !UE_BUILD_SHIPPING
+	APawn* PlayerPawn = GetPawn();
+	if (!PlayerPawn) return;
+	if (Step == 0)
+	{
+		// 앞 15m에 산타 하나만 둡니다
+		ServerTestSpawnMonster_Implementation(TEXT("Kidnapper"), 1500.0f, true);
+		SantaFleeTest = nullptr;
+		for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It) { SantaFleeTest = *It; break; }
+	}
+	AMonsterBase* Santa = SantaFleeTest.Get();
+	if (!Santa) return;
+	if (Step == 1)
+	{
+		// 이 플레이어가 쏜 것처럼 맞힙니다
+		SantaFleeStart = Santa->GetActorLocation();
+		UGameplayStatics::ApplyDamage(Santa, 20.0f, this, PlayerPawn, UDamageType::StaticClass());
+		UE_LOG(Loggogameso, Log, TEXT("[Test] SantaShotFlee: shot at %.0f m, %d rounds left after this"), FVector::Dist2D(Santa->GetActorLocation(), PlayerPawn->GetActorLocation()) / 100.0f, RoundsLeft - 1);
+	}
+	if (Step >= 1 && Step % 2 == 1)
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Test] SantaShotFlee: t+%.0f s, %.0f m from where it was shot, %.0f m from the shooter, %.0f cm/s, %.1f fps"),
+			(Step - 1) * 0.5f, FVector::Dist2D(Santa->GetActorLocation(), SantaFleeStart) / 100.0f, FVector::Dist2D(Santa->GetActorLocation(), PlayerPawn->GetActorLocation()) / 100.0f,
+			Santa->GetVelocity().Size2D(), 1.0f / FMath::Max(GetWorld()->GetDeltaSeconds(), 0.001f));
+	}
+	// 맞은 뒤 9초까지 보고 다음 판으로 넘어갑니다
+	const bool bRoundOver = Step >= 19;
+	if (bRoundOver && RoundsLeft <= 1) return;
+	FTimerDelegate Next = FTimerDelegate::CreateUObject(this, &AgogamesoPlayerController::RunSantaShotFleeStep, bRoundOver ? RoundsLeft - 1 : RoundsLeft, bRoundOver ? 0 : Step + 1);
+	GetWorldTimerManager().SetTimer(SantaFleeTimer, Next, bRoundOver ? 3.0f : 0.5f, false);
 #endif
 }
 

@@ -10,6 +10,7 @@
 
 class UInputMappingContext;
 class UUserWidget;
+class AMonsterBase;
 
 /**
  *  Simple first person Player Controller
@@ -87,6 +88,15 @@ public:
 	UFUNCTION(Exec) void TestSpawnSanta(float Distance = 4000.0f, bool bRemoveOthers = false) { TestSpawnKidnapper(Distance, bRemoveOthers); }
 	/** Development only: removes every monster from the map */
 	UFUNCTION(Exec) void TestClearMonsters() { TestSpawnMonster(TEXT("__none__"), 0.0f, true); }
+	/** Development only, host: after Delay seconds, Rounds times brings the kidnapper 15 m in front, shoots it as this player 0.5 s later,
+	 *  and logs how far it gets from where it was shot each second ([Test] SantaShotFlee). For tuning how far a shot sends it */
+	UFUNCTION(Exec) void TestSantaShotFlee(int32 Rounds = 3, float Delay = 0.0f);
+	/** Development only: one round of TestSantaShotFlee; Step counts the half seconds since the santa was brought */
+	void RunSantaShotFleeStep(int32 RoundsLeft, int32 Step);
+	/** Development only: the santa being measured and where it was shot */
+	TWeakObjectPtr<AMonsterBase> SantaFleeTest;
+	FVector SantaFleeStart = FVector::ZeroVector;
+	FTimerHandle SantaFleeTimer;
 	/** Development only: puts a face clinger on your face at once (1: on the nearest other player instead), making one next to you if there is none */
 	UFUNCTION(Exec) void TestClingMask(int32 bOnOther = 0);
 	UFUNCTION(Server, Reliable) void ServerTestClingMask(bool bOnOther);

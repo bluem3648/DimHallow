@@ -49,7 +49,7 @@
 | 빛을 맞았을 때 도주 거리 / 최대 시간 | 7000 cm / 30 s | `LightFearMonster` |
 | 납치범 추격 / 메고 도망 / 총 맞고 도망 속도 | 추격 2500 cm/s, 메고 도망·겁먹고 도망 1200 cm/s (배회 150) | `KidnapperMonster` |
 | 납치범 시야 거리 | 7500 cm (반각 130°, 놓친 뒤 3 s면 포기) | `KidnapperMonster` |
-| 납치범 메고 가는 시간 / 총 맞고 도망 시간 | 20 s / 2.4 s (움찔 포함) | `KidnapperMonster` |
+| 납치범 메고 가는 시간 / 총 맞고 도망 시간 | 20 s / 7 s (움찔 포함, 빛에 겁먹으면 2.4 s) | `KidnapperMonster` |
 | 납치범 내려놓은 뒤 계속 달림 / 아무도 안 건드림 | 4 s / 45 s | `KidnapperMonster` |
 | 발소리가 나는 최소 속도 | 400 cm/s (걷기 250, 달리기 600) | `FootstepNoiseComponent` |
 | 발소리 반경 / 간격 | 1500 cm / 0.4 s | `FootstepNoiseComponent` |
@@ -231,6 +231,7 @@
 | `Monster.ToggleCalmingSounds` | 오르골 켜기/끄기 (호스트에서 실행) |
 | `TestSpawnMonster 종류 [거리cm] [1]` | 내 앞에 괴물 소환(나를 바라보게). 종류는 `LightSeeker`·`LightFear`·`SoundSeeker`·`ShotFear`·`FaceClinger`·`Kidnapper`, 거리 기본 1500, 마지막에 1을 주면 나머지 괴물을 모두 지움. `TestSpawnSoundSeeker` 등 종류별 명령도 있음 |
 | `TestSpawnSanta [거리cm] [1]` | 납치범 소환. 시야가 넓고 빨라서 기본 거리가 4000. `TestSpawnKidnapper`도 같음 |
+| `TestSantaShotFlee [횟수] [대기초]` | 방장 전용. 산타를 15 m 앞에 불러 0.5초 뒤 내가 쏜 것처럼 맞히고, 9초 동안 1초마다 맞은 곳에서 몇 m 갔는지 로그(`[Test] SantaShotFlee`)로 남김 |
 | (소환 위치) | 모든 소환 명령은 앞쪽 지점에서 나무·바위를 건너뛰고 땅(지형)을 찾은 뒤 길찾기 지도 위로 맞춰 놓습니다 |
 | `TestClearMonsters` | 맵의 괴물 모두 지우기 |
 | `TestThirdPerson [거리] [각도]` | 내 몸 둘레 3인칭 카메라 켜기/끄기. 각도는 시작 위치로 180이 정면, 90·270이 옆 |
@@ -306,6 +307,6 @@
 - **끼었을 때:** 몸이 길찾기 기준(반지름 약 34cm)보다 넓어 나무와 바위 사이 같은 틈에 낄 수 있습니다. `FleeStuckTime`(0.7초) 동안 `FleeStuckSpeed`(100cm/s)만큼도 못 움직이면 그 방향(앞뒤 45°)을 빼고 다시 고르고, 바위 충돌 안에 끼어 어느 쪽도 길이 없으면 마지막으로 잘 움직이던 자리(몇 m 뒤)로 옮겨 놓고 다시 고릅니다.
 - **메인 사람:** 조작이 잠기고, 괴물 둘레를 도는 관전 카메라(`SpectatesWhileHeld`)로 보며 남은 시간 바가 뜹니다. `CarryDuration`(20초)이 지나면 그 자리에 내려놓습니다(괴물 뒤쪽).
 - **속도:** 추격은 2500 cm/s로 멀리서도 따라잡고, 메고 도망·겁먹고 도망은 1200 cm/s입니다. 메고 달리는 모션(`CarryRunAnimation`)은 이 속도에서 재생 배율 약 1.9배로 `PostureAnimationMaxRate`(2.2) 안에 들어와 발이 미끄러지지 않습니다. 추격 모션은 `MoveAnimationSpeed`(300)에 비해 여전히 빨라 2.2배에서 걸립니다.
-- **겁먹기 (`Monster|Fear`):** 샷건(`bFearsShots`, 켜짐), 손전등(`bFearsLight`), 오르골(`bFearsMusicBox`), 쳐다보기(`bFearsStare`, 화면 가운데 12° 안에 0.3초) 넷이 있고 지금은 샷건만 켜져 있습니다. 겁먹으면 팔로 얼굴을 가리며 움찔한 뒤 위협 반대쪽으로 도망가고, 메고 있던 사람은 내려놓습니다.
+- **겁먹기 (`Monster|Fear`):** 샷건(`bFearsShots`, 켜짐), 손전등(`bFearsLight`), 오르골(`bFearsMusicBox`), 쳐다보기(`bFearsStare`, 화면 가운데 12° 안에 0.3초) 넷이 있고 지금은 샷건만 켜져 있습니다. 겁먹으면 팔로 얼굴을 가리며 움찔한 뒤 위협 반대쪽으로 도망가고, 메고 있던 사람은 내려놓습니다. 도망은 메고 달릴 때와 같은 방식(`CarryMaxAcceleration` 가속, 구간 이어 달리기, 정찰점으로 앞길 만들기)이고, 큰 방향은 길이 멀리 뚫린 쪽 중 쏜 사람 반대쪽을 크게 쳐서 고릅니다. 총은 `ShotScaredDuration`(7초), 빛은 `ScaredDuration`(2.4초) 동안 달려, 총 맞으면 맞은 곳에서 약 40~70 m 갑니다.
 - **괴물 공통 코드 변경:** 납치범을 위해 `MonsterBase`에 `bPlayClipsAsMade`(코드 자세 덧씌우기 끔), `bFullBodyAttackAnimation`, `TakeAttackVictim`, `SpectatesWhileHeld`·`GetSpectatePivot`·`GetHeldProgress`가 생겼습니다. 모두 기본값이 꺼져 있어 다른 괴물에는 영향이 없습니다.
 - **주의:** 시작 리프트처럼 높은 곳이나 구조물 안에 있는 플레이어는 시야선이 막혀 쫓다가 놓칠 수 있습니다(정상 동작).

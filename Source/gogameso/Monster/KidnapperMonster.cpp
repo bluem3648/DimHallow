@@ -124,6 +124,10 @@ void AKidnapperMonster::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		StopCarry();
 	}
+	if (HasAuthority() && bScareRunning)
+	{
+		EndScareRun();
+	}
 	if (UAudioComponent* Audio = CarryTensionAudio.Get())
 	{
 		Audio->Stop();
@@ -353,13 +357,14 @@ void AKidnapperMonster::FadeOutChaseLaugh()
 	ChaseSoundAudio = nullptr;
 }
 
-void AKidnapperMonster::StartScare(const FVector& ThreatLocation)
+void AKidnapperMonster::StartScare(const FVector& ThreatLocation, float Duration)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
 	const bool bNewScare = Now >= ScaredUntilTime;
 
 	ScareFrom = ThreatLocation;
-	ScaredUntilTime = Now + ScaredDuration;
+	// a light held on it renews the run, but never cuts short the longer one a shot started
+	ScaredUntilTime = FMath::Max(ScaredUntilTime, Now + (Duration >= 0.0f ? Duration : ScaredDuration));
 
 	// whoever it was after is forgotten: it starts over once it has calmed down
 	ChaseTarget = nullptr;
@@ -468,27 +473,48 @@ bool AKidnapperMonster::RunAlongFlee()
 	return bRunning;
 }
 
-void AKidnapperMonster::RunFromScare()
+void AKidnapperMonster::BeginScareRun()
 {
-	FVector Away = (GetActorLocation() - ScareFrom).GetSafeNormal2D();
-
-	if (Away.IsNearlyZero())
+	// 겁먹고 도망칠 때도 메고 달릴 때와 같은 방식으로 뜁니다: 빠른 가속, 구간을 멈추지 않고 이어 달리기, 앞쪽 길 미리 만들기.
+	// 15m씩 멈췄다 다시 가속하던 예전 방식은 7초 동안 20m도 못 갔습니다
+	bScareRunning = true;
+	if (bCarryNavScout && !NavScout)
 	{
-		Away = -GetActorForwardVector().GetSafeNormal2D();
+		FActorSpawnParameters Spawn;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		NavScout = GetWorld()->SpawnActor<ANavScoutActor>(ANavScoutActor::StaticClass(), GetActorLocation(), FRotator::ZeroRotator, Spawn);
 	}
-
-	// straight away from it where the navigation allows, else further and further off to either side
-	static const float YawOffsets[] = { 0.0f, 40.0f, -40.0f, 80.0f, -80.0f, 130.0f, -130.0f };
-
-	for (const float YawOffset : YawOffsets)
+	if (SavedMaxAcceleration <= 0.0f)
 	{
-		FVector Goal = GetActorLocation() + Away.RotateAngleAxis(YawOffset, FVector::UpVector) * ScaredDistance;
+		SavedMaxAcceleration = GetCharacterMovement()->MaxAcceleration;
+		if (CarryMaxAcceleration > 0.0f) GetCharacterMovement()->MaxAcceleration = CarryMaxAcceleration;
+	}
+	FleeStuckSince = -1.0f;
+	FleeEscapeUntil = 0.0f;
+	FleeLastGoodLocation = GetActorLocation();
+	FleeAvoidDirection = FVector::ZeroVector;
 
-		if (ProjectToNav(Goal) && MoveToward(Goal, ScaredSpeed))
-		{
-			SetDebugTarget(Goal);
-			return;
-		}
+	// the direction is picked away from where the fright came from, which takes the grab spot's place
+	GrabLocation = ScareFrom;
+	// 큰 방향은 메고 달릴 때처럼 앞에 길이 멀리 뚫린 쪽으로 고르되, 쏜 사람 반대쪽을 크게 칩니다. 정반대만 고집하면 막힌 쪽으로 가다 되돌아옵니다
+	CarryBearing = PickCarryBearing();
+	PickFleeDirection();
+	AdvanceFleeGoal();
+}
+
+void AKidnapperMonster::EndScareRun()
+{
+	bScareRunning = false;
+	if (CarriedPlayer) return;
+	if (SavedMaxAcceleration > 0.0f)
+	{
+		GetCharacterMovement()->MaxAcceleration = SavedMaxAcceleration;
+		SavedMaxAcceleration = 0.0f;
+	}
+	if (NavScout)
+	{
+		NavScout->Destroy();
+		NavScout = nullptr;
 	}
 }
 
@@ -508,10 +534,9 @@ void AKidnapperMonster::OnHit(float Damage, AController* EventInstigator, AActor
 	if (CarriedPlayer)
 	{
 		DropVictimAndFlee(Threat);
-		return;
 	}
 
-	StartScare(Threat);
+	StartScare(Threat, ShotScaredDuration);
 }
 
 bool AKidnapperMonster::FindLightThreat(FVector& OutThreat) const
@@ -798,7 +823,8 @@ void AKidnapperMonster::PickFleeDirection()
 	Preferred = (Preferred + (Origin - GrabLocation).GetSafeNormal2D()).GetSafeNormal2D();
 
 	// 메고 가는 동안은 잡을 때 정한 큰 방향을 기준으로 삼고, 거기서 벗어난 방향은 강하게 깎습니다(돌아가더라도 다시 그 방향으로)
-	const bool bUseBearing = CarriedPlayer && bKeepCarryBearing && !CarryBearing.IsNearlyZero();
+	// 겁먹고 도망칠 때도 같은 식으로, 겁먹은 곳 반대쪽 큰 방향을 지킵니다(길 끝에서 쏜 사람 쪽으로 되돌아오지 않게)
+	const bool bUseBearing = (CarriedPlayer || bScareRunning) && bKeepCarryBearing && !CarryBearing.IsNearlyZero();
 	if (bUseBearing) Preferred = CarryBearing;
 
 	// walk the circle from where it is facing and keep the way with the most room to run, counting a way
@@ -908,6 +934,8 @@ FVector AKidnapperMonster::PickCarryBearing() const
 		const APawn* Player = Seen.Key.Get();
 		if (Player && Player != CarriedPlayer) AwayFromOthers += (Origin - Player->GetActorLocation()).GetSafeNormal2D();
 	}
+	// 겁먹고 도망칠 때는 겁먹은 곳(쏜 사람)에서 멀어지는 쪽을 훨씬 크게 칩니다
+	if (bScareRunning) AwayFromOthers += (Origin - ScareFrom).GetSafeNormal2D() * 3.0f;
 	AwayFromOthers = AwayFromOthers.GetSafeNormal2D();
 
 	const AEdgeFieldDeathZone* Field = EdgeField.Get();
@@ -934,7 +962,8 @@ FVector AKidnapperMonster::PickCarryBearing() const
 		FVector Blocked;
 		const float Near = UNavigationSystemV1::NavigationRaycast(const_cast<AKidnapperMonster*>(this), Origin, Origin + Direction * 2000.0f, Blocked) ? FVector::Dist2D(Origin, Blocked) : 2000.0f;
 		const float Away = AwayFromOthers.IsNearlyZero() ? 1.0f : (FVector::DotProduct(Direction, AwayFromOthers) + 1.0f) * 0.5f;
-		const float Score = (Reach / CarryBearingReach) * (0.4f + 0.6f * Near / 2000.0f) * (0.5f + 0.5f * Away);
+		const float AwayFactor = bScareRunning ? 0.1f + 0.9f * Away * Away : 0.5f + 0.5f * Away;
+		const float Score = (Reach / CarryBearingReach) * (0.4f + 0.6f * Near / 2000.0f) * AwayFactor;
 		if (Score > BestScore)
 		{
 			BestScore = Score;
@@ -1007,13 +1036,19 @@ void AKidnapperMonster::UpdateState()
 
 		SetState(EMonsterState::Flee);
 
-		// one leg of the run at a time, so a light that follows it is answered on the next one
-		if (!IsMoving())
+		// the state change stops the move it was on, so the run is asked for after it
+		if (!bScareRunning)
 		{
-			RunFromScare();
+			BeginScareRun();
 		}
-
+		RunAlongFlee();
+		UpdateNavScout();
 		return;
+	}
+
+	if (bScareRunning)
+	{
+		EndScareRun();
 	}
 
 	// just set someone down: it keeps the direction it was carrying them in for a moment, so it leaves
