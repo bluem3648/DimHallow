@@ -44,7 +44,7 @@ struct FFieldMapMarker
 	FText Label;
 	/** Side length of the area or slot on the ground, for sizing its mark */
 	float Size = 0.0f;
-	/** Which icon to draw (T_MapIcon_<IconKey>): the module kind for areas (Cabin, Clearing...), the monster kind for monsters. None draws the default mark */
+	/** Which icon to draw (T_MapIcon_<IconKey>): the module kind for areas (Cabin, Clearing...), the monster kind for monsters. None draws the default mark, Unknown a bare question mark (places hidden by the player's options) */
 	FName IconKey;
 };
 

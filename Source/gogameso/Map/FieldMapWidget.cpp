@@ -411,6 +411,10 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 	const FSlateFontInfo OldSmall = SilentFog::OldMapFont(FMath::RoundToInt(FontPx * 0.8f));
 	const FVector2D TopLeft = Origin - Area.HalfSize * Scale, BottomRight = Origin + Area.HalfSize * Scale;
 	const double IconExtent = IconSize * U;
+	// 무엇인지 숨긴 곳(모듈·발전기·탈출구): 손으로 쓴 듯한 물음표만 찍습니다
+	const FName UnknownIcon(TEXT("Unknown"));
+	const FSlateFontInfo UnknownFont = SilentFog::OldMapFont(FMath::RoundToInt(IconExtent * 0.95));
+	auto Unknown = [&](const FVector2D& Pos) { Text(TEXT("?"), Pos, UnknownFont, Alpha(Ink, 0.9f)); };
 
 	// 숲: 물감처럼 칠한 녹색과 그 위에 찍힌 작은 소나무
 	if (Forest) FSlateDrawElement::MakeBox(Elements, L, Geometry.ToPaintGeometry(BottomRight - TopLeft, FSlateLayoutTransform(TopLeft)), &ForestBrush, ESlateDrawEffect::None, Tint);
@@ -451,10 +455,9 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 				// 모듈: 종류별 그림과 이름. 공터는 작게, 이름 없이 그립니다.
 				const bool bClearing = M.IconKey == TEXT("Clearing");
 				const double Extent = IconExtent * (bClearing ? 0.7 : 1.0);
-				if (M.IconKey == TEXT("Unknown"))
+				if (M.IconKey == UnknownIcon)
 				{
-					// 무엇인지 숨긴 모듈: 손으로 쓴 듯한 물음표만 찍습니다
-					Text(TEXT("?"), P, SilentFog::OldMapFont(FMath::RoundToInt(Extent * 0.95)), Alpha(Ink, 0.9f));
+					Unknown(P);
 				}
 				else if (!Icon(M.IconKey, P, Extent))
 				{
@@ -467,6 +470,7 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 			}
 			case EFieldMapMarkerKind::Generator:
 			{
+				if (M.IconKey == UnknownIcon) { Unknown(P); break; }
 				// 발전기: 그림 둘레에 수리한 만큼 붉은 호가 차오르고, 켜지면 초록 원과 "켜짐"
 				const bool bOn = M.Progress >= 1.0f;
 				const double R = IconExtent * 0.62;
@@ -485,6 +489,7 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 			}
 			case EFieldMapMarkerKind::Exit:
 			{
+				if (M.IconKey == UnknownIcon) { Unknown(P); break; }
 				// 탈출구: 붉은 해치 도장. 잠겨 있으면 흐리게 찍히고 자물쇠가 붙습니다.
 				const double Extent = IconExtent * 1.15;
 				if (!Icon(TEXT("Exit"), P, Extent, M.bOpen ? 1.0f : 0.55f)) Lines(CirclePoints(P, Extent * 0.45), Alpha(Red, M.bOpen ? 1.0f : 0.55f), float(2.0 * U));

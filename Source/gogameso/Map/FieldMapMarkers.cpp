@@ -54,6 +54,10 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 	UWorld* World = GetWorld();
 	if (!World) return;
 
+	// 설정에서 괴물 표시를 끄면 발전기·탈출구·모듈이 무엇인지 숨기고 물음표로만 보여 줍니다
+	const bool bHidePlaces = !UPlayerOptions::Get()->bShowMapMonsters;
+	const FName UnknownIcon(TEXT("Unknown"));
+
 	// 발전기와 탈출구는 실제 위치와 상태를 씁니다. 둘 다 거리와 상관없이 모두에게 복제됩니다.
 	for (TActorIterator<AGeneratorActor> It(World); It; ++It)
 	{
@@ -61,6 +65,7 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 		Marker.Kind = EFieldMapMarkerKind::Generator;
 		Marker.Location = It->GetActorLocation();
 		Marker.Progress = It->GetRepairProgress();
+		if (bHidePlaces) Marker.IconKey = UnknownIcon;
 	}
 	for (TActorIterator<AExitGateActor> It(World); It; ++It)
 	{
@@ -68,6 +73,7 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 		Marker.Kind = EFieldMapMarkerKind::Exit;
 		Marker.Location = It->GetActorLocation();
 		Marker.bOpen = It->IsUnlocked();
+		if (bHidePlaces) Marker.IconKey = UnknownIcon;
 	}
 
 	// 출발 지점과 이름 있는 구역은 생성된 배치에서 읽습니다. 시드가 같으면 모두 같은 배치입니다.
@@ -88,11 +94,10 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 				Marker.Label = Label;
 				Marker.Size = AMapGenAnchorSlot::GetHalfExtentCm(Slot.Size) * 2.0f;
 				Marker.IconKey = Slot.Role == EMapGenModuleRole::Start ? FName(TEXT("Start")) : ModuleKind;
-				// 설정에서 괴물 표시를 끄면 모듈이 무엇인지도 숨기고 물음표로만 보여 줍니다
-				if (Slot.Role == EMapGenModuleRole::Normal && !UPlayerOptions::Get()->bShowMapMonsters)
+				if (Slot.Role == EMapGenModuleRole::Normal && bHidePlaces)
 				{
 					Marker.Label = FText::GetEmpty();
-					Marker.IconKey = FName(TEXT("Unknown"));
+					Marker.IconKey = UnknownIcon;
 				}
 			}
 		}
