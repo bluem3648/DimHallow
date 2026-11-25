@@ -7,6 +7,7 @@
 #include "Interaction/ExitGateActor.h"
 #include "Interaction/VendingMachineActor.h"
 #include "Interaction/SellMachineActor.h"
+#include "Interaction/ShopBoothActor.h"
 #include "Net/UnrealNetwork.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
@@ -903,6 +904,9 @@ void AgogamesoCharacter::InteractInput()
 	// 상점은 내 PC에 저장된 돈으로 먼저 계산하고, 서버에는 구매 사실만 보냅니다. 돈이 모자라면 보내지 않습니다.
 	if (const auto* Shop = Cast<AVendingMachineActor>(Target))
 		if (!Shop->TryPayLocally()) return;
+	// 창구도 같습니다. 어느 자리를 겨누는지는 내 화면의 시선으로 정하고, 그 값으로 계산합니다.
+	if (const auto* Booth = Cast<AShopBoothActor>(Target))
+		if (!Booth->TryPayLocally()) return;
 
 	// 호출은 내 캐릭터에서 하지만, 함수 본문은 서버에서 실행됩니다.
 	// _Implementation을 직접 호출하지 않습니다.
@@ -1002,11 +1006,16 @@ void AgogamesoCharacter::ServerPullMask_Implementation(AgogamesoCharacter* Victi
 
 void AgogamesoCharacter::StaggerBackOnServer(const FVector& From)
 {
-	if (!HasAuthority()) return;
 	// 가면이 뜯겨 나가는 반동으로, 떼어 준 사람 반대쪽으로 살짝 뛰듯 물러납니다
+	LaunchAwayOnServer(From, MaskPulledStaggerSpeed, MaskPulledStaggerHop);
+}
+
+void AgogamesoCharacter::LaunchAwayOnServer(const FVector& From, float Speed, float Hop)
+{
+	if (!HasAuthority()) return;
 	FVector Away = (GetActorLocation() - From).GetSafeNormal2D();
 	if (Away.IsNearlyZero()) Away = -GetActorForwardVector();
-	const FVector Launch = Away * MaskPulledStaggerSpeed + FVector::UpVector * MaskPulledStaggerHop;
+	const FVector Launch = Away * Speed + FVector::UpVector * Hop;
 	LaunchCharacter(Launch, true, true);
 	// 내 캐릭터의 움직임은 내 컴퓨터가 앞서 계산하므로, 그쪽에서도 같은 반동을 줘야 위치가 되돌려지지 않습니다
 	if (!IsLocallyControlled()) ClientStaggerBack(Launch);
@@ -1044,12 +1053,20 @@ void AgogamesoCharacter::ServerRequestInteract_Implementation(AActor* Target)
 {
 	// 상점 구매는 구매자가 자기 PC에서 먼저 돈을 냈으므로, 서버가 거절하면 그 PC에서 돌려줍니다.
 	if (!ProcessInteractionRequest(Target))
+	{
 		if (auto* Shop = Cast<AVendingMachineActor>(Target)) ClientRefundPurchase(Shop);
+		if (auto* Booth = Cast<AShopBoothActor>(Target)) ClientRefundBoothPurchase(Booth);
+	}
 }
 
 void AgogamesoCharacter::ClientRefundPurchase_Implementation(AVendingMachineActor* Shop)
 {
 	if (IsValid(Shop)) Shop->RefundLocally();
+}
+
+void AgogamesoCharacter::ClientRefundBoothPurchase_Implementation(AShopBoothActor* Booth)
+{
+	if (IsValid(Booth)) Booth->RefundLocally();
 }
 
 bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
@@ -1072,7 +1089,8 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	AExitGateActor* Exit = Cast<AExitGateActor>(Target);
 	AVendingMachineActor* Shop = Cast<AVendingMachineActor>(Target);
 	ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target);
-	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop))
+	AShopBoothActor* Booth = Cast<AShopBoothActor>(Target);
+	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop) && !IsValid(Booth))
 	{
 		UE_LOG(Loggogameso, Warning,
 			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
@@ -1081,6 +1099,12 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 
 	// 리프트가 있는 탈출구는 리프트 위 버튼을 직접 검사합니다(출구 액터의 위치는 제어함이라 아래 검사가 맞지 않습니다).
 	if (Exit && Exit->UsesLift()) return Exit->TryEscape(this);
+
+	// 판매기는 해치 위에 물건이 놓이면 액터 중심까지 가는 선이 막히므로, 자기 쪽에서 보는 부위를 검사합니다.
+	if (SellShop) return SellShop->HandleInteractionRequest(this);
+
+	// 상점 창구도 중심이 벽 속에 있어 아래 검사가 맞지 않습니다. 겨누는 자리를 창구가 직접 찾습니다.
+	if (Booth) return Booth->HandleInteractionRequest(this);
 
 	// 클라이언트가 보내준 좌표를 사용하지 않습니다.
 	// 서버에 있는 캐릭터의 눈 위치와 대상 위치로 검사합니다.
@@ -1128,7 +1152,6 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	if (Generator) return Generator->HandleInteractionRequest(this);
 	if (Exit) return Exit->TryEscape(this);
 	if (Shop) return Shop->TryPurchase(this);
-	if (SellShop) return SellShop->TrySell(this);
 
 	// 아이템 액터는 제거하지 않고 숨긴 채 인벤토리에 보관합니다.
 	const int32 Slot = Inventory->TryAddItem(Item);

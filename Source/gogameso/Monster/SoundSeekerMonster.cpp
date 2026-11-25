@@ -1,5 +1,6 @@
 #include "Monster/SoundSeekerMonster.h"
 #include "Monster/SoundSourceComponent.h"
+#include "Monster/MonsterSafeZone.h"
 #include "Engine/World.h"
 #include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
@@ -698,6 +699,12 @@ void ASoundSeekerMonster::HearSound(const FMonsterSound& Sound)
 {
 	// monsters are deaf to the noises they and other monsters make. Those are for players to hear
 	if (Cast<AMonsterBase>(Sound.Instigator.Get()))
+	{
+		return;
+	}
+
+	// noise made inside a safe zone such as the shelter does not get out
+	if (AMonsterSafeZone::IsPointSafe(this, Sound.Location))
 	{
 		return;
 	}

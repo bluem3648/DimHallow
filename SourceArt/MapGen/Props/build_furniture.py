@@ -120,25 +120,64 @@ def build_workbench(name="SM_Prop_Workbench", seed=13):
 
 
 def build_barrel(name="SM_Prop_BarrelWood", seed=14):
+    """Coopered barrel: staves cut one by one so the seams between them stay open, a head seated in the croze
+    and four riveted iron hoops. The head's top face (86 cm) is one flush disc, because item areas sit on it."""
+    rnd = random.Random(seed)
     b = Builder(name, ["M_Wood", "M_Iron"])
     H = BARREL_TOP
-    R0, RM = 25.0, 29.0                          # end radius, belly radius
-    prof = [(0, 0)]
-    for i in range(13):
-        z = H * i / 12
+    R0, RM = 25.0, 29.0                          # radius at the ends, radius at the belly
+    TH, N = 2.6, 18                              # stave thickness, number of staves
+
+    def radius(z):
         t = (z - H / 2) / (H / 2)
-        prof.append((R0 + (RM - R0) * (1 - t * t), z))
-    prof.append((0, H))                          # flat closed top: the lid, item surface
-    staves = 18
-    b.lathe(prof, "M_Wood", seg=staves * 2,
-            ring_scale=lambda i, a: 1.0 if (i in (0, len(prof) - 1)) else (0.985 if int(a / (2 * math.pi) * staves * 2) % 2 else 1.0))
-    for zf in (0.1, 0.32, 0.68, 0.9):           # iron hoops
+        return R0 + (RM - R0) * (1 - t * t)
+
+    # --- staves. Each is its own hull, so the seams catch the light instead of being a smooth turned surface
+    gap = math.radians(0.6)
+    zs = [0.0, H * 0.18, H * 0.38, H * 0.62, H * 0.82, H]
+    for i in range(N):
+        a0, a1 = 2 * math.pi * i / N + gap, 2 * math.pi * (i + 1) / N - gap
+        out = rnd.uniform(-0.2, 0.35)            # a few staves stand a little proud of their neighbours
+        pts = []
+        for z in zs:
+            r = radius(z) + out
+            for a in (a0, a1):
+                pts.append((r * math.cos(a), r * math.sin(a), z))
+                pts.append(((r - TH) * math.cos(a), (r - TH) * math.sin(a), z))
+        b.hull(pts, "M_Wood")
+
+    # --- head and bottom, seated inside the staves. The head is one disc: no plank gaps for an item to fall into
+    b.cyl((0, 0, 1.6), R0 - 0.8, 3.2, "Z", "M_Wood", seg=2 * N, jitter=0)
+    b.cyl((0, 0, H - 1.6), R0 - 0.8, 3.2, "Z", "M_Wood", seg=2 * N, jitter=0)
+    # a band of iron round the head, below the top face so the face stays flat
+    b.lathe([(R0 - 1.4, H - 3.4), (R0 - 0.4, H - 3.4), (R0 - 0.4, H - 1.0), (R0 - 1.4, H - 1.0)], "M_Iron",
+            seg=2 * N, closed=True)
+
+    # --- four hoops, each closed with a riveted overlap plate
+    for k, zf in enumerate((0.07, 0.3, 0.7, 0.93)):
         z = H * zf
-        t = (z - H / 2) / (H / 2)
-        r = R0 + (RM - R0) * (1 - t * t)
-        b.lathe([(r - 0.3, z - 2.2), (r + 0.7, z - 2.2), (r + 0.7, z + 2.2), (r - 0.3, z + 2.2)], "M_Iron",
-                seg=36, closed=True)
-    o = b.finish(smooth=40)                      # no lid batten: anything on the lid would trip the item overlap test
+        r = radius(z)
+        hb = 2.9 if k in (0, 3) else 2.2        # the end hoops are the wide ones
+        b.lathe([(r - 0.4, z - hb), (r + 0.9, z - hb), (r + 0.9, z + hb), (r - 0.4, z + hb)], "M_Iron",
+                seg=2 * N, closed=True)
+        a = math.radians(24 + 97 * k)           # the joints spiral round the barrel
+        ca, sa, deg = math.cos(a), math.sin(a), math.degrees(a)
+        b.chamfer_box(((r + 0.7) * ca, (r + 0.7) * sa, z), (2.2, 7.5, 2 * hb + 1.4), "M_Iron", bev=0.4,
+                      rot=(0, deg, 0))
+        for dz in (-hb * 0.55, hb * 0.55):
+            b.cyl(((r + 2.0) * ca, (r + 2.0) * sa, z + dz), 0.55, 1.4, "X", "M_Iron", seg=6, jitter=0,
+                  rot=(0, deg, 0))
+
+    # --- bung on the belly, in the middle stave of one side
+    ab = 2 * math.pi * 4.5 / N + math.radians(3.0)
+    zb = H * 0.5
+    rb = radius(zb)
+    b.cyl((rb * math.cos(ab), rb * math.sin(ab), zb), 3.4, 3.0, "X", "M_Wood", seg=10, jitter=0,
+          rot=(0, math.degrees(ab), 0), taper=0.8)
+    b.lathe([(3.6, -0.6), (4.6, -0.6), (4.6, 0.6), (3.6, 0.6)], "M_Iron", seg=12, closed=True,
+            c=((rb - 0.6) * math.cos(ab), (rb - 0.6) * math.sin(ab), zb), axis="X", rot=(0, math.degrees(ab), 0))
+
+    o = b.finish(smooth=38)                      # the staves stay crisp, the hoops turn smoothly
     ucx(name, 0, (0, 0, H / 2), (2 * RM * 0.92, 2 * RM * 0.92, H))
     return o
 
