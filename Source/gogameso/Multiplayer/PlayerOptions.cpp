@@ -114,6 +114,13 @@ void UPlayerOptionsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	static const float OriginalDisplayGamma = GEngine ? GEngine->DisplayGamma : 2.2f;
 	BaseDisplayGamma = OriginalDisplayGamma;
 
+	// 패키징한 게임에서는 블루프린트 Print String과 엔진 경고 글자를 화면에 띄우지 않습니다. 에디터에서는 그대로 보입니다.
+	if (!GIsEditor && GEngine)
+	{
+		GEngine->bEnableOnScreenDebugMessages = false;
+		GEngine->bEnableOnScreenDebugMessagesDisplay = false;
+	}
+
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::Tick), CheckInterval);
 }
 

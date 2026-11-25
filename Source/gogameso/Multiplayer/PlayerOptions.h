@@ -80,6 +80,14 @@ public:
 	UPROPERTY(Config)
 	float AimSensitivity = 1.0f;
 
+	/** Set to show the HUD (health and stamina, prompts, the lobby bars). Menus and screen effects show either way */
+	UPROPERTY(Config)
+	bool bShowHUD = true;
+
+	/** Set to draw the monsters on the field map */
+	UPROPERTY(Config)
+	bool bShowMapMonsters = true;
+
 	/** Options shared by the whole game */
 	static UPlayerOptions* Get() { return GetMutableDefault<UPlayerOptions>(); }
 

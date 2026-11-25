@@ -53,7 +53,20 @@ AgogamesoPlayerController::AgogamesoPlayerController()
 void AgogamesoPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-	if (IsLocalController()) UpdateVoiceSending(false);
+	if (IsLocalController())
+	{
+		UpdateVoiceSending(false);
+		UpdateHUDVisibility();
+	}
+}
+
+void AgogamesoPlayerController::UpdateHUDVisibility()
+{
+	// 위젯이 스스로 정하는 표시 여부는 그대로 두고, 투명도만 바꿔서 숨깁니다. 메뉴·결산·설정 창은 늘 보입니다.
+	const float Opacity = UPlayerOptions::Get()->bShowHUD ? 1.f : 0.f;
+	for (UUserWidget* Widget : { (UUserWidget*)GeneratorRepairUI.Get(), (UUserWidget*)LobbyHUD.Get(), (UUserWidget*)ShopStatus.Get(),
+		(UUserWidget*)LobbyMicrophone.Get(), (UUserWidget*)SurvivalHUD.Get() })
+		if (Widget && Widget->GetRenderOpacity() != Opacity) Widget->SetRenderOpacity(Opacity);
 }
 
 void AgogamesoPlayerController::ClientEnableNetworkVoice_Implementation(bool bEnable)

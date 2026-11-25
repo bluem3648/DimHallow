@@ -82,6 +82,6 @@ public:
 	void GatherMarkers(const APlayerController* Viewer, TArray<FFieldMapMarker>& OutMarkers) const;
 
 private:
-	/** Development only: adds every monster this computer knows about, when gogameso.Map.ShowMonsters is on */
+	/** Adds every monster this computer knows about, while the settings show monsters on the map (and gogameso.Map.ShowMonsters is on in development builds) */
 	void GatherDebugMonsters(TArray<FFieldMapMarker>& OutMarkers) const;
 };

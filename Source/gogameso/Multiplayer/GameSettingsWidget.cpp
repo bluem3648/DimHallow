@@ -476,6 +476,13 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	AimSensitivitySlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleAimSensitivityChanged);
 	AimSensitivityInput->OnTextCommitted.AddDynamic(this, &ThisClass::HandleAimSensitivityTyped);
 
+	AddHeading(ScreenColumn, NSLOCTEXT("Title", "DisplayHeading", "표시"));
+	const FString OnOff[] = { TEXT("끄기"), TEXT("켜기") };
+	HUDBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "ShowHUD", "HUD / UI"), OnOff);
+	HUDBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleHUDSelected);
+	MapMonstersBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "ShowMapMonsters", "지도 괴물 표시"), OnOff);
+	MapMonstersBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleMapMonstersSelected);
+
 	if (!bPopup)
 	{
 		WidgetTree->RootWidget = Rows;
@@ -932,6 +939,24 @@ void UGameSettingsWidget::HandleTalkModeSelected(FString Item, ESelectInfo::Type
 	RefreshSettings();
 }
 
+void UGameSettingsWidget::HandleHUDSelected(FString Item, ESelectInfo::Type SelectionType)
+{
+	if (SelectionType == ESelectInfo::Direct) return;
+	UPlayerOptions* Options = UPlayerOptions::Get();
+	// 플레이어 컨트롤러와 캐릭터가 매 프레임 이 값을 읽어 HUD를 바로 숨기거나 보입니다.
+	Options->bShowHUD = HUDBox->GetSelectedIndex() == 1;
+	Options->Save();
+}
+
+void UGameSettingsWidget::HandleMapMonstersSelected(FString Item, ESelectInfo::Type SelectionType)
+{
+	if (SelectionType == ESelectInfo::Direct) return;
+	UPlayerOptions* Options = UPlayerOptions::Get();
+	// 지도는 펼칠 때마다 표시를 다시 모으므로 다음에 볼 때부터 적용됩니다.
+	Options->bShowMapMonsters = MapMonstersBox->GetSelectedIndex() == 1;
+	Options->Save();
+}
+
 void UGameSettingsWidget::HandlePushToTalkKeySelected(FInputChord SelectedKey)
 {
 	// 아래에서 키를 되돌릴 때 이 함수가 한 번 더 불리므로, 그때는 안내를 지우지 않도록 건너뜁니다.
@@ -1164,6 +1189,8 @@ void UGameSettingsWidget::RefreshSettings()
 	BrightnessSlider->SetValue(Options->Brightness);
 	FieldOfViewSlider->SetValue(Options->FieldOfView);
 	TalkModeBox->SetSelectedIndex(Options->bPushToTalk ? 1 : 0);
+	HUDBox->SetSelectedIndex(Options->bShowHUD ? 1 : 0);
+	MapMonstersBox->SetSelectedIndex(Options->bShowMapMonsters ? 1 : 0);
 	PushToTalkKeySelector->SetSelectedKey(FInputChord(Options->PushToTalkKey));
 	// 열린 마이크에서는 말하기 키를 쓰지 않으므로 고를 수 없게 둡니다.
 	PushToTalkKeySelector->SetIsEnabled(Options->bPushToTalk);

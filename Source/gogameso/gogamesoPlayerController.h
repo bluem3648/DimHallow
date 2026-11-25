@@ -210,6 +210,9 @@ protected:
 	/** Keeps the player's voice sending in step with the talk mode, the push-to-talk key and the radio. */
 	virtual void PlayerTick(float DeltaTime) override;
 
+	/** Hides or shows the HUD widgets this controller made, following the HUD option in the settings. */
+	void UpdateHUDVisibility();
+
 	/** The server turns voice on for every arriving player. The talk mode in the settings decides instead. */
 	virtual void ClientEnableNetworkVoice_Implementation(bool bEnable) override;
 

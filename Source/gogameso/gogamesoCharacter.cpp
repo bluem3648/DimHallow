@@ -642,6 +642,13 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	UpdateBlood(DeltaSeconds);
 	UpdateClingRed();
 	UpdateDownedDarkness();
+	// 들고 가는 막대와 탄피 표시도 HUD라서 설정에서 HUD를 끄면 같이 숨깁니다.
+	if (IsLocallyControlled())
+	{
+		const float HUDOpacity = UPlayerOptions::Get()->bShowHUD ? 1.f : 0.f;
+		for (UUserWidget* Widget : { (UUserWidget*)CarriedBar.Get(), (UUserWidget*)ShellDropWidget.Get() })
+			if (Widget && Widget->GetRenderOpacity() != HUDOpacity) Widget->SetRenderOpacity(HUDOpacity);
+	}
 	UpdateMaskClaw(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
