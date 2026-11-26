@@ -55,6 +55,9 @@ ALightFearMonster::ALightFearMonster()
 	if (ExecuteAnim.Succeeded()) ExecuteAnimation = ExecuteAnim.Object;
 	if (Roar.Succeeded()) AlertSound = Roar.Object;
 
+	// sees players from further off than the others: it has to be found before it is right on them
+	SightRange = 4000.0f;
+
 	// the red eye on the texture glows while hunting, like the light seeker's
 	bGlowingEyes = true;
 	EyeLocation = FVector(0.0f, 38.0f, 157.0f);

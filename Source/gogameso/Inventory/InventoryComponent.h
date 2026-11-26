@@ -88,6 +88,13 @@ public:
 	/** Server: empties the slot holding the item without placing it anywhere, such as a thrown flare. Returns true if it was found */
 	bool RemoveItem(AItemBase* Item);
 
+	/** Server: puts this one carried item down at the owner's feet. False if it is not carried or there is no room */
+	bool DropItem(AItemBase* Item);
+
+	/** True if the item in hand is carried in both arms (the battery): nothing else can be picked up, chosen or used until it is put down */
+	UFUNCTION(BlueprintPure, Category="Inventory")
+	bool IsHoldingHeavyItem() const;
+
 	/** Server: blocks or allows client requests. bInDropOnly keeps slot picking and dropping open while locked */
 	void SetLocked(bool bInLocked, bool bInDropOnly = false) { bLocked = bInLocked; bDropWhileLocked = bInLocked && bInDropOnly; }
 

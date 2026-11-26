@@ -29,6 +29,8 @@ AItemBase::AItemBase()
 	ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	ItemMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 	ItemMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	// 바닥 자갈·흙 데칼이 위에서 투사되므로, 바닥에 놓인 아이템에 바닥 무늬가 찍히지 않게 데칼을 받지 않습니다
+	ItemMesh->SetReceivesDecals(false);
 
 	InteractionText = NSLOCTEXT("Interaction", "PickupPrompt", "줍기");
 	DisplayName = NSLOCTEXT("Inventory", "TestItem", "테스트 아이템");
@@ -50,6 +52,14 @@ void AItemBase::MulticastPlayItemSound_Implementation(USoundBase* Sound)
 	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
 	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ItemSoundRadius);
 	UGameplayStatics::SpawnSoundAtLocation(this, Sound, Location, FRotator::ZeroRotator, 1.f, 1.f, 0.f, Attenuation);
+}
+
+void AItemBase::BeginPlay()
+{
+	Super::BeginPlay();
+	// 블루프린트에서 붙인 부품(샷건 총열 등)까지 바닥 데칼 무늬를 받지 않게 합니다
+	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
+	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
 }
 
 void AItemBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

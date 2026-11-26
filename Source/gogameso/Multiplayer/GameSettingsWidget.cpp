@@ -465,9 +465,13 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	}
 	SpeakerBox = AddDropdown(SoundColumn, NSLOCTEXT("Title", "Speaker", "스피커 장치"), TArrayView<const FString>());
 	SpeakerBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleSpeakerSelected);
-	VolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "Volume", "볼륨"),
+	// 게임 소리와 다른 사람 목소리는 따로 조절합니다. 게임 볼륨을 줄여도 목소리는 그대로입니다.
+	VolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "Volume", "게임 볼륨"),
 		UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume, 0.01f, MakeValueText(VolumeText));
 	VolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleVolumeChanged);
+	VoiceVolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "VoiceVolume", "음성 채팅 볼륨"),
+		UPlayerOptions::MinVoiceVolume, UPlayerOptions::MaxVoiceVolume, 0.01f, MakeValueText(VoiceVolumeText));
+	VoiceVolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleVoiceVolumeChanged);
 
 	// 소리 항목이 늘어 조작은 왼쪽 열 아래에 둡니다.
 	AddHeading(ScreenColumn, NSLOCTEXT("Title", "ControlHeading", "조작"));
@@ -475,6 +479,13 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		UPlayerOptions::MinAimSensitivity, UPlayerOptions::MaxAimSensitivity, 0.05f, MakeValueInput(AimSensitivityInput));
 	AimSensitivitySlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleAimSensitivityChanged);
 	AimSensitivityInput->OnTextCommitted.AddDynamic(this, &ThisClass::HandleAimSensitivityTyped);
+
+	AddHeading(ScreenColumn, NSLOCTEXT("Title", "DisplayHeading", "표시"));
+	const FString OnOff[] = { TEXT("끄기"), TEXT("켜기") };
+	HUDBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "ShowHUD", "HUD / UI"), OnOff);
+	HUDBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleHUDSelected);
+	MapMonstersBox = AddDropdown(ScreenColumn, NSLOCTEXT("Title", "ShowMapMonsters", "지도 괴물 표시"), OnOff);
+	MapMonstersBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleMapMonstersSelected);
 
 	if (!bPopup)
 	{
@@ -932,6 +943,24 @@ void UGameSettingsWidget::HandleTalkModeSelected(FString Item, ESelectInfo::Type
 	RefreshSettings();
 }
 
+void UGameSettingsWidget::HandleHUDSelected(FString Item, ESelectInfo::Type SelectionType)
+{
+	if (SelectionType == ESelectInfo::Direct) return;
+	UPlayerOptions* Options = UPlayerOptions::Get();
+	// 플레이어 컨트롤러와 캐릭터가 매 프레임 이 값을 읽어 HUD를 바로 숨기거나 보입니다.
+	Options->bShowHUD = HUDBox->GetSelectedIndex() == 1;
+	Options->Save();
+}
+
+void UGameSettingsWidget::HandleMapMonstersSelected(FString Item, ESelectInfo::Type SelectionType)
+{
+	if (SelectionType == ESelectInfo::Direct) return;
+	UPlayerOptions* Options = UPlayerOptions::Get();
+	// 지도는 펼칠 때마다 표시를 다시 모으므로 다음에 볼 때부터 적용됩니다.
+	Options->bShowMapMonsters = MapMonstersBox->GetSelectedIndex() == 1;
+	Options->Save();
+}
+
 void UGameSettingsWidget::HandlePushToTalkKeySelected(FInputChord SelectedKey)
 {
 	// 아래에서 키를 되돌릴 때 이 함수가 한 번 더 불리므로, 그때는 안내를 지우지 않도록 건너뜁니다.
@@ -991,6 +1020,12 @@ void UGameSettingsWidget::HandleVolumeChanged(float Value)
 	ApplySoundOptions();
 }
 
+void UGameSettingsWidget::HandleVoiceVolumeChanged(float Value)
+{
+	UPlayerOptions::Get()->VoiceVolume = Value;
+	ApplySoundOptions();
+}
+
 void UGameSettingsWidget::HandleAimSensitivityChanged(float Value)
 {
 	// 캐릭터가 시점을 돌릴 때마다 읽으므로 값만 바꾸면 됩니다.
@@ -1024,6 +1059,7 @@ void UGameSettingsWidget::RefreshSliderValues()
 	FieldOfViewText->SetText(FText::FromString(FString::Printf(TEXT("%d°"), FMath::RoundToInt(Options->FieldOfView))));
 	MicrophoneVolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->MicrophoneGain * 100.f))));
 	VolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->MasterVolume * 100.f))));
+	VoiceVolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->VoiceVolume * 100.f))));
 	// 입력 중인 값을 막대 이동으로 덮어쓰지 않도록, 입력 칸에 커서가 있을 때는 그대로 둡니다.
 	if (!AimSensitivityInput->HasKeyboardFocus())
 		AimSensitivityInput->SetText(FText::FromString(FString::Printf(TEXT("%.2f"), Options->AimSensitivity)));
@@ -1160,10 +1196,13 @@ void UGameSettingsWidget::RefreshSettings()
 
 	MicrophoneVolumeSlider->SetValue(Options->MicrophoneGain);
 	VolumeSlider->SetValue(Options->MasterVolume);
+	VoiceVolumeSlider->SetValue(Options->VoiceVolume);
 	AimSensitivitySlider->SetValue(Options->AimSensitivity);
 	BrightnessSlider->SetValue(Options->Brightness);
 	FieldOfViewSlider->SetValue(Options->FieldOfView);
 	TalkModeBox->SetSelectedIndex(Options->bPushToTalk ? 1 : 0);
+	HUDBox->SetSelectedIndex(Options->bShowHUD ? 1 : 0);
+	MapMonstersBox->SetSelectedIndex(Options->bShowMapMonsters ? 1 : 0);
 	PushToTalkKeySelector->SetSelectedKey(FInputChord(Options->PushToTalkKey));
 	// 열린 마이크에서는 말하기 키를 쓰지 않으므로 고를 수 없게 둡니다.
 	PushToTalkKeySelector->SetIsEnabled(Options->bPushToTalk);

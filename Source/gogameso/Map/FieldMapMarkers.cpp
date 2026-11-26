@@ -14,9 +14,10 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Multiplayer/PlayerOptions.h"
 
 #if !UE_BUILD_SHIPPING
-// 괴물 위치는 개발 확인용입니다. 배포 빌드에서는 이 변수와 그리는 코드가 함께 빠집니다.
+// 괴물 표시는 설정에서 끄고 켭니다. 이 콘솔 변수는 개발 빌드에서만 쓰는 추가 스위치입니다.
 static TAutoConsoleVariable<int32> CVarFieldMapShowMonsters(
 	TEXT("gogameso.Map.ShowMonsters"), 1,
 	TEXT("Development only: draws monsters on the field map. 0 hides them."));
@@ -53,6 +54,10 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 	UWorld* World = GetWorld();
 	if (!World) return;
 
+	// 설정에서 괴물 표시를 끄면 발전기·탈출구·모듈이 무엇인지 숨기고 물음표로만 보여 줍니다
+	const bool bHidePlaces = !UPlayerOptions::Get()->bShowMapMonsters;
+	const FName UnknownIcon(TEXT("Unknown"));
+
 	// 발전기와 탈출구는 실제 위치와 상태를 씁니다. 둘 다 거리와 상관없이 모두에게 복제됩니다.
 	for (TActorIterator<AGeneratorActor> It(World); It; ++It)
 	{
@@ -60,6 +65,7 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 		Marker.Kind = EFieldMapMarkerKind::Generator;
 		Marker.Location = It->GetActorLocation();
 		Marker.Progress = It->GetRepairProgress();
+		if (bHidePlaces) Marker.IconKey = UnknownIcon;
 	}
 	for (TActorIterator<AExitGateActor> It(World); It; ++It)
 	{
@@ -67,6 +73,7 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 		Marker.Kind = EFieldMapMarkerKind::Exit;
 		Marker.Location = It->GetActorLocation();
 		Marker.bOpen = It->IsUnlocked();
+		if (bHidePlaces) Marker.IconKey = UnknownIcon;
 	}
 
 	// 출발 지점과 이름 있는 구역은 생성된 배치에서 읽습니다. 시드가 같으면 모두 같은 배치입니다.
@@ -87,6 +94,11 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 				Marker.Label = Label;
 				Marker.Size = AMapGenAnchorSlot::GetHalfExtentCm(Slot.Size) * 2.0f;
 				Marker.IconKey = Slot.Role == EMapGenModuleRole::Start ? FName(TEXT("Start")) : ModuleKind;
+				if (Slot.Role == EMapGenModuleRole::Normal && bHidePlaces)
+				{
+					Marker.Label = FText::GetEmpty();
+					Marker.IconKey = UnknownIcon;
+				}
 			}
 		}
 	}
@@ -129,8 +141,11 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 
 void UFieldMapSubsystem::GatherDebugMonsters(TArray<FFieldMapMarker>& OutMarkers) const
 {
+	// 설정의 "지도 괴물 표시"로 끄고 켭니다. 개발 빌드에서는 콘솔 변수로도 끌 수 있습니다.
+	if (!UPlayerOptions::Get()->bShowMapMonsters) return;
 #if !UE_BUILD_SHIPPING
 	if (CVarFieldMapShowMonsters.GetValueOnGameThread() == 0) return;
+#endif
 	// 클라이언트에는 가까운 괴물만 복제되므로, 방장 화면에서 전부 보입니다.
 	for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It)
 	{
@@ -144,5 +159,4 @@ void UFieldMapSubsystem::GatherDebugMonsters(TArray<FFieldMapMarker>& OutMarkers
 		else if (It->IsA<ASoundSeekerMonster>()) Marker.IconKey = TEXT("MonsterSoundSeeker");
 		else if (It->IsA<AShotFearMonster>()) Marker.IconKey = TEXT("MonsterShotFear");
 	}
-#endif
 }

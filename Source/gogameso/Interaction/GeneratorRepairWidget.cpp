@@ -181,6 +181,9 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 			Keys.Add({ TEXT("E"), TEXT("그만두기") });
 		}
 		else if (bRepairing) Keys.Add({ TEXT("E"), TEXT("그만두기") });
+		// 배터리를 넣기 전에는 고칠 수 없으므로 키 없이 알려 줍니다
+		else if (!Generator->HasBattery()) Keys.Add({ FString(), TEXT("배터리를 넣으세요") });
+		else if (const UInventoryComponent* Held = Character->FindComponentByClass<UInventoryComponent>(); Held && Held->IsHoldingHeavyItem()) Keys.Add({ FString(), TEXT("배터리를 내려놓아야 고칠 수 있습니다") });
 		else Keys.Add({ TEXT("E"), TEXT("수리 시작") });
 		return;
 	}

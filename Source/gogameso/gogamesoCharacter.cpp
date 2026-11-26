@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "gogamesoCharacter.h"
+#include "Interaction/GeneratorBatteryBox.h"
+#include "Items/BatteryItem.h"
 #include "PlayerMovementComponent.h"
 #include "Match/RoundState.h"
 #include "Engine/DamageEvents.h"
@@ -135,6 +137,7 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	LocalHeldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	LocalHeldMesh->SetGenerateOverlapEvents(false);
 	LocalHeldMesh->SetCastShadow(false);
+	LocalHeldMesh->SetReceivesDecals(false);
 	LocalHeldMesh->SetVisibility(false);
 	LocalHeldMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
 
@@ -145,6 +148,8 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	ThirdPersonHeldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ThirdPersonHeldMesh->SetGenerateOverlapEvents(false);
 	ThirdPersonHeldMesh->SetCastShadow(false);
+	// 바닥 데칼 무늬가 손에 든 아이템에 찍히지 않게 합니다
+	ThirdPersonHeldMesh->SetReceivesDecals(false);
 	ThirdPersonHeldMesh->SetVisibility(false);
 	ThirdPersonHeldMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
 
@@ -156,6 +161,7 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetGenerateOverlapEvents(false);
 		Part->SetCastShadow(false);
+		Part->SetReceivesDecals(false);
 		Part->SetVisibility(false);
 		if (bFirstPerson) Part->SetOnlyOwnerSee(true);
 		else Part->SetOwnerNoSee(true);
@@ -245,6 +251,9 @@ namespace
 void AgogamesoCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	// 바닥 자갈·흙 데칼은 바닥 위 약 80 cm까지 투사됩니다. 쓰러지거나 죽어 누운 몸에 바닥 무늬가 찍히지 않게 몸의 모든 메시가 데칼을 받지 않습니다
+	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
+	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
 	// characters without footsteps of their own, such as the lobby's, get the same steps as in the game
 	if (!FindComponentByClass<UFootstepNoiseComponent>())
 	{
@@ -920,6 +929,14 @@ void AgogamesoCharacter::InteractInput()
 	// 창구도 같습니다. 어느 자리를 겨누는지는 내 화면의 시선으로 정하고, 그 값으로 계산합니다.
 	if (const auto* Booth = Cast<AShopBoothActor>(Target))
 		if (!Booth->TryPayLocally()) return;
+	// 배터리 없이 배터리 상자를 누르거나, 배터리를 안은 채 아이템을 누르면 아무 일도 없습니다
+	if (const AGeneratorBatteryBox* Box = Cast<AGeneratorBatteryBox>(Target))
+	{
+		bool bActionable = false;
+		Box->GetPromptFor(this, bActionable);
+		if (!bActionable) return;
+	}
+	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem()) return;
 
 	// 호출은 내 캐릭터에서 하지만, 함수 본문은 서버에서 실행됩니다.
 	// _Implementation을 직접 호출하지 않습니다.
@@ -950,6 +967,17 @@ FText AgogamesoCharacter::GetInteractionPrompt() const
 	AActor* Target = FocusedInteractable.Get();
 	// 발전기를 바라볼 때는 조준점 둘레 원이 "E 수리 시작"을 따로 보여 주므로, 겹치는 일반 안내("E: 발전기 수리")는 띄우지 않습니다.
 	if (Cast<AGeneratorActor>(Target)) return FText::GetEmpty();
+	// 배터리 상자: 배터리를 안고 있으면 "E: 배터리 넣기", 아니면 키 없이 "배터리가 없습니다"
+	if (const AGeneratorBatteryBox* Box = Cast<AGeneratorBatteryBox>(Target))
+	{
+		bool bActionable = false;
+		const FText BoxText = Box->GetPromptFor(this, bActionable);
+		if (!bActionable) return BoxText;
+		return FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), BoxText);
+	}
+	// 배터리를 안고 있는 동안은 다른 것을 주울 수 없습니다
+	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem())
+		return NSLOCTEXT("Interaction", "HandsFull", "배터리를 들고 있어 주울 수 없습니다");
 
 	// 바라보는 대상이 없거나 파괴되었으면 빈 문구를 반환합니다.
 	if (!IsValid(Target) ||
@@ -1103,7 +1131,9 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	AVendingMachineActor* Shop = Cast<AVendingMachineActor>(Target);
 	ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target);
 	AShopBoothActor* Booth = Cast<AShopBoothActor>(Target);
-	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop) && !IsValid(Booth))
+	AGeneratorBatteryBox* BatteryBox = Cast<AGeneratorBatteryBox>(Target);
+	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop)
+		&& !IsValid(Booth) && !IsValid(BatteryBox))
 	{
 		UE_LOG(Loggogameso, Warning,
 			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
@@ -1163,6 +1193,7 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 
 	// 발전기는 인벤토리에 넣지 않습니다. 같은 검사 뒤 서버 발전기 처리로 분기합니다.
 	if (Generator) return Generator->HandleInteractionRequest(this);
+	if (BatteryBox) return BatteryBox->GetGenerator() && BatteryBox->GetGenerator()->InstallBattery(this);
 	if (Exit) return Exit->TryEscape(this);
 	if (Shop) return Shop->TryPurchase(this);
 
@@ -1759,6 +1790,7 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	Right.FingerCurl = HeldDefaults ? HeldDefaults->GetHandFingerCurl() : HeldFingerCurl;
 	Right.ThumbCurl = HeldDefaults ? HeldDefaults->GetHandThumbCurl() : HeldThumbCurl;
 	Right.FingerSpread = HeldDefaults ? HeldDefaults->GetHandFingerSpread() : 0.0f;
+	if (HeldDefaults) Right.EachFingerJointCurl = &HeldDefaults->GetHandFingerJointCurls();
 	if (HeldDefaults) Right.ThumbRootRotation = HeldDefaults->GetHandThumbRotation().Quaternion();
 	// 장전하는 동안 총을 들어 올렸다가, 총열이 열려 있는 동안 약실이 눈을 향하게 숙이고, 튕겨 올려 닫습니다.
 	const bool bReloading = ReloadProgress >= 0.0f;
@@ -1812,7 +1844,13 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	auto ToThirdPerson = [this](const FVector& FromEyes) { return FromEyes * ThirdPersonHoldScale + ThirdPersonHoldShift; };
 	if (bThirdPerson)
 	{
-		Right.HandOffset = ToThirdPerson(Right.HandOffset);
+		// 화면에 고정된 양손 아이템(배터리)은 아이템 자리를 몸 쪽으로 줄이고, 손은 아이템에서 같은 거리에 둡니다. 손만 줄이면 큰 아이템이 한쪽으로 쏠립니다
+		if (HeldDefaults && HeldDefaults->IsFixedInView() && HeldDefaults->IsHeldWithBothHands())
+		{
+			const FVector ItemCentre = HeldDefaults->GetHeldViewTransform().GetLocation();
+			Right.HandOffset = ToThirdPerson(ItemCentre) + (Right.HandOffset - ItemCentre);
+		}
+		else Right.HandOffset = ToThirdPerson(Right.HandOffset);
 		Right.ElbowHint = ToThirdPerson(Right.ElbowHint);
 	}
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Right, HoldPoseAlpha);
@@ -1827,6 +1865,8 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	Left.HandRotation = TwoHandLeftRotation.Quaternion();
 	// 아이템이 받칠 자리를 정해 두었으면 왼손은 그 자리를 따라갑니다. 총열이 꺾여도 손이 총열에 붙어 있습니다.
 	FVector Support;
+	// 받칠 자리는 화면에 그려진 아이템에서 바로 읽으므로 이미 이 몸 기준입니다. 3인칭 보정을 다시 하면 손이 손잡이에서 벗어납니다
+	bool bOnItem = false;
 	if (bHasHoldPose)
 	{
 		// 장전하며 오른손이 움직여도 왼손은 총을 따라가도록 오른손 기준으로 붙입니다.
@@ -1840,6 +1880,11 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		&& GetHeldPointFromEyes(PoseMesh, Look, EyeOffset, HeldDefaults->GetSupportHandPoint(), true, Support))
 	{
 		Left.HandOffset = Support + TwoHandSupportOffset;
+		bOnItem = true;
+		// 손잡이를 옆에서 쥐는 아이템은 왼손도 아이템에 맞춰 돌립니다
+		FTransform ItemFromEyes;
+		if (HeldDefaults->TurnsSupportHand() && GetHeldPartFromEyes(PoseMesh, Look, EyeOffset, ItemFromEyes))
+			Left.HandRotation = ItemFromEyes.GetRotation() * HeldDefaults->GetSupportHandRotation().Quaternion();
 	}
 	// 왼손은 아래에서 새 탄 두 발을 가져와 약실 바로 뒤에 맞춘 뒤 밀어 넣고 다시 내려갑니다. 손 자리는 열린 총열을 기준으로 잡습니다.
 	const AShotgunItem* Gun = Cast<AShotgunItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
@@ -1858,9 +1903,18 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	Left.FingerCurl = bShellHand ? ReloadHandFingerCurl : HeldFingerCurl;
 	Left.ThumbCurl = bShellHand ? ReloadHandThumbCurl : HeldThumbCurl;
 	Left.MaxStretch = TwoHandLeftMaxStretch;
+	// 손잡이를 옆에서 쥐는 아이템은 왼손도 오른손과 같은 손가락 모양으로 감아 쥡니다
+	if (bOnItem && HeldDefaults->TurnsSupportHand())
+	{
+		Left.FingerCurl = HeldDefaults->GetHandFingerCurl();
+		Left.ThumbCurl = HeldDefaults->GetHandThumbCurl();
+		Left.FingerSpread = HeldDefaults->GetHandFingerSpread();
+		Left.EachFingerJointCurl = &HeldDefaults->GetHandFingerJointCurls();
+		Left.ThumbRootRotation = HeldDefaults->GetHandThumbRotation().Quaternion();
+	}
 	if (bThirdPerson && !bShellHand)
 	{
-		Left.HandOffset = ToThirdPerson(Left.HandOffset);
+		if (!bOnItem) Left.HandOffset = ToThirdPerson(Left.HandOffset);
 		Left.ElbowHint = ToThirdPerson(Left.ElbowHint);
 	}
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Left, FMath::Max(TwoHandAlpha, ReloadLeftAlpha));
@@ -2414,6 +2468,8 @@ void AgogamesoCharacter::BeginExecutionOnServer(AActor* Monster)
 	if (!HasAuthority() || !Monster || IsOutOfPlay() || Executor) return;
 	StopRepairOnServer();
 	if (AItemBase* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+	// 안고 있던 배터리는 놓쳐 발밑에 떨어집니다
+	if (Inventory->IsHoldingHeavyItem()) Inventory->DropItem(Inventory->GetEquippedItem());
 	Inventory->SetLocked(true);
 	// 손에 든 것은 놓은 것처럼 보이므로 손전등도 끕니다.
 	for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
@@ -2542,6 +2598,8 @@ void AgogamesoCharacter::DownOnServer()
 	StopRepairOnServer();
 	// 오르골·무전기처럼 누르고 있던 사용을 끝냅니다. 장착 상태는 유지합니다.
 	if (AItemBase* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+	// 안고 있던 배터리는 놓쳐 발밑에 떨어집니다
+	if (Inventory->IsHoldingHeavyItem()) Inventory->DropItem(Inventory->GetEquippedItem());
 	// 쓰러지면 가진 손전등을 모두 끕니다. 기어가는 동안에는 손에 든 것이 보이지 않고, 인벤토리도 잠겨 다시 켤 수 없습니다.
 	for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
 	{
@@ -2706,6 +2764,13 @@ void AgogamesoCharacter::UpdateDownedSounds()
 	{
 		NextCrawlSoundTime = FMath::Min(NextCrawlSoundTime, Now + 0.15f);
 	}
+}
+
+float AgogamesoCharacter::GetCarryMoveSpeed() const
+{
+	// 배터리를 두 팔로 안고 있으면 걷기만 됩니다. 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
+	const ABatteryItem* Battery = Cast<ABatteryItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
+	return Battery && !bDowned ? Battery->GetCarryMoveSpeed() : -1.0f;
 }
 
 float AgogamesoCharacter::GetMapReadingMoveSpeed() const

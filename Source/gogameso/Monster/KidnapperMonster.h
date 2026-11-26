@@ -38,6 +38,10 @@ public:
 	virtual float GetVictimHangAlpha() const override { return CarriedPlayer ? 1.0f : 0.0f; }
 	virtual float GetExecuteTime() const override;
 	virtual float GetHeldProgress() const override;
+protected:
+	/** Also lets out the jump scare on the machine of the player it is lunging at */
+	virtual void PlayAttackAnimation() override;
+public:
 	//~End AMonsterBase interface
 
 	/** Player riding in the sack right now, or null */
@@ -231,13 +235,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "s"))
 	float ScaredDuration = 2.4f;
 
-	/** Run speed while it is getting away from a light or a shot */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "cm/s"))
-	float ScaredSpeed = 1200.0f;
+	/** How long it keeps running after a shot lands; longer than a light's, so a hit really sends it off */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "s"))
+	float ShotScaredDuration = 15.0f;
 
-	/** How far ahead each leg of that run aims */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "cm"))
-	float ScaredDistance = 1500.0f;
+	/** How long after a shot's run is over before it hunts again. While this runs it wanders and leaves everyone alone */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear", meta = (ClampMin = 0, Units = "s"))
+	float ShotCalmTime = 30.0f;
 
 	/** Server: world time until which it is running from whatever frightened it */
 	float ScaredUntilTime = 0.0f;
@@ -246,10 +250,16 @@ protected:
 	FVector ScareFrom = FVector::ZeroVector;
 
 	/** Server: starts the panic, or renews one already running. The flinch only plays when it was not already frightened */
-	void StartScare(const FVector& ThreatLocation);
+	void StartScare(const FVector& ThreatLocation, float Duration = -1.0f);
 
-	/** Server: heads away from whatever frightened it, turning aside when the way back is blocked */
-	void RunFromScare();
+	/** Server: true while the run from a fright is under way, with the carry's fast acceleration and its scout ahead */
+	bool bScareRunning = false;
+
+	/** Server: starts the run from a fright the way it runs with a load: away from ScareFrom at FleeSpeed, legs chained, the way ahead built in time */
+	void BeginScareRun();
+
+	/** Server: ends that run, putting the usual acceleration back unless it is carrying someone */
+	void EndScareRun();
 
 	/** Every machine: the state the laugh last answered, so the chase is only heard where it begins */
 	EMonsterState LaughedAtState = EMonsterState::Wander;
@@ -288,9 +298,39 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
 	TObjectPtr<class USoundBase> LaughSound;
 
+	/** Jump scare the caught player alone hears, the moment they are snatched up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> GrabScareSound;
+
+	/** How far from it a player can stand, as it starts to lunge, and still get the jump scare */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float GrabScareRange = 400.0f;
+
+	/** World time this machine last played the jump scare, so a lunge and the catch after it do not both play it */
+	float LastGrabScareTime = -100.0f;
+
+	/** How loud that jump scare is */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0))
+	float GrabScareVolume = 1.0f;
+
+	/** Pounding beat the caught player alone hears for as long as they are carried. Cut off when they are set down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> CarryTensionSound;
+
+	/** How loud that beat is */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0))
+	float CarryTensionVolume = 0.8f;
+
+	/** How long the beat takes to die away once the player is set down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "s"))
+	float CarryTensionFadeOut = 0.6f;
+
+	/** The beat playing on this machine, when it is the caught player's */
+	TWeakObjectPtr<class UAudioComponent> CarryTensionAudio;
+
 	/** Radius at which players stop hearing the laugh */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))
-	float ChaseSoundRadius = 4000.0f;
+	float ChaseSoundRadius = 8000.0f;
 
 	/** How far into the clip the laugh is started, skipping the silence the recording opens with. Measured from the clip's start, the same as ChaseSoundLength */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "s"))
@@ -310,11 +350,11 @@ protected:
 
 	/** How long it keeps running the way it was already going after setting someone down, before the wandering starts */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "s"))
-	float DropRunTime = 4.0f;
+	float DropRunTime = 15.0f;
 
 	/** How long after setting someone down before it hunts again. While this runs it neither looks for players nor grabs the ones it walks into, so the player it let go gets a head start */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "s"))
-	float DropCalmTime = 45.0f;
+	float DropCalmTime = 90.0f;
 
 	/** Player in the sack. Replicated, so every machine shows the sack and hides that player */
 	UPROPERTY(ReplicatedUsing = OnRep_CarriedPlayer)

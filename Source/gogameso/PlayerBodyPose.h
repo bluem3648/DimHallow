@@ -27,6 +27,8 @@ namespace PlayerBodyPose
 		float FingerCurl = 0.0f;
 		/** Bend of the four fingers per joint instead of FingerCurl when any is non-zero: X the knuckle, Y the middle joint, Z the tip joint, in degrees */
 		FVector FingerJointCurl = FVector::ZeroVector;
+		/** Bend of each finger on its own, in the order index, middle, ring, pinky: X the knuckle, Y the middle joint, Z the tip joint, in degrees. Used instead of the curls above when it holds four entries */
+		const TArray<FVector>* EachFingerJointCurl = nullptr;
 		/** How far each thumb joint bends, in degrees. */
 		float ThumbCurl = 0.0f;
 		/** How far the four fingers fan apart from the middle finger at their roots, in degrees. Negative closes them together. The thumb is left alone */

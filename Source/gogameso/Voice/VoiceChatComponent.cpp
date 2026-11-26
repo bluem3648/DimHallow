@@ -162,7 +162,7 @@ void UVoiceChatComponent::UpdateRadio()
 		// This also stops a voice that started over the radio from carrying on everywhere after the transmission ends
 		const float Volume = bActiveOverRadio != bOverRadio || IsSilencedForListener() ? 0.0f : (bActiveOverRadio ? RadioVolume : 1.0f);
 		// the volume this player picked for the speaker in the Tab menu, applied while they keep talking
-		Audio->SetVolumeMultiplier(Volume * UPlayerOptions::GetPlayerVoiceVolume(GetOwner<APawn>()->GetPlayerState()));
+		Audio->SetVolumeMultiplier(Volume * UPlayerOptions::GetPlayerVoicePlaybackVolume(GetOwner<APawn>()->GetPlayerState()));
 	}
 }
 
@@ -203,9 +203,11 @@ void UVoiceChatComponent::OnTalkingBegin(UAudioComponent* AudioComponent)
 
 	if (AudioComponent)
 	{
+		// the game volume leaves voices alone
+		UPlayerOptions::UseVoiceSoundClass(AudioComponent);
 		const APawn* Pawn = GetOwner<APawn>();
 		AudioComponent->SetVolumeMultiplier(IsSilencedForListener() ? 0.0f
-			: (bActiveOverRadio ? RadioVolume : 1.0f) * UPlayerOptions::GetPlayerVoiceVolume(Pawn ? Pawn->GetPlayerState() : nullptr));
+			: (bActiveOverRadio ? RadioVolume : 1.0f) * UPlayerOptions::GetPlayerVoicePlaybackVolume(Pawn ? Pawn->GetPlayerState() : nullptr));
 	}
 }
 

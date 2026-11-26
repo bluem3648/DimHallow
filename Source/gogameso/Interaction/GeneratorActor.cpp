@@ -1,4 +1,4 @@
-#include "GeneratorActor.h"
+﻿#include "GeneratorActor.h"
 #include "Interaction/RepairLoopSound.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
@@ -24,6 +24,10 @@
 #include "Engine/Level.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
+#include "Interaction/GeneratorBatteryBox.h"
+#include "Items/BatteryItem.h"
+#include "Inventory/InventoryComponent.h"
+#include "GameFramework/GameStateBase.h"
 
 AGeneratorActor::AGeneratorActor()
 {
@@ -73,6 +77,14 @@ AGeneratorActor::AGeneratorActor()
 		Needle->SetCastShadow(false);
 		NeedleMeshes.Add(Needle);
 	}
+	// 계기판 상자: 배터리를 넣는 곳. 뚜껑은 상자 뒤쪽 윗모서리 경첩에 달려 있고, 넣은 배터리는 상자 안에 보입니다
+	PanelLid = Part(TEXT("PanelLid"), TEXT("/Game/Generator/Meshes/SM_Gen_PanelLid.SM_Gen_PanelLid"), BodyMesh, FVector(62, 17, 114));
+	InstalledBattery = Part(TEXT("InstalledBattery"), TEXT("/Game/Items/Meshes/SM_Item_Battery.SM_Item_Battery"), BodyMesh, FVector(62, 0, 92.4));
+	InstalledBattery->SetVisibility(false);
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLidClose(TEXT("/Game/Audio/Interaction/Generator_LidClose.Generator_LidClose"));
+	if (DefaultLidClose.Succeeded()) LidCloseSound = DefaultLidClose.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultBatteryInsert(TEXT("/Game/Audio/Interaction/Generator_BatteryInsert.Generator_BatteryInsert"));
+	if (DefaultBatteryInsert.Succeeded()) BatteryInsertSound = DefaultBatteryInsert.Object;
 	// 기둥 꼭대기의 회전 경광등. 가동되면 돌면서 주황빛을 휘두릅니다.
 	BeaconMesh = Part(TEXT("BeaconMesh"), TEXT("/Game/Generator/Meshes/SM_Gen_Beacon.SM_Gen_Beacon"), GeneratorMesh, FVector(107, 41.5, 247.5));
 	BeaconPivot = CreateDefaultSubobject<USceneComponent>(TEXT("BeaconPivot"));
@@ -218,6 +230,23 @@ void AGeneratorActor::BeginPlay()
 	if (GetNetMode() != NM_DedicatedServer) PoweredAudio->SetSound(RunningSound);
 	RefreshPoweredAudio();
 	NeedleAngle = IsPowered() ? NeedleRunAngle : NeedleDeadAngle;
+	// 배터리 상자: 서버가 상호작용 대상을 만들어 상자에 붙입니다. 처음부터 들어 있던 발전기(나중에 들어온 플레이어)는 뚜껑이 닫힌 채 보입니다
+	if (HasAuthority() && bRequiresBattery && !BatteryBox)
+	{
+		FActorSpawnParameters Spawn;
+		Spawn.Owner = this;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FVector BoxCentre = BodyMesh->GetComponentTransform().TransformPosition(FVector(62, 0, 102));
+		BatteryBox = GetWorld()->SpawnActor<AGeneratorBatteryBox>(AGeneratorBatteryBox::StaticClass(), BoxCentre, GetActorRotation(), Spawn);
+		if (BatteryBox)
+		{
+			BatteryBox->AttachToComponent(BodyMesh, FAttachmentTransformRules::KeepWorldTransform);
+			BatteryBox->Setup(this, FVector(22.0f, 19.0f, 14.0f));
+		}
+	}
+	bLidClangPlayed = bInsertClickPlayed = bBatteryInstalled;
+	OnRep_Battery();
+	UpdateLid();
 	// 처음 볼 때 이미 켜져 있던 발전기(나중에 들어온 플레이어)는 시동 연출 없이 켜진 모습으로 보입니다.
 	bSeenPowered = IsPowered();
 	if (UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/MapGen/Materials/M_MapGen_Emissive.M_MapGen_Emissive")))
@@ -288,6 +317,11 @@ FText AGeneratorActor::GetInteractionText_Implementation() const
 bool AGeneratorActor::CanRepair(const AgogamesoCharacter* Character) const
 {
 	if (!IsValid(Character) || !Character->CanPlay() || Character->IsActorBeingDestroyed() || IsActorBeingDestroyed() || IsPowered()) return false;
+	// 배터리를 넣기 전에는 고칠 수 없습니다
+	if (!HasBattery()) return false;
+	// 배터리를 안고 있으면 손이 비지 않아 고칠 수 없습니다
+	const UInventoryComponent* Inventory = Character->FindComponentByClass<UInventoryComponent>();
+	if (Inventory && Inventory->IsHoldingHeavyItem()) return false;
 	const APlayerController* PC = Cast<APlayerController>(Character->GetController());
 	if (!PC || PC->GetPawn() != Character || PC->IsLookInputIgnored()) return false;
 	FHitResult Hit;
@@ -320,7 +354,11 @@ void AGeneratorActor::StopRepair(AgogamesoCharacter* Character)
 void AGeneratorActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (GetNetMode() != NM_DedicatedServer) UpdateMotion(DeltaSeconds);
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		UpdateMotion(DeltaSeconds);
+		UpdateLid();
+	}
 	if (!HasAuthority() || IsPowered()) return;
 	// 복사본을 순회하므로 중단/완료로 원본 배열이 바뀌어도 안전합니다.
 	const auto Current = Repairers;
@@ -563,9 +601,10 @@ void AGeneratorActor::UpdateMotion(float DeltaSeconds)
 	}
 
 	// 계기판 바늘: 꺼져 있으면 바닥에, 수리할수록 조금씩 올라 쿨럭일 때마다 튀고, 시동이 걸리면 끝까지 치솟았다가 흔들리며 자리를 잡습니다.
-	float NeedleTarget = NeedleDeadAngle;
+	// 배터리가 들어가면 바늘이 툭 튀어 조금 올라간 채 살아 있습니다
+	float NeedleTarget = bBatteryInstalled ? NeedleDeadAngle + (NeedleRunAngle - NeedleDeadAngle) * BatteryNeedleShare : NeedleDeadAngle;
 	if (bPowered) NeedleTarget = bStarting && SinceStart < 0.35f ? NeedleRunAngle + NeedleOvershoot : NeedleRunAngle;
-	else if (bBeingRepaired) NeedleTarget = NeedleDeadAngle + (NeedleRunAngle - NeedleDeadAngle) * 0.5f * RepairProgress;
+	else if (bBeingRepaired) NeedleTarget = FMath::Max(NeedleTarget, NeedleDeadAngle + (NeedleRunAngle - NeedleDeadAngle) * 0.5f * RepairProgress);
 	NeedleTarget += Jolt * 12.0f;
 	NeedleSpeed += ((NeedleTarget - NeedleAngle) * 90.0f - NeedleSpeed * 7.0f) * DeltaSeconds;
 	NeedleAngle += NeedleSpeed * DeltaSeconds;
@@ -623,6 +662,8 @@ void AGeneratorActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AGeneratorActor, RepairProgress);
+	DOREPLIFETIME(AGeneratorActor, bBatteryInstalled);
+	DOREPLIFETIME(AGeneratorActor, BatteryInstallTime);
 	DOREPLIFETIME(AGeneratorActor, bRepairing);
 	DOREPLIFETIME(AGeneratorActor, FailCount);
 	DOREPLIFETIME(AGeneratorActor, SuccessCount);
@@ -639,4 +680,83 @@ void AGeneratorActor::EndPlay(const EEndPlayReason::Type Reason)
 		for (AgogamesoCharacter* Character : Current) StopRepair(Character);
 	}
 	Super::EndPlay(Reason);
+}
+
+bool AGeneratorActor::InstallBattery(AgogamesoCharacter* Character)
+{
+	if (!HasAuthority() || !bRequiresBattery || bBatteryInstalled || !IsValid(Character) || !Character->CanPlay()) return false;
+	UInventoryComponent* Inventory = Character->FindComponentByClass<UInventoryComponent>();
+	ABatteryItem* Battery = Inventory ? Cast<ABatteryItem>(Inventory->GetEquippedItem()) : nullptr;
+	if (!Battery || !Inventory->RemoveItem(Battery)) return false;
+	// 손에서 상자 안으로 바로 옮겨 놓습니다(동작 없음). 들고 있던 배터리는 없어지고 상자 안의 배터리가 보입니다
+	Battery->Destroy();
+	bBatteryInstalled = true;
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	BatteryInstallTime = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	OnRep_Battery();
+	ForceNetUpdate();
+	GetWorldTimerManager().SetTimer(LidNoiseTimer, this, &AGeneratorActor::ReportLidNoise, LidCloseDelay + LidCloseTime, false);
+	UE_LOG(Loggogameso, Log, TEXT("[Generator][Server] Battery in: %s / %s"), *GetName(), *Character->GetName());
+	return true;
+}
+
+void AGeneratorActor::DebugInstallBattery()
+{
+	if (!HasAuthority() || bBatteryInstalled) return;
+	bBatteryInstalled = true;
+	BatteryInstallTime = -100.0;
+	bLidClangPlayed = bInsertClickPlayed = true;
+	OnRep_Battery();
+	ForceNetUpdate();
+}
+
+void AGeneratorActor::OnRep_Battery()
+{
+	InstalledBattery->SetVisibility(bBatteryInstalled);
+	// 배터리가 들어간 뒤에는 상자가 시선을 가로막지 않아야 계기판 쪽을 봐도 발전기 수리 안내가 뜹니다
+	TArray<AActor*> Attached;
+	GetAttachedActors(Attached);
+	for (AActor* Actor : Attached)
+		if (AGeneratorBatteryBox* Box = Cast<AGeneratorBatteryBox>(Actor)) Box->RefreshCollision();
+}
+
+void AGeneratorActor::ReportLidNoise()
+{
+	if (USoundSourceSubsystem* Sounds = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
+		Sounds->ReportSound(PanelLid->GetComponentLocation(), LidNoiseRadius, this);
+}
+
+void AGeneratorActor::UpdateLid()
+{
+	// 배터리가 없으면 뒤로 젖혀 열려 있고, 들어가면 잠깐 뒤 처음엔 천천히, 갈수록 빨라지며 닫힙니다(떨어지듯). 닫히는 순간 쾅 소리가 납니다
+	float Open = 1.0f;
+	if (bBatteryInstalled)
+	{
+		const AGameStateBase* GameState = GetWorld()->GetGameState();
+		const double Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+		const float T = BatteryInstallTime < 0.0 ? 1.0f : FMath::Clamp(static_cast<float>(Now - BatteryInstallTime - LidCloseDelay) / LidCloseTime, 0.0f, 1.0f);
+		Open = 1.0f - T * T;
+		// 나중에 들어와 이미 한참 지났으면 소리를 내지 않습니다
+		const bool bFresh = BatteryInstallTime >= 0.0 && Now - BatteryInstallTime < LidCloseDelay + LidCloseTime + 0.5;
+		if (!bInsertClickPlayed)
+		{
+			// 배터리가 들어가는 순간 철컥
+			bInsertClickPlayed = true;
+			if (bFresh && Now - BatteryInstallTime < 0.5) PlayBoxSound(BatteryInsertSound);
+		}
+		if (T >= 1.0f && !bLidClangPlayed)
+		{
+			bLidClangPlayed = true;
+			if (bFresh) PlayBoxSound(LidCloseSound);
+		}
+	}
+	PanelLid->SetRelativeRotation(FRotator(0.0f, 0.0f, LidOpenAngle * Open));
+}
+
+void AGeneratorActor::PlayBoxSound(USoundBase* Sound) const
+{
+	if (!Sound || GetNetMode() == NM_DedicatedServer) return;
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(LidNoiseRadius);
+	UGameplayStatics::SpawnSoundAtLocation(this, Sound, PanelLid->GetComponentLocation(), FRotator::ZeroRotator, 1.0f, 1.0f, 0.0f, Attenuation);
 }

@@ -49,6 +49,7 @@ bool FDownedTest::RunTest(const FString& Parameters)
     World->AddController(OtherPC);
     auto* Exit = World->SpawnActor<AExitGateActor>(AExitGateActor::StaticClass(), Character->GetPawnViewLocation() + FVector(140, 0, 0), FRotator::ZeroRotator, Spawn);
     auto* Generator = World->SpawnActor<AGeneratorActor>(AGeneratorActor::StaticClass(), Character->GetPawnViewLocation() + FVector(0, 140, 0), FRotator::ZeroRotator, Spawn);
+    Generator->DebugInstallBattery();
     Generator->SetProgress(1.f);
     Exit->RefreshObjectives();
     TestTrue(TEXT("Exit unlocked"), Exit->IsUnlocked());

@@ -10,6 +10,7 @@
 
 class UInputMappingContext;
 class UUserWidget;
+class AMonsterBase;
 
 /**
  *  Simple first person Player Controller
@@ -51,9 +52,15 @@ public:
 	/** Development only: powers up every generator on the map. */
 	UFUNCTION(Exec) void TestPowerGenerators();
 	UFUNCTION(Server, Reliable) void ServerTestPowerGenerators();
-	/** Development only: moves you to the nearest generator that isn't running yet and starts repairing it, like pressing E there. */
+	/** Development only: moves you to the nearest generator that isn't running yet and starts repairing it, like pressing E there. If it has no battery yet you are only moved there */
 	UFUNCTION(Exec) void TestRepairGenerator();
 	UFUNCTION(Server, Reliable) void ServerTestRepairGenerator();
+	/** Test: puts the battery in my hands into the nearest generator that has none, as if E were pressed on its control box */
+	UFUNCTION(Exec) void TestInsertBattery();
+	UFUNCTION(Server, Reliable) void ServerTestInsertBattery();
+	/** Test: puts batteries on the ground in front of me, side by side, to pick up with E */
+	UFUNCTION(Exec) void TestSpawnBattery(int32 Count = 1);
+	UFUNCTION(Server, Reliable) void ServerTestSpawnBattery(int32 Count);
 	/** Development only: fails a skill check on the generator you are repairing, to see the sparks and the flinch. */
 	UFUNCTION(Exec) void TestFailGenerator();
 	UFUNCTION(Server, Reliable) void ServerTestFailGenerator();
@@ -81,6 +88,15 @@ public:
 	UFUNCTION(Exec) void TestSpawnSanta(float Distance = 4000.0f, bool bRemoveOthers = false) { TestSpawnKidnapper(Distance, bRemoveOthers); }
 	/** Development only: removes every monster from the map */
 	UFUNCTION(Exec) void TestClearMonsters() { TestSpawnMonster(TEXT("__none__"), 0.0f, true); }
+	/** Development only, host: after Delay seconds, Rounds times brings the kidnapper 15 m in front, shoots it as this player 0.5 s later,
+	 *  and logs how far it gets from where it was shot each second ([Test] SantaShotFlee). For tuning how far a shot sends it */
+	UFUNCTION(Exec) void TestSantaShotFlee(int32 Rounds = 3, float Delay = 0.0f);
+	/** Development only: one round of TestSantaShotFlee; Step counts the half seconds since the santa was brought */
+	void RunSantaShotFleeStep(int32 RoundsLeft, int32 Step);
+	/** Development only: the santa being measured and where it was shot */
+	TWeakObjectPtr<AMonsterBase> SantaFleeTest;
+	FVector SantaFleeStart = FVector::ZeroVector;
+	FTimerHandle SantaFleeTimer;
 	/** Development only: puts a face clinger on your face at once (1: on the nearest other player instead), making one next to you if there is none */
 	UFUNCTION(Exec) void TestClingMask(int32 bOnOther = 0);
 	UFUNCTION(Server, Reliable) void ServerTestClingMask(bool bOnOther);
@@ -203,6 +219,15 @@ protected:
 
 	/** Keeps the player's voice sending in step with the talk mode, the push-to-talk key and the radio. */
 	virtual void PlayerTick(float DeltaTime) override;
+
+	/** Hides or shows the HUD widgets, following the HUD option in the settings. */
+	void UpdateHUDVisibility();
+	/** HUD widgets collapsed by the HUD option, with the visibility each had, to put back when the HUD is turned on. */
+	TMap<TWeakObjectPtr<UUserWidget>, ESlateVisibility> HUDHiddenVisibility;
+	/** HUD widgets made elsewhere (the inventory blueprint, the character's carry bar and shell count), found by class. */
+	TArray<TWeakObjectPtr<UUserWidget>> ExtraHUDWidgets;
+	/** Real time of the next search for those widgets. */
+	double NextHUDWidgetScan = 0.0;
 
 	/** The server turns voice on for every arriving player. The talk mode in the settings decides instead. */
 	virtual void ClientEnableNetworkVoice_Implementation(bool bEnable) override;

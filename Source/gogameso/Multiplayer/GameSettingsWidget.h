@@ -92,6 +92,10 @@ protected:
 	UFUNCTION() void HandleMicrophoneSelected(FString Item, ESelectInfo::Type SelectionType);
 	/** Switches between an open microphone and push-to-talk. */
 	UFUNCTION() void HandleTalkModeSelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Shows or hides the HUD. */
+	UFUNCTION() void HandleHUDSelected(FString Item, ESelectInfo::Type SelectionType);
+	/** Shows or hides the monsters on the field map. */
+	UFUNCTION() void HandleMapMonstersSelected(FString Item, ESelectInfo::Type SelectionType);
 	/** Saves the key picked for push-to-talk. A key the game already uses is refused with a notice of what it does. */
 	UFUNCTION() void HandlePushToTalkKeySelected(FInputChord SelectedKey);
 	/** Plays sound on the speakers picked from the dropdown. */
@@ -102,6 +106,8 @@ protected:
 	UFUNCTION() void HandleMicrophoneVolumeChanged(float Value);
 	/** Applies the game volume while its slider moves. */
 	UFUNCTION() void HandleVolumeChanged(float Value);
+	/** Applies the voice chat volume while its slider moves. */
+	UFUNCTION() void HandleVoiceVolumeChanged(float Value);
 	/** Applies the brightness while its slider moves. */
 	UFUNCTION() void HandleBrightnessChanged(float Value);
 	/** Applies the field of view while its slider moves. */
@@ -152,6 +158,9 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UComboBoxString> MicrophoneBox;
 	/** Dropdown choosing an open microphone or push-to-talk. */
 	UPROPERTY(Transient) TObjectPtr<UComboBoxString> TalkModeBox;
+	/** Dropdowns turning the HUD and the monsters on the field map on or off. */
+	UPROPERTY(Transient) TObjectPtr<UComboBoxString> HUDBox;
+	UPROPERTY(Transient) TObjectPtr<UComboBoxString> MapMonstersBox;
 	/** Button that shows the push-to-talk key and takes the next key pressed after it is clicked. */
 	UPROPERTY(Transient) TObjectPtr<class UInputKeySelector> PushToTalkKeySelector;
 	/** Line under the push-to-talk key telling what a key picked for it is already used for. */
@@ -169,11 +178,14 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<USlider> MicrophoneVolumeSlider;
 	/** Slider for the volume of every sound in the game. */
 	UPROPERTY(Transient) TObjectPtr<USlider> VolumeSlider;
+	/** Slider for how loud the other players' voices play. */
+	UPROPERTY(Transient) TObjectPtr<USlider> VoiceVolumeSlider;
 	/** Slider for mouse and gamepad look speed. */
 	UPROPERTY(Transient) TObjectPtr<USlider> AimSensitivitySlider;
 	/** Value shown to the right of each slider. */
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> MicrophoneVolumeText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> VolumeText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> VoiceVolumeText;
 	/** Field beside the aim sensitivity slider that shows the value and also takes a typed one. */
 	UPROPERTY(Transient) TObjectPtr<UEditableText> AimSensitivityInput;
 	/** Speaker ids shown in the speaker dropdown, in the same order. Empty for the system default */

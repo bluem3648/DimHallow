@@ -87,14 +87,16 @@ void PlayerBodyPose::ApplyArm(USkeletalMeshComponent* Mesh, const FQuat& Look, c
 	TArray<int32> Fingers, Thumbs;
 	FindFingers(Mesh, Settings.bLeft, Fingers, Thumbs);
 	TMap<int32, FQuat> Curls;
-	const FQuat FingerCurl(FVector::UpVector, -FMath::DegreesToRadians(Settings.FingerCurl * Alpha));
 	const FQuat ThumbCurl(FVector::UpVector, -FMath::DegreesToRadians(Settings.ThumbCurl * Alpha));
 	// 마디별 굽힘이 있으면 손가락마다 뿌리·가운데·끝 마디를 따로 굽힙니다. FindFingers는 손가락마다 1, 2, 3번 마디 순서로 담습니다
 	const bool bPerJoint = !Settings.FingerJointCurl.IsNearlyZero();
+	// 손가락마다 따로 정했으면 검지·중지·약지·새끼 순서로 각자의 마디 굽힘을 씁니다
+	const TArray<FVector>* Each = Settings.EachFingerJointCurl && Settings.EachFingerJointCurl->Num() == 4 ? Settings.EachFingerJointCurl : nullptr;
 	for (int32 Index = 0; Index < Fingers.Num(); ++Index)
 	{
 		if (Fingers[Index] == INDEX_NONE) continue;
-		Curls.Add(Fingers[Index], bPerJoint ? FQuat(FVector::UpVector, -FMath::DegreesToRadians(Settings.FingerJointCurl[Index % 3] * Alpha)) : FingerCurl);
+		const float Joint = Each ? (*Each)[Index / 3][Index % 3] : bPerJoint ? Settings.FingerJointCurl[Index % 3] : Settings.FingerCurl;
+		Curls.Add(Fingers[Index], FQuat(FVector::UpVector, -FMath::DegreesToRadians(Joint * Alpha)));
 	}
 	for (const int32 Bone : Thumbs) if (Bone != INDEX_NONE) Curls.Add(Bone, ThumbCurl);
 	// 네 손가락 뿌리를 가운뎃손가락 쪽으로 모으거나 벌립니다. 검지는 한쪽, 약지·새끼는 반대쪽으로 돌립니다(엄지는 그대로)

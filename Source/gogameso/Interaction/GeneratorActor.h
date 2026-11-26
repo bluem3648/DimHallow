@@ -54,7 +54,87 @@ public:
 	/** World time of the last failed skill check seen on this machine, or a negative number. Repairing players flinch at it */
 	double GetLastFailTime() const { return LastFailTime; }
 
+	/** True once a battery is in the control box (or this generator needs none). Until then it cannot be repaired */
+	UFUNCTION(BlueprintPure, Category="Generator") bool HasBattery() const { return !bRequiresBattery || bBatteryInstalled; }
+
+	/** Server: takes the battery out of this player's hands and puts it in the control box. False if they hold none or one is already in */
+	bool InstallBattery(AgogamesoCharacter* Character);
+
+	/** Server, for tests: a battery is in at once, lid shut */
+	UFUNCTION(BlueprintCallable, Category="Generator|Debug") void DebugInstallBattery();
+
 protected:
+	/** If true, a battery has to go into the control box before the generator can be repaired */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery")
+	bool bRequiresBattery = true;
+
+	/** Whether the battery is in. Every machine shuts the lid and wakes the gauges from it */
+	UPROPERTY(ReplicatedUsing=OnRep_Battery)
+	bool bBatteryInstalled = false;
+
+	/** Server world time the battery went in, so the lid shuts at the same moment on every machine. Negative before */
+	UPROPERTY(Replicated)
+	double BatteryInstallTime = -1.0;
+
+	UFUNCTION() void OnRep_Battery();
+
+	/** Lid of the control box, hinged on its back top edge. Open until the battery is in */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Battery")
+	TObjectPtr<UStaticMeshComponent> PanelLid;
+
+	/** The battery as it sits in the control box, shown once it is in */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Generator|Battery")
+	TObjectPtr<UStaticMeshComponent> InstalledBattery;
+
+	/** What players look at and press E on to put the battery in. Spawned by the server */
+	UPROPERTY(Transient)
+	TObjectPtr<class AGeneratorBatteryBox> BatteryBox;
+
+	/** How far the lid stands open, back past upright */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery", meta=(ClampMin="0", ClampMax="180", Units="deg"))
+	float LidOpenAngle = 112.0f;
+
+	/** Pause after the battery goes in before the lid starts to swing shut */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery", meta=(ClampMin="0", Units="s"))
+	float LidCloseDelay = 0.25f;
+
+	/** How long the lid takes to swing shut, slow at first and quicker as it falls */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery", meta=(ClampMin="0.05", Units="s"))
+	float LidCloseTime = 0.7f;
+
+	/** Click of the battery seating in the box, the moment it goes in */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery")
+	TObjectPtr<USoundBase> BatteryInsertSound;
+
+	/** Clang of the lid shutting */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery")
+	TObjectPtr<USoundBase> LidCloseSound;
+
+	/** How far players hear the lid shut, and how far monsters do */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery", meta=(ClampMin="0", Units="cm"))
+	float LidNoiseRadius = 1500.0f;
+
+	/** How far up the gauges jump once the battery is in, as a share of the way to running */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Battery", meta=(ClampMin="0", ClampMax="1"))
+	float BatteryNeedleShare = 0.2f;
+
+	/** If true, this machine has played the clang for the battery that is in */
+	bool bLidClangPlayed = false;
+
+	/** If true, this machine has played the click for the battery that is in */
+	bool bInsertClickPlayed = false;
+
+	/** Plays a battery-box sound at the lid, heard as far as the lid noise. Not on a dedicated server */
+	void PlayBoxSound(USoundBase* Sound) const;
+
+	/** Every machine: swings the lid for the battery state and plays the clang as it shuts */
+	void UpdateLid();
+
+	/** Server: tells nearby monsters about the lid shutting */
+	void ReportLidNoise();
+
+	FTimerHandle LidNoiseTimer;
+
 	friend class FGeneratorRepairTest;
 	friend class FEscapeTest;
 	friend class FDownedTest;

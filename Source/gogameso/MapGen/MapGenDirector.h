@@ -126,6 +126,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items", meta = (ClampMin = 0))
 	float EmptyWeight = 140.0f;
 
+	/** Battery the generators need, left in item areas before the ItemTable draw. None turns batteries off */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
+	TSubclassOf<AItemBase> BatteryItemClass;
+
+	/** Batteries placed beyond one per generator, so losing one is not the end of the round. The generators are counted in the loaded map, so more generators get more batteries */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items", meta = (ClampMin = 0))
+	int32 SpareBatteries = 1;
+
 	/** One set of starting equipment for the whole team, spread over the start module's bStartingItems areas */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
 	TArray<TSubclassOf<AItemBase>> StartingItems;

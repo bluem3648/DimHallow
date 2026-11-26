@@ -131,6 +131,8 @@ public:
 	float GetDownedMoveSpeed() const { return DownedMoveSpeed; }
 	/** Speed cap while the player holds the field map up to read it, or a negative value while not reading */
 	float GetMapReadingMoveSpeed() const;
+	/** Speed cap while the player carries the battery in both arms, or a negative value while not */
+	float GetCarryMoveSpeed() const;
 	/** Rejects jumping in movement simulation as well as at the input boundary. */
 	virtual bool CanJumpInternal_Implementation() const override;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();

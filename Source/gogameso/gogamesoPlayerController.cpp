@@ -26,6 +26,9 @@
 #include "Multiplayer/LobbyHUDWidget.h"
 #include "Shop/ShopStatusWidget.h"
 #include "Interaction/SurvivalHUDWidget.h"
+#include "Inventory/InventoryWidget.h"
+#include "Inventory/ShellDropWidget.h"
+#include "Variant_Horror/UI/CarriedBarWidget.h"
 #include "Voice/MicrophoneIndicatorWidget.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Multiplayer/GameSettingsWidget.h"
@@ -36,8 +39,11 @@
 #include "GameFramework/PlayerState.h"
 #include "gogamesoPlayerState.h"
 #include "Interaction/GeneratorActor.h"
+#include "Items/BatteryItem.h"
 #include "Interaction/ExitGateActor.h"
 #include "Monster/MonsterBase.h"
+#include "Kismet/GameplayStatics.h"
+#include "GameFramework/DamageType.h"
 #include "Monster/FaceClingerMonster.h"
 #include "UObject/UObjectIterator.h"
 #include "Match/RoundResultsWidget.h"
@@ -52,7 +58,46 @@ AgogamesoPlayerController::AgogamesoPlayerController()
 void AgogamesoPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-	if (IsLocalController()) UpdateVoiceSending(false);
+	if (IsLocalController())
+	{
+		UpdateVoiceSending(false);
+		UpdateHUDVisibility();
+	}
+}
+
+void AgogamesoPlayerController::UpdateHUDVisibility()
+{
+	const bool bShow = UPlayerOptions::Get()->bShowHUD;
+	if (bShow)
+	{
+		// 숨기기 전의 표시 상태로 되돌립니다. 블루프린트가 스스로 숨겨 둔 위젯은 그대로 숨겨진 채 남습니다.
+		for (const TPair<TWeakObjectPtr<UUserWidget>, ESlateVisibility>& Hidden : HUDHiddenVisibility)
+			if (UUserWidget* Widget = Hidden.Key.Get()) Widget->SetVisibility(Hidden.Value);
+		HUDHiddenVisibility.Reset();
+		return;
+	}
+
+	// 인벤토리(WBP_Inventory)는 블루프린트 컨트롤러가, 들고 가는 막대와 탄피 표시는 캐릭터가 만들므로 1초마다 종류로 찾아 둡니다.
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (Now >= NextHUDWidgetScan)
+	{
+		NextHUDWidgetScan = Now + 1.0;
+		ExtraHUDWidgets.Reset();
+		for (TObjectIterator<UUserWidget> It; It; ++It)
+			if (It->GetOwningPlayer() == this && (It->IsA<UInventoryWidget>() || It->IsA<UCarriedBarWidget>() || It->IsA<UShellDropWidget>()))
+				ExtraHUDWidgets.Add(*It);
+	}
+
+	// 투명도로 숨기면 둥근 테두리 선이 남으므로 아예 접어 둡니다. 메뉴·결산·설정 창과 화면 효과는 늘 보입니다.
+	TArray<UUserWidget*, TInlineAllocator<12>> Widgets = { GeneratorRepairUI.Get(), LobbyHUD.Get(), ShopStatus.Get(), LobbyMicrophone.Get(), SurvivalHUD.Get() };
+	for (const TWeakObjectPtr<UUserWidget>& Extra : ExtraHUDWidgets) Widgets.Add(Extra.Get());
+	for (UUserWidget* Widget : Widgets)
+	{
+		if (!Widget || Widget->GetVisibility() == ESlateVisibility::Collapsed) continue;
+		// 위젯이 숨긴 사이 스스로 다시 보이게 했으면 그 상태를 되돌릴 값으로 기억합니다.
+		HUDHiddenVisibility.Add(Widget, Widget->GetVisibility());
+		Widget->SetVisibility(ESlateVisibility::Collapsed);
+	}
 }
 
 void AgogamesoPlayerController::ClientEnableNetworkVoice_Implementation(bool bEnable)
@@ -553,6 +598,7 @@ void AgogamesoPlayerController::ServerTestPowerGenerators_Implementation()
 	int32 Count = 0;
 	for (TActorIterator<AGeneratorActor> It(GetWorld()); It; ++It)
 	{
+		It->DebugInstallBattery();
 		for (int32 Guard = 0; Guard < 100 && !It->IsPowered(); ++Guard) It->ApplySkillResult(2);
 		++Count;
 	}
@@ -586,6 +632,12 @@ void AgogamesoPlayerController::ServerTestRepairGenerator_Implementation()
 	PlayerPawn->TeleportTo(Spot.GetLocation() - Spot.GetRotation().GetForwardVector() * 40.0f + FVector(0, 0, PlayerPawn->GetSimpleCollisionHalfHeight() + 5.0f),
 		FRotator(0, Spot.Rotator().Yaw, 0));
 	SetControlRotation(FRotator(-25.0f, Spot.Rotator().Yaw, 0));
+	// 배터리가 없는 발전기는 앞으로 옮기기만 합니다. 배터리 넣기부터 직접 확인할 수 있습니다
+	if (!Nearest->HasBattery())
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Test] TestRepairGenerator: %s has no battery yet, moved there only"), *Nearest->GetName());
+		return;
+	}
 	const bool bStarted = PlayerPawn->DebugStartRepair(Nearest);
 	UE_LOG(Loggogameso, Log, TEXT("[Test] TestRepairGenerator: %s %s"), *Nearest->GetName(), bStarted ? TEXT("started") : TEXT("could not start"));
 #endif
@@ -839,6 +891,51 @@ void AgogamesoPlayerController::ServerTestSpawnMonster_Implementation(const FStr
 #endif
 }
 
+void AgogamesoPlayerController::TestSantaShotFlee(int32 Rounds, float Delay)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority() || Rounds <= 0) return;
+	FTimerDelegate Next = FTimerDelegate::CreateUObject(this, &AgogamesoPlayerController::RunSantaShotFleeStep, Rounds, 0);
+	if (Delay > 0.0f) GetWorldTimerManager().SetTimer(SantaFleeTimer, Next, Delay, false);
+	else RunSantaShotFleeStep(Rounds, 0);
+#endif
+}
+
+void AgogamesoPlayerController::RunSantaShotFleeStep(int32 RoundsLeft, int32 Step)
+{
+#if !UE_BUILD_SHIPPING
+	APawn* PlayerPawn = GetPawn();
+	if (!PlayerPawn) return;
+	if (Step == 0)
+	{
+		// 앞 15m에 산타 하나만 둡니다
+		ServerTestSpawnMonster_Implementation(TEXT("Kidnapper"), 1500.0f, true);
+		SantaFleeTest = nullptr;
+		for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It) { SantaFleeTest = *It; break; }
+	}
+	AMonsterBase* Santa = SantaFleeTest.Get();
+	if (!Santa) return;
+	if (Step == 1)
+	{
+		// 이 플레이어가 쏜 것처럼 맞힙니다
+		SantaFleeStart = Santa->GetActorLocation();
+		UGameplayStatics::ApplyDamage(Santa, 20.0f, this, PlayerPawn, UDamageType::StaticClass());
+		UE_LOG(Loggogameso, Log, TEXT("[Test] SantaShotFlee: shot at %.0f m, %d rounds left after this"), FVector::Dist2D(Santa->GetActorLocation(), PlayerPawn->GetActorLocation()) / 100.0f, RoundsLeft - 1);
+	}
+	if (Step >= 1 && Step % 2 == 1)
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Test] SantaShotFlee: t+%.0f s, %.0f m from where it was shot, %.0f m from the shooter, %.0f cm/s, %.1f fps"),
+			(Step - 1) * 0.5f, FVector::Dist2D(Santa->GetActorLocation(), SantaFleeStart) / 100.0f, FVector::Dist2D(Santa->GetActorLocation(), PlayerPawn->GetActorLocation()) / 100.0f,
+			Santa->GetVelocity().Size2D(), 1.0f / FMath::Max(GetWorld()->GetDeltaSeconds(), 0.001f));
+	}
+	// 맞은 뒤 9초까지 보고 다음 판으로 넘어갑니다
+	const bool bRoundOver = Step >= 19;
+	if (bRoundOver && RoundsLeft <= 1) return;
+	FTimerDelegate Next = FTimerDelegate::CreateUObject(this, &AgogamesoPlayerController::RunSantaShotFleeStep, bRoundOver ? RoundsLeft - 1 : RoundsLeft, bRoundOver ? 0 : Step + 1);
+	GetWorldTimerManager().SetTimer(SantaFleeTimer, Next, bRoundOver ? 3.0f : 0.5f, false);
+#endif
+}
+
 void AgogamesoPlayerController::TestClingMask(int32 bOnOther)
 {
 #if !UE_BUILD_SHIPPING
@@ -933,4 +1030,57 @@ void AgogamesoPlayerController::ServerSetMenuOpen_Implementation(bool bOpen)
                 if (auto* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
         }
     }
+}
+
+void AgogamesoPlayerController::TestInsertBattery()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestInsertBattery();
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestInsertBattery_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn());
+	if (!PlayerPawn) return;
+	AGeneratorActor* Nearest = nullptr;
+	for (TActorIterator<AGeneratorActor> It(GetWorld()); It; ++It)
+		if (!It->HasBattery() && (!Nearest || FVector::DistSquared(It->GetActorLocation(), PlayerPawn->GetActorLocation())
+			< FVector::DistSquared(Nearest->GetActorLocation(), PlayerPawn->GetActorLocation()))) Nearest = *It;
+	const bool bIn = Nearest && Nearest->InstallBattery(PlayerPawn);
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestInsertBattery: %s %s"), *GetNameSafe(Nearest), bIn ? TEXT("in") : TEXT("failed"));
+#endif
+}
+
+void AgogamesoPlayerController::TestSpawnBattery(int32 Count)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestSpawnBattery(Count);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestSpawnBattery_Implementation(int32 Count)
+{
+#if !UE_BUILD_SHIPPING
+	const APawn* PlayerPawn = GetPawn();
+	if (!PlayerPawn) return;
+	Count = FMath::Clamp(Count, 1, 10);
+	// 내 앞 1.5 m 바닥에 옆으로 나란히 놓습니다. 바닥은 위에서 아래로 쏴서 찾습니다
+	const FVector Forward = PlayerPawn->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right = PlayerPawn->GetActorRightVector().GetSafeNormal2D();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TestSpawnBattery), false, PlayerPawn);
+	int32 Spawned = 0;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const FVector Above = PlayerPawn->GetActorLocation() + Forward * 150.0f + Right * (Index - (Count - 1) * 0.5f) * 45.0f + FVector(0, 0, 100);
+		FHitResult Hit;
+		if (!GetWorld()->LineTraceSingleByChannel(Hit, Above, Above - FVector(0, 0, 600), ECC_Visibility, Params)) continue;
+		FActorSpawnParameters Spawn;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		// 배터리 기준점은 바닥면 가운데라 맞은 지점에 그대로 세웁니다
+		if (GetWorld()->SpawnActor<ABatteryItem>(ABatteryItem::StaticClass(), Hit.ImpactPoint, FRotator(0, PlayerPawn->GetActorRotation().Yaw + 90.0f, 0), Spawn)) ++Spawned;
+	}
+	UE_LOG(Loggogameso, Log, TEXT("[Test] TestSpawnBattery: %d/%d"), Spawned, Count);
+#endif
 }

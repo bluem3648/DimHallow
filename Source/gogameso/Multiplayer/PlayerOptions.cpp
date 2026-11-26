@@ -1,7 +1,15 @@
 #include "Multiplayer/PlayerOptions.h"
 #include "gogameso.h"
 #include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#include "Components/AudioComponent.h"
+#include "Components/SynthComponent.h"
+#include "Sound/AudioSettings.h"
+#include "Sound/SoundClass.h"
+#include "UObject/Package.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Multiplayer/BrightnessCameraModifier.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -96,6 +104,52 @@ float UPlayerOptions::GetPlayerVoiceVolume(const APlayerState* Player)
 	return Volume ? FMath::Clamp(*Volume, MinPlayerVoiceVolume, MaxPlayerVoiceVolume) : 1.0f;
 }
 
+float UPlayerOptions::GetPlayerVoicePlaybackVolume(const APlayerState* Player)
+{
+	return GetPlayerVoiceVolume(Player) * VoicePlaybackBaseGain * FMath::Clamp(Get()->VoiceVolume, MinVoiceVolume, MaxVoiceVolume);
+}
+
+USoundClass* UPlayerOptions::GetVoiceSoundClass()
+{
+	// 게임 소리는 전부 엔진 기본 사운드 클래스로 나오고, 게임 볼륨은 그 클래스의 볼륨으로 줄입니다.
+	// 목소리는 부모가 없는 따로 된 클래스로 옮겨서 게임 볼륨의 영향을 받지 않게 합니다.
+	static USoundClass* VoiceClass = nullptr;
+
+	if (!VoiceClass)
+	{
+		VoiceClass = NewObject<USoundClass>(GetTransientPackage(), TEXT("VoiceChatSoundClass"));
+		VoiceClass->AddToRoot();
+	}
+
+	if (FAudioDeviceManager* Devices = GEngine ? GEngine->GetAudioDeviceManager() : nullptr)
+	{
+		// a class made at run time isn't known to the audio devices until it is handed to them
+		Devices->RegisterSoundClass(VoiceClass);
+	}
+	return VoiceClass;
+}
+
+void UPlayerOptions::UseVoiceSoundClass(UAudioComponent* VoiceAudio)
+{
+	// the engine plays each voice from a synth component that owns this audio component
+	USynthComponent* Synth = VoiceAudio ? Cast<USynthComponent>(VoiceAudio->GetOuter()) : nullptr;
+	USoundClass* VoiceClass = GetVoiceSoundClass();
+
+	if (!Synth || Synth->SoundClass == VoiceClass)
+	{
+		return;
+	}
+
+	// 엔진은 재생을 시작할 때만 사운드 클래스를 읽으므로, 처음 한 번은 바로 다시 시작합니다. 그다음부터는 처음부터 이 클래스로 나옵니다.
+	Synth->SoundClass = VoiceClass;
+
+	if (Synth->IsPlaying())
+	{
+		Synth->Stop();
+		Synth->Start();
+	}
+}
+
 void UPlayerOptions::SetPlayerVoiceVolume(const APlayerState* Player, float Volume)
 {
 	// 플레이어는 온라인 id로 기억해서, 다음 방에서 같은 사람을 만나도 볼륨이 유지됩니다.
@@ -114,6 +168,13 @@ void UPlayerOptionsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	static const float OriginalDisplayGamma = GEngine ? GEngine->DisplayGamma : 2.2f;
 	BaseDisplayGamma = OriginalDisplayGamma;
 
+	// 패키징한 게임에서는 블루프린트 Print String과 엔진 경고 글자를 화면에 띄우지 않습니다. 에디터에서는 그대로 보입니다.
+	if (!GIsEditor && GEngine)
+	{
+		GEngine->bEnableOnScreenDebugMessages = false;
+		GEngine->bEnableOnScreenDebugMessagesDisplay = false;
+	}
+
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::Tick), CheckInterval);
 }
 
@@ -125,6 +186,12 @@ void UPlayerOptionsSubsystem::Deinitialize()
 	if (GEngine)
 	{
 		GEngine->DisplayGamma = BaseDisplayGamma;
+	}
+
+	// 에디터 소리도 원래 크기로 돌려놓습니다.
+	if (USoundClass* GameClass = GetDefault<UAudioSettings>()->GetDefaultSoundClass())
+	{
+		GameClass->Properties.Volume = 1.0f;
 	}
 
 	Super::Deinitialize();
@@ -176,7 +243,7 @@ bool UPlayerOptionsSubsystem::Tick(float DeltaTime)
 
 	// the engine reads the gain every time it records, so setting it is enough
 	static IConsoleVariable* MicGain = IConsoleManager::Get().FindConsoleVariable(TEXT("voice.MicInputGain"));
-	const float Gain = FMath::Clamp(UPlayerOptions::Get()->MicrophoneGain, UPlayerOptions::MinMicrophoneGain, UPlayerOptions::MaxMicrophoneGain);
+	const float Gain = FMath::Clamp(UPlayerOptions::Get()->MicrophoneGain, UPlayerOptions::MinMicrophoneGain, UPlayerOptions::MaxMicrophoneGain) * UPlayerOptions::MicrophoneBaseGain;
 
 	if (MicGain && MicGain->GetFloat() != Gain)
 	{
@@ -210,12 +277,20 @@ bool UPlayerOptionsSubsystem::Tick(float DeltaTime)
 
 void UPlayerOptionsSubsystem::ApplyBrightness()
 {
-	// 화면 감마를 높이면 어두운 부분이 밝아집니다. 1이면 엔진 기본값 그대로입니다.
-	const float Gamma = BaseDisplayGamma * FMath::Clamp(UPlayerOptions::Get()->Brightness, UPlayerOptions::MinBrightness, UPlayerOptions::MaxBrightness);
-
-	if (GEngine && GEngine->DisplayGamma != Gamma)
+	// 밝기는 화면 감마가 아니라 카메라 노출로 바꿉니다(UBrightnessCameraModifier). 감마는 엔진 기본값 그대로 둡니다.
+	if (GEngine && GEngine->DisplayGamma != BaseDisplayGamma)
 	{
-		GEngine->DisplayGamma = Gamma;
+		GEngine->DisplayGamma = BaseDisplayGamma;
+	}
+
+	// the modifier reads the option every frame, so it only has to be on this computer's camera.
+	// A camera manager is made again with each new player controller, on every map
+	const APlayerController* Controller = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+	APlayerCameraManager* CameraManager = Controller ? Controller->PlayerCameraManager.Get() : nullptr;
+
+	if (CameraManager && !CameraManager->FindCameraModifierByClass(UBrightnessCameraModifier::StaticClass()))
+	{
+		CameraManager->AddNewCameraModifier(UBrightnessCameraModifier::StaticClass());
 	}
 }
 
@@ -236,24 +311,28 @@ void UPlayerOptionsSubsystem::ApplyFieldOfView()
 void UPlayerOptionsSubsystem::ApplyVolume()
 {
 	UWorld* World = GetWorld();
-	FAudioDeviceHandle AudioDevice = World->GetAudioDevice();
-
-	if (!AudioDevice)
-	{
-		return;
-	}
-
 	const float Volume = FMath::Clamp(UPlayerOptions::Get()->MasterVolume, UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume);
 
-	// a world can come with a different audio device, which starts at full volume.
-	// 판이 끝날 때 소리까지 줄이는 화면 페이드는 엔진이 이 장치의 전체 볼륨을 직접 0으로 내리고, 맵을 옮겨도 되돌리지 않습니다.
-	// 그래서 새 맵(로비)에 들어올 때마다 다시 적용합니다. 같은 맵 안에서는 건드리지 않아 페이드가 그대로 이어집니다.
-	if (AudioDevice.GetDeviceID() != AppliedVolumeDeviceId || Volume != AppliedVolume || World != AppliedVolumeWorld.Get())
+	// 게임 볼륨은 장치 전체 볼륨이 아니라 게임 소리의 사운드 클래스 볼륨으로 줄입니다.
+	// 장치 전체 볼륨은 로딩 화면과 화면 페이드(맵 이동, 괴물에게 잡혀 기절할 때)가 직접 1로 되돌려서, 설정한 볼륨이 풀렸습니다.
+	// 사운드 클래스 볼륨은 엔진이 매 프레임 이 값을 읽으므로 맵이 바뀌어도 그대로입니다.
+	if (USoundClass* GameClass = GetDefault<UAudioSettings>()->GetDefaultSoundClass())
 	{
-		AudioDevice->SetTransientPrimaryVolume(Volume);
-		AppliedVolumeDeviceId = AudioDevice.GetDeviceID();
-		AppliedVolume = Volume;
-		AppliedVolumeWorld = World;
+		if (GameClass->Properties.Volume != Volume)
+		{
+			GameClass->Properties.Volume = Volume;
+		}
+	}
+
+	// 판이 끝날 때 소리까지 줄이는 화면 페이드는 장치 전체 볼륨을 0으로 내리고, 맵을 옮겨도 되돌리지 않습니다.
+	// 그래서 새 맵(로비)에 들어올 때마다 1로 되돌립니다. 같은 맵 안에서는 건드리지 않아 페이드가 그대로 이어집니다.
+	if (World != AppliedVolumeWorld.Get())
+	{
+		if (FAudioDeviceHandle AudioDevice = World->GetAudioDevice())
+		{
+			AudioDevice->SetTransientPrimaryVolume(1.0f);
+			AppliedVolumeWorld = World;
+		}
 	}
 }
 
