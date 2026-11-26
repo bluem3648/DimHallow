@@ -160,16 +160,6 @@ public:
 	/** Returns the spare shells a player starts with, as set on the component's defaults */
 	int32 GetStartingReserveShells() const;
 
-	/**
-	 *  Server: lays an item the owner was just handed on the floor beside them, moved by Offset on the ground.
-	 *  Used by the shelter vending machines, which drop what was bought instead of saving it for the next round.
-	 *  Returns false if there is no room, in which case the caller still owns the item
-	 */
-	bool GiveItemOnFloor(AItemBase* Item, const FVector2D& Offset = FVector2D::ZeroVector)
-	{
-		return PlaceOnFloor(Item, true, Offset);
-	}
-
 protected:
 
 	/** Server RPC for slot selection */

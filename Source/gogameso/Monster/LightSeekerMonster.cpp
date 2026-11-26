@@ -590,8 +590,7 @@ bool ALightSeekerMonster::IsLightSourceRelevant(const ULightSourceComponent* Lig
 {
 	const float* IgnoreUntil = IgnoredLights.Find(LightSource);
 
-	// Super also throws out the lights inside a safe zone
-	return Super::IsLightSourceRelevant(LightSource) && (!IgnoreUntil || GetWorld()->GetTimeSeconds() >= *IgnoreUntil);
+	return !IgnoreUntil || GetWorld()->GetTimeSeconds() >= *IgnoreUntil;
 }
 
 void ALightSeekerMonster::IgnoreLight(const ULightSourceComponent* LightSource)

@@ -1,466 +1,114 @@
-﻿#include "Interaction/SellMachineActor.h"
+#include "Interaction/SellMachineActor.h"
+#include "Interaction/VendingSignWidget.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ValuableItem.h"
 #include "gogamesoCharacter.h"
 #include "Match/RoundState.h"
 #include "gogameso.h"
-#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/HitResult.h"
-#include "Engine/OverlapResult.h"
+#include "Components/WidgetComponent.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
-#include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 
-namespace
-{
-	/** Half of the square opening in the floor, inside the kerb. Taken from the lift mesh */
-	constexpr float OpeningHalf = 70.0f;
-
-	/** Top face of the plate when it is up, which is what items laid on it stand on */
-	constexpr float PlateTop = 5.5f;
-
-	/** Half the plate's thickness. Its mesh origin is in the middle of it */
-	constexpr float PlateHalf = 2.5f;
-
-	/** Anything the player aims at above this is the control post with the button, not the plate */
-	constexpr float ButtonMinHeight = 60.0f;
-
-	/** How tall the box is that collects whatever stands on the plate */
-	constexpr float PlateBoxHeight = 80.0f;
-
-	/** How far the shaft goes past the plate's lowest point, so the kill box reaches its floor */
-	constexpr float ShaftSpare = 60.0f;
-}
-
 ASellMachineActor::ASellMachineActor()
 {
-	// 승강판이 움직이는 동안에만 틱을 돌립니다. 평소에는 꺼 둡니다.
-	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.bStartWithTickEnabled = false;
+	PrimaryActorTick.bCanEverTick = false;
 
-	// 승강판 상태를 모든 컴퓨터에 알리고, 클라이언트가 상호작용 RPC에 이 액터를 넘길 수 있도록 복제합니다.
+	// 클라이언트가 판매 요청 RPC에 이 액터를 넘길 수 있도록 복제합니다. 바뀌는 상태는 없습니다.
 	bReplicates = true;
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPlace(TEXT("/Game/Audio/Interaction/Item_Pickup.Item_Pickup"));
-	if (DefaultPlace.Succeeded()) PlaceSound = DefaultPlace.Object;
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLift(TEXT("/Game/Audio/Interaction/Door_Open.Door_Open"));
-	if (DefaultLift.Succeeded()) LiftSound = DefaultLift.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultSell(TEXT("/Game/Audio/Interaction/Shop_Sell.Shop_Sell"));
 	if (DefaultSell.Succeeded()) SellSound = DefaultSell.Object;
-	// 짧고 메마른 소리여야 합니다. 탈출 해치 소리(Exit_HatchPress)는 10.8초짜리라 안 팔리는 물건이
-	// 올라올 때마다 11초 가까이 울렸습니다.
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReject(TEXT("/Game/Audio/Weapon/DryFire.DryFire"));
-	if (DefaultReject.Succeeded()) RejectSound = DefaultReject.Object;
 
-	// 바닥에 박히는 틀과 그 아래 통로, 네 귀퉁이의 가이드 레일, 옆에 선 조작대입니다. 앞면이 이미 +X라 돌리지 않습니다.
-	Frame = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Frame"));
-	Frame->SetupAttachment(Root);
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> FrameMesh(TEXT("/Game/MapGen/Props/Meshes/SM_Prop_SellLift.SM_Prop_SellLift"));
-	if (FrameMesh.Succeeded()) Frame->SetStaticMesh(FrameMesh.Object);
-	Frame->SetCollisionProfileName(TEXT("BlockAll"));
+	// 호퍼 모델은 앞면이 -Y라서, 액터 앞면(+X)을 보도록 90도 돌려 놓습니다. 폭 126, 깊이 157, 테두리 높이 120cm입니다.
+	Hopper = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Hopper"));
+	Hopper->SetupAttachment(Root);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> HopperMesh(TEXT("/Game/MapGen/Props/Meshes/SM_Prop_SellHopper.SM_Prop_SellHopper"));
+	if (HopperMesh.Succeeded()) Hopper->SetStaticMesh(HopperMesh.Object);
+	Hopper->SetRelativeRotation(FRotator(0, 90, 0));
+	Hopper->SetCollisionProfileName(TEXT("BlockAll"));
 
-	// 승강판. 메시의 원점이 판 두께의 한가운데라, 위아래로만 움직이면 됩니다.
-	Plate = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Plate"));
-	Plate->SetupAttachment(Root);
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlateMesh(TEXT("/Game/MapGen/Props/Meshes/SM_Prop_SellLiftPlate.SM_Prop_SellLiftPlate"));
-	if (PlateMesh.Succeeded()) Plate->SetStaticMesh(PlateMesh.Object);
-	Plate->SetRelativeLocation(FVector(0.0f, 0.0f, PlateTop - PlateHalf));
-	Plate->SetMobility(EComponentMobility::Movable);
-	Plate->SetCollisionProfileName(TEXT("BlockAll"));
+	Sign = CreateDefaultSubobject<UWidgetComponent>(TEXT("Sign"));
+	Sign->SetupAttachment(Root);
+	Sign->SetWidgetSpace(EWidgetSpace::World);
+	Sign->SetWidgetClass(UVendingSignWidget::StaticClass());
+	Sign->SetDrawSize(FVector2D(180, 76));
+	// 앞면 노란 표지판 자리, 테두리 바로 아래
+	Sign->SetRelativeLocation(FVector(66.0f, 0, 98));
+	Sign->SetRelativeScale3D(FVector(0.35f));
+	Sign->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
-void ASellMachineActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+void ASellMachineActor::OnConstruction(const FTransform& Transform)
 {
-	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-
-	DOREPLIFETIME(ASellMachineActor, bDown);
+	Super::OnConstruction(Transform);
+	RefreshSign();
 }
 
-void ASellMachineActor::OnRep_Down()
+void ASellMachineActor::BeginPlay()
 {
-	// 승강판을 움직여야 하므로 이 컴퓨터에서도 틱을 켭니다. 다 움직이면 틱에서 스스로 꺼집니다.
-	SetActorTickEnabled(true);
-}
-
-void ASellMachineActor::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-
-	const float Moved = MovePlate(DeltaSeconds);
-
-	if (!HasAuthority())
-	{
-		if (!bDown && PlateDrop <= 0.0f) SetActorTickEnabled(false);
-		return;
-	}
-
-	// 올려놓은 물건은 승강판과 같이 움직입니다. 살아 있는 사람은 자기 발로 판 위에 실려 갑니다.
-	CarryRiders(Moved);
-
-	// 통로는 위쪽 SafeDepth까지만 타고 내려갔다 돌아올 수 있습니다. 그 아래로 간 사람은 탔든 빠졌든 죽습니다.
-	KillDeepInShaft();
-
-	if (bDown)
-	{
-		if (PlateDrop < LiftDepth) return;
-		if (!bSettled)
-		{
-			SettleBottom();
-			return;
-		}
-		HoldTime += DeltaSeconds;
-		if (HoldTime >= BottomHoldTime)
-		{
-			bDown = false;
-			MulticastPlaySound(LiftSound);
-			ForceNetUpdate();
-		}
-		return;
-	}
-
-	if (PlateDrop <= 0.0f)
-	{
-		Riders.Reset();
-		SetActorTickEnabled(false);
-	}
-}
-
-float ASellMachineActor::MovePlate(float DeltaSeconds)
-{
-	const float Target = bDown ? LiftDepth : 0.0f;
-	const float Speed = bDown ? LowerSpeed : RaiseSpeed;
-	const float Before = PlateDrop;
-	PlateDrop = FMath::FInterpConstantTo(PlateDrop, Target, DeltaSeconds, Speed);
-	Plate->SetRelativeLocation(FVector(0.0f, 0.0f, PlateTop - PlateHalf - PlateDrop));
-	return PlateDrop - Before;
+	Super::BeginPlay();
+	RefreshSign();
 }
 
 FText ASellMachineActor::GetInteractionText_Implementation() const
 {
-	// 안내 문구는 화면을 보는 로컬 플레이어가 어디를 겨누는지로 정합니다.
+	// 안내 문구는 화면을 보는 로컬 플레이어가 손에 든 아이템으로 정합니다.
 	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-	const AgogamesoCharacter* Player = PC ? Cast<AgogamesoCharacter>(PC->GetPawn()) : nullptr;
-
-	FHitResult Hit;
-	const bool bAtButton = TraceAimedPart(Player, Hit) &&
-		GetActorTransform().InverseTransformPosition(Hit.ImpactPoint).Z > ButtonMinHeight;
-
-	if (bAtButton)
-	{
-		if (IsRunning()) return NSLOCTEXT("Shop", "SellLiftBusy", "승강판이 내려가 있습니다");
-		TArray<AItemBase*> Items;
-		FindItemsOnPlate(Items);
-		if (Items.Num() == 0) return NSLOCTEXT("Shop", "SellLiftEmpty", "승강판에 올려놓은 물건이 없습니다");
-		int32 Value = 0;
-		for (const AItemBase* Item : Items)
-		{
-			const AValuableItem* Valuable = Cast<AValuableItem>(Item);
-			if (Valuable && CanBuy(Item)) Value += Valuable->GetPrice();
-		}
-		return FText::Format(NSLOCTEXT("Shop", "SellButtonPrompt", "빨간 버튼을 눌러 {0}개 판매\n클리어 시 생존자 전원 +${1}"),
-			FText::AsNumber(Items.Num()), FText::AsNumber(Value));
-	}
-
-	if (IsRunning()) return NSLOCTEXT("Shop", "SellLiftWait", "승강판이 올라오기를 기다리세요");
-	const AItemBase* Item = GetPlaceableItem(Player);
+	const AValuableItem* Item = GetSellableItem(PC ? Cast<AgogamesoCharacter>(PC->GetPawn()) : nullptr);
 	if (!Item) return NSLOCTEXT("Shop", "NothingToSell", "판매할 상품(동전·토템)을 손에 드세요");
-	return FText::Format(NSLOCTEXT("Shop", "SellPlacePrompt", "{0} 승강판에 올려놓기"), Item->GetDisplayName());
+	return FText::Format(NSLOCTEXT("Shop", "SellPrompt", "{0} 판매\n클리어 시 생존자 전원 +${1}"), Item->GetDisplayName(), FText::AsNumber(Item->GetPrice()));
 }
 
-bool ASellMachineActor::HandleInteractionRequest(AgogamesoCharacter* Player)
+bool ASellMachineActor::TrySell(AgogamesoCharacter* Seller)
 {
-	if (!HasAuthority() || !IsValid(Player)) return false;
-
-	// 승강판 위에 물건이 놓이면 액터 중심까지 가는 선이 막히므로, 보는 방향으로 직접 검사해서
-	// 어느 부위를 겨누는지까지 같이 알아냅니다.
-	FHitResult Hit;
-	if (!TraceAimedPart(Player, Hit))
+	if (!HasAuthority() || !IsValid(Seller)) return false;
+	AValuableItem* Item = GetSellableItem(Seller);
+	if (!Item)
 	{
-		UE_LOG(Loggogameso, Warning, TEXT("[Shop][Server] Sell lift rejected: not reachable / Player: %s"), *GetNameSafe(Player));
-		return false;
-	}
-	const FVector Local = GetActorTransform().InverseTransformPosition(Hit.ImpactPoint);
-	return Local.Z > ButtonMinHeight ? TryPressButton(Player) : TryPlace(Player);
-}
-
-bool ASellMachineActor::TryPlace(AgogamesoCharacter* Player)
-{
-	if (!HasAuthority() || !IsValid(Player)) return false;
-	if (IsRunning())
-	{
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Place rejected: the plate is away / Player: %s"), *GetNameSafe(Player));
-		return false;
-	}
-
-	AItemBase* Item = GetPlaceableItem(Player);
-	UInventoryComponent* Inventory = Player->GetInventory();
-	const UStaticMeshComponent* Mesh = Item ? Item->GetItemMesh() : nullptr;
-	if (!Item || !Inventory || !Mesh || !Mesh->GetStaticMesh())
-	{
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Place rejected: nothing in hand / Player: %s"), *GetNameSafe(Player));
-		return false;
-	}
-
-	const FBoxSphereBounds Bounds = Mesh->GetStaticMesh()->GetBounds().TransformBy(
-		FTransform(FQuat::Identity, FVector::ZeroVector, Mesh->GetRelativeScale3D()));
-	const FVector Extent = Bounds.BoxExtent.ComponentMax(FVector(1.0f));
-	if (Extent.X > OpeningHalf || Extent.Y > OpeningHalf)
-	{
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Place rejected: too big for the plate / Item: %s"), *GetNameSafe(Item->GetClass()));
-		return false;
-	}
-
-	// 버릴 때와 같이 바라보는 방향(수평 회전)대로 돌려 놓습니다.
-	const FRotator PlaceRotation(0.0f, Player->GetViewRotation().Yaw, 0.0f);
-	FVector Centre;
-	if (!FindFreeSpot(Item, Extent, PlaceRotation, Centre))
-	{
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Place rejected: no room left on the plate"));
-		return false;
-	}
-	if (!Inventory->RemoveItem(Item)) return false;
-
-	Item->OnDropped(Centre - PlaceRotation.RotateVector(Bounds.Origin), PlaceRotation);
-	MulticastPlaySound(PlaceSound);
-	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Laid on the sell lift: %s / Player: %s"),
-		*GetNameSafe(Item->GetClass()), *GetNameSafe(Player));
-	return true;
-}
-
-bool ASellMachineActor::TryPressButton(AgogamesoCharacter* Player)
-{
-	if (!HasAuthority() || !IsValid(Player)) return false;
-	if (IsRunning())
-	{
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Button rejected: the plate is already away"));
+		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Sell rejected: nothing sellable in hand / Seller: %s"), *GetNameSafe(Seller));
 		return false;
 	}
 	// 판매 대금은 이번 판 정산에 들어가므로 판이 진행 중일 때만 받습니다.
 	ARoundState* Round = ARoundState::Find(GetWorld());
 	if (!Round || Round->Outcome != ERoundOutcome::Playing)
 	{
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Button rejected: no round in play / Player: %s"), *GetNameSafe(Player));
+		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Sell rejected: no round in play / Seller: %s"), *GetNameSafe(Seller));
 		return false;
 	}
 
-	bDown = true;
-	bSettled = false;
-	HoldTime = 0.0f;
-	TakeRiders();
-	SetActorTickEnabled(true);
-	MulticastPlaySound(LiftSound);
-	ForceNetUpdate();
-	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Sell lift button pressed by: %s"), *GetNameSafe(Player));
-	return true;
-}
-
-void ASellMachineActor::TakeRiders()
-{
-	TArray<AItemBase*> Items;
-	FindItemsOnPlate(Items);
-
-	Riders.Reset();
-	for (AItemBase* Item : Items) Riders.Add(Item);
-	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Sell lift took %d item(s) down"), Riders.Num());
-}
-
-void ASellMachineActor::CarryRiders(float DeltaDrop)
-{
-	const FVector Offset = GetActorUpVector() * -DeltaDrop;
-	for (int32 Index = Riders.Num() - 1; Index >= 0; --Index)
-	{
-		AItemBase* Item = Riders[Index];
-		// 내려가는 사이에 누가 집어 갔으면 더 건드리지 않습니다.
-		if (!IsValid(Item) || Item->GetHolder())
-		{
-			Riders.RemoveAt(Index);
-			continue;
-		}
-		if (FMath::IsNearlyZero(DeltaDrop)) continue;
-		Item->AddActorWorldOffset(Offset);
-	}
-}
-
-void ASellMachineActor::SettleBottom()
-{
-	bSettled = true;
-	HoldTime = 0.0f;
-
-	UWorld* World = GetWorld();
-	if (!World) return;
-
-	// 판 위에 1m 남짓 되는 상자를 씌워 바닥까지 같이 내려온 것을 모읍니다.
-	const FVector Centre = GetActorTransform().TransformPosition(
-		FVector(0.0f, 0.0f, PlateTop - PlateDrop + PlateBoxHeight * 0.5f));
-	const FCollisionShape Box = FCollisionShape::MakeBox(FVector(OpeningHalf, OpeningHalf, PlateBoxHeight * 0.5f));
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SellMachineBottom), false, this);
-
-	// 여기까지 내려온 사람은 SafeDepth를 지나며 이미 죽었습니다. 혹시 살아 있으면 여기서 죽이고,
-	// 떨어뜨린 것은 아래에서 같이 쓸어 담습니다.
-	TArray<FOverlapResult> Overlaps;
-	World->OverlapMultiByChannel(Overlaps, Centre, GetActorQuat(), ECC_Pawn, Box, Params);
-	for (const FOverlapResult& Overlap : Overlaps)
-	{
-		AgogamesoCharacter* Rider = Cast<AgogamesoCharacter>(Overlap.GetActor());
-		if (!Rider || !Rider->KillPlayer()) continue;
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Sell lift took a player down with it: %s"), *GetNameSafe(Rider));
-	}
-
-	// 같이 내려온 물건과, 방금 죽은 사람이 떨어뜨린 것까지 한 번에 봅니다.
-	TArray<AItemBase*> Items;
-	FindItemsOnPlate(Items);
-	for (AItemBase* Rider : Riders)
-		if (IsValid(Rider) && !Rider->GetHolder()) Items.AddUnique(Rider);
-
-	Riders.Reset();
-	bool bKept = false;
-	for (AItemBase* Item : Items)
-	{
-		if (Buy(Item)) continue;
-		// 사지 않는 것은 판에 그대로 두고 같이 올려 보냅니다. 구멍 밖으로 뱉어 내지 않습니다.
-		Riders.Add(Item);
-		bKept = true;
-	}
-	if (bKept) MulticastPlaySound(RejectSound);
-	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Sell lift settled up: %d item(s) come back up"), Riders.Num());
-}
-
-void ASellMachineActor::KillDeepInShaft()
-{
-	UWorld* World = GetWorld();
-	// 판이 안전한 깊이 안에 있으면 그 아래에는 아무도 갈 수 없습니다. 판이 통로를 막고 있기 때문입니다.
-	if (!World || PlateDrop <= SafeDepth) return;
-
-	const float Bottom = -(LiftDepth + ShaftSpare);
-	const float Top = -SafeDepth;
-	if (Top <= Bottom) return;
-
-	const float Half = (Top - Bottom) * 0.5f;
-	const FVector Centre = GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, Bottom + Half));
-	const FCollisionShape Box = FCollisionShape::MakeBox(FVector(OpeningHalf, OpeningHalf, Half));
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SellMachineShaft), false, this);
-
-	TArray<FOverlapResult> Overlaps;
-	World->OverlapMultiByChannel(Overlaps, Centre, GetActorQuat(), ECC_Pawn, Box, Params);
-	for (const FOverlapResult& Overlap : Overlaps)
-	{
-		AgogamesoCharacter* Victim = Cast<AgogamesoCharacter>(Overlap.GetActor());
-		if (!Victim) continue;
-		// 상자에 캡슐이 스치기만 한 사람은 아직 선을 넘지 않았습니다. 발이 어디 있는지로 봅니다.
-		const UCapsuleComponent* Capsule = Victim->GetCapsuleComponent();
-		const float HalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 0.0f;
-		const float FeetZ = GetActorTransform().InverseTransformPosition(Victim->GetActorLocation()).Z - HalfHeight;
-		if (FeetZ > -SafeDepth) continue;
-		if (!Victim->KillPlayer()) continue;
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Sell lift took someone past the safe depth: %s / Depth: %.0f"),
-			*GetNameSafe(Victim), -FeetZ);
-	}
-}
-
-bool ASellMachineActor::Buy(AItemBase* Item)
-{
-	if (!CanBuy(Item)) return false;
-
-	AValuableItem* Valuable = Cast<AValuableItem>(Item);
-	ARoundState* Round = ARoundState::Find(GetWorld());
-	// 내려가는 사이에 판이 끝났으면 사지 않고 도로 올려 보냅니다.
-	if (!Valuable || !Round || Round->Outcome != ERoundOutcome::Playing) return false;
-
-	const int32 Price = Valuable->GetPrice();
+	// 인벤토리에서 먼저 빼고 나서 판매 수익에 더합니다. 빼지 못하면 아무것도 바뀌지 않습니다.
+	if (!Seller->GetInventory()->RemoveItem(Item)) return false;
+	const int32 Price = Item->GetPrice();
 	const FString ItemName = GetNameSafe(Item->GetClass());
 	Item->Destroy();
 	Round->AddSoldValue(Price);
-	MulticastPlaySound(SellSound);
-	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought at the bottom: %s / Price: %d / Round takings: %d"),
-		*ItemName, Price, Round->SoldValue);
+	MulticastPlaySellSound();
+	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought from player: %s / Price: %d / Round takings: %d"), *ItemName, Price, Round->SoldValue);
 	return true;
 }
 
-bool ASellMachineActor::CanBuy(const AItemBase* Item) const
+void ASellMachineActor::MulticastPlaySellSound_Implementation()
 {
-	if (!IsValid(Item) || Item->GetHolder()) return false;
-	// 판매기에 중요 아이템으로 지정해 둔 것은 값이 매겨져 있어도 사지 않습니다.
-	for (const TSubclassOf<AItemBase>& Important : ImportantItemClasses)
-	{
-		if (*Important && Item->IsA(*Important)) return false;
-	}
-	return Item->IsA<AValuableItem>();
-}
-
-bool ASellMachineActor::TraceAimedPart(const AgogamesoCharacter* Player, FHitResult& Hit) const
-{
-	const UWorld* World = GetWorld();
-	if (!World || !IsValid(Player)) return false;
-
-	const FVector Start = Player->GetPawnViewLocation();
-	const FVector End = Start + Player->GetViewRotation().Vector() * Player->GetInteractionDistance();
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SellMachineAim), false, Player);
-	return World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) && Hit.GetActor() == this;
-}
-
-void ASellMachineActor::FindItemsOnPlate(TArray<AItemBase*>& OutItems) const
-{
-	const UWorld* World = GetWorld();
-	if (!World) return;
-
-	const FVector Centre = GetActorTransform().TransformPosition(
-		FVector(0.0f, 0.0f, PlateTop - PlateDrop + PlateBoxHeight * 0.5f));
-	TArray<FOverlapResult> Overlaps;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SellMachinePlate), false, this);
-	World->OverlapMultiByChannel(Overlaps, Centre, GetActorQuat(), ECC_Visibility,
-		FCollisionShape::MakeBox(FVector(OpeningHalf, OpeningHalf, PlateBoxHeight * 0.5f)), Params);
-
-	for (const FOverlapResult& Overlap : Overlaps)
-	{
-		AItemBase* Item = Cast<AItemBase>(Overlap.GetActor());
-		if (Item && !Item->GetHolder()) OutItems.AddUnique(Item);
-	}
-}
-
-bool ASellMachineActor::FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre) const
-{
-	UWorld* World = GetWorld();
-	if (!World) return false;
-
-	// 가운데부터 채우고, 자리가 차면 네 변, 그다음 네 귀퉁이로 밀어 놓습니다.
-	static const FVector2D Spots[] = {
-		{ 0.0f, 0.0f }, { 22.0f, 0.0f }, { -22.0f, 0.0f }, { 0.0f, 22.0f }, { 0.0f, -22.0f },
-		{ 22.0f, 22.0f }, { 22.0f, -22.0f }, { -22.0f, 22.0f }, { -22.0f, -22.0f }
-	};
-	const FQuat Quat = Rotation.Quaternion();
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SellMachineSpot), false, this);
-	Params.AddIgnoredActor(Item);
-
-	for (const FVector2D& Spot : Spots)
-	{
-		const FVector Centre = GetActorTransform().TransformPosition(FVector(Spot.X, Spot.Y, PlateTop + Extent.Z + 0.5f));
-		if (World->OverlapBlockingTestByChannel(Centre, Quat, ECC_Visibility, FCollisionShape::MakeBox(Extent), Params)) continue;
-		OutCentre = Centre;
-		return true;
-	}
-	return false;
-}
-
-void ASellMachineActor::MulticastPlaySound_Implementation(USoundBase* Sound)
-{
-	if (Sound && GetNetMode() != NM_DedicatedServer) UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation());
-}
-
-AItemBase* ASellMachineActor::GetPlaceableItem(const AgogamesoCharacter* Character)
-{
-	const UInventoryComponent* Inventory = Character ? Character->GetInventory() : nullptr;
-	return Inventory ? Inventory->GetEquippedItem() : nullptr;
+	if (SellSound && GetNetMode() != NM_DedicatedServer) UGameplayStatics::PlaySoundAtLocation(this, SellSound, GetActorLocation());
 }
 
 AValuableItem* ASellMachineActor::GetSellableItem(const AgogamesoCharacter* Character)
 {
-	return Cast<AValuableItem>(GetPlaceableItem(Character));
+	const UInventoryComponent* Inventory = Character ? Character->GetInventory() : nullptr;
+	return Inventory ? Cast<AValuableItem>(Inventory->GetEquippedItem()) : nullptr;
+}
+
+void ASellMachineActor::RefreshSign()
+{
+	if (IsRunningDedicatedServer()) return;
+	Sign->InitWidget();
+	if (auto* Widget = Cast<UVendingSignWidget>(Sign->GetUserWidgetObject()))
+		Widget->SetLines(NSLOCTEXT("Shop", "SellSignTitle", "상품 매입"), NSLOCTEXT("Shop", "SellSignSubtitle", "손에 든 상품 판매"));
 }

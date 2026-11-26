@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -95,25 +95,6 @@ public:
 	/** The start module avoids slots closer than this to an exit. If no slot is far enough, the farthest one is used */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
 	float StartMinExitDistance = 40000.0f;
-
-	/** Number of shelters to place. They go in after the generators, one at a time, each kept away from the others */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
-	int32 ShelterCount = 3;
-
-	/**
-	 *  How far apart shelters must stand. Only slots this far from the shelters already placed are considered; if the
-	 *  layout offers none, the farthest free slot is taken instead and a warning is logged
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
-	float ShelterMinSelfDistance = 25000.0f;
-
-	/**
-	 *  How near a generator a shelter should end up, so the shop and the safe zone are near the work. Of the slots far
-	 *  enough from the other shelters a shelter always takes the one nearest a generator, so this only decides when the
-	 *  result is reported as too far: a warning here means the slots are spread too thin to keep both rules
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
-	float ShelterMaxGeneratorDistance = 30000.0f;
 
 	/** Half size of the whole play area around the director, edge field included. The field map draws this area */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Field Map", meta = (Units = "cm"))

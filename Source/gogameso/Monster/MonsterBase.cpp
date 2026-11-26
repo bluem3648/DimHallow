@@ -7,7 +7,6 @@
 #include "Monster/HealthComponent.h"
 #include "Monster/LightSourceComponent.h"
 #include "Monster/LightSourceSubsystem.h"
-#include "Monster/MonsterSafeZone.h"
 #include "AIController.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -1410,8 +1409,7 @@ bool AMonsterBase::PickWanderPoint(const FVector& Origin, float Radius, FVector&
 	{
 		FNavLocation NavLocation;
 
-		if (NavSystem->GetRandomReachablePointInRadius(Origin, Radius, NavLocation) && IsWanderPointAllowed(NavLocation.Location)
-			&& !AMonsterSafeZone::IsPointSafe(this, NavLocation.Location))
+		if (NavSystem->GetRandomReachablePointInRadius(Origin, Radius, NavLocation) && IsWanderPointAllowed(NavLocation.Location))
 		{
 			OutPoint = NavLocation.Location;
 			return true;
@@ -1427,13 +1425,6 @@ bool AMonsterBase::MoveToward(const FVector& Goal, float Speed, float Acceptance
 
 	if (!AI)
 	{
-		return false;
-	}
-
-	// never walk into a safe zone, even if something inside it was somehow picked as a goal
-	if (AMonsterSafeZone::IsPointSafe(this, Goal))
-	{
-		StopMove();
 		return false;
 	}
 
@@ -1487,12 +1478,6 @@ bool AMonsterBase::ProjectToNav(FVector& InOutPoint, const FVector& Extent) cons
 
 bool AMonsterBase::CanSeePoint(const FVector& Point, const AActor* IgnoreActor, bool bIgnoreCone, float Range) const
 {
-	// a safe zone such as the shelter hides whoever and whatever is inside it
-	if (AMonsterSafeZone::IsPointSafe(this, Point))
-	{
-		return false;
-	}
-
 	const FVector Eyes = GetPawnViewLocation();
 	const FVector ToPoint = Point - Eyes;
 
@@ -1548,12 +1533,6 @@ void AMonsterBase::GetVisiblePlayers(TArray<APawn*>& OutPlayers) const
 			OutPlayers.Add(PlayerPawn);
 		}
 	}
-}
-
-bool AMonsterBase::IsLightSourceRelevant(const ULightSourceComponent* LightSource) const
-{
-	// light made inside a safe zone does not give the players in there away
-	return LightSource && !AMonsterSafeZone::IsPointSafe(this, LightSource->GetSourceLocation());
 }
 
 void AMonsterBase::GetLightsShiningOnMe(TArray<ULightSourceComponent*>& OutLights) const

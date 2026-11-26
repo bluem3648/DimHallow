@@ -136,14 +136,6 @@
 - 소리는 거리만 판정하고 벽을 통과합니다.
 - 소리에 종류 구분은 없습니다. 소리 괴물은 들어오는 모든 소리에 반응하고, 예외는 진정 소리와 괴물이 낸 소리뿐입니다.
 
-### 안전 구역
-
-- `AMonsterSafeZone`(`Monster/MonsterSafeZone.h`)은 모듈 레벨에 놓는 박스입니다. 쉘터 모듈이 씁니다.
-- 박스 안에 있는 사람은 **모든 괴물에게 숨겨집니다**: 보이지 않고(`CanSeePoint`), 들고 있는 빛이 무시되고(`IsLightSourceRelevant`), 내는 소리가 들리지 않습니다(`ASoundSeekerMonster::HearSound`). 진정 소리도 밖으로 나가지 않습니다.
-- 괴물의 길찾기에서도 빠집니다. 배회 지점으로 뽑히지 않고(`PickWanderPoint`), 그 안으로 가라는 이동 명령은 무시되며(`MoveToward`), `UNavModifierComponent`가 박스를 내비메시에서 잘라 내므로 지나가지도 못합니다.
-- 플레이어와 아이템은 아무 제약이 없습니다(충돌 없음). 에디터에서만 초록 박스와 `Monster Safe Zone` 라벨로 보입니다.
-- 새 괴물을 만들 때 따로 할 일은 없습니다. 위 네 곳은 `AMonsterBase`에 들어 있어서, 감지를 직접 다시 구현할 때만 `AMonsterSafeZone::IsPointSafe(this, 위치)`를 같이 보면 됩니다.
-
 ### 피격
 
 - 괴물은 언리얼 표준 데미지를 받으면 `AMonsterBase::OnHit`가 호출됩니다. 지금은 `AShotFearMonster`만 반응합니다.

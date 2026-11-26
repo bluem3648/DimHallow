@@ -36,16 +36,11 @@ RAMP = 45.0         # m over which the ground rises from a slot to full hills
 FIELD_IN = 420.0    # m, hills start fading out here ...
 FIELD_OUT = 460.0   # m, ... and are gone here (inner edge of the field band)
 
-# (x, y, half size) in metres, UE axes. Matches the anchor slots in Lv_MapGen_Main.
-# Six were added on 2026-11-26 (slots 12-17, marked below) to make room for three shelters and the
-# five modules that came in with feat/map-modules. Neighbouring slots keep at least ~60 m between
-# their edges, which leaves the 5-10 m of forest the modules are supposed to blend into
+# (x, y, half size) in metres, UE axes. Matches the anchor slots in Lv_MapGen_Main
 SLOTS = [
-    (-280, 260, 30), (300, -270, 30), (-250, -330, 30),                                     # L (12)
+    (-280, 260, 30), (300, -270, 30),
     (0, 0, 20), (-300, -200, 20), (270, 220, 20), (50, -340, 20), (-50, 330, 20),
-    (-370, -90, 20), (-170, 90, 20), (180, -300, 20), (150, 340, 20),                       # M (13-16)
     (-360, 30, 10), (360, -20, 10), (140, 120, 10), (-140, -90, 10), (160, -140, 10),
-    (-80, 180, 10),                                                                         # S (17)
 ]
 # keep the area in front of the player starts (0, -440) flat as well
 EXTRA_FLAT = [(0, -440, 12)]

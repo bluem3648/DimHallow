@@ -246,116 +246,6 @@ def build_cot(rnd):
     return o
 
 
-def _table_radio(b, cx, cy, z0):
-    """Field radio set standing on the table at (cx, cy), its panel facing -Y.
-    A painted case with a black panel (speaker grille, tuning dial, knobs, jacks), a carry handle
-    and side latches, a whip antenna in its insulator, and the handset lying beside it on a curled
-    cord. Everything is placed from the case centre, so the whole set moves with cx/cy/z0."""
-    CW, CD, CH = 36.0, 24.0, 26.0       # case: width (X), depth (Y), height
-    PY = -(CD / 2 + 0.5)                # the panel plate stands a little proud of the case front
-    FY = PY - 0.5                       # face of that plate: everything on the panel sits here
-
-    def at(x, y, z):
-        return (cx + x, cy + y, z0 + z)
-
-    def knob(x, z, r, h):
-        """Knob on the panel: a collar, a tapered body and a pointer rib across its face."""
-        b.cyl(at(x, FY - 0.3, z), r + 0.7, 0.6, "Y", "M_Steel", seg=14, jitter=0)
-        b.cyl(at(x, FY - 0.6 - h / 2, z), r, h, "Y", "M_Black", seg=14, jitter=0, taper=0.84)
-        b.box(at(x, FY - 0.75 - h, z), (0.6, 0.5, r * 1.5), "M_Steel")
-
-    # --- case: shell, front plate, corner guards and a data plate on the side
-    b.chamfer_box(at(0, 0, CH / 2), (CW, CD, CH), "M_Paint", bev=1.6)
-    b.chamfer_box(at(0, PY, CH / 2), (CW - 6, 1.0, CH - 6), "M_Black", bev=0.3)
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            b.chamfer_box(at(sx * (CW / 2 - 1.6), sy * (CD / 2 + 0.35), CH / 2), (3.6, 1.0, CH - 1),
-                          "M_Steel", bev=0.3)
-            b.chamfer_box(at(sx * (CW / 2 + 0.35), sy * (CD / 2 - 1.6), CH / 2), (1.0, 3.6, CH - 1),
-                          "M_Steel", bev=0.3)
-    b.chamfer_box(at(CW / 2 + 0.3, 3, 9), (0.8, 9, 5), "M_Steel", bev=0.3)
-
-    # --- panel: speaker grille over a dark slot, tuning dial with a scale, knobs, a toggle, jacks
-    b.box(at(-8, FY + 0.2, 15), (13.4, 0.4, 11.4), "M_Black")
-    for k in range(6):
-        b.chamfer_box(at(-8, FY - 0.35, 10.2 + k * 1.9), (12.6, 0.8, 0.95), "M_Paint", bev=0.2)
-    b.cyl(at(8, FY - 0.4, 15.5), 6.3, 1.0, "Y", "M_Steel", seg=20, jitter=0)
-    b.cyl(at(8, FY - 1.0, 15.5), 5.3, 0.4, "Y", "M_Paint", seg=20, jitter=0)
-    for k in range(10):                 # scale ticks round the dial, then the pointer over them
-        d = -120 + k * 24
-        a = math.radians(d)
-        b.box(at(8 + 4.5 * math.cos(a), FY - 1.25, 15.5 + 4.5 * math.sin(a)), (1.7, 0.3, 0.45),
-              "M_Black", rot=(d, 0, 0))
-    b.box(at(8 + 1.7 * math.cos(math.radians(40)), FY - 1.4, 15.5 + 1.7 * math.sin(math.radians(40))),
-          (3.4, 0.35, 0.4), "M_Black", rot=(40, 0, 0))
-    b.cyl(at(8, FY - 1.9, 15.5), 1.5, 1.4, "Y", "M_Black", seg=12, jitter=0, taper=0.8)
-    for x, r, h in ((-11.0, 2.7, 2.6), (-2.5, 2.7, 2.6), (6.5, 1.9, 2.2)):
-        knob(x, 6.0, r, h)
-    b.chamfer_box(at(12.5, FY - 0.3, 6.0), (3.0, 0.8, 3.0), "M_Steel", bev=0.3)
-    b.cyl(at(12.5, FY - 1.3, 6.9), 0.45, 2.6, "Y", "M_Black", seg=8, jitter=0, rot=(0, 0, 28))
-    b.chamfer_box(at(-8, FY - 0.3, 21.4), (13.0, 0.8, 1.8), "M_Steel", bev=0.25)
-    for x in (4.0, 8.0, 12.0):
-        b.cyl(at(x, FY - 0.45, 21.4), 1.1, 0.9, "Y", "M_Steel", seg=10, jitter=0)
-        b.cyl(at(x, FY - 0.95, 21.4), 0.5, 0.3, "Y", "M_Black", seg=8, jitter=0)
-    b.cyl(at(-(CW / 2 + 0.6), 0, 8.0), 1.6, 1.2, "X", "M_Steel", seg=12, jitter=0)
-    b.cyl(at(-(CW / 2 + 1.5), 0, 8.0), 0.9, 1.0, "X", "M_Black", seg=10, jitter=0)
-
-    # --- carry handle on top, and a draw latch on each side
-    for sx in (-1, 1):
-        b.chamfer_box(at(sx * 8, 0, CH + 0.8), (3.2, 4.0, 2.0), "M_Steel", bev=0.4)
-        b.chamfer_box(at(sx * (CW / 2 + 0.6), -2, 17), (1.4, 5.0, 3.4), "M_Steel", bev=0.4)
-        b.chamfer_box(at(sx * (CW / 2 + 1.2), -2, 13.5), (1.2, 3.6, 4.6), "M_Steel", bev=0.4,
-                      rot=(0, 0, sx * 4))
-    b.tube([at(-8, 0, CH + 1.6), at(-5, 0, CH + 4.2), at(5, 0, CH + 4.2), at(8, 0, CH + 1.6)],
-           [0.7] * 4, "M_Black", seg=8)
-
-    # --- whip antenna: a ribbed insulator on the back corner and two telescoped sections
-    b.lathe([(0, 0), (2.4, 0), (2.4, 1.2), (1.9, 1.6), (2.4, 2.0), (1.9, 2.4), (2.4, 2.8),
-             (1.6, 3.4), (0, 3.4)], "M_Black", c=at(13, 8, CH), seg=12, closed=True)
-    b.tube([at(13, 8, CH + 3.2), at(14.5, 9.5, CH + 26)], [0.55, 0.42], "M_Steel", seg=6)
-    b.tube([at(14.5, 9.5, CH + 26), at(16.5, 11.5, CH + 48)], [0.34, 0.2], "M_Steel", seg=6)
-
-    # --- handset lying on the table in front of the set, on a cord curling back to its jack
-    hx, hy, ha = -30.0, -16.0, 18.0
-    hc, hs = math.cos(math.radians(ha)), math.sin(math.radians(ha))
-
-    def H(u, v, z):                     # along the handset (u) and across it (v)
-        return at(hx + u * hc - v * hs, hy + u * hs + v * hc, z)
-
-    b.chamfer_box(H(0, 0, 3.8), (13.0, 3.6, 2.6), "M_Black", bev=0.9, rot=(0, ha, 0))
-    b.chamfer_box(H(0, -2.0, 4.0), (7.0, 1.2, 1.4), "M_Steel", bev=0.3, rot=(0, ha, 0))
-    for u in (-8.2, 8.2):               # earpiece and mouthpiece cups, each with a grille face
-        b.lathe([(0, 0), (3.4, 0), (3.6, 0.6), (3.6, 2.6), (3.1, 3.2), (0, 3.2)], "M_Black",
-                c=H(u, 0, 0.2), seg=14, closed=True)
-        b.cyl(H(u, 0, 3.6), 2.6, 0.5, "Z", "M_Steel", seg=14, jitter=0)
-    cord = [H(10.5, 0, 2.8), at(-21.5, -11.0, 2.4), at(-24.0, -7.5, 3.4), at(-23.5, -3.0, 6.2),
-            at(-20.5, -0.4, 7.8), at(-(CW / 2 + 1.8), 0, 8.0)]
-    b.tube(cord, [0.34] * len(cord), "M_Black", seg=6)
-
-
-def _table_tins(b, z0):
-    """Ration tins left on the table: rolled rims top and bottom, a paper label band with printed
-    stripes, and one of them opened with the cut lid bent back off the rim."""
-    r = random.Random(4417)
-    for k, (x, y, rr, h) in enumerate(((-60.0, -10.0, 4.6, 8.0), (-50.0, 12.0, 4.0, 6.2),
-                                       (-70.0, 18.0, 5.0, 10.5))):
-        # the rims are stepped square, not sloped: a sloped rim is inside the smoothing angle and
-        # melts into the body, which makes the tin read as a plastic tub
-        w = rr - 0.5
-        b.lathe([(0, 0), (w, 0), (w, 0.35), (rr, 0.35), (rr, 1.15), (w, 1.15),
-                 (w, h - 1.15), (rr, h - 1.15), (rr, h - 0.35), (w, h - 0.35), (w, h), (0, h)],
-                "M_Steel", c=(x, y, z0), seg=16, closed=True)
-        b.cyl((x, y, z0 + h * 0.5), w + 0.25, h * 0.58, "Z", "M_Paint", seg=16, jitter=0)
-        for t in (0.28, 0.72):          # printed stripes round the label
-            b.cyl((x, y, z0 + h * t), w + 0.4, h * 0.09, "Z", "M_Black", seg=16, jitter=0)
-        if k == 1:                      # this one is open: the cut lid stands bent off the rim
-            b.lathe([(0, 0), (w - 0.2, 0), (w - 0.2, 0.25), (0, 0.25)], "M_Steel",
-                    c=(x + rr * 0.6, y, z0 + h + 1.6), seg=14, closed=True,
-                    rot=(64, r.uniform(-20, 20), 0))
-            b.lathe([(0, 0), (w - 0.6, 0), (w - 0.6, 0.3), (0, 0.3)], "M_Black",
-                    c=(x, y, z0 + h - 1.3), seg=14, closed=True)
-
-
 def build_table(rnd):
     """Work table (wood top, steel legs) with two benches, a field radio and a few cans. Long axis X."""
     b = Builder("SM_Lobby_Table", ["M_Wood", "M_Steel", "M_Paint", "M_Black"])
@@ -369,8 +259,15 @@ def build_table(rnd):
         b.chamfer_box((0, y, 44), (180, 28, 5), "M_Wood", bev=0.8)
         for x in (-75, 75):
             b.chamfer_box((x, y, 21), (6, 22, 42), "M_Wood", bev=0.8)
-    _table_radio(b, 42.0, 12.0, 78.0)
-    _table_tins(b, 78.0)
+    # field radio with handset and antenna
+    b.chamfer_box((40, 10, 90), (34, 22, 24), "M_Paint", bev=1.5)
+    b.chamfer_box((40, -1.5, 94), (26, 1, 10), "M_Black", bev=0.3)
+    for k in range(2):
+        b.lathe([(0, 0), (2.4, 0), (2.4, 2), (0, 2)], "M_Black", c=(32 + k * 10, -1, 84), axis="Y", seg=10, rot=(0, 0, 0))
+    b.tube([(54, 18, 102), (60, 22, 150)], [0.5, 0.3], "M_Steel", seg=4)
+    b.round_box((10, 20, 81), (20, 7, 6), "M_Black", r=2, steps=1)
+    for x, y in ((-60, -10), (-50, 12), (-70, 18)):
+        b.lathe([(0, 0), (4, 0), (4, 11), (3.6, 11.6), (0, 11.6)], "M_Steel", c=(x, y, 78), seg=10)
     o = b.finish(smooth=40)
     ucx("SM_Lobby_Table", 0, (0, 0, 39), (200, 90, 78))
     for i, y in enumerate((-75, 75)):
@@ -396,79 +293,21 @@ def build_stove(rnd):
 
 
 def build_locker(rnd):
-    """Bank of three steel lockers, 120 wide and 45 deep, front faces +X, the middle door hanging open.
-    The carcass is panels (back, sides, top, floor, two dividers) so every bay is a real box, and one helper
-    draws a door leaf turned about its own hinge line, so the shut doors and the open one are the same part."""
-    state = random.getstate()        # this part makes its own draws; put the stream back so the rest of the lobby is unchanged
-    r = random.Random(7741)
+    """Bank of three steel lockers, 120 wide, front faces +X, the middle door hanging open"""
     b = Builder("SM_Lobby_Locker", ["M_Paint", "M_Steel", "M_Black"])
-    W, D, H = 120.0, 45.0, 190.0
-    FX = D / 2                       # front face of the carcass
-    PL = 11.0                        # recessed plinth under the bays
-    DW, DT, DX = 37.5, 2.2, FX - 1.1  # door leaf: width, thickness, mid plane
-    DZ0, DZ1 = 13.5, 182.5
-    DZC, DH = (DZ0 + DZ1) / 2, DZ1 - DZ0
-
-    # carcass
-    b.chamfer_box((-1.0, 0, PL / 2), (D - 4, W - 4, PL), "M_Black", bev=0.6)
-    b.chamfer_box((0, 0, H - 3), (D + 1, W + 2, 6), "M_Paint", bev=0.8)                # top, slight overhang
-    b.chamfer_box((-FX + 1, 0, 97.5), (2, W, 173), "M_Paint", bev=0.4)                 # back
-    for s in (-1, 1):
-        b.chamfer_box((0, s * (W / 2 - 1.5), 97.5), (D, 3, 173), "M_Paint", bev=0.5)   # sides
-    b.chamfer_box((-0.5, 0, 12.2), (D - 2, W - 3, 2.4), "M_Paint", bev=0.3)            # floor of the bays
-    for s in (-1, 1):
-        b.chamfer_box((-0.5, s * 20, 97.5), (D - 3, 2, 171), "M_Paint", bev=0.3)       # dividers
-
-    def leaf(yc, ang):
-        """One door, hinged on the -Y edge of its bay. ang = 0 is shut, ang < 0 swings the leaf out to +X.
-        Local coords: x from the leaf's own mid plane, y from the hinge line along the leaf."""
-        a = math.radians(ang)
-        ca, sa = math.cos(a), math.sin(a)
-        yh = yc - DW / 2
-        rot = (0, ang, 0)
-
-        def P(x, y, z):
-            return (DX + x * ca - y * sa, yh + x * sa + y * ca, z)
-
-        b.chamfer_box(P(0, DW / 2, DZC), (DT, DW, DH), "M_Paint", bev=0.35, rot=rot)
-        # pressed panel: a rib running round the face
-        for y in (5.5, DW - 5.5):
-            b.chamfer_box(P(1.35, y, DZC), (1.0, 2.0, DH - 15), "M_Paint", bev=0.25, rot=rot)
-        for z in (DZ0 + 7.5, DZ1 - 7.5):
-            b.chamfer_box(P(1.35, DW / 2, z), (1.0, DW - 11, 2.0), "M_Paint", bev=0.25, rot=rot)
-        # louvres top and bottom: five shallow slats pressed out over a dark slot
-        for z0 in (DZ0 + 19, DZ1 - 19):
-            b.box(P(1.2, DW / 2, z0), (0.4, 25, 17), "M_Black", rot=rot)
-            for i in range(5):
-                b.chamfer_box(P(1.45, DW / 2, z0 - 6.4 + 3.2 * i), (0.9, 24, 2.2), "M_Paint", bev=0.2,
-                              rot=(30, ang, 0))
-        # number card in its holder
-        b.chamfer_box(P(1.15, DW / 2, DZ1 - 40), (0.7, 9, 5), "M_Steel", bev=0.2, rot=rot)
-        b.box(P(1.45, DW / 2, DZ1 - 40), (0.35, 7, 3.4), "M_Black", rot=rot)
-        # handle: a sunk steel cup with a lift bar, and a hasp for a padlock below it
-        hy, hz = DW - 7.0, DZC + 4
-        b.chamfer_box(P(1.1, hy, hz), (0.8, 10, 27), "M_Steel", bev=0.3, rot=rot)
-        b.box(P(1.5, hy, hz), (0.4, 7, 22), "M_Black", rot=rot)
-        b.chamfer_box(P(2.0, hy, hz + 3), (1.6, 3.4, 13), "M_Steel", bev=0.3, rot=rot)
-        b.chamfer_box(P(1.7, hy, hz - 19), (1.3, 5, 6), "M_Steel", bev=0.3, rot=rot)
-        # three hinges on the knuckle line
-        for z in (DZ0 + 14, DZC, DZ1 - 14):
-            b.chamfer_box(P(1.15, 3.6, z), (0.7, 6.5, 7), "M_Steel", bev=0.2, rot=rot)
-            b.cyl(P(1.1, 0.3, z), 1.0, 8.0, "Z", "M_Steel", seg=8, jitter=0)
-
-    for k, yc in enumerate((-40.0, 0.0, 40.0)):
-        leaf(yc, -62.0 if k == 1 else r.uniform(-0.7, 0.7))
-    # the open bay: the carcass half of its hinges, a shelf, a hanging rail and two hooks
-    for z in (DZ0 + 14, DZC, DZ1 - 14):
-        b.chamfer_box((20.9, -19.8, z), (1.2, 3.6, 7), "M_Steel", bev=0.2)
-    b.chamfer_box((-0.5, 0, 150), (D - 4, 37, 2.2), "M_Paint", bev=0.3)
-    b.cyl((4, 0, 142), 0.9, 36, "Y", "M_Steel", seg=8, jitter=0)
-    for y in (-11, 7):
-        b.cyl((-17.5, y, 128), 0.6, 5, "X", "M_Steel", seg=6, jitter=0)
-        b.cyl((-14.6, y, 126), 0.6, 4.5, "Z", "M_Steel", seg=6, jitter=0)
+    b.chamfer_box((0, 0, 95), (45, 120, 190), "M_Paint", bev=1.2)
+    b.chamfer_box((0, 0, 4), (40, 116, 8), "M_Black", bev=0.5)
+    for k, y in enumerate((-40, 0, 40)):
+        if k == 1:
+            b.chamfer_box((22.6, y, 100), (0.6, 36, 170), "M_Black", bev=0.1)    # dark opening
+            b.chamfer_box((22 + 17, y - 18 - 12, 100), (1.6, 36, 170), "M_Paint", bev=0.4, rot=(0, -62, 0))
+            continue
+        b.chamfer_box((23, y, 100), (1.6, 37, 172), "M_Paint", bev=0.4)
+        for z in (170, 160, 150):
+            b.chamfer_box((23.9, y, z), (0.4, 22, 2), "M_Black", bev=0.1)
+        b.chamfer_box((24.4, y + 12, 105), (1.6, 3, 10), "M_Steel", bev=0.3)
     o = b.finish(smooth=30)
     ucx("SM_Lobby_Locker", 0, (0, 0, 95), (45, 120, 190))
-    random.setstate(state)
     return o
 
 
@@ -516,129 +355,33 @@ def build_fluo():
 
 
 def build_shelf(rnd):
-    """Steel shelving unit 120 x 45 x 200 (front +Y) stocked with tins, cartons, jerry cans, sacks and a crate.
-    The stock has its own random stream, so re-cutting it leaves every other lobby mesh as it was."""
+    """Steel shelving unit 120 x 45 x 200 (front +Y) stocked with boxes, cans and jerry cans"""
     b = Builder("SM_Lobby_Shelf", ["M_Galv", "M_Wood", "M_Paint", "M_Paper", "M_Red"])
-    r = random.Random(4181)
-    ZS = (12.0, 60.0, 108.0, 156.0, 198.0)
-
-    # --- frame: angle-iron corner posts, a shelf pan with turned-down lips, a brace across the back
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            x, y = sx * 57.8, sy * 20.2
-            b.chamfer_box((x, y - sy * 1.3, 100), (4.4, 1.8, 200), "M_Galv", bev=0.3)
-            b.chamfer_box((x - sx * 1.3, y, 100), (1.8, 4.4, 200), "M_Galv", bev=0.3)
-            b.chamfer_box((x - sx * 1.0, y - sy * 1.0, 1.2), (7.0, 7.0, 2.4), "M_Galv", bev=0.5)
-    for z in ZS:
-        b.chamfer_box((0, 0, z - 0.8), (118, 43, 1.6), "M_Galv", bev=0.3)
-        for sy in (-1, 1):
-            b.chamfer_box((0, sy * 21.2, z - 2.6), (118, 1.6, 4.4), "M_Galv", bev=0.3)
-    for sx in (-1, 1):   # cross brace on the back; the builder's Y is UE's Y, so the back is -Y
-        b.chamfer_box((0, -19.4, (ZS[0] + ZS[-1]) / 2), (3.0, 1.4, 217), "M_Galv", bev=0.3,
-                      rot=(sx * 31.0, 0, 0))
-
-    # ---------------------------------------------------------------- stock
-    def tin(x, y, z, rr, h, mat):
-        """Tin can: rolled rim top and bottom, a paper label band round the body."""
-        b.lathe([(0, 0), (rr - 0.5, 0), (rr, 0.7), (rr, h - 0.7), (rr - 0.5, h), (0, h)], "M_Galv",
-                c=(x, y, z), seg=12)
-        for zz in (0.8, h - 0.8):
-            b.lathe([(rr - 0.2, zz - 0.5), (rr + 0.4, zz - 0.5), (rr + 0.4, zz + 0.5), (rr - 0.2, zz + 0.5)],
-                    "M_Galv", c=(x, y, z), seg=12, closed=True)
-        b.lathe([(rr + 0.05, 2.2), (rr + 0.3, 2.2), (rr + 0.3, h - 2.2), (rr + 0.05, h - 2.2)], mat,
-                c=(x, y, z), seg=12, closed=True)
-
-    def carton(x, y, z, w, d, h, mat):
-        """Cardboard ration carton: taped seam across the top, a printed panel on the front."""
-        tilt = r.uniform(-4, 4)
-        b.chamfer_box((x, y, z + h / 2), (w, d, h), mat, bev=0.6, rot=(0, tilt, 0))
-        b.chamfer_box((x, y, z + h + 0.15), (w * 0.26, d - 0.6, 0.4), "M_Paper", bev=0.1, rot=(0, tilt, 0))
-        b.chamfer_box((x, y + d / 2 + 0.15, z + h * 0.56), (w * 0.62, 0.4, h * 0.36), "M_Red", bev=0.1,
-                      rot=(0, tilt, 0))
-
-    def jerry(x, y, z):
-        """Jerry can: X-ribbed faces, three handles across the top, a capped spout."""
-        b.chamfer_box((x, y, z + 15), (30, 15, 30), "M_Red", bev=1.6)
-        for sy in (-1, 1):
-            for p in (40, -40):
-                b.chamfer_box((x, y + sy * 7.8, z + 15), (30, 0.8, 3.4), "M_Red", bev=0.2, rot=(p, 0, 0))
-        for dx in (-9.5, 0, 9.5):
-            b.chamfer_box((x + dx, y, z + 31.6), (6.0, 11.0, 3.6), "M_Red", bev=1.0)
-        b.cyl((x + 11.5, y, z + 32.4), 2.8, 4.0, "Z", "M_Galv", seg=10, jitter=0)
-        b.cyl((x + 11.5, y, z + 34.6), 3.2, 1.6, "Z", "M_Paint", seg=10, jitter=0)
-
-    def sack(x, y, z, h):
-        """Canvas sack, lumpy and tied at the neck."""
-        prof = [(0, 0), (10.5, 0), (12.0, h * 0.26), (11.0, h * 0.5), (8.4, h * 0.68),
-                (6.4, h * 0.8), (6.8, h * 0.88), (4.2, h)]
-        b.lathe(prof, "M_Paper", c=(x, y, z), seg=14,
-                ring_scale=lambda i, a: 1 + 0.10 * math.sin(3 * a + i) + 0.04 * math.sin(5 * a - i))
-        b.lathe([(5.6, h * 0.78), (6.9, h * 0.78), (6.9, h * 0.84), (5.6, h * 0.84)], "M_Wood",
-                c=(x, y, z), seg=12, closed=True)
-
-    def minicrate(x, y, z, w, d, h):
-        """Small slatted crate: three slats a side over a boarded box."""
-        b.chamfer_box((x, y, z + h / 2), (w, d, h), "M_Wood", bev=0.5)
-        for k in range(3):
-            zz = z + h * (0.18 + 0.32 * k)
-            b.chamfer_box((x, y, zz), (w + 0.5, d + 0.5, h * 0.2), "M_Wood", bev=0.3)
-        for sx in (-1, 1):
-            b.chamfer_box((x + sx * (w / 2 - 1.0), y, z + h / 2), (2.2, d + 0.6, h), "M_Wood", bev=0.3)
-
-    # one row per shelf: walk a cursor along X and only place what still fits, so nothing overlaps
-    # its neighbour or hangs off the end. Everything stays within y +/-17 so it clears the back brace.
-    SX0, SX1, GAP = -55.0, 55.0, 3.0
-
-    def tins(x, z, room):
-        """Short row of tins; the filler when nothing bigger fits. Returns the new cursor."""
-        rr = r.uniform(4.6, 5.6)
-        pitch = 2 * rr + 1.4
-        n = min(r.randint(2, 3), int((room - GAP) // pitch))
-        if n < 1:
-            return SX1
-        h = r.uniform(10.0, 14.0)
-        mat = r.choice(["M_Red", "M_Paint", "M_Paper"])
-        for k in range(n):
-            tin(x + rr + k * pitch, r.uniform(-8, 8), z, rr, h, mat)
-        return x + n * pitch + GAP
-
-    for zi, z in enumerate(ZS[:-1]):
-        x = SX0
-        if zi == 0:                                            # the bottom shelf starts with a crate
-            minicrate(x + 17, 0, z, 34, 30, 24)
-            x += 34.0 + GAP
-        while SX1 - x >= 13.0:
-            room = SX1 - x
-            kind = r.random()
-            if kind < 0.34:                                    # row of tins
-                x = tins(x, z, room)
-            elif kind < 0.62:                                  # carton, sometimes two stacked
-                w = min(r.uniform(22, 32), room - GAP)
-                if w < 16.0:
-                    x = tins(x, z, room)
-                    continue
-                d = r.uniform(22, 30)
-                h = r.uniform(14, 22)
-                mat = r.choice(["M_Paper", "M_Wood"])
-                carton(x + w / 2, r.uniform(-2, 3), z, w, d, h, mat)
-                if r.random() < 0.45 and h < 19:
-                    carton(x + w / 2 + r.uniform(-1.5, 1.5), r.uniform(-2, 2), z + h + 0.3,
-                           w * r.uniform(0.7, 0.9), d * 0.85, r.uniform(10, 15), "M_Paper")
-                x += w + GAP
-            elif kind < 0.78:                                  # jerry can
-                if room < 30.0 + GAP:
-                    x = tins(x, z, room)
-                    continue
-                jerry(x + 16, r.uniform(-3, 3), z)
-                x += 32.0 + GAP
-            elif kind < 0.92:                                  # sack
-                if room < 28.0 + GAP:
-                    x = tins(x, z, room)
-                    continue
-                sack(x + 14, r.uniform(-3, 3), z, r.uniform(26, 34))
-                x += 28.0 + GAP
-            else:                                              # a gap in the stock
-                x += r.uniform(8, 16)
+    for x in (-58, 58):
+        for y in (-20, 20):
+            b.chamfer_box((x, y, 100), (4, 4, 200), "M_Galv", bev=0.4)
+    for z in (12, 60, 108, 156, 198):
+        b.chamfer_box((0, 0, z), (120, 44, 2), "M_Galv", bev=0.3)
+    for z in (12, 60, 108, 156):
+        x = -54
+        while x < 50:
+            kind = rnd.random() if x < 20 else rnd.random() * 0.4 + 0.75 if x < 36 else 1.0
+            if kind >= 1.0:
+                break
+            if kind < 0.4:      # crate / box
+                w = min(rnd.uniform(20, 34), 56 - x)
+                h = rnd.uniform(16, 32)
+                b.chamfer_box((x + w / 2, rnd.uniform(-4, 4), z + 1 + h / 2), (w, rnd.uniform(26, 38), h),
+                              rnd.choice(["M_Wood", "M_Paper"]), bev=0.8, rot=(0, rnd.uniform(-5, 5), 0))
+                x += w + 2
+            elif kind < 0.75:   # row of cans
+                for k in range(rnd.randint(2, 3)):
+                    b.lathe([(0, 0), (5, 0), (5, 13), (4.4, 13.6), (0, 13.6)], rnd.choice(["M_Paint", "M_Red", "M_Galv"]),
+                            c=(x + 5 + k * 11, rnd.uniform(-10, 10), z + 1), seg=10)
+                x += 12 * 3
+            else:               # jerry can
+                b.round_box((x + 9, 0, z + 1 + 23), (17, 34, 46), "M_Red", r=3, steps=1)
+                x += 20
     o = b.finish(smooth=40)
     ucx("SM_Lobby_Shelf", 0, (0, 0, 100), (120, 45, 200))
     return o

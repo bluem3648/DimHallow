@@ -81,22 +81,20 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 	{
 		for (const FMapGenSlotAssignment& Slot : Director->GetAssignments())
 		{
-			// 쉘터도 지도에서는 찾아가는 장소라 일반 모듈과 똑같이 그립니다.
-			const bool bPlace = Slot.Role == EMapGenModuleRole::Normal || Slot.Role == EMapGenModuleRole::Shelter;
-			if (Slot.Role == EMapGenModuleRole::Start || bPlace)
+			if (Slot.Role == EMapGenModuleRole::Start || Slot.Role == EMapGenModuleRole::Normal)
 			{
 				const FText Label = Slot.Role == EMapGenModuleRole::Start ? FText::GetEmpty() : Director->GetModuleMapLabel(Slot);
 				const FName ModuleKind = Director->GetModuleKind(Slot);
 				// 공터는 이름 없이 모닥불 그림만 그립니다. 숲 모듈은 숲 자체라 표시하지 않습니다.
 				const bool bClearing = ModuleKind == TEXT("Clearing");
-				if (bPlace && Label.IsEmpty() && !bClearing) continue;
+				if (Slot.Role == EMapGenModuleRole::Normal && Label.IsEmpty() && !bClearing) continue;
 				FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
 				Marker.Kind = Slot.Role == EMapGenModuleRole::Start ? EFieldMapMarkerKind::Start : EFieldMapMarkerKind::Area;
 				Marker.Location = Slot.Transform.GetLocation();
 				Marker.Label = Label;
 				Marker.Size = AMapGenAnchorSlot::GetHalfExtentCm(Slot.Size) * 2.0f;
 				Marker.IconKey = Slot.Role == EMapGenModuleRole::Start ? FName(TEXT("Start")) : ModuleKind;
-				if (bPlace && bHidePlaces)
+				if (Slot.Role == EMapGenModuleRole::Normal && bHidePlaces)
 				{
 					Marker.Label = FText::GetEmpty();
 					Marker.IconKey = UnknownIcon;

@@ -18,9 +18,7 @@ enum class EMapGenModuleRole : uint8
 	/** Generator the players must power up. Placed first, always present */
 	Generator,
 	/** Where the players begin the round. Placed right after the exit, away from it. Holds AMapGenStartPoint actors */
-	Start,
-	/** Shop and safe zone. Placed after the generators: shelters keep away from each other and stay near a generator */
-	Shelter
+	Start
 };
 
 /** One hand-made module that the map generator can place in a slot */
