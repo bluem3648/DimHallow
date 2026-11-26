@@ -191,8 +191,9 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 		}
 	}
 
-	// 1b. shelters go in after the generators, one at a time. Each one takes the free slot that is farthest from the
-	// shelters already standing, out of the slots near enough to a generator. Spread first, then near the work
+	// 1b. shelters go in after the generators, one at a time. Standing apart is the rule: only the free slots far
+	// enough from the shelters already standing are considered, and of those a shelter takes the one nearest a
+	// generator. So the shop and the safe zone sit as close to the work as keeping the shelters apart allows
 	{
 		TArray<AMapGenAnchorSlot*> Candidates;
 		for (AMapGenAnchorSlot* Slot : Slots)
@@ -211,30 +212,41 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 			TArray<AMapGenAnchorSlot*> Free = Candidates.FilterByPredicate([&](const AMapGenAnchorSlot* Slot) { return !Used.Contains(Slot); });
 			if (Free.Num() == 0) break;
 
-			TArray<AMapGenAnchorSlot*> NearWork = Free.FilterByPredicate([&](const AMapGenAnchorSlot* Slot)
-				{ return DistanceToRole(*Slot, EMapGenModuleRole::Generator) <= ShelterMaxGeneratorDistance; });
-			if (NearWork.Num() > 0)
+			// 쉘터끼리 떨어뜨리는 것이 먼저입니다. 그만큼 떨어진 자리가 없으면 남은 자리 중 가장 먼 곳으로 물러섭니다.
+			TArray<AMapGenAnchorSlot*> Apart = Free.FilterByPredicate([&](const AMapGenAnchorSlot* Slot)
+				{ return DistanceToRole(*Slot, EMapGenModuleRole::Shelter) >= ShelterMinSelfDistance; });
+			if (Apart.Num() > 0)
 			{
-				Free = MoveTemp(NearWork);
+				Free = MoveTemp(Apart);
 			}
 			else
 			{
-				UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: no free slot within %.0fm of a generator for shelter %d. Placing it anyway"),
-					ShelterMaxGeneratorDistance / 100.0f, Placed + 1);
+				Free.StableSort([&](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B)
+					{ return DistanceToRole(A, EMapGenModuleRole::Shelter) > DistanceToRole(B, EMapGenModuleRole::Shelter); });
+				Free.SetNum(1);
+				UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: no free slot %.0fm clear of the other shelters for shelter %d. Taking the farthest"),
+					ShelterMinSelfDistance / 100.0f, Placed + 1);
 			}
 
-			// 이미 선 쉘터에서 가장 먼 자리를 고르되, ShelterMinSelfDistance를 넘고 나면 더 멀다고 더 낫지는 않습니다.
+			// 그 자리들 가운데 발전기에 가장 가까운 곳입니다. 자리가 드문 배치에서는 이 거리가 멀어지므로 경고만 남깁니다.
 			AMapGenAnchorSlot* Best = Free[0];
-			float BestGap = -1.0f;
+			float BestWork = TNumericLimits<float>::Max();
 			for (AMapGenAnchorSlot* Slot : Free)
 			{
-				const float Gap = FMath::Min(DistanceToRole(*Slot, EMapGenModuleRole::Shelter), ShelterMinSelfDistance);
-				if (Gap > BestGap)
+				const float Work = DistanceToRole(*Slot, EMapGenModuleRole::Generator);
+				if (Work < BestWork)
 				{
-					BestGap = Gap;
+					BestWork = Work;
 					Best = Slot;
 				}
 			}
+			if (BestWork > ShelterMaxGeneratorDistance)
+			{
+				// 자리 배치가 허락하는 최선을 이미 고른 뒤라 고칠 것이 없습니다. 슬롯을 더 깔지 판단하라고 남기는 기록입니다.
+				UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: shelter %d stands %.0fm from the nearest generator, past the %.0fm it should keep"),
+					Placed + 1, BestWork / 100.0f, ShelterMaxGeneratorDistance / 100.0f);
+			}
+
 			Assign(Best, MapGen::PickWeighted(ModulesFor(EMapGenModuleRole::Shelter, Best->SizeGrade, false), Modules, Rng));
 			++Placed;
 		}

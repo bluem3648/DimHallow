@@ -126,7 +126,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMapGenShelterTest, "gogameso.MapGen.ShelterPla
 bool FMapGenShelterTest::RunTest(const FString& Parameters)
 {
     // 쉘터 규칙만 보려고 만든 배치표입니다. 등급을 역할마다 다르게 주어 서로 자리를 뺏지 않게 했습니다.
-    // 발전기(S) 셋 옆에 쉘터 자리(M)가 하나씩 있고, A 바로 옆 E와 발전기에서 먼 D는 뽑히지 않아야 합니다.
+    // 발전기(S) 셋 옆에 쉘터 자리(M)가 하나씩 있습니다. 쉘터끼리 떨어지는 것이 규칙이라 A 바로 옆 E는 A와 같이
+    // 뽑히지 않고, 그 조건을 지키는 자리 중에서는 발전기에 가까운 쪽을 고르므로 멀리 떨어진 D도 뽑히지 않습니다.
     struct FShelterSlot { int32 Index; EMapGenSlotSize Size; float X; float Y; };
     const FShelterSlot Layout[] = {
         { 0, EMapGenSlotSize::L, 400, 400 },                                                 // 탈출구
@@ -177,11 +178,18 @@ bool FMapGenShelterTest::RunTest(const FString& Parameters)
     {
         TArray<FVector2D> Shelters;
         TArray<FVector2D> Generators;
+        bool bTookFarSlot = false;
         for (const FMapGenSlotAssignment& Entry : Director->ComputeAssignments(Seed))
         {
-            if (Entry.Role == EMapGenModuleRole::Shelter) Shelters.Add(SlotPlace.FindRef(Entry.SlotIndex));
+            if (Entry.Role == EMapGenModuleRole::Shelter)
+            {
+                Shelters.Add(SlotPlace.FindRef(Entry.SlotIndex));
+                // 발전기에 가까운 자리가 셋이나 비어 있는 동안 D를 집으면 근접 규칙이 듣지 않는 것입니다.
+                bTookFarSlot = bTookFarSlot || Entry.SlotIndex == 8;
+            }
             else if (Entry.Role == EMapGenModuleRole::Generator) Generators.Add(SlotPlace.FindRef(Entry.SlotIndex));
         }
+        TestFalse(FString::Printf(TEXT("Seed %d leaves the slot far from every generator empty"), Seed), bTookFarSlot);
         if (!TestEqual(FString::Printf(TEXT("Seed %d places every shelter"), Seed), Shelters.Num(), Director->ShelterCount)) continue;
 
         for (int32 i = 0; i < Shelters.Num(); ++i)
