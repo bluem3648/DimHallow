@@ -308,22 +308,37 @@ bool UInventoryComponent::PlaceOnFloor(AItemBase* Item, bool bAllowStacking, con
 	const FVector FloorProbe = ProbeStart + FVector(Offset.X, Offset.Y, 0.0f);
 	UWorld* World = GetWorld();
 	FHitResult FloorHit;
+	// 경사진 땅이나 다른 아이템 위에도 놓을 수 있습니다. 너무 가파른 곳(벽 등)만 거부합니다.
+	// bAllowStacking은 예전 호출과의 호환용으로만 남아 있습니다.
+	(void)bAllowStacking;
 	if (!World->LineTraceSingleByChannel(FloorHit, FloorProbe, FloorProbe - FVector(0, 0, DropFloorSearchDistance), ECC_Visibility, Params) ||
-		FloorHit.ImpactNormal.Z < 0.9f || (!bAllowStacking && Cast<AItemBase>(FloorHit.GetActor())))
+		FloorHit.ImpactNormal.Z < FMath::Cos(FMath::DegreesToRadians(DropMaxFloorAngle)))
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Drop rejected: no suitable floor"));
 		return false;
 	}
 
-	// 바라보는 방향(수평 회전)대로 아이템을 돌려 놓습니다. 겹침 검사도 같은 방향의 상자로 합니다.
-	const FRotator DropRotation(0.0f, Pawn->GetViewRotation().Yaw, 0.0f);
-	const FQuat DropQuat = DropRotation.Quaternion();
-	const FVector Center = FloorHit.ImpactPoint + FVector(0, 0, Extent.Z + 3.0f);
+	// 바라보는 방향(수평 회전)대로 돌린 뒤, 바닥 기울기에 맞춰 눕힙니다. 겹침 검사도 같은 방향의 상자로 합니다.
+	const FQuat YawQuat = FRotator(0.0f, Pawn->GetViewRotation().Yaw, 0.0f).Quaternion();
+	const FVector Up = FloorHit.ImpactNormal.GetSafeNormal();
+	const FQuat DropQuat = FQuat::FindBetweenNormals(FVector::UpVector, Up) * YawQuat;
+	const FRotator DropRotation = DropQuat.Rotator();
 	const FCollisionShape Shape = FCollisionShape::MakeBox(Extent);
+	// 울퉁불퉁한 땅에 살짝 파묻히면 조금씩 띄워 가며 빈자리를 찾습니다.
+	FVector Center;
+	bool bFound = false;
+	for (float Lift = 3.0f; Lift <= DropMaxLift + 3.0f; Lift += 5.0f)
+	{
+		Center = FloorHit.ImpactPoint + Up * (Extent.Z + Lift);
+		if (!World->OverlapBlockingTestByChannel(Center, DropQuat, ECC_Visibility, Shape, Params))
+		{
+			bFound = true;
+			break;
+		}
+	}
 	FHitResult PathHit;
 	// 경로 검사로 벽 너머에 놓이는 것을 막고, 최종 부피 검사로 겹침을 막습니다.
-	if (World->SweepSingleByChannel(PathHit, ProbeStart, Center, DropQuat, ECC_Visibility, Shape, Params) ||
-		World->OverlapBlockingTestByChannel(Center, DropQuat, ECC_Visibility, Shape, Params))
+	if (!bFound || World->SweepSingleByChannel(PathHit, ProbeStart, Center, DropQuat, ECC_Visibility, Shape, Params))
 	{
 		UE_LOG(Loggogameso, Log, TEXT("[Inventory][Server] Drop rejected: blocked placement"));
 		return false;

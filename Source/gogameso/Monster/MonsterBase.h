@@ -259,9 +259,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
 	TObjectPtr<class USoundBase> ExecuteSound;
 
+	/** Volume ExecuteSound plays at */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 2))
+	float ExecuteSoundVolume = 1.0f;
+
 	/** Shrieks of which one, picked at random, is heard the moment a player is caught, on top of ExecuteSound */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
 	TArray<TObjectPtr<class USoundBase>> ExecuteScreamSounds;
+
+	/** Volume the shriek plays at. A little under full, as the jump scare was too loud */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, ClampMax = 2))
+	float ExecuteScreamVolume = 0.85f;
 
 	/** Played the moment the jaw snaps shut on the caught player's head. Left empty for a monster that doesn't bite */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
@@ -302,6 +310,14 @@ protected:
 	/** How fast the eyes light up and go out */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0.1))
 	float EyeFadeSpeed = 6.0f;
+
+	/** The eyes only show to a player whose view is this close, so they cannot be spotted from far off. 0 shows them at any distance */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 0, Units = "cm"))
+	float EyeShowDistance = 0.0f;
+
+	/** Past EyeShowDistance the eyes fade out over this much further distance */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Alert", meta = (ClampMin = 1, Units = "cm"))
+	float EyeShowFadeDistance = 300.0f;
 
 	/** A player this close to the body, on top of the two capsules touching, is attacked at once. A monster with an execution grabs them straight away */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0, Units = "cm"))

@@ -93,6 +93,8 @@ void AMapItem::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	UpdateSheetInHand(DeltaSeconds);
 	UpdateSheetInOtherHand();
+	// 펼친 지도를 보는 사람이 관전으로 바뀌어도 따라가게 합니다
+	if (bOpen || MapWidget) UpdateSheet();
 	if (!HasAuthority() || !bOpen) return;
 	const AgogamesoCharacter* Character = Cast<AgogamesoCharacter>(Holder);
 	if (!Character || Character->IsOutOfPlay())
@@ -119,8 +121,10 @@ void AMapItem::ApplyHeldState()
 void AMapItem::UpdateSheetInHand(float DeltaSeconds)
 {
 	// 손에 든 종이에는 들고 있는 사람의 컴퓨터에서만 실시간 지도를 그립니다. 나머지는 빈 종이로 보입니다.
-	const APlayerController* PC = Holder ? Cast<APlayerController>(Holder->GetController()) : nullptr;
-	const bool bDraw = bEquipped && PC && PC->IsLocalController() && SheetMaterialInstance && MapWidgetClass;
+	// 그 사람을 관전하는 사람 화면에도 같은 지도가 보입니다
+	const AgogamesoCharacter* Viewed = Cast<AgogamesoCharacter>(Holder);
+	const APlayerController* PC = Viewed ? Viewed->GetFirstPersonViewer() : nullptr;
+	const bool bDraw = bEquipped && PC && SheetMaterialInstance && MapWidgetClass;
 	if (!bDraw)
 	{
 		if (SheetTarget)
@@ -191,8 +195,16 @@ void AMapItem::OnRep_Open()
 void AMapItem::UpdateSheet()
 {
 	// 지도 화면은 들고 있는 사람의 화면에만 뜹니다. 다른 사람에게는 손에 든 지도가 보입니다.
-	APlayerController* PC = Holder ? Cast<APlayerController>(Holder->GetController()) : nullptr;
-	const bool bShow = bOpen && bEquipped && PC && PC->IsLocalController();
+	// 그 사람을 관전하는 사람 화면에도 펼친 지도가 뜹니다
+	const AgogamesoCharacter* Viewed = Cast<AgogamesoCharacter>(Holder);
+	APlayerController* PC = Viewed ? Viewed->GetFirstPersonViewer() : nullptr;
+	const bool bShow = bOpen && bEquipped && PC;
+	if (MapWidget && MapWidget->GetOwningPlayer() != PC)
+	{
+		// 보는 사람이 바뀌면(관전 전환) 새 화면에 다시 만듭니다
+		MapWidget->RemoveFromParent();
+		MapWidget = nullptr;
+	}
 	if (!bShow)
 	{
 		if (MapWidget) MapWidget->RemoveFromParent();

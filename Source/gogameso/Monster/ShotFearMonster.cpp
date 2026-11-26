@@ -506,7 +506,8 @@ void AShotFearMonster::UpdateWisps(float DeltaTime)
 
 	// new puffs, as many as the hunt asks for this frame. 처형당하는 플레이어 본인 화면에서는 눈앞을 가리지 않게 새로 만들지 않습니다
 	const APawn* Caught = ExecuteVictim;
-	const bool bVictimView = Caught && Caught->IsLocallyControlled();
+	const AgogamesoCharacter* CaughtPlayer = Cast<AgogamesoCharacter>(Caught);
+	const bool bVictimView = CaughtPlayer && CaughtPlayer->GetFirstPersonViewer();
 	WispSpawnDebt += bVictimView ? 0.0f : WispRate * EyeAlpha * DeltaTime;
 
 	for (FWisp& Puff : Wisps)

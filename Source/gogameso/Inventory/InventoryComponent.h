@@ -36,6 +36,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Drop", meta = (ClampMin = 0, Units = "cm"))
 	float DropFloorSearchDistance = 300.0f;
 
+	/** Steepest floor an item can be dropped on. The item is tilted to lie along the floor */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Drop", meta = (ClampMin = 0, ClampMax = 89, Units = "deg"))
+	float DropMaxFloorAngle = 50.0f;
+
+	/** How far above an uneven floor the item may be lifted when it would otherwise sink into it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Drop", meta = (ClampMin = 0, Units = "cm"))
+	float DropMaxLift = 25.0f;
+
 	/** Called when the slots, the selected slot, the equipped item or the spare shells change */
 	UPROPERTY(BlueprintAssignable, Category="Inventory")
 	FInventoryChangedDelegate OnInventoryChanged;

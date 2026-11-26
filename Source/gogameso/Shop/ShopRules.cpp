@@ -95,6 +95,26 @@ FItemCounts FShopRules::GetTeamStartingItems(const UWorld* World)
 	return GetTeamStartingItems();
 }
 
+void FShopRules::SettleAbandonedRound(UWorld* World)
+{
+	if (!World || World->GetNetMode() == NM_Client) return;
+	const ARoundState* Round = ARoundState::Find(World);
+	if (!Round || Round->Outcome != ERoundOutcome::Playing) return;
+
+	// 판 도중에 로비로 돌아가면 그 순간 살아 있는 사람(탈출한 사람 포함)만 산 아이템을 지킵니다.
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* PC = It->Get();
+		auto* State = PC ? PC->GetPlayerState<AgogamesoPlayerState>() : nullptr;
+		const auto* Character = PC ? Cast<AgogamesoCharacter>(PC->GetPawn()) : nullptr;
+		if (!State) continue;
+		const bool bAlive = IsValid(Character) && !Character->IsDowned() && !Character->IsDead();
+		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Left mid-round: %s %s bought items"),
+			*State->GetPlayerName(), bAlive ? TEXT("keeps") : TEXT("loses"));
+		if (!bAlive) State->ClearPurchases();
+	}
+}
+
 void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 {
 	if (!World || World->GetNetMode() == NM_Client || Outcome == ERoundOutcome::Playing) return;

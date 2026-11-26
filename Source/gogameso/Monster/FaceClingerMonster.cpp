@@ -197,7 +197,7 @@ void AFaceClingerMonster::PlaceMaskOnVictim()
 	}
 	MaskMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 	// the mask's back (-Y) faces the face it's on; its top (+Z) stays up
-	bMaskOnCamera = ClingVictim->IsLocallyControlled() && !ClingVictim->IsShowingOwnBody() && ClingVictim->GetFirstPersonCameraComponent();
+	bMaskOnCamera = ClingVictim->GetFirstPersonViewer() && !ClingVictim->IsShowingOwnBody() && ClingVictim->GetFirstPersonCameraComponent();
 	if (bMaskOnCamera)
 	{
 		// on the victim's own screen it sits just in front of the eyes, its inner face filling the view.
@@ -252,8 +252,9 @@ void AFaceClingerMonster::Tick(float DeltaTime)
 		UpdateClingSounds();
 		if (ClingVictim)
 		{
-			// the victim switching between their own eyes and a view of their body (third person, spectating) moves the mask between the camera and the head
-			if (ClingVictim->IsLocallyControlled() && bMaskOnCamera == ClingVictim->IsShowingOwnBody())
+			// the victim switching between their own eyes and a view of their body (third person, spectating), or a spectator here starting or
+			// stopping to watch them, moves the mask between the camera and the head
+			if (bMaskOnCamera != (ClingVictim->GetFirstPersonViewer() && !ClingVictim->IsShowingOwnBody()))
 			{
 				PlaceMaskOnVictim();
 			}
@@ -976,7 +977,7 @@ void AFaceClingerMonster::PlayMaskSound(USoundBase* Sound, float Volume, float P
 	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
 	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GiggleRadius);
 	UGameplayStatics::PlaySoundAtLocation(this, Sound, MaskMesh->IsVisible() ? MaskMesh->GetComponentLocation() : GetActorLocation(),
-		FRotator::ZeroRotator, Volume, 1.0f + FMath::FRandRange(-PitchVariation, PitchVariation), 0.0f, Attenuation);
+		FRotator::ZeroRotator, Volume * MaskSoundVolume, 1.0f + FMath::FRandRange(-PitchVariation, PitchVariation), 0.0f, Attenuation);
 }
 
 void AFaceClingerMonster::UpdateGiggle()
@@ -1006,11 +1007,11 @@ void AFaceClingerMonster::UpdateClingSounds()
 			USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(this);
 			Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GiggleRadius);
 			ClingLoopAudio = UGameplayStatics::SpawnSoundAttached(ClingLoopSound, MaskMesh, NAME_None, FVector::ZeroVector,
-				EAttachLocation::SnapToTarget, true, ClingLoopVolume, 1.0f, FMath::FRandRange(0.0f, 10.0f), Attenuation, nullptr, false);
+				EAttachLocation::SnapToTarget, true, ClingLoopVolume * MaskSoundVolume, 1.0f, FMath::FRandRange(0.0f, 10.0f), Attenuation, nullptr, false);
 		}
 		else if (!ClingLoopAudio->IsPlaying())
 		{
-			ClingLoopAudio->FadeIn(0.3f, ClingLoopVolume, FMath::FRandRange(0.0f, 10.0f));
+			ClingLoopAudio->FadeIn(0.3f, ClingLoopVolume * MaskSoundVolume, FMath::FRandRange(0.0f, 10.0f));
 		}
 	}
 	else if (ClingLoopAudio && ClingLoopAudio->IsPlaying())
@@ -1042,7 +1043,7 @@ void AFaceClingerMonster::UpdateClingSounds()
 			Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GiggleRadius);
 			// destroys itself once it has finished or faded out
 			PullAudio = UGameplayStatics::SpawnSoundAttached(PullSound, MaskMesh, NAME_None, FVector::ZeroVector,
-				EAttachLocation::SnapToTarget, true, 1.0f, 1.0f, 0.0f, Attenuation, nullptr, true);
+				EAttachLocation::SnapToTarget, true, MaskSoundVolume, 1.0f, 0.0f, Attenuation, nullptr, true);
 		}
 	}
 	else if (PullAudio)
@@ -1185,7 +1186,7 @@ void AFaceClingerMonster::UpdateMaskPose(float DeltaTime)
 
 	// the leap: flies in from where it jumped, then shudders on
 	const float SinceLatch = Now - LatchLocalTime;
-	if (SinceLatch < LeapTime && ClingVictim && !ClingVictim->IsLocallyControlled())
+	if (SinceLatch < LeapTime && ClingVictim && !ClingVictim->GetFirstPersonViewer())
 	{
 		const float Alpha = FMath::SmoothStep(0.0f, 1.0f, SinceLatch / LeapTime);
 		const FVector Offset = (FVector(LeapFrom) - MaskMesh->GetComponentLocation()) * (1.0f - Alpha);

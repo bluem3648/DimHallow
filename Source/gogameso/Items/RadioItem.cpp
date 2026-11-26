@@ -120,7 +120,8 @@ void ARadioItem::PlayTransmitSound()
 
 	// 무전기를 가진 플레이어에게만 들립니다. 송신하는 본인도 자기 무전기에서 듣습니다.
 	const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
-	const bool bCarriesRadio = DoesPawnCarryRadio(PlayerController ? PlayerController->GetPawn() : nullptr);
+	// 관전 중이면 보고 있는 사람 기준입니다
+	const bool bCarriesRadio = DoesPawnCarryRadio(PlayerController ? Cast<APawn>(PlayerController->GetViewTarget()) : nullptr);
 
 	USoundBase* Sound = bTransmitting ? TransmitStartSound : TransmitEndSound;
 	if (Sound && bCarriesRadio) UGameplayStatics::PlaySound2D(this, Sound, TransmitBeepVolume);

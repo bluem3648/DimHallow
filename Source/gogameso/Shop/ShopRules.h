@@ -59,6 +59,13 @@ struct GOGAMESO_API FShopRules
 	static void SettleRound(UWorld* World, ERoundOutcome Outcome);
 
 	/**
+	 *  Server: settles a round the host left before it was decided, such as by going back to the lobby mid-game.
+	 *  Players who are downed or dead at that moment lose every bought item; everyone else keeps theirs.
+	 *  Does nothing once the round is decided, since SettleRound has already run
+	 */
+	static void SettleAbandonedRound(UWorld* World);
+
+	/**
 	 *  Server: spawns items on the floor in rows in front of a transform, such as a player's start.
 	 *  Returns the spawned items
 	 */

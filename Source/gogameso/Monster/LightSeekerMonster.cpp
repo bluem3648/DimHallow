@@ -50,11 +50,19 @@ ALightSeekerMonster::ALightSeekerMonster()
 	if (Roar.Succeeded()) AlertSound = Roar.Object;
 	if (Swing.Succeeded()) AttackSound = Swing.Object;
 	if (Execute.Succeeded()) ExecuteSound = Execute.Object;
+	// this execution sound is the jump scare shriek, so it is turned down like the others' shrieks
+	ExecuteSoundVolume = 0.85f;
 	if (Bite.Succeeded()) ExecuteBiteSound = Bite.Object;
 
 	// M_LightSeeker lights up the red eye on its texture through EyeGlow
 	bGlowingEyes = true;
 	EyeLocation = FVector(0.0f, 38.0f, 157.0f);
+
+	// dimmer than the default, and only seen from about as far as a flashlight reaches
+	EyeGlowIntensity = 15.0f;
+	EyeLightIntensity = 1.0f;
+	EyeShowDistance = 1500.0f;
+	EyeShowFadeDistance = 300.0f;
 
 	// claws swiped across in front, from the Mixamo zombie swipe retargeted onto this body
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> AttackAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Attack.A_LightSeeker_Attack"));

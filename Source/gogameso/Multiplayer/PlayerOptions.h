@@ -8,6 +8,23 @@
 #include "PlayerOptions.generated.h"
 
 class IVoiceCapture;
+class USoundBase;
+class USoundClass;
+struct FEndLoadPackageContext;
+
+/** Groups of game sounds the settings turn up and down by themselves, each on top of the master volume */
+enum class EGameSoundCategory : uint8
+{
+	/** Monsters: their steps, calls, attacks and executions */
+	Monster,
+	/** Players, items, weapons and things players work: steps, shots, pick-ups, generators, the lift */
+	Effects,
+	/** Background of the world: forest, wind, the running generators, radio static */
+	Ambient,
+	/** Menus: the title music and button sounds */
+	Menu,
+	Count
+};
 
 /**
  *  Sound and control options the player picks in the settings, saved to GameUserSettings.ini.
@@ -68,6 +85,22 @@ public:
 	UPROPERTY(Config)
 	float VoiceVolume = 1.0f;
 
+	/** Volume of the monsters' sounds, on top of MasterVolume */
+	UPROPERTY(Config)
+	float MonsterVolume = 1.0f;
+
+	/** Volume of the players', items' and machines' sounds, on top of MasterVolume */
+	UPROPERTY(Config)
+	float EffectsVolume = 1.0f;
+
+	/** Volume of the background sounds of the world, on top of MasterVolume */
+	UPROPERTY(Config)
+	float AmbientVolume = 1.0f;
+
+	/** Volume of the title music and button sounds, on top of MasterVolume */
+	UPROPERTY(Config)
+	float MenuVolume = 1.0f;
+
 	/** How much the player's own microphone is amplified before it is sent. 1 leaves it as recorded */
 	UPROPERTY(Config)
 	float MicrophoneGain = 1.0f;
@@ -120,6 +153,21 @@ public:
 
 	/** Sets a player's voice volume. Saved by the caller once the player stops adjusting it */
 	static void SetPlayerVoiceVolume(const class APlayerState* Player, float Volume);
+
+	/** The picked volume of a sound category, before MasterVolume */
+	float& GetCategoryVolume(EGameSoundCategory Category);
+
+	/** Sound class a category plays in. Made at run time, with no parent, so its volume is set to MasterVolume times the category's */
+	static USoundClass* GetCategorySoundClass(EGameSoundCategory Category);
+
+	/** Moves a sound into its category's class, worked out from where the asset is. Engine sounds and the voices are left alone */
+	static void SortSound(USoundBase* Sound);
+
+	/** Sorts every sound loaded so far */
+	static void SortLoadedSounds();
+
+	/** Gives every sorted sound back the class it had, so the editor's sounds are unchanged after playing */
+	static void RestoreSoundClasses();
 };
 
 /**
@@ -174,6 +222,12 @@ private:
 	/** Called by the engine when a speaker switch has been tried */
 	UFUNCTION()
 	void HandleSpeakerSwapped(const FSwapAudioOutputResult& Result);
+
+	/** Sorts the sounds in packages that just finished loading, before anything can play them */
+	void HandlePackagesLoaded(const FEndLoadPackageContext& Context);
+
+	/** Handle for HandlePackagesLoaded */
+	FDelegateHandle PackagesLoadedHandle;
 
 	/** Handle for the regular check */
 	FTSTicker::FDelegateHandle TickHandle;

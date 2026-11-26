@@ -81,7 +81,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Visibility|Near Sight", meta = (Units = "cm"))
 	float NearSightHeight = 80.0f;
 
-	/** Turns the near sight light on only for the locally controlled character and applies the tuning values */
+	/** Turns the near sight light on only for the character this machine looks through (its own, or the one it spectates) and applies the tuning values */
 	void UpdateNearSightLight();
 
 	/** Re-checks the near sight light when this pawn is possessed or released, since the controller may arrive after BeginPlay on clients */
@@ -193,6 +193,15 @@ public:
 
 	/** True while this machine shows this character's own third-person body rather than its first-person view: the orbit test camera, or spectating someone else */
 	bool IsShowingOwnBody() const;
+
+	/** True when this machine looks through this character's first-person view: its own player, or a dead or escaped player spectating it */
+	bool IsViewedInFirstPersonHere() const;
+
+	/** The controller on this machine whose screen shows this character's first-person view right now: its own player, or a player spectating it. Null when no screen here does */
+	APlayerController* GetFirstPersonViewer() const;
+
+	/** Called on this machine when a spectator here starts or stops watching this character, so the view-only effects follow the camera */
+	void OnFirstPersonViewerChanged();
 
 	/** Speed cap while a face clinger is on, or a negative value while nothing is */
 	float GetClingMoveSpeed() const { return ClingingMask ? ClingMoveSpeed : -1.0f; }
@@ -595,6 +604,43 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0, ClampMax = 2, Units = "s"))
 	float SpectateBlendTime = 0.3f;
 
+	/** How often the owning player sends their exact view direction up, so spectators see the same view including tilt */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 1, ClampMax = 60, Units = "Hz"))
+	float SpectateViewSendRate = 30.0f;
+
+	/** How quickly a spectator's camera catches up with the direction the watched player looks */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 1))
+	float SpectateViewFollowSpeed = 25.0f;
+
+	/** The owning player's view direction including roll, for spectators on other machines. Zero until first sent */
+	UPROPERTY(Replicated) FRotator ReplicatedViewRotation = FRotator::ZeroRotator;
+
+	/** Owner to server: the owning player's current view direction */
+	UFUNCTION(Server, Unreliable) void ServerSetViewRotation(FRotator View);
+
+	/** Owner: when the view direction was last sent up, and what was sent */
+	float LastViewSendTime = -1.0f;
+	FRotator LastSentViewRotation = FRotator::ZeroRotator;
+
+	/** Owner: sends the view direction up for spectators when it has changed */
+	void SendViewRotation();
+
+	/** Spectator: the direction the watched player's camera is drawn with on this machine */
+	FRotator SpectatedViewRotation = FRotator::ZeroRotator;
+	bool bSpectatedViewKnown = false;
+
+	/** Spectator: true for a tick in which this machine worked out the execution view itself, so the sent view isn't used over it */
+	bool bExecutionViewDrivenHere = false;
+
+	/** Whether a screen on this machine looked through these eyes last tick */
+	bool bWasViewedHere = false;
+
+	/** The view direction this machine draws these eyes with: the player's own control rotation, or the spectated view */
+	FRotator GetDrivenView() const;
+
+	/** Turns these eyes on this machine: the player's own control rotation, or the camera of someone spectating them */
+	void SetDrivenView(const FRotator& View);
+
 	// 기절·부활 시 모든 컴퓨터에서 호출합니다. 쓰러지는 자세나 효과는 블루프린트에서 구현합니다.
 	UFUNCTION(BlueprintImplementableEvent, Category="Downed") void OnDownedChanged(bool bNewDowned);
 
@@ -729,6 +775,22 @@ protected:
 	/** Point the elbow bends toward while holding an item, from the eyes along the look direction */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (Units = "cm"))
 	FVector HeldElbowHint = FVector(-6.0f, 45.0f, -67.0f);
+
+	/** Running bare-handed, how far each first-person arm is swung out to the side, so the hands don't meet in the middle of the view */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0, ClampMax = 45, Units = "deg"))
+	float BareHandRunSpreadYaw = 12.0f;
+
+	/** Running bare-handed, how far each first-person arm is also tilted out from the body */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0, ClampMax = 45, Units = "deg"))
+	float BareHandRunSpreadRoll = 8.0f;
+
+	/** Speed at which the bare-handed arms start to spread out; walking is left as it is */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0, Units = "cm/s"))
+	float BareHandSpreadStartSpeed = 350.0f;
+
+	/** Speed at which the bare-handed arms are spread out fully */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose", meta = (ClampMin = 0, Units = "cm/s"))
+	float BareHandSpreadFullSpeed = 550.0f;
 
 	/** Hand rotation while holding an item, relative to the look direction. Zero points the hand bone's X axis where the player looks */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Equipment|Pose")

@@ -9,6 +9,8 @@
 #include "Inventory/InventoryComponent.h"
 #include "Items/AmmoItem.h"
 #include "Items/ItemBase.h"
+#include "Match/RoundState.h"
+#include "Monster/HealthComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -130,6 +132,31 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Only the escaped player gets the victory reward"), Wallet->GetMoney(), UShopSettings::Get()->VictoryReward);
 	UWalletSubsystem::TestWallet.Reset();
 	UGameplayStatics::DeleteGameInSlot(UPlayerWallet::MakeSlotName(TestId), 0);
+
+	// 판 도중 로비 복귀: 그 순간 살아 있는 사람(탈출 포함)은 산 아이템을 지키고, 기절·사망한 사람은 잃습니다.
+	ARoundState* Round = World->SpawnActor<ARoundState>();
+	// 기절시키려면 체력 컴포넌트가 있는 실제 게임 캐릭터가 필요합니다.
+	UClass* HorrorClass = LoadClass<AgogamesoCharacter>(nullptr, TEXT("/Game/Variant_Horror/Blueprints/BP_HorrorCharacter.BP_HorrorCharacter_C"));
+	if (!TestNotNull(TEXT("Horror character class"), HorrorClass)) return false;
+	auto* Victim = World->SpawnActor<AgogamesoCharacter>(HorrorClass, FVector(600, 0, 100), FRotator::ZeroRotator, Spawn);
+	auto* PC3 = World->SpawnActor<APlayerController>();
+	auto* State3 = World->SpawnActor<AgogamesoPlayerState>();
+	PC3->PlayerState = State3; PC3->Possess(Victim); World->AddController(PC3);
+	State3->AddPurchase(Medkit, 2);
+	FShopRules::SettleAbandonedRound(World);
+	TestEqual(TEXT("Alive player keeps the bought items when leaving mid-round"), State3->GetPurchaseCount(Medkit), 2);
+	UHealthComponent* Health = Victim->FindComponentByClass<UHealthComponent>();
+	if (!TestNotNull(TEXT("Health"), Health)) return false;
+	Health->CurrentHealth = Health->MaxHealth;
+	Health->OnOwnerTakeAnyDamage(Victim, Health->MaxHealth * 2.0f, nullptr, nullptr, nullptr);
+	TestTrue(TEXT("Hit downs the player"), Victim->IsDowned());
+	Round->Outcome = ERoundOutcome::Victory;
+	FShopRules::SettleAbandonedRound(World);
+	TestEqual(TEXT("A decided round is not settled again"), State3->GetPurchaseCount(Medkit), 2);
+	Round->Outcome = ERoundOutcome::Playing;
+	FShopRules::SettleAbandonedRound(World);
+	TestEqual(TEXT("Downed player loses the bought items when leaving mid-round"), State3->GetPurchases().Num(), 0);
+	TestEqual(TEXT("Escaped player keeps the bought items when leaving mid-round"), State2->GetPurchaseCount(Medkit), 1);
 
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
