@@ -10,6 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "Kismet/GameplayStatics.h"
+#include "Net/UnrealNetwork.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -17,7 +18,7 @@ AShopBoothActor::AShopBoothActor()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
-	// 클라이언트가 구매 요청 RPC에 이 액터를 넘길 수 있도록 복제합니다. 바뀌는 상태는 없습니다.
+	// 클라이언트가 구매 요청 RPC에 이 액터를 넘길 수 있도록, 또 팔린 자리를 모두가 비우도록 복제합니다.
 	bReplicates = true;
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
@@ -52,6 +53,12 @@ AShopBoothActor::AShopBoothActor()
 		Reach->SetHiddenInGame(true);
 		Reaches.Add(Reach);
 	}
+}
+
+void AShopBoothActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AShopBoothActor, SoldSlots);
 }
 
 void AShopBoothActor::OnConstruction(const FTransform& Transform)
@@ -91,27 +98,11 @@ int32 AShopBoothActor::FindAimedSlot(const AgogamesoCharacter* Player) const
 	if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) || Hit.GetActor() != this)
 		return INDEX_NONE;
 
-	// 진열품을 덮은 상자를 맞히면 바로 그 자리입니다.
+	// 물건을 감싼 상자를 맞혔을 때만 그 자리입니다. 상자가 물건에 딱 붙어 있으므로,
+	// 판매대 상판이나 벽·창·계수대를 보고 있으면 아무것도 팔지 않습니다. 허공을 보고 사지는 일이 없습니다.
 	for (int32 Index = 0; Index < Reaches.Num(); ++Index)
 		if (Reaches[Index].Get() == Hit.GetComponent()) return Index;
-
-	// 상자를 살짝 빗나가 판매대 상판을 맞혔을 때만 가장 가까운 자리로 봅니다.
-	// 벽이나 창, 계수대를 보고 있을 때는 아무것도 팔지 않습니다.
-	const FVector Local = GetActorTransform().InverseTransformPosition(Hit.ImpactPoint);
-	if (Local.X < CounterSpot.X - ReachSize.X || Local.Z < CounterSpot.Z - ReachSize.Z) return INDEX_NONE;
-
-	int32 Nearest = INDEX_NONE;
-	float NearestGap = SlotSpacing * 0.5f;
-	for (int32 Index = 0; Index < SlotCount; ++Index)
-	{
-		const float Gap = FMath::Abs(Local.Y - GetSlotLocation(Index).Y);
-		if (Gap < NearestGap)
-		{
-			NearestGap = Gap;
-			Nearest = Index;
-		}
-	}
-	return Nearest;
+	return INDEX_NONE;
 }
 
 bool AShopBoothActor::TryPayLocally() const
@@ -172,10 +163,20 @@ bool AShopBoothActor::HandleInteractionRequest(AgogamesoCharacter* Buyer)
 		return false;
 	}
 
+	// 자리마다 물건은 하나뿐입니다. 팔린 자리는 비워서 아무도 다시 사지 못하게 합니다.
+	SoldSlots |= 1 << SlotIndex;
+	// 서버에서는 OnRep가 돌지 않으므로 여기서 직접 치웁니다.
+	RefreshDisplays();
+
 	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Booth sold %s (slot %d) to %s"),
 		*GetNameSafe(GetSlotItemClass(SlotIndex)), SlotIndex + 1, *GetNameSafe(Buyer->GetPlayerState()));
 	MulticastPurchaseSound(Buyer);
 	return true;
+}
+
+void AShopBoothActor::OnRep_Sold()
+{
+	RefreshDisplays();
 }
 
 AItemBase* AShopBoothActor::DeliverItem(AgogamesoCharacter* Buyer, int32 SlotIndex)
@@ -245,7 +246,42 @@ void AShopBoothActor::MulticastPurchaseSound_Implementation(APawn* Buyer)
 
 bool AShopBoothActor::IsSellingSlot(int32 SlotIndex) const
 {
-	return Slots.IsValidIndex(SlotIndex) && Slots[SlotIndex].ItemClass != nullptr;
+	return Slots.IsValidIndex(SlotIndex) && Slots[SlotIndex].ItemClass != nullptr && !IsSlotSold(SlotIndex);
+}
+
+bool AShopBoothActor::IsSlotSold(int32 SlotIndex) const
+{
+	return Slots.IsValidIndex(SlotIndex) && (SoldSlots & (1 << SlotIndex)) != 0;
+}
+
+void AShopBoothActor::ShowAimedOutline(const AgogamesoCharacter* Player, int32 StencilValue) const
+{
+	const int32 Aimed = IsValid(Player) ? FindAimedSlot(Player) : INDEX_NONE;
+	if (Aimed == OutlinedSlot) return;
+
+	SetSlotOutline(OutlinedSlot, false, StencilValue);
+	SetSlotOutline(Aimed, true, StencilValue);
+	OutlinedSlot = Aimed;
+}
+
+void AShopBoothActor::SetSlotOutline(int32 SlotIndex, bool bOutlined, int32 StencilValue) const
+{
+	if (!Displays.IsValidIndex(SlotIndex)) return;
+	UStaticMeshComponent* Display = Displays[SlotIndex].Get();
+	if (!Display) return;
+
+	// 진열품에 매달린 복사본(샷건 총열 등)까지 함께 칠해야 윤곽선이 물건 하나로 보입니다.
+	TArray<USceneComponent*> Painted;
+	Display->GetChildrenComponents(true, Painted);
+	Painted.Add(Display);
+	for (USceneComponent* Part : Painted)
+	{
+		if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Part))
+		{
+			Primitive->SetCustomDepthStencilValue(StencilValue);
+			Primitive->SetRenderCustomDepth(bOutlined);
+		}
+	}
 }
 
 TSubclassOf<AItemBase> AShopBoothActor::GetSlotItemClass(int32 SlotIndex) const
@@ -266,7 +302,8 @@ FVector AShopBoothActor::GetSlotLocation(int32 SlotIndex) const
 
 const AItemBase* AShopBoothActor::GetSlotDefaults(int32 SlotIndex) const
 {
-	const TSubclassOf<AItemBase> ItemClass = GetSlotItemClass(SlotIndex);
+	// 팔려 나간 자리는 파는 것이 없습니다. 진열도, 안내 문구도 여기서 같이 사라집니다.
+	const TSubclassOf<AItemBase> ItemClass = IsSellingSlot(SlotIndex) ? GetSlotItemClass(SlotIndex) : nullptr;
 	return ItemClass ? GetDefault<AItemBase>(ItemClass) : nullptr;
 }
 
@@ -276,6 +313,8 @@ void AShopBoothActor::RefreshDisplays()
 	for (UStaticMeshComponent* Part : DisplayParts)
 		if (Part) Part->DestroyComponent();
 	DisplayParts.Reset();
+	// 칠해 두었던 것이 사라질 수 있으므로 윤곽선은 다음 프레임에 다시 정합니다.
+	OutlinedSlot = INDEX_NONE;
 
 	for (int32 Index = 0; Index < SlotCount; ++Index) RefreshOneDisplay(Index);
 }
@@ -288,15 +327,12 @@ void AShopBoothActor::RefreshOneDisplay(int32 SlotIndex)
 	if (!Display || !Reach) return;
 
 	const FVector Spot = GetSlotLocation(SlotIndex);
-	Reach->SetBoxExtent(ReachSize * 0.5f);
-	Reach->SetRelativeLocation(Spot + FVector(0.0f, 0.0f, ReachSize.Z * 0.5f));
-
 	const AItemBase* Item = GetSlotDefaults(SlotIndex);
 	const UStaticMeshComponent* Source = Item ? Item->GetItemMesh() : nullptr;
 	UStaticMesh* Mesh = Source ? Source->GetStaticMesh() : nullptr;
 	Display->SetStaticMesh(Mesh);
 	Display->EmptyOverrideMaterials();
-	// 파는 것이 없는 자리는 겨냥도 받지 않습니다.
+	// 파는 것이 없거나 이미 팔린 자리는 겨냥도 받지 않습니다.
 	Reach->SetCollisionEnabled(Mesh ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 	if (!Mesh) return;
 
@@ -347,5 +383,11 @@ void AShopBoothActor::RefreshOneDisplay(int32 SlotIndex)
 	// 가운데를 자리에 맞추고 밑면이 판매대 상판에 닿게 내려놓습니다.
 	const FVector Center = Bounds.GetCenter() * Scale;
 	const FVector Rest = FRotator(0.0f, Yaw, 0.0f).RotateVector(FVector(Center.X, Center.Y, 0.0f));
-	Display->SetRelativeLocation(Spot - FVector(Rest.X, Rest.Y, Bounds.Min.Z * Scale.Z));
+	const FVector Rested = Spot - FVector(Rest.X, Rest.Y, Bounds.Min.Z * Scale.Z);
+	Display->SetRelativeLocation(Rested);
+
+	// 겨냥 상자는 놓인 진열품을 그대로 감쌉니다. 상자가 물건보다 크면 그 차이만큼 허공을 보고도 사집니다.
+	const FBox Reached = Bounds.TransformBy(FTransform(FRotator(0.0f, Yaw, 0.0f), Rested, Scale)).ExpandBy(ReachMargin);
+	Reach->SetBoxExtent(Reached.GetExtent().ComponentMax(FVector(ReachMinSize * 0.5f)));
+	Reach->SetRelativeLocation(Reached.GetCenter());
 }

@@ -29,7 +29,8 @@ struct FShopBoothSlot
 
 /**
  *  The shop front built into the shelter's far wall, with goods laid out on the counter in front of it.
- *  Each spot on the counter sells one kind of item for its own price, and the shop never runs out.
+ *  Each spot on the counter sells one kind of item for its own price, and holds exactly one of them: once
+ *  it is bought the spot is bare for everyone, and nothing is ever restocked.
  *
  *  What stands on the counter is **not** an item: it is a copy of the item's mesh with no collision and no
  *  pickup, so nobody can walk off with the display. Buying spawns a real AItemBase, and that is the only
@@ -81,9 +82,16 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Display", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
 	float DisplayYawSpread = 16.0f;
 
-	/** The box over each spot that the player's aim has to land on. It only blocks the aiming line, not people */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Display", meta = (Units = "cm"))
-	FVector ReachSize = FVector(58.0f, 62.0f, 58.0f);
+	/**
+	 *  How much wider than the goods themselves the box that takes the player's aim is. The box hugs the
+	 *  display mesh, so aiming beside the goods sells nothing: buying out of thin air is what a loose box does
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Display", meta = (ClampMin = 0, Units = "cm"))
+	float ReachMargin = 5.0f;
+
+	/** Smallest that box ever gets, so a small thing such as a box of shells is still easy to point at */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Display", meta = (ClampMin = 1, Units = "cm"))
+	float ReachMinSize = 24.0f;
 
 	/** How far toward the buyer a bought item is laid when their inventory is full */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (ClampMin = 0, Units = "cm"))
@@ -113,13 +121,23 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> DisplayParts;
 
+	/** One bit per spot, set the moment that spot's goods are bought. A sold spot shows nothing and sells nothing */
+	UPROPERTY(ReplicatedUsing = OnRep_Sold)
+	int32 SoldSlots = 0;
+
 	/** The spot the local player last paid for, so a refund gives back what they actually spent */
 	mutable int32 LastPaidSlot = INDEX_NONE;
+
+	/** The spot whose goods the local player's outline is on right now, or INDEX_NONE */
+	mutable int32 OutlinedSlot = INDEX_NONE;
 
 public:
 
 	/** Constructor */
 	AShopBoothActor();
+
+	/** Replicated properties */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** Lays the goods out on the counter, also while editing the level */
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -145,6 +163,15 @@ public:
 	/** Returns the spot the player is aiming at, or INDEX_NONE */
 	int32 FindAimedSlot(const AgogamesoCharacter* Player) const;
 
+	/** Returns true once this spot's goods have been bought and taken away */
+	bool IsSlotSold(int32 SlotIndex) const;
+
+	/**
+	 *  Local: outlines the goods the player is aiming at and takes the outline off the rest, using the
+	 *  stencil the player's own outline post process watches. A null player clears every spot
+	 */
+	void ShowAimedOutline(const AgogamesoCharacter* Player, int32 StencilValue) const;
+
 	/** Returns what the spot sells, or null for a spot that is empty or out of range */
 	TSubclassOf<AItemBase> GetSlotItemClass(int32 SlotIndex) const;
 
@@ -160,8 +187,15 @@ public:
 
 protected:
 
-	/** Returns true for a spot that exists and has something to sell */
+	/** Clears the goods that were just bought off the counter on every machine that heard about it */
+	UFUNCTION()
+	void OnRep_Sold();
+
+	/** Returns true for a spot that exists, has something to sell and has not been bought out */
 	bool IsSellingSlot(int32 SlotIndex) const;
+
+	/** Local: turns the outline on or off for one spot's display mesh and everything hanging off it */
+	void SetSlotOutline(int32 SlotIndex, bool bOutlined, int32 StencilValue) const;
 
 	/** Returns the default object of what the spot sells, or null */
 	const AItemBase* GetSlotDefaults(int32 SlotIndex) const;

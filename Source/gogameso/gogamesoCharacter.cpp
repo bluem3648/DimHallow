@@ -842,6 +842,12 @@ void AgogamesoCharacter::UpdateInteractionTarget()
             );
         }
     }
+
+	// 창구 하나가 자리 여섯 개를 팔기 때문에, 대상이 그대로여도 겨누는 자리는 매 프레임 바뀝니다.
+	if (const AShopBoothActor* Booth = Cast<AShopBoothActor>(NewTarget))
+	{
+		Booth->ShowAimedOutline(this, ItemOutlineStencil);
+	}
 }
 
 void AgogamesoCharacter::SetFocusedInteractable(AActor* NewTarget)
@@ -853,6 +859,13 @@ void AgogamesoCharacter::SetFocusedInteractable(AActor* NewTarget)
 
 void AgogamesoCharacter::SetItemOutline(AActor* Target, bool bOutlined) const
 {
+	// 창구는 겨누는 자리만 칠하므로 매 프레임 따로 갱신합니다. 여기서는 시선이 떠날 때 지우는 것만 맡습니다.
+	if (const AShopBoothActor* Booth = Cast<AShopBoothActor>(Target))
+	{
+		if (!bOutlined) Booth->ShowAimedOutline(nullptr, ItemOutlineStencil);
+		return;
+	}
+
 	// 바닥에 놓여 E로 주울 수 있는 아이템만 둘레를 칠합니다. 상점·발전기 같은 다른 상호작용 대상은 그대로 둡니다.
 	const AItemBase* Item = Cast<AItemBase>(Target);
 	if (!IsValid(Item) || (bOutlined && Item->GetHolder()))
