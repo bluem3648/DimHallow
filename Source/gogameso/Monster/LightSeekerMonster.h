@@ -54,6 +54,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
 	float LightIgnoreAfterAttack = 8.0f;
 
+	/**
+	 *  How long we ignore a light set in the world, like a generator or exit lamp, after checking it out and finding nobody there.
+	 *  We go back to wandering instead of circling it. A player we see standing in it is still chased. Decoys don't count
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "s"))
+	float EmptyLightIgnoreDuration = 300.0f;
+
+	/** Other lights set in the world within this distance of the one we found empty are ignored with it, so the lamps of one generator or exit count as one */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Light", meta = (ClampMin = 0, Units = "cm"))
+	float EmptyLightIgnoreRadius = 1500.0f;
+
 	/** The lit player we're chasing. Kept for as long as they stay lit and in sight */
 	TWeakObjectPtr<APawn> ChaseTarget;
 
@@ -111,6 +122,9 @@ protected:
 
 	/** Stops going after the target light and forgets when we first perceived it */
 	void DropTargetLight();
+
+	/** Ignores a light set in the world that we found nobody in, along with the other world lights next to it */
+	void IgnoreEmptyLight(const ULightSourceComponent* LightSource);
 
 	/** Starts ignoring a light we're about to attack, if it allows that */
 	void IgnoreLight(const ULightSourceComponent* LightSource);

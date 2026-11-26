@@ -274,8 +274,8 @@ void ALightSeekerMonster::UpdateState()
 
 				if (Target)
 				{
-					// ignored even with bIgnoreAfterAttack off. Otherwise we'd arrive again every update and stand there for as long as it's on
-					IgnoredLights.Add(Target, Now + LightIgnoreAfterAttack);
+					// ignored even with bIgnoreAfterAttack off. Otherwise we'd keep coming back and circle it for as long as it's on
+					IgnoreEmptyLight(Target);
 					DropTargetLight();
 				}
 
@@ -599,5 +599,30 @@ void ALightSeekerMonster::IgnoreLight(const ULightSourceComponent* LightSource)
 	if (LightSource && LightSource->bIgnoreAfterAttack)
 	{
 		IgnoredLights.Add(LightSource, GetWorld()->GetTimeSeconds() + LightIgnoreAfterAttack);
+	}
+}
+
+void ALightSeekerMonster::IgnoreEmptyLight(const ULightSourceComponent* LightSource)
+{
+	const float IgnoreUntil = GetWorld()->GetTimeSeconds() + EmptyLightIgnoreDuration;
+	IgnoredLights.Add(LightSource, IgnoreUntil);
+
+	const ULightSourceSubsystem* LightSources = GetWorld()->GetSubsystem<ULightSourceSubsystem>();
+
+	if (!LightSources)
+	{
+		return;
+	}
+
+	// a generator or an exit has several lamps. Without this we'd walk from one to the next and still circle the same spot
+	for (const TWeakObjectPtr<ULightSourceComponent>& WeakSource : LightSources->GetLightSources())
+	{
+		const ULightSourceComponent* Light = WeakSource.Get();
+
+		if (Light && Light != LightSource && !Light->bDecoy && !IsCarriedLight(Light)
+			&& FVector::DistSquared(Light->GetSourceLocation(), LightSource->GetSourceLocation()) <= FMath::Square(EmptyLightIgnoreRadius))
+		{
+			IgnoredLights.Add(Light, IgnoreUntil);
+		}
 	}
 }

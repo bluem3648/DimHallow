@@ -47,6 +47,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0, Units = "cm"))
 	float ShoutNoiseRadius = 4000.0f;
 
+	/** Microphone level (0 to 1, the same scale as the microphone icon) below which monsters hear nothing at all, so breathing,
+	 *  a keyboard or room noise doesn't give the player away even right next to a monster. 0.03 is about -30 dB */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0, ClampMax = 1))
+	float MinHeardLevel = 0.03f;
+
 	/** Microphone levels (0 to 1, the same scale as the microphone icon) of a whisper, normal speech and a shout.
 	 *  The radius blends between WhisperNoiseRadius, NoiseRadius and ShoutNoiseRadius in between */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0, ClampMax = 1))

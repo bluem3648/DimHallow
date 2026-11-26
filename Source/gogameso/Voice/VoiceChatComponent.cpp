@@ -337,7 +337,8 @@ void UVoiceChatComponent::ReportNoise()
 	LastVoiceLevel = Level;
 	PeakVoiceLevel = -1.0f;
 
-	if (!CanMakeNoise())
+	// too quiet to hear, like breathing or a keyboard. An unknown level (no voice capture to read) still counts as speech
+	if (!CanMakeNoise() || (Level >= 0.0f && Level < MinHeardLevel))
 	{
 		return;
 	}
