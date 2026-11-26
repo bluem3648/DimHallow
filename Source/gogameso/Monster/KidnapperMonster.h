@@ -8,14 +8,15 @@
  *  The Kidnapper
  *  Wanders until it sees a player, then chases and grabs the first player it saw until it loses sight of them.
  *  Bells rattle while it moves and it lets out a ho-ho-ho the moment it starts after someone.
- *  Hunts by sight alone: no roar before the chase, and sound makes no difference to it. Nothing frightens it
- *  to begin with, shots included, so a carried player cannot be won back.
+ *  Hunts by sight alone: no roar before the chase, and sound makes no difference to it. A torch held on
+ *  it or a shot, though, throws its arms up over its face and sends it running, and makes it let go of
+ *  whoever it is carrying, so the rest of the group can win a player back.
  *  It never hurts anyone. The grab stuffs the player into the sack on its back and it runs off with them,
  *  one direction at a time, until CarryDuration is up and it sets them down wherever it got to.
  *  Four things can frighten it, each switched on or off by itself: a shot, a torch held on it, the music
- *  box playing nearby, and a player looking straight at it. All four are off to begin with and built and
- *  waiting to be ticked on. Whichever is on throws its arms up over its face, sends it running and costs it
- *  the load while it is carrying someone.
+ *  box playing nearby, and a player looking straight at it. Only the shot is on to begin with; the other
+ *  three are built and waiting to be ticked on. Whichever is on costs it the load while it is carrying
+ *  someone.
  *  Its walk, chase, grab and carry clips play exactly as made, with none of the base class's posture on top
  */
 UCLASS()
@@ -202,11 +203,11 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Carry", meta = (ClampMin = 0, Units = "cm"))
 	float DropDistance = 60.0f;
 
-	/** A shotgun hit frightens it. Off for now: shots do nothing to it */
+	/** A shotgun hit frightens it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear")
-	bool bFearsShots = false;
+	bool bFearsShots = true;
 
-	/** A torch held on it frightens it, for as long as it is lit. Off for now */
+	/** A torch held on it frightens it, for as long as it is lit. Off for now: only shots do */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Fear")
 	bool bFearsLight = false;
 
