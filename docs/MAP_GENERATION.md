@@ -32,7 +32,7 @@
 | 지형 기복의 정도 | [확정] | 1차 데모는 **완만한 언덕** (최대 높이차 10~20m). 큰 높이차는 필요해지면 지형만 수정한다 |
 | 맵 크기 | [확정] | 약 **1km × 1km**. Landscape 1009×1009 정점, 정점 간격 1m |
 | 슬롯 크기 등급 | [확정] | **S 20m / M 40m / L 60m** (정사각형 기준). 모듈은 이 크기 안에 들어가게 만들고, 숲과의 전환 구간은 5~10m 둔다 |
-| 슬롯 개수와 구성 | [확정] | 1km 맵 기준 **12개 내외** (L 2, M 5, S 5) |
+| 슬롯 개수와 구성 | [확정] | 1km 맵 기준 **18개** (L 3, M 9, S 6). 2026-11-26에 12개(L 2, M 5, S 5)에서 6개를 더했다 — 쉘터 셋과 `feat/map-modules`에서 들어온 모듈 다섯 종이 들어갈 자리다 |
 | 발전기 개수 | [확정] | **3개** (필수 모듈). 탈출구 1개(L)와 함께 필수 배정 대상 |
 | 도달 가능성 검증 | [확정] | **선택 사항**. 사용하지 않을 수도 있다 (4장 참고) |
 | 모듈 제작 단위 | [확정] | **Level Instance**. 모듈 하나를 레벨 에셋 하나로 만들고, 런타임에 시드로 골라 스폰한다 |
@@ -60,7 +60,7 @@
 ### 시드 배치 `AMapGenDirector` [확정]
 - C++: `Source/gogameso/MapGen/MapGenDirector.h/.cpp`(배치 담당 액터), `MapGenModuleSet.h`(모듈 목록 데이터 에셋)
 - 메인 맵의 `Gameplay/MapGenDirector`가 `/Game/MapGen/Data/DA_MapGen_Modules`를 읽는다.
-- 모듈 항목(`FMapGenModuleEntry`): `Id`, `Level`(Level Instance 원본), `Size`(S/M/L), `Role`(Normal / Exit / Generator / Start), `MaxCount`(일반 모듈의 한 맵 최대 개수), `Weight`(가중치)
+- 모듈 항목(`FMapGenModuleEntry`): `Id`, `Level`(Level Instance 원본), `Size`(S/M/L), `Role`(Normal / Exit / Generator / Start / Shelter), `MaxCount`(일반 모듈의 한 맵 최대 개수), `Weight`(가중치)
 
 | Id | 등급 | 역할 | MaxCount | 레벨 |
 |---|---|---|---|---|
@@ -75,7 +75,7 @@
 | Forest_S / M / L | S / M / L | Normal | 3 / 2 / 1 | `Modules/Forest/Lv_Forest_{S01,M01,L01}` (가중치 1.5 / 1.0 / 1.0) |
 | Start | M | Start | - | `Modules/Start/Lv_Start_M01` (시작 지점 리프트, 아래 "시작 모듈" 참고) |
 | Clearing_S / M / L | S / M / L | Normal | 2 / 2 / 1 | `Modules/Clearing/Lv_Clearing_{S01,M01,L01}` (가중치 1.0 / 0.7 / 0.7) |
-| Shelter | L | Normal | 1 | `Modules/Shelter/Lv_Shelter_L01` (땅에 묻힌 벙커, 상점·안전 구역, 아래 "쉘터 모듈" 참고) |
+| Shelter | **M** | **Shelter** | `ShelterCount` 3 | `Modules/Shelter/Lv_Shelter_L01` (땅에 묻힌 벙커, 상점·안전 구역, 아래 "쉘터 모듈" 참고). 2026-11-25 병합에서 `DA_MapGen_Modules`의 항목이 빠졌으므로 **에디터에서 다시 등록해야 한다** |
 | Pylon | M | Normal | 1 | `Modules/Pylon/Lv_Pylon_M01` (쓰러진 송전탑, 가중치 1.0. 폴더 이름표가 코드에 없어서 `MapLabel`을 "송전탑"으로 넣음) |
 | Greenhouse | S | Normal | 1 | `Modules/Greenhouse/Lv_Greenhouse_S01` (버려진 유리온실 + 분갈이 헛간, 가중치 1.0, `MapLabel` "온실") |
 | Hunter | S | Normal | 1 | `Modules/Hunter/Lv_Hunter_S01` (버려진 사냥꾼 작업장 + 훈제실, 가중치 1.0, `MapLabel` "사냥꾼 작업장") |
@@ -84,6 +84,10 @@
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
   2. 필수 모듈: 탈출구 `ExitCount`(1)개 → 시작 모듈 `StartCount`(1)개 → 발전기 `GeneratorCount`(3)개 순서로 `bCanHostRequired` 슬롯 중 등급이 맞는 곳에 무작위로 넣는다. 자리가 모자라면 경고 로그를 남긴다.
      - 시작 모듈은 탈출구에서 `StartMinExitDistance`(400m) 이상 떨어진 슬롯 중에서 고른다. 그런 슬롯이 없으면 가장 먼 슬롯을 쓴다. 메인 맵 배치에서는 M 필수 슬롯 4곳 중 3곳이 항상 조건을 만족한다.
+     - 쉘터는 발전기를 모두 놓은 **뒤에** 한 개씩 들어간다(`ShelterCount` 3, 2026-11-26). 자리마다 두 가지를 본다:
+       - **발전기 곁**: 가장 가까운 발전기까지 `ShelterMaxGeneratorDistance`(200m) 안인 슬롯만 후보로 쓴다. 그런 빈 슬롯이 하나도 없으면 그 한 개에 대해서만 규칙을 풀고 경고 로그를 남긴다.
+       - **서로 멀리**: 후보 중 이미 선 쉘터에서 가장 먼 자리를 고른다. 다만 `ShelterMinSelfDistance`(250m)를 넘고 나면 더 멀다고 더 낫게 치지 않는다 — 그 위로는 점수가 같아져 시드가 정하므로, 맵마다 자리가 달라진다. 첫 쉘터는 모든 후보의 점수가 같아 시드가 고른다.
+       - 등급이 맞는 필수 슬롯이 모자라면 놓은 개수만큼만 들어가고 경고가 남는다.
   3. 빈 슬롯: 남은 슬롯 중 `EmptySlotRatio`만큼 비운다(기본값 0.25, `Lv_MapGen_Main` 디렉터는 0). 단 필수 포함 총 모듈 수가 `MinModuleCount`(6) 아래로 내려가지 않게 한다.
   4. 일반 모듈: 나머지 슬롯을 순서대로 같은 등급의 Normal 모듈로 채운다(가중치, `MaxCount` 적용). 맞는 모듈이 없으면 빈 슬롯으로 남는다.
 - 실행
@@ -155,6 +159,8 @@
 - 현재 지형 `Terrain/Landscape_Main` [확정]
   - 1009×1009 정점(63×63 쿼드 섹션, 16×16 컴포넌트), 위치 (-50400, -50400, 0), 스케일 100. 머티리얼은 `MI_Ground_Main`
   - 높이는 0~17m이고 0 아래로는 내려가지 않는다. 모든 슬롯 자리와 PlayerStart 앞(0, -440m)은 높이 0으로 평탄하고, 슬롯 둘레 6m부터 45m에 걸쳐 언덕으로 올라간다. 가장 가파른 곳은 약 30°
+  - 2026-11-26에 슬롯 6개를 더했다 (단위 m, 괄호는 `SlotIndex`): L (−250, −330)[12] / M (−370, −90)[13], (−170, 90)[14], (180, −300)[15], (150, 340)[16] / S (−80, 180)[17]. 이웃 슬롯과 테두리 사이를 60m 이상 띄워 모듈이 녹아들 숲 구간을 남겼다. 새 M 넷은 `bCanHostRequired`를 켜야 한다 — 필수 모듈이 M을 일곱 칸(시작 1 + 발전기 3 + 쉘터 3) 쓰기 때문이다
+  - **하이트맵은 다시 만들어 두었다**(`build_heightmap.py` 실행, 높이 0~17.1m·최대 경사 30.6°). 에디터에서 Landscape 모드 → 관리 → 임포트로 `HM_MapGen_Main.png`를 같은 Landscape에 다시 넣어야 새 슬롯 자리가 평탄해진다
   - 언덕은 420~460m에서 0으로 줄어들고 460m부터 바깥은 평탄하다. 들판 띠(420m~)의 안쪽 절반은 아직 언덕이 남아 있어서, 들판 PCG는 레이캐스트로 갈대를 땅 높이에 맞춘다
   - 예전 평면 `Ground_Placeholder`는 Z=-10cm로 내려 Landscape 바깥(504~550m)만 덮는다
   - 하이트맵 원본: `SourceArt/MapGen/Terrain/build_heightmap.py` → `HM_MapGen_Main.png`(16비트). 슬롯을 옮기거나 언덕 높이를 바꾸면 스크립트의 `SLOTS`/`MAX_H`를 고치고 다시 실행한 뒤, Landscape 모드 → 관리 → 임포트로 같은 Landscape에 다시 임포트한다
@@ -268,7 +274,7 @@
 ### 쉘터 모듈 `Lv_Shelter_L01` (땅에 묻힌 벙커) [확정]
 
 - 판 도중에 쓰는 **상점 + 괴물이 들어오지 못하는 안전 구역**이다. 로비와 같은 시설 느낌(CMU·콘크리트, 로비 소품 재사용)으로 만들었다.
-- Landscape가 z=0에서 땅을 막아 구덩이를 팔 수 없으므로, **모듈이 흙 둔덕을 직접 가져온다.** 콘크리트 몸체를 지면 높이(z=0)에 세우고 그 위를 흙으로 덮어서, 밖에서는 둔덕에 참호 하나가 난 것처럼 보인다. z=0 아래로 내려가는 것은 바닥판 밑면뿐이다. 둔덕 바닥은 29.5×30.7m라 L 슬롯(60m) 안에 들어간다.
+- Landscape가 z=0에서 땅을 막아 구덩이를 팔 수 없으므로, **모듈이 흙 둔덕을 직접 가져온다.** 콘크리트 몸체를 지면 높이(z=0)에 세우고 그 위를 흙으로 덮어서, 밖에서는 둔덕에 참호 하나가 난 것처럼 보인다. z=0 아래로 내려가는 것은 바닥판 밑면뿐이다. 둔덕 바닥은 29.5×30.7m다. 처음에는 L 슬롯(60m)에 넣었지만, 쉘터를 한 맵에 셋 두기로 하면서 2026-11-26에 **M 슬롯(40m)**으로 옮겼다 — 둘레 여유가 사방 4.7m로 권장 전이 구간(5~10m)보다 조금 좁지만, L을 넷(탈출구 1 + 쉘터 3) 깔면 헛간·교회가 들어갈 L 자리가 남지 않는다.
 - 원본: `SourceArt/MapGen/Shelter/build_shelter.py` → FBX 6개(`.blend`는 없고 스크립트가 원본이다). 메시는 `/Game/MapGen/Modules/Shelter/Meshes`
 
 | 메시 | 삼각형 | 내용 |
@@ -1168,7 +1174,7 @@
 - [x] 모듈별 아이템 스폰 장소의 구체적인 구조 → 박스 영역 `AMapGenItemArea`, 영역마다 확률, 아이템은 공용 확률표에서 뽑아 바로 놓음
 - [x] `ItemTable`에 넣을 아이템 종류와 비율 → 임시 확률표(빈 칸 가중치 포함), 플레이 테스트 후 조정
 - [ ] 출구 리프트 동작: 리프트가 올라오는 방식과 타이밍, 탈출 판정(들어가면 개인 탈출 / 레버로 출발), 출발 후 다시 올라오는지, 작동 소리로 괴물을 부를지
-- [x] 맵 크기와 앵커 슬롯 개수, 크기 등급 구성 → 1km, S/M/L 20/40/60m, 12개 내외
+- [x] 맵 크기와 앵커 슬롯 개수, 크기 등급 구성 → 1km, S/M/L 20/40/60m, 18개 (2026-11-26에 12개에서 늘림)
 - [x] 지형 기복의 정도 → 완만한 언덕
 - [x] 모듈 제작 단위 → Level Instance
 - [x] 발전기 개수 → 3개

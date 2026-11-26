@@ -96,6 +96,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
 	float StartMinExitDistance = 40000.0f;
 
+	/** Number of shelters to place. They go in after the generators, one at a time, each as far from the others as the slots allow */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
+	int32 ShelterCount = 3;
+
+	/**
+	 *  How far apart shelters are meant to stand. A shelter takes the free slot that is farthest from the shelters
+	 *  already placed, and stops looking once it is this far: past that the seed decides, so the map keeps its variety
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
+	float ShelterMinSelfDistance = 25000.0f;
+
+	/**
+	 *  A shelter only takes a slot this close to a generator, so the shop and the safe zone are near the work.
+	 *  If no free slot is near enough, the rule is dropped for that one shelter and a warning is logged
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
+	float ShelterMaxGeneratorDistance = 20000.0f;
+
 	/** Half size of the whole play area around the director, edge field included. The field map draws this area */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Field Map", meta = (Units = "cm"))
 	FVector2D MapHalfSize = FVector2D(50000.0f, 50000.0f);
