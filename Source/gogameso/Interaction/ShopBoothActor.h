@@ -46,6 +46,7 @@ class GOGAMESO_API AShopBoothActor : public AActor, public IInteractable
 {
 	GENERATED_BODY()
 	friend class FShopBoothTest;
+	friend class FShopBoothStockTest;
 
 public:
 
@@ -54,8 +55,12 @@ public:
 
 protected:
 
-	/** What each spot on the counter sells, left to right along +Y. Sized to SlotCount */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop")
+	/**
+	 *  What each spot on the counter sells, left to right along +Y. Sized to SlotCount. The server fills this
+	 *  from UShopSettings::ShelterStock when the round starts and the others are told, so what is laid out by
+	 *  hand here is only what a level with no stock table shows
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, ReplicatedUsing = OnRep_Slots, Category="Shop")
 	TArray<FShopBoothSlot> Slots;
 
 	/** Coins dropping when the local player pays. Only the buyer hears it at that moment */
@@ -142,6 +147,9 @@ public:
 	/** Lays the goods out on the counter, also while editing the level */
 	virtual void OnConstruction(const FTransform& Transform) override;
 
+	/** Server: picks what this shop carries this round */
+	virtual void BeginPlay() override;
+
 	/** Returns the buy prompt for the spot the local player is looking at, or nothing */
 	virtual FText GetInteractionText_Implementation() const override;
 
@@ -190,6 +198,17 @@ protected:
 	/** Clears the goods that were just bought off the counter on every machine that heard about it */
 	UFUNCTION()
 	void OnRep_Sold();
+
+	/** Lays out the goods the server picked, on everyone else's machine */
+	UFUNCTION()
+	void OnRep_Slots();
+
+	/**
+	 *  Server: fills the counter from UShopSettings::ShelterStock. Rows are weighted, a row takes at most
+	 *  its MaxCount spots and one kind of item at most MaxSameItemPerBooth, counting all of its prices.
+	 *  Spots are left bare when the table runs out of rows that may still be used. Does nothing without a table
+	 */
+	void FillSlotsFromStock();
 
 	/** Returns true for a spot that exists, has something to sell and has not been bought out */
 	bool IsSellingSlot(int32 SlotIndex) const;

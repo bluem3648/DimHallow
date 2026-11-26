@@ -18,4 +18,28 @@ UShopSettings::UShopSettings()
 	Add(TEXT("/Game/Items/BP_Item_Flashlight.BP_Item_Flashlight_C"));
 	Add(TEXT("/Game/Items/BP_Item_MusicBox.BP_Item_MusicBox_C"));
 	AmmoItemClass = TSoftClassPtr<AItemBase>(FSoftObjectPath(TEXT("/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C")));
+
+	// 쉘터 창구가 뽑아 쓰는 표입니다. 같은 물건이라도 가격이 다르면 다른 행이고, 창구는 그중 여섯 개를
+	// 뽑아 차립니다. 싼 행의 가중치를 높여 두어, 비싼 쪽은 어쩌다 한 번 걸리는 바가지가 됩니다.
+	// 수치는 첫 안이고, Project Settings > Game > Shop에서 판을 돌려 보며 고칠 것입니다.
+	auto Stock = [this](const TCHAR* Path, int32 Price, float Weight)
+	{
+		FShopStockEntry& Entry = ShelterStock.AddDefaulted_GetRef();
+		Entry.ItemClass = TSoftClassPtr<AItemBase>(FSoftObjectPath(Path));
+		Entry.Price = Price;
+		Entry.Weight = Weight;
+	};
+	// 배터리는 블루프린트 없이 C++ 클래스를 그대로 소환하므로 클래스 경로를 씁니다.
+	Stock(TEXT("/Script/gogameso.BatteryItem"), 90, 2.0f);
+	Stock(TEXT("/Script/gogameso.BatteryItem"), 160, 1.0f);
+	Stock(TEXT("/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C"), 40, 2.0f);
+	Stock(TEXT("/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C"), 75, 1.0f);
+	Stock(TEXT("/Game/Items/BP_Item_Medkit.BP_Item_Medkit_C"), 120, 1.5f);
+	Stock(TEXT("/Game/Items/BP_Item_Medkit.BP_Item_Medkit_C"), 210, 1.0f);
+	Stock(TEXT("/Game/Items/BP_Item_Flare.BP_Item_Flare_C"), 60, 1.5f);
+	Stock(TEXT("/Game/Items/BP_Item_Flare.BP_Item_Flare_C"), 110, 1.0f);
+	Stock(TEXT("/Game/Items/BP_Item_Flashlight.BP_Item_Flashlight_C"), 150, 1.0f);
+	Stock(TEXT("/Game/Items/BP_Item_Radio.BP_Item_Radio_C"), 180, 0.8f);
+	Stock(TEXT("/Game/Items/BP_Item_MusicBox.BP_Item_MusicBox_C"), 250, 0.7f);
+	Stock(TEXT("/Game/Items/BP_Item_Shotgun.BP_Item_Shotgun_C"), 400, 0.5f);
 }

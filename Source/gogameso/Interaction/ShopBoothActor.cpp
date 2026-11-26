@@ -1,6 +1,8 @@
 #include "Interaction/ShopBoothActor.h"
 #include "Items/ItemBase.h"
 #include "Shop/PlayerWallet.h"
+#include "Shop/ShopSettings.h"
+#include "MapGen/MapGenDirector.h"
 #include "gogamesoCharacter.h"
 #include "Inventory/InventoryComponent.h"
 #include "gogameso.h"
@@ -59,12 +61,86 @@ void AShopBoothActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AShopBoothActor, SoldSlots);
+	DOREPLIFETIME(AShopBoothActor, Slots);
 }
 
 void AShopBoothActor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	Slots.SetNum(SlotCount);
+	RefreshDisplays();
+}
+
+void AShopBoothActor::BeginPlay()
+{
+	Super::BeginPlay();
+	if (HasAuthority()) FillSlotsFromStock();
+}
+
+void AShopBoothActor::OnRep_Slots()
+{
+	RefreshDisplays();
+}
+
+void AShopBoothActor::FillSlotsFromStock()
+{
+	const UShopSettings* Settings = UShopSettings::Get();
+	if (!Settings || Settings->ShelterStock.Num() == 0) return;
+	const TArray<FShopStockEntry>& Stock = Settings->ShelterStock;
+
+	// 같은 맵 시드에서는 같은 물건이 깔리도록, 창구가 선 자리를 시드에 섞습니다. 쉘터 셋은 자리가 다르므로
+	// 서로 다른 물건을 팔고, 시드가 같은 판을 다시 열면 지난번과 같은 물건이 깔립니다.
+	const AMapGenDirector* Director = AMapGenDirector::Find(GetWorld());
+	const FVector Place = GetActorLocation();
+	const uint32 Seed = HashCombine(GetTypeHash(Director ? Director->GetActiveSeed() : 0),
+		GetTypeHash(FIntPoint(FMath::RoundToInt(Place.X), FMath::RoundToInt(Place.Y))));
+	const FRandomStream Rng(static_cast<int32>(Seed));
+
+	// 행마다 쓴 자리 수와, 가격이 달라도 같은 물건으로 치는 종류별 자리 수를 따로 셉니다.
+	TArray<int32> RowTaken;
+	RowTaken.SetNumZeroed(Stock.Num());
+	TMap<FSoftObjectPath, int32> KindTaken;
+
+	auto CanTake = [&](int32 Row)
+	{
+		const FShopStockEntry& Entry = Stock[Row];
+		if (Entry.ItemClass.IsNull() || Entry.Weight <= 0.0f) return false;
+		if (RowTaken[Row] >= Entry.MaxCount) return false;
+		return KindTaken.FindRef(Entry.ItemClass.ToSoftObjectPath()) < Settings->MaxSameItemPerBooth;
+	};
+
+	Slots.Reset();
+	Slots.SetNum(SlotCount);
+	int32 Filled = 0;
+	for (int32 SlotIndex = 0; SlotIndex < SlotCount; ++SlotIndex)
+	{
+		float Total = 0.0f;
+		for (int32 Row = 0; Row < Stock.Num(); ++Row)
+			if (CanTake(Row)) Total += Stock[Row].Weight;
+		// 쓸 수 있는 행이 떨어지면 남은 자리는 비워 둡니다. 빈 자리는 아무것도 팔지 않습니다.
+		if (Total <= 0.0f) break;
+
+		float Roll = Rng.FRandRange(0.0f, Total);
+		int32 Picked = INDEX_NONE;
+		for (int32 Row = 0; Row < Stock.Num(); ++Row)
+		{
+			if (!CanTake(Row)) continue;
+			Picked = Row;
+			Roll -= Stock[Row].Weight;
+			if (Roll <= 0.0f) break;
+		}
+		if (Picked == INDEX_NONE) break;
+
+		const FShopStockEntry& Entry = Stock[Picked];
+		Slots[SlotIndex].ItemClass = Entry.ItemClass.LoadSynchronous();
+		Slots[SlotIndex].Price = Entry.Price;
+		++RowTaken[Picked];
+		++KindTaken.FindOrAdd(Entry.ItemClass.ToSoftObjectPath());
+		++Filled;
+	}
+
+	UE_LOG(Loggogameso, Log, TEXT("[Shop] Booth at %s laid out %d of %d spots from %d stock rows (seed %u)"),
+		*Place.ToCompactString(), Filled, SlotCount, Stock.Num(), Seed);
 	RefreshDisplays();
 }
 
