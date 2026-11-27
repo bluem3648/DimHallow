@@ -168,6 +168,12 @@ public:
 
 	/** Returns a part that moves on its own, such as the shotgun's barrels, drawn next to the floor mesh in the holder's hands. Null if there is none */
 	virtual const UStaticMeshComponent* GetMovingPart() const { return nullptr; }
+
+	/** Returns a second part that moves on its own, such as the music box's drum next to its crank. Null if there is none */
+	virtual const UStaticMeshComponent* GetSecondMovingPart() const { return nullptr; }
+
+	/** Turn of the first (0) or second (1) moving part from its rest placement, for parts the item turns by itself such as the music box's crank */
+	virtual FQuat GetMovingPartTurn(int32 PartIndex) const { return FQuat::Identity; }
 	/** Whether the holder supports this item with the left hand too. */
 	bool IsHeldWithBothHands() const { return bHeldWithBothHands; }
 

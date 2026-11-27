@@ -170,6 +170,8 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	};
 	LocalHeldPartMesh = MakeHeldPart(TEXT("LocalHeldPartMesh"), LocalHeldMesh, true);
 	ThirdPersonHeldPartMesh = MakeHeldPart(TEXT("ThirdPersonHeldPartMesh"), ThirdPersonHeldMesh, false);
+	LocalHeldPart2Mesh = MakeHeldPart(TEXT("LocalHeldPart2Mesh"), LocalHeldMesh, true);
+	ThirdPersonHeldPart2Mesh = MakeHeldPart(TEXT("ThirdPersonHeldPart2Mesh"), ThirdPersonHeldMesh, false);
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		LocalReloadShells.Add(MakeHeldPart(*FString::Printf(TEXT("LocalReloadShell%d"), Index), FirstPersonMesh, true));
@@ -754,6 +756,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 #endif
 	UpdateReloadVisuals(LocalHeldPartMesh, LocalHeldPartBase, LocalReloadShells, LocalEjectShells, FirstPersonMesh);
 	UpdateReloadVisuals(ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, ThirdPersonReloadShells, ThirdPersonEjectShells, GetMesh());
+	UpdateHeldPartTurns();
     if (!ARoundState::IsPlaying(GetWorld()))
     {
         GetCharacterMovement()->StopMovementImmediately();
@@ -1405,10 +1408,10 @@ void AgogamesoCharacter::RefreshLocalHeldItem()
 	// 괴물에게 잡혀 있거나 가면이 얼굴에 붙어 있는 동안은 손에 아무것도 들지 않은 것으로 보입니다.
 	const TSubclassOf<AItemBase> EquippedItemClass = EquippedItem && !Executor && !ClingingMask ? EquippedItem->GetClass() : nullptr;
 	// 1인칭 손의 아이템은 이 캐릭터의 시점으로 볼 때만 보입니다(OnlyOwnerSee). 관전하는 사람도 그 시점으로 보므로 모든 컴퓨터에서 채웁니다.
-	RefreshHeldMesh(LocalHeldMesh, LocalHeldPartMesh, LocalHeldPartBase, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
+	RefreshHeldMesh(LocalHeldMesh, LocalHeldPartMesh, LocalHeldPartBase, LocalHeldPart2Mesh, LocalHeldPart2Base, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
 		EquippedItemClass, DisplayedItemClass, true);
 	// 소유자 화면에서는 OwnerNoSee로 숨기고 다른 플레이어에게는 3인칭 몸에 표시합니다.
-	RefreshHeldMesh(ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, GetMesh(), ThirdPersonHeldItemSocket,
+	RefreshHeldMesh(ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, ThirdPersonHeldPart2Mesh, ThirdPersonHeldPart2Base, GetMesh(), ThirdPersonHeldItemSocket,
 		ThirdPersonHeldItemOffset, EquippedItemClass, ThirdPersonDisplayedItemClass, false);
 }
 
@@ -2058,7 +2061,7 @@ void AgogamesoCharacter::ApplyDebugOrbitVisibility()
 {
 	// 둘러볼 때는 다른 사람이 보는 3인칭 몸과 아이템을 내 화면에도 그리고, 1인칭 팔은 숨깁니다.
 	const EFirstPersonPrimitiveType BodyType = bDebugOrbit ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::WorldSpaceRepresentation;
-	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh };
+	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPart2Mesh };
 	Body.Append(ThirdPersonReloadShells); Body.Append(ThirdPersonEjectShells);
 	for (UPrimitiveComponent* Part : Body)
 	{
@@ -2067,7 +2070,7 @@ void AgogamesoCharacter::ApplyDebugOrbitVisibility()
 		// 발전기를 수리하는 동안 손에 든 아이템은 보이지 않습니다.
 		if (Part != GetMesh()) Part->SetHiddenInGame(bRepairHidesItem);
 	}
-	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh };
+	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh, LocalHeldPart2Mesh };
 	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
 	// 기어가는 동안에는 1인칭 몸의 상체가 낮아진 카메라 앞을 가리므로 숨깁니다.
 	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit || bPlayingCrawl || (Part != FirstPersonMesh && bRepairHidesItem));
@@ -2135,7 +2138,7 @@ void AgogamesoCharacter::SetSpectatingCaptor(bool bOn)
 
 	// 어깨에 걸쳐진 내 몸은 내 화면에도 보여야 합니다. 1인칭 전용으로 그리던 것을 3인칭 몸으로 되돌립니다.
 	const EFirstPersonPrimitiveType BodyType = bOn ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::WorldSpaceRepresentation;
-	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh };
+	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPart2Mesh };
 	Body.Append(ThirdPersonReloadShells); Body.Append(ThirdPersonEjectShells);
 	for (UPrimitiveComponent* Part : Body)
 	{
@@ -2152,7 +2155,7 @@ void AgogamesoCharacter::SetSpectatingCaptor(bool bOn)
 		DebugOrbitCamera->SetActive(bOn);
 	}
 
-	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh };
+	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh, LocalHeldPart2Mesh };
 	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
 	for (UPrimitiveComponent* Part : Arms)
 	{
@@ -2399,7 +2402,7 @@ bool AgogamesoCharacter::ShouldHoldItemForward() const
 }
 
 void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, UStaticMeshComponent* PartComponent, FTransform& PartBase,
-	USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass,
+	UStaticMeshComponent* Part2Component, FTransform& Part2Base, USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass,
 	TSubclassOf<AItemBase>& CachedClass, bool bFirstPerson)
 {
 	if (CachedClass == ItemClass) return;
@@ -2410,6 +2413,9 @@ void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent
 	PartComponent->SetVisibility(false);
 	PartComponent->SetStaticMesh(nullptr);
 	PartComponent->EmptyOverrideMaterials();
+	Part2Component->SetVisibility(false);
+	Part2Component->SetStaticMesh(nullptr);
+	Part2Component->EmptyOverrideMaterials();
 	if (!ItemClass) return;
 
 	const AItemBase* Defaults = ItemClass->GetDefaultObject<AItemBase>();
@@ -2442,16 +2448,35 @@ void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent
 	HeldMeshComponent->SetVisibility(true);
 
 	// 따로 움직이는 부품은 바닥 메시에 붙은 자리 그대로 손에 든 메시에 붙입니다.
-	const UStaticMeshComponent* SourcePart = Defaults->GetMovingPart();
-	if (!SourcePart || !SourcePart->GetStaticMesh()) return;
-	PartComponent->SetStaticMesh(SourcePart->GetStaticMesh());
-	for (int32 Index = 0; Index < SourcePart->GetNumMaterials(); ++Index)
+	auto ShowPart = [](const UStaticMeshComponent* SourcePart, UStaticMeshComponent* Part, FTransform& Base)
 	{
-		PartComponent->SetMaterial(Index, SourcePart->GetMaterial(Index));
-	}
-	PartBase = SourcePart->GetRelativeTransform();
-	PartComponent->SetRelativeTransform(PartBase);
-	PartComponent->SetVisibility(true);
+		if (!SourcePart || !SourcePart->GetStaticMesh()) return;
+		Part->SetStaticMesh(SourcePart->GetStaticMesh());
+		for (int32 Index = 0; Index < SourcePart->GetNumMaterials(); ++Index)
+		{
+			Part->SetMaterial(Index, SourcePart->GetMaterial(Index));
+		}
+		Base = SourcePart->GetRelativeTransform();
+		Part->SetRelativeTransform(Base);
+		Part->SetVisibility(true);
+	};
+	ShowPart(Defaults->GetMovingPart(), PartComponent, PartBase);
+	ShowPart(Defaults->GetSecondMovingPart(), Part2Component, Part2Base);
+}
+
+void AgogamesoCharacter::UpdateHeldPartTurns() const
+{
+	// 샷건 총열은 장전 동작이 따로 움직입니다. 오르골 크랭크·드럼처럼 아이템이 스스로 돌리는 부품만 여기서 돌립니다.
+	const AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr;
+	if (!Item || Cast<AShotgunItem>(Item)) return;
+	auto Turn = [Item](UStaticMeshComponent* Part, const FTransform& Base, int32 PartIndex)
+	{
+		if (Part->IsVisible()) Part->SetRelativeTransform(FTransform(Item->GetMovingPartTurn(PartIndex)) * Base);
+	};
+	Turn(LocalHeldPartMesh, LocalHeldPartBase, 0);
+	Turn(ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, 0);
+	Turn(LocalHeldPart2Mesh, LocalHeldPart2Base, 1);
+	Turn(ThirdPersonHeldPart2Mesh, ThirdPersonHeldPart2Base, 1);
 }
 
 void AgogamesoCharacter::UpdateReloadVisuals(UStaticMeshComponent* PartComponent, const FTransform& PartBase,

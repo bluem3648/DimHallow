@@ -28,6 +28,9 @@ namespace
 
 	/** How quickly the shown progress catches up with the reported progress, per second. */
 	constexpr float CatchUpRate = 6.0f;
+
+	/** Shape of the map picture frame. The picture is cropped to it instead of being stretched */
+	constexpr float PictureAspect = 16.0f / 9.0f;
 }
 
 void FLoadingProgress::SetTarget(float Value)
@@ -131,8 +134,24 @@ void SLoadingScreen::Construct(const FArguments& InArgs)
 	if (UTexture2D* Image = InArgs._MapImage)
 	{
 		MapBrush.SetResourceObject(Image);
-		MapBrush.ImageSize = FVector2D(Image->GetSizeX(), Image->GetSizeY());
+		MapBrush.ImageSize = FVector2D(960.0, 540.0);
 		MapBrush.DrawAs = ESlateBrushDrawType::Image;
+		// 그림을 틀 모양(16:9)에 맞게 가운데만 잘라 씁니다. 틀이 어떤 크기로 잡혀도 그림 비율은 그대로입니다.
+		const float Width = float(FMath::Max(Image->GetSizeX(), 1));
+		const float Height = float(FMath::Max(Image->GetSizeY(), 1));
+		const float Aspect = Width / Height;
+		FVector2f Min(0.0f, 0.0f), Max(1.0f, 1.0f);
+		if (Aspect > PictureAspect)
+		{
+			const float Cut = (1.0f - PictureAspect / Aspect) * 0.5f;
+			Min.X = Cut; Max.X = 1.0f - Cut;
+		}
+		else if (Aspect < PictureAspect)
+		{
+			const float Cut = (1.0f - Aspect / PictureAspect) * 0.5f;
+			Min.Y = Cut; Max.Y = 1.0f - Cut;
+		}
+		MapBrush.SetUVRegion(FBox2f(Min, Max));
 	}
 	ChildSlot
 	[
@@ -210,7 +229,7 @@ TSharedRef<SWidget> SLoadingScreen::MakeMapCard(const FArguments& InArgs)
 {
 	// 맵 그림이 없으면 같은 크기의 빈 틀에 안내 글자만 둡니다.
 	TSharedRef<SWidget> Picture = InArgs._MapImage
-		? StaticCastSharedRef<SWidget>(SNew(SScaleBox).Stretch(EStretch::ScaleToFill)[SNew(SImage).Image(&MapBrush)])
+		? StaticCastSharedRef<SWidget>(SNew(SImage).Image(&MapBrush))
 		: StaticCastSharedRef<SWidget>(SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
 			[
 				SNew(STextBlock).Text(FText::FromString(TEXT("MAP IMAGE"))).Font(WordmarkFont(18)).ColorAndOpacity(SilentFog::Muted.CopyWithNewOpacity(0.45f))
@@ -252,7 +271,8 @@ TSharedRef<SWidget> SLoadingScreen::MakeMapCard(const FArguments& InArgs)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
 				// 화면 크기는 UI 배율이 맞춰 주므로 1920x1080 기준 크기로 고정합니다.
-				SNew(SBox).WidthOverride(960).HeightOverride(540)
+				// 화면이 낮아 틀이 줄어들 때도 16:9를 지켜서 그림이 위아래나 옆으로 늘어나지 않게 합니다.
+				SNew(SBox).WidthOverride(960).HeightOverride(540).MinAspectRatio(PictureAspect).MaxAspectRatio(PictureAspect)
 				[
 					SNew(SBorder).BorderImage(&FrameBrush).Padding(1).Clipping(EWidgetClipping::ClipToBounds)
 					[

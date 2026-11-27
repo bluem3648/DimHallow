@@ -108,19 +108,37 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	Flashlight->OnDropped(FVector(0, 700, 0));
 	TestTrue(TEXT("Dropped flashlight keeps shining"), Beam->IsVisible() && !Flashlight->GetHolder());
 
-	// 오르골: 누르는 동안 재생하고, 손에서 내려가면 멈춥니다.
+	// 오르골: 누르는 동안 태엽을 감고(최대 시간까지), 놓으면 감은 시간의 몇 배 동안 재생합니다. 손에서 내려가거나 버려도 끝까지 재생합니다.
 	Inventory->Slots[1] = nullptr;
 	AMusicBoxItem* MusicBox = World->SpawnActor<AMusicBoxItem>(FVector(0, 900, 0), FRotator::ZeroRotator, Spawn);
 	USoundSourceComponent* Sound = MusicBox->FindComponentByClass<USoundSourceComponent>();
 	TestEqual(TEXT("Music box goes to slot 2"), Inventory->TryAddItem(MusicBox), 1);
 	Inventory->ServerSelectSlot_Implementation(1);
 	static_cast<AItemBase*>(MusicBox)->ServerStartUse_Implementation();
-	TestTrue(TEXT("Holding plays the music box"), Sound->IsPlaying());
+	TestTrue(TEXT("Holding winds the music box without playing"), MusicBox->IsWinding() && !Sound->IsPlaying());
+	MusicBox->WindStartTime -= 3.0;
+	TestTrue(TEXT("Winding stores the held time"), FMath::IsNearlyEqual(MusicBox->GetSpring(), 3.0f, 0.1f));
+	MusicBox->WindStartTime -= 30.0;
+	TestTrue(TEXT("Winding stops at the limit"), FMath::IsNearlyEqual(MusicBox->GetSpring(), MusicBox->MaxWindTime, 0.01f));
+	MusicBox->WindStartTime += 30.0;
+	// 3초면 크랭크가 딱 세 바퀴라 제자리처럼 보이므로 4분의 1초 더 감은 상태로 확인합니다.
+	MusicBox->WindStartTime -= 0.25;
+	TestFalse(TEXT("Crank turns while winding"), MusicBox->GetMovingPartTurn(0).Equals(FQuat::Identity));
+	MusicBox->WindStartTime += 0.25;
 	static_cast<AItemBase*>(MusicBox)->ServerStopUse_Implementation();
-	TestFalse(TEXT("Releasing stops it"), Sound->IsPlaying());
-	static_cast<AItemBase*>(MusicBox)->ServerStartUse_Implementation();
+	TestTrue(TEXT("Releasing plays it"), Sound->IsPlaying() && !MusicBox->IsWinding());
 	Inventory->ServerSelectSlot_Implementation(0);
-	TestFalse(TEXT("Switching away stops it"), Sound->IsPlaying());
+	TestTrue(TEXT("Switching away keeps it playing"), Sound->IsPlaying());
+	MusicBox->OnDropped(FVector(0, 900, 0));
+	TestTrue(TEXT("Dropped music box keeps playing"), Sound->IsPlaying() && !MusicBox->GetHolder());
+	MusicBox->PlayStartTime -= 5.0;
+	MusicBox->Tick(0.0f);
+	TestTrue(TEXT("Plays for twice the wound time"), Sound->IsPlaying());
+	MusicBox->PlayStartTime -= 1.5;
+	MusicBox->Tick(0.0f);
+	TestFalse(TEXT("Stops once unwound"), Sound->IsPlaying());
+	TestTrue(TEXT("Crank is back at rest"), MusicBox->GetMovingPartTurn(0).Equals(FQuat::Identity));
+	MusicBox->Destroy();
 
 	// 조명탄: 클릭하면 불을 붙여 던지고, 슬롯에서 빠지며 줍기 대상에서도 빠집니다.
 	Inventory->Slots[1] = nullptr;
@@ -210,9 +228,9 @@ bool FItemUseTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Escape music pickup"), Inventory->TryAddItem(EscapeMusic), 1);
     Inventory->ServerSelectSlot_Implementation(1);
     static_cast<AItemBase*>(EscapeMusic)->ServerStartUse_Implementation();
-    TestTrue(TEXT("Music active before escape"), EscapeMusic->FindComponentByClass<USoundSourceComponent>()->IsPlaying());
+    TestTrue(TEXT("Winding before escape"), EscapeMusic->IsWinding());
     Character->EscapeOnServer();
-    TestFalse(TEXT("Escape cancels active item"), EscapeMusic->FindComponentByClass<USoundSourceComponent>()->IsPlaying());
+    TestFalse(TEXT("Escape lets go of the crank"), EscapeMusic->IsWinding());
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

@@ -713,6 +713,14 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
 	TObjectPtr<UStaticMeshComponent> ThirdPersonHeldPartMesh;
 
+	/** The held item's second moving part, such as the music box's drum, in the owner's view */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TObjectPtr<UStaticMeshComponent> LocalHeldPart2Mesh;
+
+	/** The held item's second moving part as other players see it */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
+	TObjectPtr<UStaticMeshComponent> ThirdPersonHeldPart2Mesh;
+
 	/** Shells carried to the chambers during a shotgun reload, in the owner's view */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory|Equipment")
 	TArray<TObjectPtr<UStaticMeshComponent>> LocalReloadShells;
@@ -732,6 +740,8 @@ protected:
 	/** Rest placement of each held moving part, relative to its held mesh */
 	FTransform LocalHeldPartBase;
 	FTransform ThirdPersonHeldPartBase;
+	FTransform LocalHeldPart2Base;
+	FTransform ThirdPersonHeldPart2Base;
 
 	/** How far the equipped shotgun's reload has played, from 0 to 1, or negative while not reloading */
 	float ReloadProgress = -1.0f;
@@ -1138,7 +1148,7 @@ public:
 protected:
 	void RefreshLocalHeldItem();
 	void RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, UStaticMeshComponent* PartComponent, FTransform& PartBase,
-		USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& Offset, TSubclassOf<AItemBase> ItemClass,
+		UStaticMeshComponent* Part2Component, FTransform& Part2Base, USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& Offset, TSubclassOf<AItemBase> ItemClass,
 		TSubclassOf<AItemBase>& CachedClass, bool bFirstPerson);
 
 	/** Returns a point of the held item, given in the space of its moving part or else the item mesh, from the eyes along the look direction */
@@ -1148,6 +1158,9 @@ protected:
 	void UpdateReloadVisuals(UStaticMeshComponent* PartComponent, const FTransform& PartBase,
 		const TArray<TObjectPtr<UStaticMeshComponent>>& Shells, const TArray<TObjectPtr<UStaticMeshComponent>>& EjectShells,
 		USkeletalMeshComponent* ArmMesh) const;
+
+	/** Turns the held moving parts that the item turns by itself, such as the music box's crank and drum */
+	void UpdateHeldPartTurns() const;
 
 	/** Returns the held item's moving part, or else the item mesh, from the eyes along the look direction */
 	bool GetHeldPartFromEyes(USkeletalMeshComponent* PoseMesh, const FQuat& Look, const FVector& EyeOffset, FTransform& OutFromEyes) const;
