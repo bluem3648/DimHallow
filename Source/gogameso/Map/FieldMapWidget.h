@@ -73,13 +73,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0.1, ClampMax = 3))
 	float ClearingScale = 1.1f;
 
-	/** Every named area opens a clearing as if it were this wide, so the clearing size does not give away how big, and so which kind, the module is */
+	/** Every named area and generator opens a clearing as if it were this wide, so the clearing size does not give away how big, and so which kind, the module is */
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 100, Units = "cm"))
 	float AreaClearingSize = 4000.0f;
-
-	/** Bare ground around a generator, which has no slot size on the map */
-	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, Units = "cm"))
-	float GeneratorClearingRadius = 3500.0f;
 
 	/** Bare ground around the exit */
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Look", meta = (ClampMin = 0, Units = "cm"))

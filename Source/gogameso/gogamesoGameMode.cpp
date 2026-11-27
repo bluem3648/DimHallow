@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "gogamesoGameMode.h"
+#include "Multiplayer/LobbyLiftActor.h"
 #include "gogamesoPlayerState.h"
 #include "Items/ItemBase.h"
 #include "Match/RoundState.h"
@@ -170,6 +171,10 @@ AMapGenItemArea* AgogamesoGameMode::TakeBoughtItemTable(const FString& OwnerName
 void AgogamesoGameMode::StartPlay()
 {
     Super::StartPlay();
-    if (UGameplayStatics::GetCurrentLevelName(this, true) != UMultiplayerSessionSubsystem::GetLobbyMapName() && !ARoundState::Find(GetWorld()))
+    const bool bLobby = UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName();
+    if (!bLobby && !ARoundState::Find(GetWorld()))
         GetWorld()->SpawnActor<ARoundState>();
+    // 로비에서는 리프트 방의 리프트로 게임을 시작합니다.
+    if (bLobby && !TActorIterator<ALobbyLiftActor>(GetWorld()))
+        GetWorld()->SpawnActor<ALobbyLiftActor>();
 }

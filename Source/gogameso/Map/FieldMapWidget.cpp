@@ -135,9 +135,8 @@ void UFieldMapWidget::BuildForest()
 	{
 		if (!OpensClearing(M.Kind)) continue;
 		double R = M.Size > 0.0f ? M.Size * ClearingScale : 1500.0;
-		// 이름 있는 구역은 크기를 통일합니다. 공터 크기로 모듈 종류를 짐작하지 못하게 합니다.
-		if (M.Kind == EFieldMapMarkerKind::Area) R = AreaClearingSize * ClearingScale;
-		if (M.Kind == EFieldMapMarkerKind::Generator) R = GeneratorClearingRadius;
+		// 이름 있는 구역과 발전기는 크기를 통일합니다. 공터 크기로 모듈 종류를 짐작하지 못하게 합니다.
+		if (M.Kind == EFieldMapMarkerKind::Area || M.Kind == EFieldMapMarkerKind::Generator) R = AreaClearingSize * ClearingScale;
 		if (M.Kind == EFieldMapMarkerKind::Exit) R = ExitClearingRadius;
 		Clearings.Add({ FVector2D(M.Location), R });
 	}

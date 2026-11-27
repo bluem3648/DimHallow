@@ -7,6 +7,7 @@
 #include "Match/RoundState.h"
 #include "Engine/DamageEvents.h"
 #include "Interaction/ExitGateActor.h"
+#include "Multiplayer/LobbyLiftActor.h"
 #include "Interaction/VendingMachineActor.h"
 #include "Interaction/SellMachineActor.h"
 #include "Net/UnrealNetwork.h"
@@ -1141,7 +1142,8 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	AVendingMachineActor* Shop = Cast<AVendingMachineActor>(Target);
 	ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target);
 	AGeneratorBatteryBox* BatteryBox = Cast<AGeneratorBatteryBox>(Target);
-	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop) && !IsValid(BatteryBox))
+	ALobbyLiftActor* LobbyLift = Cast<ALobbyLiftActor>(Target);
+	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop) && !IsValid(BatteryBox) && !IsValid(LobbyLift))
 	{
 		UE_LOG(Loggogameso, Warning,
 			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
@@ -1150,6 +1152,8 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 
 	// 리프트가 있는 탈출구는 리프트 위 버튼을 직접 검사합니다(출구 액터의 위치는 제어함이라 아래 검사가 맞지 않습니다).
 	if (Exit && Exit->UsesLift()) return Exit->TryEscape(this);
+	// 로비 리프트도 액터 위치가 아니라 버튼을 직접 검사합니다.
+	if (LobbyLift) return LobbyLift->TryDepart(this);
 
 	// 클라이언트가 보내준 좌표를 사용하지 않습니다.
 	// 서버에 있는 캐릭터의 눈 위치와 대상 위치로 검사합니다.
