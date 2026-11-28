@@ -23,8 +23,6 @@ void UGroundCutSubsystem::AddCut(const UObject* Owner, const FTransform& Center,
 	Cut.Axis = FVector2D(Center.GetRotation().GetForwardVector()).GetSafeNormal();
 	if (Cut.Axis.IsNearlyZero()) Cut.Axis = FVector2D(1.0, 0.0);
 	Cut.HalfSize = HalfSize;
-	UE_LOG(Loggogameso, Log, TEXT("[GroundCut] %s cuts %.0f x %.0f cm at (%.0f, %.0f), facing (%.2f, %.2f)"), *GetNameSafe(Owner),
-		HalfSize.X * 2.0, HalfSize.Y * 2.0, Cut.Center.X, Cut.Center.Y, Cut.Axis.X, Cut.Axis.Y);
 	Apply();
 }
 
@@ -87,7 +85,6 @@ void UGroundCutSubsystem::Apply()
 				if (It->GetMaterial(Slot) == GroundMaterial)
 					GroundMeshMaterials.Add(It->CreateDynamicMaterialInstance(Slot, GroundMaterial));
 		}
-		UE_LOG(Loggogameso, Log, TEXT("[GroundCut] %d plain ground mesh material(s) cut along with the terrain"), GroundMeshMaterials.Num());
 	}
 
 	// 지형 재질은 칸마다 A(가운데 x, y와 방향 cos, sin)와 B(반폭 x, y, 쓰는지)를 읽습니다. 안 쓰는 칸은 B.a를 0으로 둡니다.
@@ -110,6 +107,4 @@ void UGroundCutSubsystem::Apply()
 			Material->SetVectorParameterValue(NameA, ValueA);
 			Material->SetVectorParameterValue(NameB, ValueB);
 		}
-	}
-	UE_LOG(Loggogameso, Log, TEXT("[GroundCut] %d area(s) of ground dug away (%d asked for)"), FMath::Min(Used.Num(), MaxCuts), Cuts.Num());
-}
+	}}
