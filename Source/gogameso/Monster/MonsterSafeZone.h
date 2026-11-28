@@ -48,6 +48,13 @@ public:
 	/** Constructor */
 	AMonsterSafeZone();
 
+	/**
+	 *  Digs the map's terrain away under the box (draws it no more), for a zone covering a building set on the ground, such as the shelter.
+	 *  The terrain otherwise runs through its floor and flickers. Only what is drawn changes; the terrain still collides
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Safe Zone")
+	bool bCutGround = true;
+
 	/** True while the point is inside this zone */
 	bool Contains(const FVector& Point) const;
 

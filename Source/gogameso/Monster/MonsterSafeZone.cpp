@@ -5,6 +5,7 @@
 #include "Components/BillboardComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "MapGen/GroundCutSubsystem.h"
 #include "Engine/World.h"
 #include "NavAreas/NavArea_Null.h"
 #include "NavModifierComponent.h"
@@ -66,11 +67,17 @@ void AMonsterSafeZone::BeginPlay()
 	Super::BeginPlay();
 
 	Zones.AddUnique(this);
+
+	// 쉘터는 땅을 파지 않고 지면 위에 지어서 맵 지형이 바닥과 같은 높이로 지나가며 깜빡입니다. 상자 아래 지형을 그리지 않습니다.
+	if (bCutGround && Area)
+		if (UGroundCutSubsystem* Ground = UGroundCutSubsystem::Get(this))
+			Ground->AddCut(this, Area->GetComponentTransform(), FVector2D(Area->GetScaledBoxExtent()));
 }
 
 void AMonsterSafeZone::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Zones.Remove(this);
+	if (UGroundCutSubsystem* Ground = UGroundCutSubsystem::Get(this)) Ground->RemoveCuts(this);
 
 	Super::EndPlay(EndPlayReason);
 }

@@ -9,6 +9,8 @@
 #include "Engine/HitResult.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
+#include "TimerManager.h"
+#include "MapGen/GroundCutSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
@@ -35,6 +37,9 @@ namespace
 
 	/** How far the shaft goes past the plate's lowest point, so the kill box reaches its floor */
 	constexpr float ShaftSpare = 60.0f;
+
+	/** Width of the kerb round the opening (168 cm frame = 140 opening + 14 either side). Taken from the lift mesh */
+	constexpr float FrameWidth = 14.0f;
 }
 
 ASellMachineActor::ASellMachineActor()
@@ -75,6 +80,72 @@ ASellMachineActor::ASellMachineActor()
 	Plate->SetRelativeLocation(FVector(0.0f, 0.0f, PlateTop - PlateHalf));
 	Plate->SetMobility(EComponentMobility::Movable);
 	Plate->SetCollisionProfileName(TEXT("BlockAll"));
+}
+
+void ASellMachineActor::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// 맵 지형이 바닥과 같은 높이로 지나가서 12m 통로를 막고 있습니다. 틀 둘레만큼 지형을 파낸 것처럼 그리지 않게 하고(UGroundCutSubsystem),
+	// 구멍 위에 들어온 사람은 지형 충돌을 무시하게 해서 판과 함께 내려가다 깊은 곳에서 죽는 기믹이 그대로 동작하게 합니다.
+	if (UGroundCutSubsystem* Ground = UGroundCutSubsystem::Get(this))
+	{
+		Ground->AddCut(this, GetActorTransform(), FVector2D(OpeningHalf + FrameWidth));
+		// 지형 밑 바닥 평면에도 충돌이 있어서 지형만 무시하면 10cm 아래에 서 버립니다. 땅 전부를 무시합니다.
+		for (AActor* Actor : Ground->GetGroundActors()) Terrain.Add(Actor);
+	}
+	// 캐릭터 움직임은 서버와 그 캐릭터를 조종하는 컴퓨터가 같이 계산하므로 양쪽에서 똑같이 검사합니다.
+	if (Terrain.Num() > 0)
+		GetWorldTimerManager().SetTimer(ShaftTimer, this, &ASellMachineActor::UpdateShaftRiders, ShaftCheckInterval, true);
+	UE_LOG(Loggogameso, Log, TEXT("[Shop] %s lets people through %d ground actor(s) over its opening"), *GetName(), Terrain.Num());
+}
+
+void ASellMachineActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UGroundCutSubsystem* Ground = UGroundCutSubsystem::Get(this)) Ground->RemoveCuts(this);
+	GetWorldTimerManager().ClearTimer(ShaftTimer);
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Body : ShaftRiders) SetIgnoreTerrain(Body.Get(), false);
+	ShaftRiders.Reset();
+	Super::EndPlay(EndPlayReason);
+}
+
+void ASellMachineActor::UpdateShaftRiders()
+{
+	// 구멍 위 2m부터 통로 바닥까지의 기둥에 몸이 걸친 캐릭터는 땅을 통과하고, 빠져나가면 다시 땅을 밟습니다.
+	const float Bottom = -(LiftDepth + ShaftSpare);
+	const float Top = 200.0f;
+	const FVector Centre = GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, (Top + Bottom) * 0.5f));
+	const FCollisionShape Column = FCollisionShape::MakeBox(FVector(OpeningHalf, OpeningHalf, (Top - Bottom) * 0.5f));
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SellLiftShaft), false, this);
+	TArray<FOverlapResult> Overlaps;
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Centre, GetActorQuat(), FCollisionObjectQueryParams(ECC_Pawn), Column, Params);
+
+	TSet<TWeakObjectPtr<UPrimitiveComponent>> Inside;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		UPrimitiveComponent* Body = Overlap.GetComponent();
+		if (Body && Cast<APawn>(Body->GetOwner()) && Body == Body->GetOwner()->GetRootComponent()) Inside.Add(Body);
+	}
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Body : Inside)
+		if (!ShaftRiders.Contains(Body)) SetIgnoreTerrain(Body.Get(), true);
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Body : ShaftRiders)
+		if (!Inside.Contains(Body)) SetIgnoreTerrain(Body.Get(), false);
+	ShaftRiders = MoveTemp(Inside);
+}
+
+void ASellMachineActor::SetIgnoreTerrain(UPrimitiveComponent* Body, bool bIgnore) const
+{
+	// 캐릭터는 캡슐로 움직이므로 캡슐에만 겁니다. 판과 틀은 그대로 밟히고, 지형만 없는 것처럼 지나갑니다.
+	if (!Body || Body != (Body->GetOwner() ? Body->GetOwner()->GetRootComponent() : nullptr) || !Cast<APawn>(Body->GetOwner())) return;
+	TArray<FString> Names;
+	for (const TWeakObjectPtr<AActor>& Ground : Terrain)
+	{
+		if (!Ground.IsValid()) continue;
+		Body->IgnoreActorWhenMoving(Ground.Get(), bIgnore);
+		Names.Add(Ground->GetName());
+	}
+	UE_LOG(Loggogameso, Log, TEXT("[Shop] %s %s the ground over the sell lift (%s)"), *GetNameSafe(Body->GetOwner()),
+		bIgnore ? TEXT("passes through") : TEXT("stands on"), *FString::Join(Names, TEXT(", ")));
 }
 
 void ASellMachineActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

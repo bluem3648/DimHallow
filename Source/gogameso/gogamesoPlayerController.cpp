@@ -874,7 +874,8 @@ void AgogamesoPlayerController::ServerTestGoToModule_Implementation(const FStrin
 	}
 	SetControlRotation(View);
 	ClientSetRotation(View);
-	Report(FString::Printf(TEXT("%s (%d/%d, 슬롯 %d) %s"), *Target.ModuleId.ToString(), Number, Matches.Num(), Target.SlotIndex,
+	Report(FString::Printf(TEXT("%s (%d/%d, 슬롯 %d, 중심 %.0f %.0f %.0f, 방향 %.0f) %s"), *Target.ModuleId.ToString(), Number, Matches.Num(),
+		Target.SlotIndex, Center.X, Center.Y, Center.Z, Target.Transform.Rotator().Yaw,
 		bMoved ? TEXT("앞으로 이동했습니다") : TEXT("앞이 막혀 이동하지 못했습니다")));
 #endif
 }

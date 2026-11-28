@@ -41,6 +41,35 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<UStaticMeshComponent> Plate;
 
+	/** How often the column over the opening is checked for people who must pass through the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Lift", meta = (ClampMin = 0.02, Units = "s"))
+	float ShaftCheckInterval = 0.1f;
+
+	/**
+	 *  The map's ground (terrain and the flat ground under it). The terrain runs right through the floor, so whoever is in the column
+	 *  over the opening stops colliding with it and can ride the plate down (and die deep in the shaft) instead of standing on
+	 *  invisible ground. Empty in the module preview levels
+	 */
+	TArray<TWeakObjectPtr<AActor>> Terrain;
+
+	/** Bodies that currently pass through the ground */
+	TSet<TWeakObjectPtr<UPrimitiveComponent>> ShaftRiders;
+
+	/** Repeats UpdateShaftRiders */
+	FTimerHandle ShaftTimer;
+
+	/** Lets people in the column over the opening through the ground, and puts back those who left it */
+	void UpdateShaftRiders();
+
+	/** Digs the terrain away over the frame so the shaft shows, and sizes Shaft */
+	virtual void BeginPlay() override;
+
+	/** Puts back the terrain dug away for this lift */
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Makes a pawn's capsule pass through the terrain, or collide with it again */
+	void SetIgnoreTerrain(UPrimitiveComponent* Body, bool bIgnore) const;
+
 public:
 
 	/** Constructor */
