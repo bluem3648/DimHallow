@@ -11,4 +11,12 @@ class GOGAMESO_API ATitleGameMode : public AGameModeBase
 public:
 	/** Installs the dedicated title controller and disables player spawning. */
 	ATitleGameMode();
+
+protected:
+	/**
+	 *  Reopens the title without listening if it was opened as a listen server, as the editor's Standalone launch does.
+	 *  The listen socket it holds is only freed after the next map has loaded, so the lobby couldn't listen on the same port
+	 *  and the first room creation fell back to the title
+	 */
+	virtual void BeginPlay() override;
 };

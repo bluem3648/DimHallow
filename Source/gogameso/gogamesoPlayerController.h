@@ -71,6 +71,11 @@ public:
 	UFUNCTION(Exec) void TestEscape();
 	UFUNCTION(Server, Reliable) void ServerTestEscape();
 	UFUNCTION(Server, Reliable) void ServerTestGoToExit();
+	/** Development only: moves you to the edge of a module placed this round, facing it. Name is the module Id, such as Cabin, Shelter
+	 *  or Generator; a start such as Forest matches Forest_S/M/L. Number picks which one when there are several, from 1.
+	 *  Doesn't move you if this round has no such module, and lists the modules it has */
+	UFUNCTION(Exec) void TestGoToModule(const FString& Name = TEXT(""), int32 Number = 1);
+	UFUNCTION(Server, Reliable) void ServerTestGoToModule(const FString& Name, int32 Number);
 	/** Development only: brings a monster, such as ShotFear, LightFear, LightSeeker or SoundSeeker, to the ground the given distance in front of you in cm,
 	 *  facing you. 1 for bRemoveOthers clears every other monster away */
 	UFUNCTION(Exec) void TestSpawnMonster(const FString& Kind, float Distance = 1500.0f, bool bRemoveOthers = false);

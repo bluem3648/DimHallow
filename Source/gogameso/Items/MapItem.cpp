@@ -82,10 +82,10 @@ FText AMapItem::GetSlotLabel() const
 
 void AMapItem::StartUse()
 {
+	// 펼치고 접을 때는 물건 집는 소리를 내지 않습니다. 펼칠 때 나는 종이 소리는 UpdateSheet에서 냅니다.
 	bOpen = !bOpen;
 	UpdateSheet();
 	ForceNetUpdate();
-	PlayItemSound(PickupSound);
 }
 
 void AMapItem::Tick(float DeltaSeconds)

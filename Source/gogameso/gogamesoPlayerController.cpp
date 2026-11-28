@@ -48,6 +48,8 @@
 #include "Monster/FaceClingerMonster.h"
 #include "UObject/UObjectIterator.h"
 #include "Match/RoundResultsWidget.h"
+#include "MapGen/MapGenDirector.h"
+#include "MapGen/MapGenAnchorSlot.h"
 
 AgogamesoPlayerController::AgogamesoPlayerController()
 {
@@ -784,6 +786,96 @@ void AgogamesoPlayerController::ServerTestEscape_Implementation()
 {
 #if !UE_BUILD_SHIPPING
 	if (auto* PlayerPawn = Cast<AgogamesoCharacter>(GetPawn())) PlayerPawn->EscapeOnServer();
+#endif
+}
+
+void AgogamesoPlayerController::TestGoToModule(const FString& Name, int32 Number)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestGoToModule(Name, Number);
+#endif
+}
+
+void AgogamesoPlayerController::ServerTestGoToModule_Implementation(const FString& Name, int32 Number)
+{
+#if !UE_BUILD_SHIPPING
+	APawn* PlayerPawn = GetPawn();
+	const AMapGenDirector* Director = AMapGenDirector::Find(GetWorld());
+	auto Report = [this](const FString& Text)
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Test] TestGoToModule: %s"), *Text);
+		ClientMessage(TEXT("TestGoToModule: ") + Text);
+	};
+	if (!Director || Director->GetAssignments().Num() == 0)
+	{
+		Report(TEXT("이 맵에는 생성된 모듈이 없습니다"));
+		return;
+	}
+	if (!PlayerPawn)
+	{
+		Report(TEXT("옮길 캐릭터가 없습니다"));
+		return;
+	}
+
+	// 이름이 똑같은 모듈을 먼저 찾고, 없으면 그 이름으로 시작하는 모듈(Forest → Forest_S/M/L)을 찾습니다. 슬롯 순서대로 셉니다.
+	const TArray<FMapGenSlotAssignment>& Placed = Director->GetAssignments();
+	TArray<const FMapGenSlotAssignment*> Matches;
+	for (const FMapGenSlotAssignment& Module : Placed)
+		if (Module.ModuleId.ToString().Equals(Name, ESearchCase::IgnoreCase)) Matches.Add(&Module);
+	if (Matches.Num() == 0 && !Name.IsEmpty())
+		for (const FMapGenSlotAssignment& Module : Placed)
+			if (Module.ModuleId.ToString().StartsWith(Name, ESearchCase::IgnoreCase)) Matches.Add(&Module);
+
+	if (!Matches.IsValidIndex(Number - 1))
+	{
+		// 이번 판에 깔린 모듈과 개수를 알려 주고 옮기지 않습니다.
+		TMap<FName, int32> Counts;
+		for (const FMapGenSlotAssignment& Module : Placed) ++Counts.FindOrAdd(Module.ModuleId);
+		Counts.KeySort(FNameLexicalLess());
+		TArray<FString> List;
+		for (const TPair<FName, int32>& Count : Counts)
+			List.Add(Count.Value > 1 ? FString::Printf(TEXT("%s x%d"), *Count.Key.ToString(), Count.Value) : Count.Key.ToString());
+		const FString Modules = FString::Join(List, TEXT(", "));
+		if (Name.IsEmpty())
+		{
+			Report(TEXT("이번 판 모듈: ") + Modules);
+			return;
+		}
+		const FString Missing = Matches.Num() > 0
+			? FString::Printf(TEXT("'%s'은(는) %d개뿐이라 %d번째가 없습니다"), *Name, Matches.Num(), Number)
+			: FString::Printf(TEXT("'%s' 모듈이 이번 판에 없습니다"), *Name);
+		Report(FString::Printf(TEXT("%s. 이동하지 않습니다. 이번 판 모듈: %s"), *Missing, *Modules));
+		return;
+	}
+
+	// 모듈 한가운데는 건물 속일 수 있으니 가장자리 근처에 서서 가운데를 바라보게 합니다. 높이는 땅을 찾아 맞춥니다.
+	// 작은 모듈은 가장자리 바로 바깥까지 숲이라 나무에 막히므로, 슬롯 안쪽 가장자리부터 바깥까지 여러 방향으로 빈 자리를 찾습니다.
+	const FMapGenSlotAssignment& Target = *Matches[Number - 1];
+	const FVector Center = Target.Transform.GetLocation();
+	const FVector Back = -Target.Transform.GetRotation().GetForwardVector().GetSafeNormal2D();
+	const float Half = AMapGenAnchorSlot::GetHalfExtentCm(Target.Size);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(TestGoToModule), false, PlayerPawn);
+	bool bMoved = false;
+	FRotator View = FRotator::ZeroRotator;
+	for (const float Distance : { Half - 200.0f, Half + 300.0f, Half * 0.5f, Half + 800.0f })
+	{
+		for (int32 Turn = 0; Turn < 8 && !bMoved; ++Turn)
+		{
+			FVector Stand = Center + Back.RotateAngleAxis(45.0f * Turn, FVector::UpVector) * Distance;
+			FHitResult Ground;
+			if (GetWorld()->LineTraceSingleByChannel(Ground, Stand + FVector(0, 0, 5000.0f), Stand - FVector(0, 0, 5000.0f), ECC_Visibility, Query))
+				Stand = Ground.ImpactPoint;
+			// 지붕 위에 서지 않게, 슬롯 바닥보다 3m 넘게 높은 곳은 건너뜁니다.
+			if (Stand.Z > Center.Z + 300.0f) continue;
+			View = (Center - Stand).GetSafeNormal2D().Rotation();
+			bMoved = PlayerPawn->TeleportTo(Stand + FVector(0, 0, PlayerPawn->GetSimpleCollisionHalfHeight() + 5.0f), View);
+		}
+		if (bMoved) break;
+	}
+	SetControlRotation(View);
+	ClientSetRotation(View);
+	Report(FString::Printf(TEXT("%s (%d/%d, 슬롯 %d) %s"), *Target.ModuleId.ToString(), Number, Matches.Num(), Target.SlotIndex,
+		bMoved ? TEXT("앞으로 이동했습니다") : TEXT("앞이 막혀 이동하지 못했습니다")));
 #endif
 }
 
