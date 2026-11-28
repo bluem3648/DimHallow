@@ -1,6 +1,7 @@
 #include "MultiplayerSessionSubsystem.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Multiplayer/MultiplayerMapSettings.h"
+#include "Shop/ShopRules.h"
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemUtils.h"
 #include "Online/OnlineSessionNames.h"
@@ -613,6 +614,8 @@ bool UMultiplayerSessionSubsystem::ReturnPartyToLobby()
     UWorld* World = GetWorld();
     if (!World || World->GetNetMode() == NM_Client || IsLobbyWorld() || IsBusy()) return false;
     if (!FPackageName::DoesPackageExist(LobbyMap)) { BeginCleanup(TEXT("로비 맵이 없습니다.")); return true; }
+    // 판이 끝나기 전에 돌아가면 기절·사망한 사람의 산 아이템은 여기서 잃습니다(끝난 판은 이미 정산됨).
+    FShopRules::SettleAbandonedRound(World);
     BeginOperation(EOperation::End);
     SetStatus(TEXT("결과를 정리하고 함께 로비로 돌아갑니다…"));
     if (!IsInRoom() || !SessionInterface.IsValid()) { OnEndSessionComplete(NAME_GameSession, true); return true; }

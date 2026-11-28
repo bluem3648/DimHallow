@@ -10,6 +10,8 @@
 #include "Interaction/GeneratorActor.h"
 #include "Engine/World.h"
 #include "Engine/LevelStreamingDynamic.h"
+#include "Engine/Level.h"
+#include "Components/PrimitiveComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
@@ -278,7 +280,29 @@ bool AMapGenDirector::IsMapReady() const
 
 void AMapGenDirector::HandleModuleShown()
 {
+	StopModuleMeshDecals();
 	CheckReady();
+}
+
+void AMapGenDirector::StopModuleMeshDecals()
+{
+	if (bModuleMeshesReceiveDecals || GetNetMode() == NM_DedicatedServer) return;
+	// 바닥 데칼은 위아래로 두께가 있는 상자 안의 모든 표면에 찍히므로, 모듈 안의 건물 벽 아랫부분·건초·상자·바닥에도 흙이 묻었습니다.
+	// 모듈 메시는 데칼을 받지 않게 해서 숲 바닥(랜드스케이프)에만 찍히게 합니다
+	for (const ULevelStreamingDynamic* Streamed : SpawnedLevels)
+	{
+		const ULevel* Level = Streamed && Streamed->IsLevelVisible() ? Streamed->GetLoadedLevel() : nullptr;
+		if (!Level) continue;
+		for (AActor* Actor : Level->Actors)
+		{
+			if (!Actor || Actor->IsA<ALandscapeProxy>()) continue;
+			TInlineComponentArray<UPrimitiveComponent*> Primitives(Actor);
+			for (UPrimitiveComponent* Primitive : Primitives)
+			{
+				if (Primitive->bReceivesDecals) Primitive->SetReceivesDecals(false);
+			}
+		}
+	}
 }
 
 void AMapGenDirector::CheckReady()

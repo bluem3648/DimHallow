@@ -144,11 +144,11 @@ public:
 
 	/** Monsters the server puts on the map once it is ready. They stay for the whole round */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
-	int32 MonsterCount = 20;
+	int32 MonsterCount = 25;
 
 	/** Monsters of every kind always placed; the rest of MonsterCount are random kinds */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
-	int32 MonsterMinPerKind = 2;
+	int32 MonsterMinPerKind = 3;
 
 	/** How many of them are put near a placed module (not the start), one module each in random order; the rest go anywhere */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
@@ -157,6 +157,11 @@ public:
 	/** How far outside a module's edge a monster near it is put, from nearest to farthest */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (Units = "cm"))
 	FVector2D ModuleMonsterGap = FVector2D(500.0f, 3000.0f);
+
+	/** Whether the meshes inside modules (buildings, props, floors) take the ground decals placed in them. Off, only the forest ground does,
+	 *  so dirt and mud don't smear up the walls and props standing in the decal's box */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Modules")
+	bool bModuleMeshesReceiveDecals = false;
 
 	/** Monsters are never put closer than this to the start module */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
@@ -282,6 +287,9 @@ protected:
 	/** Called by each streamed module when it becomes visible */
 	UFUNCTION()
 	void HandleModuleShown();
+
+	/** Stops the meshes of the streamed modules that are visible from taking decals, unless bModuleMeshesReceiveDecals */
+	void StopModuleMeshDecals();
 
 	/** Fires OnMapReady once the layout is ready */
 	void CheckReady();

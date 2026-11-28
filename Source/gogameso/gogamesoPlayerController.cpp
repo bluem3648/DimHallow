@@ -2,6 +2,7 @@
 
 
 #include "gogamesoPlayerController.h"
+#include "Multiplayer/LobbyNameTagsWidget.h"
 #include "NavigationSystem.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "gogamesoCharacter.h"
@@ -136,6 +137,8 @@ void AgogamesoPlayerController::BeginPlay()
 		{
 			LobbyHUD = CreateWidget<ULobbyHUDWidget>(this, ULobbyHUDWidget::StaticClass());
 			if (LobbyHUD) LobbyHUD->AddToPlayerScreen(10);
+			// 로비에서만 다른 플레이어 머리 위에 이름을 띄웁니다. 게임 맵에서는 띄우지 않습니다.
+			if (auto* NameTags = CreateWidget<ULobbyNameTagsWidget>(this, ULobbyNameTagsWidget::StaticClass())) NameTags->AddToPlayerScreen(5);
 			// 화면 위쪽 띠에 방 이름·팀원 수·내 돈·구매 요약을 보여 줍니다. TAB 메뉴는 같은 자리에서 아래로 펼쳐집니다.
 			ShopStatus = CreateWidget<UShopStatusWidget>(this, UShopStatusWidget::StaticClass());
 			if (ShopStatus) ShopStatus->AddToPlayerScreen(10);

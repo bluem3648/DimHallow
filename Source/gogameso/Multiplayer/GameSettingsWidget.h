@@ -108,6 +108,11 @@ protected:
 	UFUNCTION() void HandleVolumeChanged(float Value);
 	/** Applies the voice chat volume while its slider moves. */
 	UFUNCTION() void HandleVoiceVolumeChanged(float Value);
+	/** Apply each sound category's volume while its slider moves. */
+	UFUNCTION() void HandleMonsterVolumeChanged(float Value);
+	UFUNCTION() void HandleEffectsVolumeChanged(float Value);
+	UFUNCTION() void HandleAmbientVolumeChanged(float Value);
+	UFUNCTION() void HandleMenuVolumeChanged(float Value);
 	/** Applies the brightness while its slider moves. */
 	UFUNCTION() void HandleBrightnessChanged(float Value);
 	/** Applies the field of view while its slider moves. */
@@ -180,12 +185,21 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<USlider> VolumeSlider;
 	/** Slider for how loud the other players' voices play. */
 	UPROPERTY(Transient) TObjectPtr<USlider> VoiceVolumeSlider;
+	/** Sliders for each sound category, on top of the volume of every sound. */
+	UPROPERTY(Transient) TObjectPtr<USlider> MonsterVolumeSlider;
+	UPROPERTY(Transient) TObjectPtr<USlider> EffectsVolumeSlider;
+	UPROPERTY(Transient) TObjectPtr<USlider> AmbientVolumeSlider;
+	UPROPERTY(Transient) TObjectPtr<USlider> MenuVolumeSlider;
 	/** Slider for mouse and gamepad look speed. */
 	UPROPERTY(Transient) TObjectPtr<USlider> AimSensitivitySlider;
 	/** Value shown to the right of each slider. */
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> MicrophoneVolumeText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> VolumeText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> VoiceVolumeText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> MonsterVolumeText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> EffectsVolumeText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> AmbientVolumeText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> MenuVolumeText;
 	/** Field beside the aim sensitivity slider that shows the value and also takes a typed one. */
 	UPROPERTY(Transient) TObjectPtr<UEditableText> AimSensitivityInput;
 	/** Speaker ids shown in the speaker dropdown, in the same order. Empty for the system default */

@@ -7,6 +7,7 @@
 #include "Match/RoundState.h"
 #include "Engine/DamageEvents.h"
 #include "Interaction/ExitGateActor.h"
+#include "Multiplayer/LobbyLiftActor.h"
 #include "Interaction/VendingMachineActor.h"
 #include "Interaction/SellMachineActor.h"
 #include "Net/UnrealNetwork.h"
@@ -169,6 +170,8 @@ AgogamesoCharacter::AgogamesoCharacter(const FObjectInitializer& ObjectInitializ
 	};
 	LocalHeldPartMesh = MakeHeldPart(TEXT("LocalHeldPartMesh"), LocalHeldMesh, true);
 	ThirdPersonHeldPartMesh = MakeHeldPart(TEXT("ThirdPersonHeldPartMesh"), ThirdPersonHeldMesh, false);
+	LocalHeldPart2Mesh = MakeHeldPart(TEXT("LocalHeldPart2Mesh"), LocalHeldMesh, true);
+	ThirdPersonHeldPart2Mesh = MakeHeldPart(TEXT("ThirdPersonHeldPart2Mesh"), ThirdPersonHeldMesh, false);
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		LocalReloadShells.Add(MakeHeldPart(*FString::Printf(TEXT("LocalReloadShell%d"), Index), FirstPersonMesh, true));
@@ -333,8 +336,11 @@ void AgogamesoCharacter::UpdateNearSightLight()
 	NearSightLight->SetAttenuationRadius(NearSightRadius);
 	NearSightLight->SetIntensity(NearSightIntensity);
 	NearSightLight->SetLightFalloffExponent(NearSightFalloffExponent);
-	// 다른 사람 캐릭터의 보조광까지 켜면 주변이 사람 수만큼 밝아지므로 내 캐릭터 것만 켭니다
-	NearSightLight->SetVisibility(IsLocallyControlled() && GetNetMode() != NM_DedicatedServer);
+	// 다른 사람 캐릭터의 보조광까지 켜면 주변이 사람 수만큼 밝아지므로 내 화면이 보고 있는 캐릭터 것만 켭니다.
+	// 죽거나 탈출해 동료를 관전할 때는 내 것을 끄고 그 동료 것을 켭니다. 관전 대상이 바뀌는 걸 따라가도록 매 틱 확인합니다.
+	const APlayerController* LocalPC = GEngine ? GEngine->GetFirstLocalPlayerController(GetWorld()) : nullptr;
+	const bool bViewed = LocalPC && (LocalPC->GetViewTarget() == this || (IsLocallyControlled() && !LocalPC->GetViewTarget()));
+	NearSightLight->SetVisibility(bViewed && GetNetMode() != NM_DedicatedServer);
 }
 
 void AgogamesoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -507,7 +513,8 @@ void AgogamesoCharacter::UpdateExecutionWake()
 
 void AgogamesoCharacter::UpdateClingRed()
 {
-	if (!FirstPersonCameraComponent || !IsLocallyControlled())
+	APlayerController* Viewer = GetFirstPersonViewer();
+	if (!FirstPersonCameraComponent || !Viewer)
 	{
 		return;
 	}
@@ -532,12 +539,9 @@ void AgogamesoCharacter::UpdateClingRed()
 		bClingExecuteDark = false;
 		bClingRedApplied = false;
 		Settings.bOverride_ColorGain = false;
-		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		if (Viewer->PlayerCameraManager)
 		{
-			if (PC->PlayerCameraManager)
-			{
-				PC->PlayerCameraManager->StartCameraFade(1.0f, 0.0f, ExecutionRecoverFadeTime, FLinearColor::Black, false, false);
-			}
+			Viewer->PlayerCameraManager->StartCameraFade(1.0f, 0.0f, ExecutionRecoverFadeTime, FLinearColor::Black, false, false);
 		}
 		ExecutionWakeStartTime = GetWorld()->GetTimeSeconds();
 		return;
@@ -566,8 +570,14 @@ void AgogamesoCharacter::UpdateClingRed()
 
 void AgogamesoCharacter::UpdateDownedDarkness()
 {
-	APlayerController* PC = Cast<APlayerController>(GetController());
-	const bool bShow = PC && PC->IsLocalController() && bDowned && !bDead && !bEscaped;
+	// the player's own screen, or the screen of someone spectating them
+	APlayerController* PC = GetFirstPersonViewer();
+	const bool bShow = PC && bDowned && !bDead && !bEscaped;
+	if (DownedDarkness && DownedDarkness->GetOwningPlayer() != PC)
+	{
+		DownedDarkness->RemoveFromParent();
+		DownedDarkness = nullptr;
+	}
 	if (!bShow)
 	{
 		if (DownedDarkness)
@@ -603,8 +613,14 @@ void AgogamesoCharacter::UpdateBlood(float DeltaSeconds)
 	const float Target = BloodTarget;
 	BloodTarget = 0.0f;
 
-	APlayerController* PC = Cast<APlayerController>(GetController());
-	if (!PC || !PC->IsLocalController())
+	// drawn on the screen of whoever looks through these eyes here: the player, or someone spectating them
+	APlayerController* PC = GetFirstPersonViewer();
+	if (BloodOverlay && BloodOverlay->GetOwningPlayer() != PC)
+	{
+		BloodOverlay->RemoveFromParent();
+		BloodOverlay = nullptr;
+	}
+	if (!PC)
 	{
 		return;
 	}
@@ -637,7 +653,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
 	UpdateExecutionWake();
 	// 가면 괴물이 얼굴에 붙어 있는 동안 화면 가장자리 피가 계속 맥박치듯 번집니다
-	if (ClingingMask && IsLocallyControlled())
+	if (ClingingMask && GetFirstPersonViewer())
 		BloodTarget = FMath::Max(BloodTarget, ClingBlood * (0.85f + 0.15f * FMath::Sin(GetWorld()->GetTimeSeconds() * 3.0f)));
 	UpdateBlood(DeltaSeconds);
 	UpdateClingRed();
@@ -649,6 +665,17 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
 	if (bDebugOrbit) UpdateDebugOrbitCamera();
 	if (bSpectating) UpdateSpectateCamera(DeltaSeconds);
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		UpdateNearSightLight();
+		// 이 컴퓨터에서 이 캐릭터의 눈으로 보는 화면이 생기거나 없어지면(관전 시작·전환), 화면에만 보이던 것들을 다시 맞춥니다
+		const bool bViewedHere = GetFirstPersonViewer() != nullptr;
+		if (bViewedHere != bWasViewedHere)
+		{
+			bWasViewedHere = bViewedHere;
+			OnFirstPersonViewerChanged();
+		}
+	}
 	UpdateMaskPull(DeltaSeconds);
 	UpdateRepairPose(DeltaSeconds);
 	UpdateDownedAnimation();
@@ -670,52 +697,52 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 		EndChoosingShells();
 	}
 	// 처형당하는 동안 내 시선은 괴물 머리를 향합니다. 자루에 담겨 끌려갈 때는 관전 카메라가 대신합니다.
-	if (Executor && IsLocallyControlled() && !bSpectating)
+	// 관전하는 사람 화면에서도 본인 화면과 똑같이 계산합니다. 전해 받은 시선을 따라가면 괴물 머리에 고정된 화면이 늦게 따라와 흔들립니다
+	bExecutionViewDrivenHere = false;
+	APlayerController* ExecutionViewer = Executor && !bSpectating ? GetFirstPersonViewer() : nullptr;
+	if (ExecutionViewer)
 	{
-		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		// 처음에는 괴물 눈을, 고개를 들며 입을 벌리면 그 입을 올려다봅니다.
+		const AMonsterBase* Monster = Cast<AMonsterBase>(Executor);
+		const FVector Eyes = FirstPersonCameraComponent->GetComponentLocation();
+		const FVector Target = Monster ? Monster->GetExecuteLookTarget() : Executor->GetActorLocation();
+		if (!bExecutionBlackout)
 		{
-			// 처음에는 괴물 눈을, 고개를 들며 입을 벌리면 그 입을 올려다봅니다.
-			const AMonsterBase* Monster = Cast<AMonsterBase>(Executor);
-			const FVector Eyes = FirstPersonCameraComponent->GetComponentLocation();
-			const FVector Target = Monster ? Monster->GetExecuteLookTarget() : Executor->GetActorLocation();
-			if (!bExecutionBlackout)
+			FRotator Now;
+			if (Monster && Monster->LocksVictimView())
 			{
-				FRotator Now;
-				if (Monster && Monster->LocksVictimView())
-				{
-					// 머리에 붙은 시선은 괴물 자세가 끝난 뒤 RefreshExecutionView에서 다시 맞춥니다. 여기서도 한 번 맞춰 둡니다
-					bViewLockedToMonster = true;
-					RefreshExecutionView();
-					Now = PC->GetControlRotation();
-				}
-				else
-				{
-					// 잡히는 순간 바로 괴물 쪽을 봅니다. 그 뒤에는 대상을 따라 부드럽게 움직입니다(던져진 뒤에도 튀지 않게).
-					bViewLockedToMonster = false;
-					bViewHeadAxisTaken = false;
-					FRotator Wanted = (Target - Eyes).Rotation();
-					Wanted.Roll = Monster ? Monster->GetExecuteViewRoll() : 0.0f;
-					Now = bExecutionLookSnapped ? FMath::RInterpTo(PC->GetControlRotation(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
-				}
-				PC->SetControlRotation(Now);
-				bExecutionLookSnapped = true;
-				// 뿔이 박히는 순간과 흔들릴 때, 거미 손이 붙잡을 때 화면 가장자리에 피가 번집니다
-				BloodTarget = FMath::Max(BloodTarget, Monster ? Monster->GetVictimHurtFlash() : 0.0f);
+				// 머리에 붙은 시선은 괴물 자세가 끝난 뒤 RefreshExecutionView에서 다시 맞춥니다. 여기서도 한 번 맞춰 둡니다
+				bViewLockedToMonster = true;
+				RefreshExecutionView();
+				Now = GetDrivenView();
 			}
-			// 괴물마다 정한 순간에 화면을 까맣게 바꿉니다(빛 괴물은 입이 머리를 덮기 직전, 사슴은 바닥에 떨어지는 순간).
-			// 괴물 몸속이 보이기 전에 가립니다.
-			const bool bClose = Monster && Monster->ShouldBlackOutVictim(Eyes);
-			if (bClose && !bExecutionBlackout && PC->PlayerCameraManager)
+			else
 			{
-				bExecutionBlackout = true;
-				PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, ExecutionBlackoutFadeTime, FLinearColor::Black, false, true);
+				// 잡히는 순간 바로 괴물 쪽을 봅니다. 그 뒤에는 대상을 따라 부드럽게 움직입니다(던져진 뒤에도 튀지 않게).
+				bViewLockedToMonster = false;
+				bViewHeadAxisTaken = false;
+				FRotator Wanted = (Target - Eyes).Rotation();
+				Wanted.Roll = Monster ? Monster->GetExecuteViewRoll() : 0.0f;
+				Now = bExecutionLookSnapped ? FMath::RInterpTo(GetDrivenView(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
 			}
+			SetDrivenView(Now);
+			bExecutionLookSnapped = true;
+			// 뿔이 박히는 순간과 흔들릴 때, 거미 손이 붙잡을 때 화면 가장자리에 피가 번집니다
+			BloodTarget = FMath::Max(BloodTarget, Monster ? Monster->GetVictimHurtFlash() : 0.0f);
+		}
+		// 괴물마다 정한 순간에 화면을 까맣게 바꿉니다(빛 괴물은 입이 머리를 덮기 직전, 사슴은 바닥에 떨어지는 순간).
+		// 괴물 몸속이 보이기 전에 가립니다.
+		const bool bClose = Monster && Monster->ShouldBlackOutVictim(Eyes);
+		if (bClose && !bExecutionBlackout && ExecutionViewer->PlayerCameraManager)
+		{
+			bExecutionBlackout = true;
+			ExecutionViewer->PlayerCameraManager->StartCameraFade(0.f, 1.f, ExecutionBlackoutFadeTime, FLinearColor::Black, false, true);
 		}
 	}
 	// 다른 사람이 든 손전등은 얼굴이 아니라 손에 든 손전등의 렌즈에서 빛이 나가게 합니다.
 	if (AFlashlightItem* Flashlight = Cast<AFlashlightItem>(Inventory ? Inventory->GetEquippedItem() : nullptr))
 	{
-		if ((!IsLocallyControlled() || bDebugOrbit) && ThirdPersonHeldMesh->IsVisible()) Flashlight->PlaceBeamAt(ThirdPersonHeldMesh->GetComponentTransform());
+		if ((!IsViewedInFirstPersonHere() || bDebugOrbit) && ThirdPersonHeldMesh->IsVisible()) Flashlight->PlaceBeamAt(ThirdPersonHeldMesh->GetComponentTransform());
 		else Flashlight->RestoreBeam();
 	}
 	// 장전 진행도는 서버 시각 기준이라 모든 컴퓨터에서 같은 동작을 그립니다.
@@ -729,6 +756,7 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
 #endif
 	UpdateReloadVisuals(LocalHeldPartMesh, LocalHeldPartBase, LocalReloadShells, LocalEjectShells, FirstPersonMesh);
 	UpdateReloadVisuals(ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, ThirdPersonReloadShells, ThirdPersonEjectShells, GetMesh());
+	UpdateHeldPartTurns();
     if (!ARoundState::IsPlaying(GetWorld()))
     {
         GetCharacterMovement()->StopMovementImmediately();
@@ -757,10 +785,26 @@ void AgogamesoCharacter::Tick(float DeltaSeconds)
     {
 		// 카메라는 소유한 컴퓨터에서만 시선을 따라갑니다. 그 외에는 직접 맞춰야
 		// 카메라에 붙은 손전등·총구가 서버의 괴물 판정과 다른 플레이어 화면에서 올바른 방향을 향합니다.
-		const FRotator AimRotation = GetController() ? GetControlRotation() : GetBaseAimRotation();
+		FRotator AimRotation = GetController() ? GetControlRotation() : GetBaseAimRotation();
+		// 관전하는 사람 화면에서는 그 사람이 보낸 시선(기울기 포함)을 부드럽게 따라가, 처형 중 괴물 머리에 고정된 시선이나
+		// 가면을 떼어 주며 마주 보는 시선까지 본인 화면과 같게 보입니다
+		if (bExecutionViewDrivenHere)
+		{
+			// 처형 중 시선은 위에서 이 컴퓨터가 직접 계산해 이미 맞췄습니다
+			return;
+		}
+		if (GetFirstPersonViewer() && !ReplicatedViewRotation.IsZero())
+		{
+			SpectatedViewRotation = bSpectatedViewKnown
+				? FMath::RInterpTo(SpectatedViewRotation, ReplicatedViewRotation, DeltaSeconds, SpectateViewFollowSpeed)
+				: ReplicatedViewRotation;
+			bSpectatedViewKnown = true;
+			AimRotation = SpectatedViewRotation;
+		}
 		FirstPersonCameraComponent->SetWorldRotation(AimRotation);
         return;
     }
+	SendViewRotation();
 
 	// 기절 시 자기 시점, 탈출 시 관전 시점을 유지하며 상호작용은 중단합니다.
 	if (bDowned || bEscaped)
@@ -1101,7 +1145,8 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 	AVendingMachineActor* Shop = Cast<AVendingMachineActor>(Target);
 	ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target);
 	AGeneratorBatteryBox* BatteryBox = Cast<AGeneratorBatteryBox>(Target);
-	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop) && !IsValid(BatteryBox))
+	ALobbyLiftActor* LobbyLift = Cast<ALobbyLiftActor>(Target);
+	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop) && !IsValid(BatteryBox) && !IsValid(LobbyLift))
 	{
 		UE_LOG(Loggogameso, Warning,
 			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
@@ -1110,6 +1155,8 @@ bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)
 
 	// 리프트가 있는 탈출구는 리프트 위 버튼을 직접 검사합니다(출구 액터의 위치는 제어함이라 아래 검사가 맞지 않습니다).
 	if (Exit && Exit->UsesLift()) return Exit->TryEscape(this);
+	// 로비 리프트도 액터 위치가 아니라 버튼을 직접 검사합니다.
+	if (LobbyLift) return LobbyLift->TryDepart(this);
 
 	// 클라이언트가 보내준 좌표를 사용하지 않습니다.
 	// 서버에 있는 캐릭터의 눈 위치와 대상 위치로 검사합니다.
@@ -1292,6 +1339,7 @@ void AgogamesoCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AgogamesoCharacter, bDead);
 	DOREPLIFETIME(AgogamesoCharacter, DownedServerTime);
 	DOREPLIFETIME(AgogamesoCharacter, Executor);
+	DOREPLIFETIME_CONDITION(AgogamesoCharacter, ReplicatedViewRotation, COND_SkipOwner);
 	DOREPLIFETIME(AgogamesoCharacter, ClingingMask);
 	DOREPLIFETIME_CONDITION(AgogamesoCharacter, RepairGenerator, COND_OwnerOnly);
 	DOREPLIFETIME(AgogamesoCharacter, RepairPoseGenerator);
@@ -1360,10 +1408,10 @@ void AgogamesoCharacter::RefreshLocalHeldItem()
 	// 괴물에게 잡혀 있거나 가면이 얼굴에 붙어 있는 동안은 손에 아무것도 들지 않은 것으로 보입니다.
 	const TSubclassOf<AItemBase> EquippedItemClass = EquippedItem && !Executor && !ClingingMask ? EquippedItem->GetClass() : nullptr;
 	// 1인칭 손의 아이템은 이 캐릭터의 시점으로 볼 때만 보입니다(OnlyOwnerSee). 관전하는 사람도 그 시점으로 보므로 모든 컴퓨터에서 채웁니다.
-	RefreshHeldMesh(LocalHeldMesh, LocalHeldPartMesh, LocalHeldPartBase, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
+	RefreshHeldMesh(LocalHeldMesh, LocalHeldPartMesh, LocalHeldPartBase, LocalHeldPart2Mesh, LocalHeldPart2Base, FirstPersonMesh, HeldItemSocket, HeldItemOffset,
 		EquippedItemClass, DisplayedItemClass, true);
 	// 소유자 화면에서는 OwnerNoSee로 숨기고 다른 플레이어에게는 3인칭 몸에 표시합니다.
-	RefreshHeldMesh(ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, GetMesh(), ThirdPersonHeldItemSocket,
+	RefreshHeldMesh(ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, ThirdPersonHeldPart2Mesh, ThirdPersonHeldPart2Base, GetMesh(), ThirdPersonHeldItemSocket,
 		ThirdPersonHeldItemOffset, EquippedItemClass, ThirdPersonDisplayedItemClass, false);
 }
 
@@ -1672,6 +1720,61 @@ bool AgogamesoCharacter::IsShowingOwnBody() const
 	return bDebugOrbit || bSpectating || (ViewPC && ViewPC->IsLocalController() && ViewPC->GetViewTarget() != this);
 }
 
+bool AgogamesoCharacter::IsViewedInFirstPersonHere() const
+{
+	if (IsLocallyControlled()) return true;
+	// 죽거나 탈출해 이 캐릭터를 관전하는 사람의 화면도 이 캐릭터의 1인칭 카메라로 봅니다
+	return GetFirstPersonViewer() != nullptr;
+}
+
+APlayerController* AgogamesoCharacter::GetFirstPersonViewer() const
+{
+	if (GetNetMode() == NM_DedicatedServer) return nullptr;
+	APlayerController* LocalPC = GEngine ? GEngine->GetFirstLocalPlayerController(GetWorld()) : nullptr;
+	if (!LocalPC) return nullptr;
+	// 내 캐릭터는 시점 대상이 아직 정해지기 전(접속 직후)에도 내 화면으로 칩니다
+	if (LocalPC->GetPawn() == this && !LocalPC->GetViewTarget()) return LocalPC;
+	return LocalPC->GetViewTarget() == this ? LocalPC : nullptr;
+}
+
+void AgogamesoCharacter::OnFirstPersonViewerChanged()
+{
+	// 화면에만 보이던 것들(괴물 얼굴 빛, 끌려가는 관전 카메라)을 지금 보는 사람 기준으로 다시 맞춥니다.
+	// 피·붉어짐·어둠 같은 화면 효과는 매 틱 보는 사람을 다시 찾으므로 따로 할 일이 없습니다
+	bSpectatedViewKnown = false;
+	if (!IsLocallyControlled())
+	{
+		// 처형 화면은 새로 보는 사람 기준으로 처음부터 다시 맞춥니다(암전이 필요하면 다시 어두워짐)
+		bExecutionBlackout = false;
+		bExecutionLookSnapped = false;
+		bViewHeadAxisTaken = false;
+	}
+	if (AMonsterBase* Monster = Cast<AMonsterBase>(Executor)) Monster->SetExecuteFaceLight(GetFirstPersonViewer() != nullptr);
+	if (!IsLocallyControlled()) SetSpectatingCaptor(IsSpectatingCaptor() && GetFirstPersonViewer() != nullptr);
+}
+
+void AgogamesoCharacter::SendViewRotation()
+{
+	if (!IsLocallyControlled() || !GetController()) return;
+	const FRotator View = GetController()->GetControlRotation();
+	if (HasAuthority())
+	{
+		// 호스트는 바로 복제 값에 씁니다
+		ReplicatedViewRotation = View;
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastViewSendTime < 1.0f / FMath::Max(SpectateViewSendRate, 1.0f) || View.Equals(LastSentViewRotation, 0.2f)) return;
+	LastViewSendTime = Now;
+	LastSentViewRotation = View;
+	ServerSetViewRotation(View);
+}
+
+void AgogamesoCharacter::ServerSetViewRotation_Implementation(FRotator View)
+{
+	ReplicatedViewRotation = View;
+}
+
 void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 {
 	// 1인칭 팔은 몸 자세를 복사해 옵니다. 내 몸까지 고치면 복사 시점에 따라 두 번 적용돼 떨리므로, 화면에 보이는 쪽만 고칩니다.
@@ -1680,7 +1783,7 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	// 관전 카메라로 끌려가는 걸 볼 때도 내 화면에 내 3인칭 몸이 보이므로, 그쪽 자세를 그려야 합니다.
 	// 빠뜨리면 어깨에 걸린 몸이 선 자세 그대로 그려져 공중에 떠 보입니다
 	const bool bSeeingOwnBody = IsShowingOwnBody();
-	const bool bShownMesh = bSeeingOwnBody ? PoseMesh == GetMesh() : (PoseMesh == FirstPersonMesh) == IsLocallyControlled();
+	const bool bShownMesh = bSeeingOwnBody ? PoseMesh == GetMesh() : (PoseMesh == FirstPersonMesh) == IsViewedInFirstPersonHere();
 	if (!bShownMesh) return;
 	// 가면이 얼굴에 붙어 있으면 3인칭 몸의 상체는 다른 자세가 다 끝난 뒤 얼굴을 쥐어뜯는 모션으로 덮습니다. 아래 어느 return으로 나가도 적용됩니다
 	ON_SCOPE_EXIT { if (PoseMesh == GetMesh()) ApplyMaskClawPose(PoseMesh); };
@@ -1688,7 +1791,10 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
 	// 둘러보기 카메라로 볼 때는 카메라가 아니라 원래 시선 방향을 씁니다.
 	// 괴물에게 잡혀 있는 동안은 시선만 괴물을 따라가고 몸은 허리를 젖히지 않습니다. 젖히면 머리가 뒤로 빠져 괴물 목이 늘어납니다.
-	const float Pitch = Executor ? 0.0f : FRotator::NormalizeAxis(bDebugOrbit && GetController() ? GetControlRotation().Pitch : GetBaseAimRotation().Pitch);
+	// 관전하는 사람 화면의 팔은 카메라와 같은 시선(전해 받은 시선)을 따라야 손이 화면 안에서 흔들리지 않습니다
+	const bool bSpectatedView = !IsLocallyControlled() && bSpectatedViewKnown && PoseMesh == FirstPersonMesh;
+	const float Pitch = Executor ? 0.0f : FRotator::NormalizeAxis(bDebugOrbit && GetController() ? GetControlRotation().Pitch
+		: bSpectatedView ? SpectatedViewRotation.Pitch : GetBaseAimRotation().Pitch);
 	const FQuat Look = MeshToActor * FRotator(Pitch, 0.0f, 0.0f).Quaternion();
 
 	// 사슴 뿔처럼 몸이 들려 걸려 있으면, 다른 사람 화면의 몸은 배를 축으로 접힌 채 팔다리가 축 늘어집니다. 손에 든 자세는 쓰지 않습니다.
@@ -1734,6 +1840,23 @@ void AgogamesoCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 					{ TEXT("neck_01"), TEXT("neck_02"), TEXT("head") });
 		}
 		return;
+	}
+
+	// 맨손으로 달릴 때 1인칭 두 팔이 화면 가운데로 모여 앞을 가리지 않게, 어깨부터 바깥으로 조금 벌립니다. 걸을 때와 3인칭 몸은 그대로입니다
+	if (PoseMesh == FirstPersonMesh && HoldPoseAlpha < 1.0f)
+	{
+		const float Run = FMath::SmoothStep(BareHandSpreadStartSpeed, FMath::Max(BareHandSpreadFullSpeed, BareHandSpreadStartSpeed + 1.0f), static_cast<float>(GetVelocity().Size2D()))
+			* (1.0f - HoldPoseAlpha);
+		if (Run > 0.0f)
+		{
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				// 오른팔은 오른쪽(+Y)으로, 왼팔은 왼쪽으로: 위에서 보아 바깥으로 돌리고, 앞에서 보아 몸 바깥으로 기울입니다
+				const float Sign = Side == 0 ? 1.0f : -1.0f;
+				const FQuat Out = MeshToActor * FRotator(0.0f, Sign * BareHandRunSpreadYaw * Run, Sign * BareHandRunSpreadRoll * Run).Quaternion() * MeshToActor.Inverse();
+				PlayerBodyPose::BendSpine(PoseMesh, Out, { Side == 0 ? FName(TEXT("upperarm_r")) : FName(TEXT("upperarm_l")) });
+			}
+		}
 	}
 
 	if (HoldPoseAlpha <= 0.0f) return;
@@ -1938,7 +2061,7 @@ void AgogamesoCharacter::ApplyDebugOrbitVisibility()
 {
 	// 둘러볼 때는 다른 사람이 보는 3인칭 몸과 아이템을 내 화면에도 그리고, 1인칭 팔은 숨깁니다.
 	const EFirstPersonPrimitiveType BodyType = bDebugOrbit ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::WorldSpaceRepresentation;
-	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh };
+	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPart2Mesh };
 	Body.Append(ThirdPersonReloadShells); Body.Append(ThirdPersonEjectShells);
 	for (UPrimitiveComponent* Part : Body)
 	{
@@ -1947,7 +2070,7 @@ void AgogamesoCharacter::ApplyDebugOrbitVisibility()
 		// 발전기를 수리하는 동안 손에 든 아이템은 보이지 않습니다.
 		if (Part != GetMesh()) Part->SetHiddenInGame(bRepairHidesItem);
 	}
-	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh };
+	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh, LocalHeldPart2Mesh };
 	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
 	// 기어가는 동안에는 1인칭 몸의 상체가 낮아진 카메라 앞을 가리므로 숨깁니다.
 	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit || bPlayingCrawl || (Part != FirstPersonMesh && bRepairHidesItem));
@@ -1989,7 +2112,8 @@ void AgogamesoCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 
 void AgogamesoCharacter::SetSpectatingCaptor(bool bOn)
 {
-	if (bSpectating == bOn || !IsLocallyControlled())
+	// 끌려가는 본인 화면, 또는 그 사람을 관전하는 사람 화면에서만 켭니다. 끄는 것은 언제나 됩니다
+	if (bSpectating == bOn || (bOn && !IsLocallyControlled() && !GetFirstPersonViewer()))
 	{
 		return;
 	}
@@ -1999,19 +2123,22 @@ void AgogamesoCharacter::SetSpectatingCaptor(bool bOn)
 
 	// 어깨에 걸쳐진 동안 몸의 방향은 괴물이 정합니다. 그대로 두면 내 컨트롤러가 매 프레임
 	// 내 폰을 자기 시선 쪽으로 돌려놔서, 내 화면에서만 몸이 엉뚱한 방향을 봅니다
-	if (bOn)
+	if (IsLocallyControlled())
 	{
-		bYawBeforeCarry = bUseControllerRotationYaw;
-		bUseControllerRotationYaw = false;
-	}
-	else
-	{
-		bUseControllerRotationYaw = bYawBeforeCarry;
+		if (bOn)
+		{
+			bYawBeforeCarry = bUseControllerRotationYaw;
+			bUseControllerRotationYaw = false;
+		}
+		else
+		{
+			bUseControllerRotationYaw = bYawBeforeCarry;
+		}
 	}
 
 	// 어깨에 걸쳐진 내 몸은 내 화면에도 보여야 합니다. 1인칭 전용으로 그리던 것을 3인칭 몸으로 되돌립니다.
 	const EFirstPersonPrimitiveType BodyType = bOn ? EFirstPersonPrimitiveType::None : EFirstPersonPrimitiveType::WorldSpaceRepresentation;
-	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh };
+	TArray<UPrimitiveComponent*> Body = { GetMesh(), ThirdPersonHeldMesh, ThirdPersonHeldPartMesh, ThirdPersonHeldPart2Mesh };
 	Body.Append(ThirdPersonReloadShells); Body.Append(ThirdPersonEjectShells);
 	for (UPrimitiveComponent* Part : Body)
 	{
@@ -2028,7 +2155,7 @@ void AgogamesoCharacter::SetSpectatingCaptor(bool bOn)
 		DebugOrbitCamera->SetActive(bOn);
 	}
 
-	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh };
+	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh, LocalHeldPart2Mesh };
 	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
 	for (UPrimitiveComponent* Part : Arms)
 	{
@@ -2045,7 +2172,7 @@ void AgogamesoCharacter::SetSpectatingCaptor(bool bOn)
 		if (const AMonsterBase* Captor = Cast<AMonsterBase>(Executor)) SpectatePivotNow = Captor->GetSpectatePivot();
 		UpdateSpectateCamera(0.0f);
 	}
-	else if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	else if (APlayerController* PC = IsLocallyControlled() ? Cast<APlayerController>(GetController()) : nullptr)
 	{
 		// 카메라가 돌려놓은 방향을 그대로 이어받아 1인칭으로 돌아갑니다.
 		FRotator Back = DebugOrbitRotation;
@@ -2126,7 +2253,7 @@ void AgogamesoCharacter::PlayHeldRecoil()
 
 UStaticMeshComponent* AgogamesoCharacter::GetViewedHeldPart(bool& bOutFirstPerson) const
 {
-	bOutFirstPerson = IsLocallyControlled() && !bDebugOrbit;
+	bOutFirstPerson = IsViewedInFirstPersonHere() && !bDebugOrbit;
 	return bOutFirstPerson ? LocalHeldPartMesh : ThirdPersonHeldPartMesh;
 }
 
@@ -2275,7 +2402,7 @@ bool AgogamesoCharacter::ShouldHoldItemForward() const
 }
 
 void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent, UStaticMeshComponent* PartComponent, FTransform& PartBase,
-	USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass,
+	UStaticMeshComponent* Part2Component, FTransform& Part2Base, USkeletalMeshComponent* ParentMesh, FName Socket, const FTransform& ItemOffset, TSubclassOf<AItemBase> ItemClass,
 	TSubclassOf<AItemBase>& CachedClass, bool bFirstPerson)
 {
 	if (CachedClass == ItemClass) return;
@@ -2286,6 +2413,9 @@ void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent
 	PartComponent->SetVisibility(false);
 	PartComponent->SetStaticMesh(nullptr);
 	PartComponent->EmptyOverrideMaterials();
+	Part2Component->SetVisibility(false);
+	Part2Component->SetStaticMesh(nullptr);
+	Part2Component->EmptyOverrideMaterials();
 	if (!ItemClass) return;
 
 	const AItemBase* Defaults = ItemClass->GetDefaultObject<AItemBase>();
@@ -2318,16 +2448,35 @@ void AgogamesoCharacter::RefreshHeldMesh(UStaticMeshComponent* HeldMeshComponent
 	HeldMeshComponent->SetVisibility(true);
 
 	// 따로 움직이는 부품은 바닥 메시에 붙은 자리 그대로 손에 든 메시에 붙입니다.
-	const UStaticMeshComponent* SourcePart = Defaults->GetMovingPart();
-	if (!SourcePart || !SourcePart->GetStaticMesh()) return;
-	PartComponent->SetStaticMesh(SourcePart->GetStaticMesh());
-	for (int32 Index = 0; Index < SourcePart->GetNumMaterials(); ++Index)
+	auto ShowPart = [](const UStaticMeshComponent* SourcePart, UStaticMeshComponent* Part, FTransform& Base)
 	{
-		PartComponent->SetMaterial(Index, SourcePart->GetMaterial(Index));
-	}
-	PartBase = SourcePart->GetRelativeTransform();
-	PartComponent->SetRelativeTransform(PartBase);
-	PartComponent->SetVisibility(true);
+		if (!SourcePart || !SourcePart->GetStaticMesh()) return;
+		Part->SetStaticMesh(SourcePart->GetStaticMesh());
+		for (int32 Index = 0; Index < SourcePart->GetNumMaterials(); ++Index)
+		{
+			Part->SetMaterial(Index, SourcePart->GetMaterial(Index));
+		}
+		Base = SourcePart->GetRelativeTransform();
+		Part->SetRelativeTransform(Base);
+		Part->SetVisibility(true);
+	};
+	ShowPart(Defaults->GetMovingPart(), PartComponent, PartBase);
+	ShowPart(Defaults->GetSecondMovingPart(), Part2Component, Part2Base);
+}
+
+void AgogamesoCharacter::UpdateHeldPartTurns() const
+{
+	// 샷건 총열은 장전 동작이 따로 움직입니다. 오르골 크랭크·드럼처럼 아이템이 스스로 돌리는 부품만 여기서 돌립니다.
+	const AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr;
+	if (!Item || Cast<AShotgunItem>(Item)) return;
+	auto Turn = [Item](UStaticMeshComponent* Part, const FTransform& Base, int32 PartIndex)
+	{
+		if (Part->IsVisible()) Part->SetRelativeTransform(FTransform(Item->GetMovingPartTurn(PartIndex)) * Base);
+	};
+	Turn(LocalHeldPartMesh, LocalHeldPartBase, 0);
+	Turn(ThirdPersonHeldPartMesh, ThirdPersonHeldPartBase, 0);
+	Turn(LocalHeldPart2Mesh, LocalHeldPart2Base, 1);
+	Turn(ThirdPersonHeldPart2Mesh, ThirdPersonHeldPart2Base, 1);
 }
 
 void AgogamesoCharacter::UpdateReloadVisuals(UStaticMeshComponent* PartComponent, const FTransform& PartBase,
@@ -2460,9 +2609,8 @@ void AgogamesoCharacter::EndExecutionOnServer()
 
 void AgogamesoCharacter::RefreshExecutionView()
 {
-	APlayerController* PC = Cast<APlayerController>(GetController());
 	const AMonsterBase* Monster = Cast<AMonsterBase>(Executor);
-	if (!PC || !PC->IsLocalController() || !Monster || !Monster->LocksVictimView() || bExecutionBlackout) return;
+	if (!GetFirstPersonViewer() || !Monster || !Monster->LocksVictimView() || bExecutionBlackout) return;
 	// 뿔에 찔린 순간부터 시선은 괴물 머리 한가운데를 똑바로 봐서 화면 가운데에 머리가 멈춰 있게 합니다.
 	// 화면 기울기는 괴물 목이 내 기준 좌우로 실제로 기운 각도만 씁니다. 고개를 드는 앞뒤 회전까지 쓰면 화면이 뒤집힙니다
 	const FVector Forward = Monster->GetVictimViewCentre() - FirstPersonCameraComponent->GetComponentLocation();
@@ -2477,12 +2625,32 @@ void AgogamesoCharacter::RefreshExecutionView()
 		const FQuat Head = Monster->GetVictimViewAnchor();
 		if (!bViewHeadAxisTaken)
 		{
-			ViewInHead = Head.Inverse() * PC->GetControlRotation().Quaternion();
+			ViewInHead = Head.Inverse() * GetDrivenView().Quaternion();
 			bViewHeadAxisTaken = true;
 		}
 		Now = (Head * ViewInHead).Rotator();
 	}
-	PC->SetControlRotation(Now);
+	SetDrivenView(Now);
+}
+
+FRotator AgogamesoCharacter::GetDrivenView() const
+{
+	if (IsLocallyControlled() && GetController()) return GetController()->GetControlRotation();
+	return bSpectatedViewKnown ? SpectatedViewRotation : FirstPersonCameraComponent->GetComponentRotation();
+}
+
+void AgogamesoCharacter::SetDrivenView(const FRotator& View)
+{
+	if (IsLocallyControlled())
+	{
+		if (AController* Own = GetController()) Own->SetControlRotation(View);
+		return;
+	}
+	// 관전하는 사람 화면: 이번 틱은 전해 받은 시선 대신 여기서 계산한 시선으로 그립니다
+	SpectatedViewRotation = View;
+	bSpectatedViewKnown = true;
+	bExecutionViewDrivenHere = true;
+	FirstPersonCameraComponent->SetWorldRotation(View);
 }
 
 void AgogamesoCharacter::OnRep_Executor()
@@ -2505,10 +2673,11 @@ void AgogamesoCharacter::OnRep_Executor()
 	// 놓여날 때는 평소 규칙(ApplyDebugOrbitVisibility)으로 되돌립니다. 처형 뒤에는 기절해 기어가므로 1인칭 몸을 계속 숨겨야
 	// 낮아진 카메라 앞에 내 얼굴과 상체가 보이지 않습니다.
 	ApplyDebugOrbitVisibility();
-	if (bHung && IsLocallyControlled()) FirstPersonMesh->SetHiddenInGame(true);
+	// 1인칭 팔은 이 캐릭터의 시점으로 보는 화면(본인·관전자)에만 그려지므로 모든 컴퓨터에서 똑같이 숨겨도 됩니다
+	if (bHung) FirstPersonMesh->SetHiddenInGame(true);
 	// 어깨에 메여 끌려가는 동안에는 내 화면을 관전 카메라로 바꿉니다. 위에서 되돌린 보이기 규칙 뒤에 와야
-	// 관전 중 몸과 팔을 어떻게 보일지가 덮이지 않습니다
-	SetSpectatingCaptor(IsSpectatingCaptor());
+	// 관전 중 몸과 팔을 어떻게 보일지가 덮이지 않습니다. 이 사람을 관전하는 사람 화면도 같은 카메라로 바꿉니다
+	SetSpectatingCaptor(IsSpectatingCaptor() && (IsLocallyControlled() || GetFirstPersonViewer()));
 	if (!Executor)
 	{
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -2530,19 +2699,25 @@ void AgogamesoCharacter::OnRep_Executor()
 	if (!Executor && bExecutionBlackout)
 	{
 		bExecutionBlackout = false;
-		if (APlayerController* PC = Cast<APlayerController>(GetController()))
-			if (PC->IsLocalController() && PC->PlayerCameraManager)
+		// 본인 화면, 또는 이 사람을 관전하는 사람 화면
+		if (APlayerController* PC = GetFirstPersonViewer())
+			if (PC->PlayerCameraManager)
 			{
 				PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, ExecutionRecoverFadeTime, FLinearColor::Black, false, false);
 				// out of the dark into a grey, dim, blurred view that clears slowly, like coming round
 				ExecutionWakeStartTime = GetWorld()->GetTimeSeconds();
 			}
 	}
-	// 잡힌 사람 화면에서만 괴물 얼굴을 비춥니다. 다른 플레이어 화면에는 이 빛이 없습니다.
-	if (IsLocallyControlled())
+	// 잡힌 사람 시점으로 보는 화면(본인·관전자)에서만 괴물 얼굴을 비춥니다. 다른 플레이어 화면에는 이 빛이 없습니다.
+	if (AMonsterBase* Monster = Cast<AMonsterBase>(Executor))
 	{
-		if (AMonsterBase* Monster = Cast<AMonsterBase>(Executor)) { Monster->SetExecuteFaceLight(true); LastExecutor = Monster; }
-		else if (AMonsterBase* Previous = Cast<AMonsterBase>(LastExecutor.Get())) { Previous->SetExecuteFaceLight(false); LastExecutor = nullptr; }
+		Monster->SetExecuteFaceLight(GetFirstPersonViewer() != nullptr);
+		LastExecutor = Monster;
+	}
+	else if (AMonsterBase* Previous = Cast<AMonsterBase>(LastExecutor.Get()))
+	{
+		Previous->SetExecuteFaceLight(false);
+		LastExecutor = nullptr;
 	}
 	// 잡힌 플레이어 자신의 화면에서만 조작을 막습니다. 시선은 Tick에서 괴물 머리로 돌립니다.
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -2702,8 +2877,8 @@ void AgogamesoCharacter::UpdateDownedSounds()
 {
 	if (!bDowned || bDead || bEscaped || GetNetMode() == NM_DedicatedServer) return;
 	const float Now = GetWorld()->GetTimeSeconds();
-	// only the downed player hears their heart, beating closer together (same pitch) as the time to be revived runs out
-	if (IsLocallyControlled() && HeartbeatSound && Now >= NextHeartbeatTime)
+	// only the downed player (and whoever spectates them) hears their heart, beating closer together (same pitch) as the time to be revived runs out
+	if (GetFirstPersonViewer() && HeartbeatSound && Now >= NextHeartbeatTime)
 	{
 		const float Remaining = GetBleedOutRemaining();
 		const float Left = Remaining >= 0.f && BleedOutTime > 0.f ? FMath::Clamp(Remaining / BleedOutTime, 0.f, 1.f) : 1.f;
@@ -2820,8 +2995,12 @@ void AgogamesoCharacter::CycleSpectateTarget(int32 Step)
 	const int32 CurrentIndex = Candidates.IndexOfByKey(SpectateTarget.Get());
 	const int32 NextIndex = CurrentIndex == INDEX_NONE ? 0
 		: (CurrentIndex + Step % Candidates.Num() + Candidates.Num()) % Candidates.Num();
+	AgogamesoCharacter* Previous = SpectateTarget.Get();
+	if (Previous == Candidates[NextIndex]) return;
 	SpectateTarget = Candidates[NextIndex];
 	PC->SetViewTargetWithBlend(Candidates[NextIndex], SpectateBlendTime);
+	// 앞 사람 화면에 걸려 있던 암전(처형 등)은 걷어 냅니다. 화면에만 보이던 것들은 각 캐릭터가 틱에서 보는 사람이 바뀐 걸 알아채 맞춥니다
+	if (Previous && PC->PlayerCameraManager) PC->PlayerCameraManager->StopCameraFade();
 }
 
 // Downed players die after BleedOutTime unless a medkit revives them first; the dead stay downed.
@@ -2960,7 +3139,7 @@ void AgogamesoCharacter::UpdateMaskPull(float DeltaSeconds)
 	// 1인칭 팔은 벽을 뚫지 않게 카메라 쪽으로 눌러 그려(FirstPersonScale) 늘 세상보다 앞에 보입니다.
 	// 가면을 쥐는 동안은 그 눌림을 풀어, 가면 뒤로 넣은 손가락이 가면에 가려지게 합니다.
 	// 1인칭 팔의 시야각도 화면과 같게 맞춰, 팔이 3인칭 몸과 똑같은 자리·크기로 그려지게 합니다(손 자리를 화면 기준으로 당기는 보정도 함께 없어짐).
-	if (IsLocallyControlled() && FirstPersonCameraComponent)
+	if (IsViewedInFirstPersonHere() && FirstPersonCameraComponent)
 	{
 		if (DefaultFirstPersonScale < 0.0f)
 		{

@@ -149,9 +149,9 @@ void AKidnapperMonster::OnRep_CarriedPlayer()
 		CarriedPlayer->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	}
 
-	// 잡힌 사람 화면에서만 잡히는 순간 점프스케어 소리를 냅니다
+	// 잡힌 사람 화면(그 사람을 관전하는 화면 포함)에서만 잡히는 순간 점프스케어 소리를 냅니다
 	// 메고 가는 동안은 잡힌 사람에게만 쿵쿵거리는 긴장음이 깔리고, 내려지면 서서히 꺼집니다
-	const bool bCarryingMe = CarriedPlayer && CarriedPlayer->IsLocallyControlled();
+	const bool bCarryingMe = CarriedPlayer && CarriedPlayer->GetFirstPersonViewer();
 	if (bCarryingMe && !CarryTensionAudio.IsValid())
 	{
 		// 덮칠 때 이미 냈으면 다시 내지 않습니다(덮치는 걸 못 본 경우만 여기서)
@@ -176,7 +176,7 @@ void AKidnapperMonster::PlayAttackAnimation()
 	// 덮치기 시작하는 순간, 바로 앞에 있던 사람 화면에서만 점프스케어 소리를 냅니다
 	if (!GrabScareSound || GetNetMode() == NM_DedicatedServer) return;
 	const APlayerController* Local = GetWorld()->GetFirstPlayerController();
-	const AgogamesoCharacter* Me = Local ? Cast<AgogamesoCharacter>(Local->GetPawn()) : nullptr;
+	const AgogamesoCharacter* Me = Local ? Cast<AgogamesoCharacter>(Local->GetViewTarget()) : nullptr; // 관전 중이면 보고 있는 사람 기준
 	if (Me && Me->CanPlay() && FVector::Dist(Me->GetActorLocation(), GetActorLocation()) <= GrabScareRange)
 	{
 		UGameplayStatics::PlaySound2D(this, GrabScareSound, GrabScareVolume);

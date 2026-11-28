@@ -204,7 +204,8 @@ void ULobbyMenuWidget::RefreshMenu()
 			PanelSlot->SetSize(FVector2D(290.f, bInRoom ? SheetHeight : 260.f));
 		}
 	InviteFriendsButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	StartGameButton->SetVisibility(bInRoom ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	// 게임은 로비 리프트에 모두 타고 버튼을 눌러 시작하므로 메뉴의 시작 버튼은 늘 숨깁니다.
+	StartGameButton->SetVisibility(ESlateVisibility::Collapsed);
 	LeaveRoomButton->SetVisibility(ESlateVisibility::Visible);
 	// 방 만들기·검색은 타이틀의 참가 창으로 옮겼으므로 이 메뉴에서는 늘 숨깁니다.
 	for (const FName Name : { FName(TEXT("BrowseButtons")), FName(TEXT("RoomsHeading")), FName(TEXT("RoomsSize")) })

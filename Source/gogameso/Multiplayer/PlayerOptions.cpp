@@ -6,6 +6,10 @@
 #include "Components/SynthComponent.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundClass.h"
+#include "Sound/SoundBase.h"
+#include "Monster/MonsterBase.h"
+#include "UObject/UObjectHash.h"
+#include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -150,6 +154,90 @@ void UPlayerOptions::UseVoiceSoundClass(UAudioComponent* VoiceAudio)
 	}
 }
 
+namespace
+{
+	/** Class each sorted sound had before, given back when play ends */
+	TMap<TWeakObjectPtr<USoundBase>, TWeakObjectPtr<USoundClass>> OriginalSoundClasses;
+
+	/** Works out a sound's category from where it is, or returns false for a sound to leave alone */
+	bool FindSoundCategory(const USoundBase* Sound, EGameSoundCategory& OutCategory)
+	{
+		// 음성 채팅은 따로 된 클래스가 있으므로 건드리지 않습니다.
+		if (Sound->GetTypedOuter<USynthComponent>()) return false;
+
+		// 실행 중에 만든 소리(탈출구 사이렌 등)는 주인으로 나눕니다.
+		if (const AActor* Owner = Sound->GetTypedOuter<AActor>())
+		{
+			OutCategory = Owner->IsA<AMonsterBase>() ? EGameSoundCategory::Monster : EGameSoundCategory::Effects;
+			return true;
+		}
+
+		// 에셋은 폴더로 나눕니다. 엔진 소리는 전체 볼륨만 따릅니다.
+		const FString Path = Sound->GetPathName();
+		if (!Path.StartsWith(TEXT("/Game/"))) return false;
+		if (Path.Contains(TEXT("/Monster/"))) OutCategory = EGameSoundCategory::Monster;
+		else if (Path.StartsWith(TEXT("/Game/Audio/Environment/")) || Path.StartsWith(TEXT("/Game/Audio/Music/Amb_"))) OutCategory = EGameSoundCategory::Ambient;
+		else if (Path.StartsWith(TEXT("/Game/Audio/UI/")) || Path.StartsWith(TEXT("/Game/Audio/Music/"))) OutCategory = EGameSoundCategory::Menu;
+		else OutCategory = EGameSoundCategory::Effects;
+		return true;
+	}
+}
+
+float& UPlayerOptions::GetCategoryVolume(EGameSoundCategory Category)
+{
+	switch (Category)
+	{
+	case EGameSoundCategory::Monster: return MonsterVolume;
+	case EGameSoundCategory::Ambient: return AmbientVolume;
+	case EGameSoundCategory::Menu: return MenuVolume;
+	default: return EffectsVolume;
+	}
+}
+
+USoundClass* UPlayerOptions::GetCategorySoundClass(EGameSoundCategory Category)
+{
+	// 목소리 클래스처럼 실행 중에 만들고 부모를 두지 않습니다. 에셋으로 만들면 다른 사람 작업과 합쳐지지 않기 때문입니다.
+	static USoundClass* Classes[static_cast<int32>(EGameSoundCategory::Count)] = {};
+	const int32 Index = FMath::Clamp(static_cast<int32>(Category), 0, static_cast<int32>(EGameSoundCategory::Count) - 1);
+	if (!Classes[Index])
+	{
+		static const TCHAR* Names[] = { TEXT("MonsterSoundClass"), TEXT("EffectsSoundClass"), TEXT("AmbientSoundClass"), TEXT("MenuSoundClass") };
+		Classes[Index] = NewObject<USoundClass>(GetTransientPackage(), Names[Index]);
+		Classes[Index]->AddToRoot();
+	}
+	return Classes[Index];
+}
+
+void UPlayerOptions::SortSound(USoundBase* Sound)
+{
+	EGameSoundCategory Category;
+	if (!IsValid(Sound) || !FindSoundCategory(Sound, Category)) return;
+	USoundClass* Class = GetCategorySoundClass(Category);
+	if (Sound->SoundClassObject == Class) return;
+	if (!OriginalSoundClasses.Contains(Sound)) OriginalSoundClasses.Add(Sound, Sound->SoundClassObject.Get());
+	Sound->SoundClassObject = Class;
+}
+
+void UPlayerOptions::SortLoadedSounds()
+{
+	// 목록을 도는 중에는 새 오브젝트(종류별 클래스)를 만들 수 없으므로, 먼저 모은 뒤에 옮깁니다.
+	TArray<USoundBase*> Sounds;
+	for (TObjectIterator<USoundBase> It; It; ++It)
+	{
+		if (!It->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject)) Sounds.Add(*It);
+	}
+	for (USoundBase* Sound : Sounds) SortSound(Sound);
+}
+
+void UPlayerOptions::RestoreSoundClasses()
+{
+	for (const TPair<TWeakObjectPtr<USoundBase>, TWeakObjectPtr<USoundClass>>& Pair : OriginalSoundClasses)
+	{
+		if (USoundBase* Sound = Pair.Key.Get()) Sound->SoundClassObject = Pair.Value.Get();
+	}
+	OriginalSoundClasses.Reset();
+}
+
 void UPlayerOptions::SetPlayerVoiceVolume(const APlayerState* Player, float Volume)
 {
 	// 플레이어는 온라인 id로 기억해서, 다음 방에서 같은 사람을 만나도 볼륨이 유지됩니다.
@@ -176,11 +264,38 @@ void UPlayerOptionsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::Tick), CheckInterval);
+
+	// 소리는 종류별 볼륨을 따로 두므로, 불러오는 즉시 종류별 사운드 클래스로 옮깁니다. 재생 시작 때 클래스를 읽기 때문입니다.
+	// 클래스는 미리 만들어 둡니다. 불러오기 알림 중에 오브젝트를 새로 만들지 않게 하기 위해서입니다.
+	for (int32 Index = 0; Index < static_cast<int32>(EGameSoundCategory::Count); ++Index)
+	{
+		UPlayerOptions::GetCategorySoundClass(static_cast<EGameSoundCategory>(Index));
+	}
+	PackagesLoadedHandle = FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &ThisClass::HandlePackagesLoaded);
+	UPlayerOptions::SortLoadedSounds();
+}
+
+void UPlayerOptionsSubsystem::HandlePackagesLoaded(const FEndLoadPackageContext& Context)
+{
+	// 패키지 안을 도는 중에는 새 오브젝트를 만들 수 없으므로, 먼저 모은 뒤에 옮깁니다.
+	TArray<USoundBase*> Sounds;
+	for (UPackage* Package : Context.LoadedPackages)
+	{
+		if (!Package) continue;
+		ForEachObjectWithPackage(Package, [&Sounds](UObject* Object)
+		{
+			if (USoundBase* Sound = Cast<USoundBase>(Object)) Sounds.Add(Sound);
+			return true;
+		});
+	}
+	for (USoundBase* Sound : Sounds) UPlayerOptions::SortSound(Sound);
 }
 
 void UPlayerOptionsSubsystem::Deinitialize()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	FCoreUObjectDelegates::OnEndLoadPackage.Remove(PackagesLoadedHandle);
+	UPlayerOptions::RestoreSoundClasses();
 
 	// 플레이를 끝내면 에디터 화면은 원래 밝기로 돌려놓습니다.
 	if (GEngine)
@@ -192,6 +307,10 @@ void UPlayerOptionsSubsystem::Deinitialize()
 	if (USoundClass* GameClass = GetDefault<UAudioSettings>()->GetDefaultSoundClass())
 	{
 		GameClass->Properties.Volume = 1.0f;
+	}
+	for (int32 Index = 0; Index < static_cast<int32>(EGameSoundCategory::Count); ++Index)
+	{
+		UPlayerOptions::GetCategorySoundClass(static_cast<EGameSoundCategory>(Index))->Properties.Volume = 1.0f;
 	}
 
 	Super::Deinitialize();
@@ -323,6 +442,19 @@ void UPlayerOptionsSubsystem::ApplyVolume()
 			GameClass->Properties.Volume = Volume;
 		}
 	}
+
+	// 종류별 클래스는 부모가 없으므로 전체 볼륨을 직접 곱합니다. 실행 중에 만든 소리(사이렌 등)도 여기서 옮깁니다.
+	UPlayerOptions* Options = UPlayerOptions::Get();
+	for (int32 Index = 0; Index < static_cast<int32>(EGameSoundCategory::Count); ++Index)
+	{
+		const EGameSoundCategory Category = static_cast<EGameSoundCategory>(Index);
+		const float CategoryVolume = Volume * FMath::Clamp(Options->GetCategoryVolume(Category), UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume);
+		USoundClass* Class = UPlayerOptions::GetCategorySoundClass(Category);
+		if (Class->Properties.Volume != CategoryVolume) Class->Properties.Volume = CategoryVolume;
+		// a class made at run time isn't known to the audio devices until it is handed to them, and a speaker switch makes new devices
+		if (FAudioDeviceManager* Devices = GEngine ? GEngine->GetAudioDeviceManager() : nullptr) Devices->RegisterSoundClass(Class);
+	}
+	UPlayerOptions::SortLoadedSounds();
 
 	// 판이 끝날 때 소리까지 줄이는 화면 페이드는 장치 전체 볼륨을 0으로 내리고, 맵을 옮겨도 되돌리지 않습니다.
 	// 그래서 새 맵(로비)에 들어올 때마다 1로 되돌립니다. 같은 맵 안에서는 건드리지 않아 페이드가 그대로 이어집니다.

@@ -451,6 +451,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Sound", meta = (ClampMin = 0))
 	float ClingLoopVolume = 0.7f;
 
+	/** Multiplier on every sound the mask makes: giggles, the latch, cling sounds and loop, the pull, the execution and blood */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Sound", meta = (ClampMin = 0, ClampMax = 2))
+	float MaskSoundVolume = 0.85f;
+
 	//~Begin AMonsterBase interface
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

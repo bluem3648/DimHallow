@@ -46,6 +46,8 @@ ALightFearMonster::ALightFearMonster()
 	if (Swing.Succeeded()) AttackSound = Swing.Object;
 	if (Bite.Succeeded()) ExecuteBiteSound = Bite.Object;
 	if (Execute.Succeeded()) ExecuteSound = Execute.Object;
+	// this execution sound is the jump scare shriek, so it is turned down like the others' shrieks
+	ExecuteSoundVolume = 0.85f;
 	if (Flee.Succeeded()) FleeSound = Flee.Object;
 
 	if (RunAnim.Succeeded()) MoveAnimation = RunAnim.Object;
@@ -61,6 +63,12 @@ ALightFearMonster::ALightFearMonster()
 	// the red eye on the texture glows while hunting, like the light seeker's
 	bGlowingEyes = true;
 	EyeLocation = FVector(0.0f, 38.0f, 157.0f);
+
+	// dimmer than the default, and only seen from about as far as a flashlight reaches
+	EyeGlowIntensity = 15.0f;
+	EyeLightIntensity = 1.0f;
+	EyeShowDistance = 1500.0f;
+	EyeShowFadeDistance = 300.0f;
 
 	BodyScale = 1.37f;
 

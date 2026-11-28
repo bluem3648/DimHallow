@@ -466,9 +466,22 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 	SpeakerBox = AddDropdown(SoundColumn, NSLOCTEXT("Title", "Speaker", "스피커 장치"), TArrayView<const FString>());
 	SpeakerBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleSpeakerSelected);
 	// 게임 소리와 다른 사람 목소리는 따로 조절합니다. 게임 볼륨을 줄여도 목소리는 그대로입니다.
-	VolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "Volume", "게임 볼륨"),
+	VolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "Volume", "전체 볼륨"),
 		UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume, 0.01f, MakeValueText(VolumeText));
 	VolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleVolumeChanged);
+	// 종류별 볼륨은 전체 볼륨에 곱해집니다.
+	MonsterVolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "MonsterVolume", "괴물 소리"),
+		UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume, 0.01f, MakeValueText(MonsterVolumeText));
+	MonsterVolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleMonsterVolumeChanged);
+	EffectsVolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "EffectsVolume", "효과음"),
+		UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume, 0.01f, MakeValueText(EffectsVolumeText));
+	EffectsVolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleEffectsVolumeChanged);
+	AmbientVolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "AmbientVolume", "환경음"),
+		UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume, 0.01f, MakeValueText(AmbientVolumeText));
+	AmbientVolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleAmbientVolumeChanged);
+	MenuVolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "MenuVolume", "메뉴·음악"),
+		UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume, 0.01f, MakeValueText(MenuVolumeText));
+	MenuVolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleMenuVolumeChanged);
 	VoiceVolumeSlider = AddSlider(SoundColumn, NSLOCTEXT("Title", "VoiceVolume", "음성 채팅 볼륨"),
 		UPlayerOptions::MinVoiceVolume, UPlayerOptions::MaxVoiceVolume, 0.01f, MakeValueText(VoiceVolumeText));
 	VoiceVolumeSlider->OnValueChanged.AddDynamic(this, &ThisClass::HandleVoiceVolumeChanged);
@@ -1026,6 +1039,30 @@ void UGameSettingsWidget::HandleVoiceVolumeChanged(float Value)
 	ApplySoundOptions();
 }
 
+void UGameSettingsWidget::HandleMonsterVolumeChanged(float Value)
+{
+	UPlayerOptions::Get()->MonsterVolume = Value;
+	ApplySoundOptions();
+}
+
+void UGameSettingsWidget::HandleEffectsVolumeChanged(float Value)
+{
+	UPlayerOptions::Get()->EffectsVolume = Value;
+	ApplySoundOptions();
+}
+
+void UGameSettingsWidget::HandleAmbientVolumeChanged(float Value)
+{
+	UPlayerOptions::Get()->AmbientVolume = Value;
+	ApplySoundOptions();
+}
+
+void UGameSettingsWidget::HandleMenuVolumeChanged(float Value)
+{
+	UPlayerOptions::Get()->MenuVolume = Value;
+	ApplySoundOptions();
+}
+
 void UGameSettingsWidget::HandleAimSensitivityChanged(float Value)
 {
 	// 캐릭터가 시점을 돌릴 때마다 읽으므로 값만 바꾸면 됩니다.
@@ -1060,6 +1097,10 @@ void UGameSettingsWidget::RefreshSliderValues()
 	MicrophoneVolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->MicrophoneGain * 100.f))));
 	VolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->MasterVolume * 100.f))));
 	VoiceVolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->VoiceVolume * 100.f))));
+	MonsterVolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->MonsterVolume * 100.f))));
+	EffectsVolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->EffectsVolume * 100.f))));
+	AmbientVolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->AmbientVolume * 100.f))));
+	MenuVolumeText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Options->MenuVolume * 100.f))));
 	// 입력 중인 값을 막대 이동으로 덮어쓰지 않도록, 입력 칸에 커서가 있을 때는 그대로 둡니다.
 	if (!AimSensitivityInput->HasKeyboardFocus())
 		AimSensitivityInput->SetText(FText::FromString(FString::Printf(TEXT("%.2f"), Options->AimSensitivity)));
@@ -1197,6 +1238,10 @@ void UGameSettingsWidget::RefreshSettings()
 	MicrophoneVolumeSlider->SetValue(Options->MicrophoneGain);
 	VolumeSlider->SetValue(Options->MasterVolume);
 	VoiceVolumeSlider->SetValue(Options->VoiceVolume);
+	MonsterVolumeSlider->SetValue(Options->MonsterVolume);
+	EffectsVolumeSlider->SetValue(Options->EffectsVolume);
+	AmbientVolumeSlider->SetValue(Options->AmbientVolume);
+	MenuVolumeSlider->SetValue(Options->MenuVolume);
 	AimSensitivitySlider->SetValue(Options->AimSensitivity);
 	BrightnessSlider->SetValue(Options->Brightness);
 	FieldOfViewSlider->SetValue(Options->FieldOfView);

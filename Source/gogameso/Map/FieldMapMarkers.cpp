@@ -1,4 +1,5 @@
 #include "Map/FieldMapMarkers.h"
+#include "Camera/PlayerCameraManager.h"
 #include "MapGen/MapGenDirector.h"
 #include "Interaction/GeneratorActor.h"
 #include "Interaction/ExitGateActor.h"
@@ -104,7 +105,12 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 	}
 
 	// 플레이어: 내 위치는 내 폰에서 바로 읽어 부드럽게, 다른 사람은 플레이어 상태로 받은 위치를 씁니다.
-	const APlayerState* ViewerState = Viewer ? Viewer->PlayerState.Get() : nullptr;
+	// 관전 중이면 지금 보고 있는 사람이 "나"입니다. 그 사람 위치와 화면 방향으로 표시합니다.
+	const APawn* SelfPawn = Viewer ? Viewer->GetPawn() : nullptr;
+	if (Viewer)
+		if (const AgogamesoCharacter* Watched = Cast<AgogamesoCharacter>(Viewer->GetViewTarget()); Watched && Watched != SelfPawn)
+			SelfPawn = Watched;
+	const APlayerState* ViewerState = SelfPawn ? SelfPawn->GetPlayerState() : Viewer ? Viewer->PlayerState.Get() : nullptr;
 	if (const AGameStateBase* GameState = World->GetGameState())
 	{
 		for (APlayerState* Player : GameState->PlayerArray)
@@ -114,13 +120,14 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 			const bool bSelf = State == ViewerState;
 			FFieldMapMarker Marker;
 			Marker.Number = State->GetMapNumber();
-			if (bSelf && Viewer->GetPawn())
+			if (bSelf && SelfPawn)
 			{
-				const AgogamesoCharacter* Own = Cast<AgogamesoCharacter>(Viewer->GetPawn());
+				const AgogamesoCharacter* Own = Cast<AgogamesoCharacter>(SelfPawn);
 				if (Own && Own->HasEscaped()) continue;
 				Marker.Kind = EFieldMapMarkerKind::Self;
-				Marker.Location = Viewer->GetPawn()->GetActorLocation();
-				Marker.Yaw = Viewer->GetControlRotation().Yaw;
+				Marker.Location = SelfPawn->GetActorLocation();
+				Marker.Yaw = SelfPawn == Viewer->GetPawn() || !Viewer->PlayerCameraManager
+					? Viewer->GetControlRotation().Yaw : Viewer->PlayerCameraManager->GetCameraRotation().Yaw;
 				OutMarkers.Add(Marker);
 				continue;
 			}

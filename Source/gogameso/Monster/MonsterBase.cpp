@@ -23,6 +23,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Engine/Engine.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "DrawDebugHelpers.h"
@@ -1744,12 +1746,23 @@ void AMonsterBase::UpdateEyes(float DeltaSeconds)
 	// they light up with the roar and go out once the hunt is over
 	const float Target = IsHunting() ? 1.0f : 0.0f;
 	EyeAlpha = FMath::FInterpConstantTo(EyeAlpha, Target, DeltaSeconds, EyeFadeSpeed * (Target > EyeAlpha ? 2.0f : 1.0f));
-	EyeMaterial->SetScalarParameterValue(TEXT("EyeGlow"), EyeGlowIntensity * EyeAlpha);
+
+	// 이 컴퓨터 화면(관전 중이면 보고 있는 사람 시점)이 가까이 와야 눈이 보입니다. 멀리서 빛나는 눈으로 들키지 않게 합니다.
+	float Shown = EyeAlpha;
+	if (EyeShowDistance > 0.0f && Shown > 0.0f)
+	{
+		const APlayerController* Viewer = GEngine ? GEngine->GetFirstLocalPlayerController(GetWorld()) : nullptr;
+		const FVector EyesAt = GetMesh()->GetComponentTransform().TransformPosition(EyeLocation);
+		const float Distance = Viewer && Viewer->PlayerCameraManager
+			? static_cast<float>(FVector::Dist(Viewer->PlayerCameraManager->GetCameraLocation(), EyesAt)) : TNumericLimits<float>::Max();
+		Shown *= 1.0f - FMath::Clamp((Distance - EyeShowDistance) / FMath::Max(1.0f, EyeShowFadeDistance), 0.0f, 1.0f);
+	}
+	EyeMaterial->SetScalarParameterValue(TEXT("EyeGlow"), EyeGlowIntensity * Shown);
 
 	if (EyeLight)
 	{
-		EyeLight->SetVisibility(EyeAlpha > KINDA_SMALL_NUMBER);
-		EyeLight->SetIntensity(EyeLightIntensity * EyeAlpha);
+		EyeLight->SetVisibility(Shown > KINDA_SMALL_NUMBER);
+		EyeLight->SetIntensity(EyeLightIntensity * Shown);
 	}
 }
 
@@ -1917,10 +1930,10 @@ void AMonsterBase::PlayExecuteAnimation()
 	// the execution sound first, then the bite the moment the jaw closes on the head
 	if (GetNetMode() != NM_DedicatedServer)
 	{
-		PlayMonsterSound(ExecuteSound, AttackSoundRadius, 1.0f, HeadBone);
+		PlayMonsterSound(ExecuteSound, AttackSoundRadius, ExecuteSoundVolume, HeadBone);
 		if (ExecuteScreamSounds.Num() > 0)
 		{
-			PlayMonsterSound(ExecuteScreamSounds[FMath::RandRange(0, ExecuteScreamSounds.Num() - 1)], AttackSoundRadius, 1.0f, HeadBone, 0.04f);
+			PlayMonsterSound(ExecuteScreamSounds[FMath::RandRange(0, ExecuteScreamSounds.Num() - 1)], AttackSoundRadius, ExecuteScreamVolume, HeadBone, 0.04f);
 		}
 		GetWorld()->GetTimerManager().ClearTimer(ExecuteBiteSoundTimer);
 		if (ExecuteBiteSound)

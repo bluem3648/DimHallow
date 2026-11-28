@@ -720,6 +720,13 @@ void ASoundSeekerMonster::HearSound(const FMonsterSound& Sound)
 		return;
 	}
 
+	// a playing music box drowns out every noise made within its range, so nothing in there carries outside
+	const USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>();
+	if (Subsystem && Subsystem->IsPointCalmed(Sound.Location))
+	{
+		return;
+	}
+
 	bHasGoal = true;
 	GoalInstigator = Sound.Instigator;
 	LastHeardTime = GetWorld()->GetTimeSeconds();
