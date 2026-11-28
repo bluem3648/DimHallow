@@ -3,6 +3,7 @@
 #include "Items/ItemBase.h"
 #include "Shop/PlayerWallet.h"
 #include "gogamesoCharacter.h"
+#include "Inventory/InventoryComponent.h"
 #include "gogamesoPlayerState.h"
 #include "gogameso.h"
 #include "Components/BoxComponent.h"
@@ -198,6 +199,17 @@ void AVendingMachineActor::RefundLocally() const
 bool AVendingMachineActor::TryPurchase(AgogamesoCharacter* Buyer)
 {
 	if (!HasAuthority() || !IsValid(Buyer) || !ItemClass) return false;
+
+	// 쉘터 자판기는 판이 진행 중일 때 쓰므로 다음 판으로 미루지 않고 그 자리에서 바닥에 내려놓습니다.
+	if (bDeliverNow)
+	{
+		if (!DeliverItem(Buyer)) return false;
+		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Handed over now: %s to %s"),
+			*GetNameSafe(ItemClass), *GetNameSafe(Buyer->GetPlayerState()));
+		MulticastPurchaseEffect(Buyer);
+		return true;
+	}
+
 	// 돈은 구매자가 자기 PC에서 이미 냈습니다. 서버는 구매 목록에만 추가하고, 아이템은 다음 판 시작 때 줍니다.
 	AgogamesoPlayerState* State = Buyer->GetPlayerState<AgogamesoPlayerState>();
 	if (!State) return false;
@@ -206,6 +218,28 @@ bool AVendingMachineActor::TryPurchase(AgogamesoCharacter* Buyer)
 		*GetNameSafe(ItemClass), *State->GetPlayerName(), State->GetPurchaseCount(ItemClass));
 	MulticastPurchaseEffect(Buyer);
 	return true;
+}
+
+AItemBase* AVendingMachineActor::DeliverItem(AgogamesoCharacter* Buyer)
+{
+	UWorld* World = GetWorld();
+	UInventoryComponent* Inventory = IsValid(Buyer) ? Buyer->GetInventory() : nullptr;
+	if (!World || !Inventory) return nullptr;
+
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AItemBase* Item = World->SpawnActor<AItemBase>(ItemClass, Buyer->GetActorTransform(), Spawn);
+	if (!Item) return nullptr;
+
+	// 자판기 쪽 바닥에 먼저 놓아 보고, 그 자리가 막혀 있으면 발밑에 놓습니다. 둘 다 안 되면 구매를 되돌립니다.
+	const FVector Toward = (GetActorLocation() - Buyer->GetActorLocation()).GetSafeNormal2D() * DeliverDistance;
+	if (!Inventory->GiveItemOnFloor(Item, FVector2D(Toward.X, Toward.Y)) && !Inventory->GiveItemOnFloor(Item))
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Not handed over: no room for %s"), *GetNameSafe(ItemClass));
+		Item->Destroy();
+		return nullptr;
+	}
+	return Item;
 }
 
 void AVendingMachineActor::MulticastPurchaseEffect_Implementation(APawn* Buyer)

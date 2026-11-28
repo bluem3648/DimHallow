@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -6,16 +6,21 @@
 #include "SellMachineActor.generated.h"
 
 class AgogamesoCharacter;
+class AItemBase;
 class AValuableItem;
 class UStaticMeshComponent;
-class UWidgetComponent;
 
 /**
- *  Sell hopper by the exit that buys valuables, such as coins (skulls) and totems, from players.
- *  Any item made from AValuableItem can be sold. The player drops the item in their hands into the hopper.
- *  Selling runs on the server: the item is taken out of the seller's inventory and destroyed, and its price is added
- *  to the round's takings (ARoundState::SoldValue). Nobody is paid on the spot: if the round is cleared, every player
- *  who escaped alive gets the whole takings at the settlement, whoever sold. Nothing can be sold outside a round
+ *  Sell lift set into the shelter floor that buys valuables, such as coins (skulls) and totems, from players.
+ *  Players lay the item in their hands on the plate with E, and take it back off the same way, until someone
+ *  presses the red button on the control post. The plate then drops down the shaft, fast, carrying everything
+ *  standing on it, and comes back up a moment later with whatever the machine would not buy: anything that is
+ *  not a valuable, and anything listed in ImportantItemClasses. Nothing is ever thrown out of the opening.
+ *  The top of the shaft is survivable: down to SafeDepth you can ride the plate, or fall in, and come back up
+ *  on it. Past that nobody comes back, riders included. The machine never says what is down there.
+ *  Selling runs on the server: the item is destroyed and its price is added to the round's takings
+ *  (ARoundState::SoldValue). Nobody is paid on the spot: if the round is cleared, every player who escaped
+ *  alive gets the whole takings at the settlement, whoever sold. The button does nothing outside a round
  */
 UCLASS(Blueprintable)
 class GOGAMESO_API ASellMachineActor : public AActor, public IInteractable
@@ -24,48 +29,148 @@ class GOGAMESO_API ASellMachineActor : public AActor, public IInteractable
 
 protected:
 
-	/** Floor of the actor, at the bottom center of the hopper. Its front faces +X */
+	/** Floor of the actor, at the centre of the opening. Its front, where players stand, faces +X */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<USceneComponent> Root;
 
-	/** The hopper valuables are dropped into */
+	/** Kerb, shaft, guide rails and control post: everything that does not move */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
-	TObjectPtr<UStaticMeshComponent> Hopper;
+	TObjectPtr<UStaticMeshComponent> Frame;
 
-	/** Sign on the front of the hopper that tells players what it does */
+	/** The plate that fills the opening and rides down the shaft */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Shop")
-	TObjectPtr<UWidgetComponent> Sign;
+	TObjectPtr<UStaticMeshComponent> Plate;
 
 public:
 
 	/** Constructor */
 	ASellMachineActor();
 
-	/** Fills the sign, also while editing the level */
-	virtual void OnConstruction(const FTransform& Transform) override;
+	/** Replicated properties */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	/** Fills the sign once the game starts */
-	virtual void BeginPlay() override;
+	/** Moves the plate everywhere, and on the server carries what rides it and settles up at the bottom */
+	virtual void Tick(float DeltaSeconds) override;
 
-	/** Returns the name of the item in the local player's hands and what it adds to the round's takings */
+	/** Returns what pressing E does from where the local player is looking: lay an item down, or press the button */
 	virtual FText GetInteractionText_Implementation() const override;
 
-	/** Server: buys the valuable in the character's hands for the round's takings. Returns false if nothing was sold */
-	bool TrySell(AgogamesoCharacter* Seller);
+	/** Server: runs the part of the machine the player is looking at. Returns false if nothing happened */
+	bool HandleInteractionRequest(AgogamesoCharacter* Player);
+
+	/** Server: lays the item in the player's hands on the plate. Returns false if it does not fit or there is nothing to lay down */
+	bool TryPlace(AgogamesoCharacter* Player);
+
+	/** Server: sends the plate down, which sells what rides it. Returns false outside a round or while it is away */
+	bool TryPressButton(AgogamesoCharacter* Player);
+
+	/** Returns the item in the character's hands that could be laid on the plate, or null */
+	static AItemBase* GetPlaceableItem(const AgogamesoCharacter* Character);
 
 	/** Returns the valuable in the character's hands, or null when they hold nothing that can be sold */
 	static AValuableItem* GetSellableItem(const AgogamesoCharacter* Character);
 
-	/** Played at the hopper as something is sold */
+	/** True while the plate is anywhere but flush with the floor */
+	bool IsRunning() const { return bDown || PlateDrop > 0.0f; }
+
+	/** Items the machine refuses to buy, such as the ones a round cannot be finished without. They ride back up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Sell")
+	TArray<TSubclassOf<AItemBase>> ImportantItemClasses;
+
+	/** How far the plate drops. Deep enough to swallow a standing player whole */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Lift", meta = (ClampMin = 40, Units = "cm"))
+	float LiftDepth = 1200.0f;
+
+	/** How fast the plate drops. Fast enough that stepping off in time takes a quick player */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Lift", meta = (ClampMin = 10, Units = "cm/s"))
+	float LowerSpeed = 440.0f;
+
+	/** How fast the plate comes back up, carrying what was not bought */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Lift", meta = (ClampMin = 10, Units = "cm/s"))
+	float RaiseSpeed = 600.0f;
+
+	/** How long the plate waits at the bottom before coming back up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Lift", meta = (ClampMin = 0, Units = "s"))
+	float BottomHoldTime = 0.9f;
+
+	/**
+	 *  How deep the shaft can be ridden and come back from. Down to here nobody is hurt, whether they
+	 *  rode the plate or fell in; past it everyone dies, riders included. Nothing says what is down
+	 *  there, which is the point: the machine only sells, and the bottom of its shaft is not for people
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Lift", meta = (ClampMin = 0, Units = "cm"))
+	float SafeDepth = 600.0f;
+
+	/** Played where the item lands as it is laid on the plate */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shop|Sound")
+	TObjectPtr<class USoundBase> PlaceSound;
+
+	/** Played at the machine as the plate starts moving, each way */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shop|Sound")
+	TObjectPtr<class USoundBase> LiftSound;
+
+	/** Played at the machine as something is sold */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shop|Sound")
 	TObjectPtr<class USoundBase> SellSound;
 
+	/** Played at the machine when the plate comes back up with something the machine would not buy */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shop|Sound")
+	TObjectPtr<class USoundBase> RejectSound;
+
 protected:
 
-	/** Plays the sale sound at the hopper on every machine */
-	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastPlaySellSound();
+	/** True once the button has been pressed, until the machine lets the plate come back up. Drives the plate everywhere */
+	UPROPERTY(ReplicatedUsing = OnRep_Down)
+	bool bDown = false;
 
-	/** Writes what the machine does on the sign */
-	void RefreshSign();
+	/** How far the plate is below the floor right now, on this machine */
+	float PlateDrop = 0.0f;
+
+	/** True once the bottom has been reached and everything down there has been bought or kept */
+	bool bSettled = false;
+
+	/** How long the plate has stood at the bottom since it settled up */
+	float HoldTime = 0.0f;
+
+	/** Items riding the plate, moved by the server. What is left after the bottom comes back up */
+	UPROPERTY()
+	TArray<TObjectPtr<AItemBase>> Riders;
+
+	/** Starts the plate moving on a machine that just heard the button, or that the plate is coming back */
+	UFUNCTION()
+	void OnRep_Down();
+
+	/** Moves the plate towards the floor or the bottom of the shaft. Returns how far it moved, downwards positive */
+	float MovePlate(float DeltaSeconds);
+
+	/** Server: takes everything standing on the plate along for the ride */
+	void TakeRiders();
+
+	/** Server: moves what rides the plate by the same amount the plate moved */
+	void CarryRiders(float DeltaDrop);
+
+	/** Server: at the bottom, kills whoever rode down and then buys what it buys. The rest stays on for the way up */
+	void SettleBottom();
+
+	/** Server: kills everyone whose feet are past SafeDepth, riding the plate or not. Depth alone decides */
+	void KillDeepInShaft();
+
+	/** Server: adds the valuable's price to the round's takings and destroys it. False for anything it will not buy */
+	bool Buy(AItemBase* Item);
+
+	/** Returns true if the machine pays for this item */
+	bool CanBuy(const AItemBase* Item) const;
+
+	/** Returns true if the character is looking at this machine, with the part they aim at in Hit */
+	bool TraceAimedPart(const AgogamesoCharacter* Player, FHitResult& Hit) const;
+
+	/** Returns the items standing on the plate, wherever it is */
+	void FindItemsOnPlate(TArray<AItemBase*>& OutItems) const;
+
+	/** Returns a free spot on the plate for an item of this size, in world space, or false if the plate is full */
+	bool FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre) const;
+
+	/** Plays one of the machine's sounds on every machine, at the opening */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlaySound(class USoundBase* Sound);
 };

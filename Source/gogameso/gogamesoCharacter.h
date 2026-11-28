@@ -178,6 +178,12 @@ public:
 	/** Server: a teammate just tore the face clinger off this player's face; they stagger back a little, away from From */
 	void StaggerBackOnServer(const FVector& From);
 
+	/** Server: throws this player away from a point and up, such as out of the sell machine's open shaft */
+	void LaunchAwayOnServer(const FVector& From, float Speed, float Hop);
+
+	/** Returns how far this player can reach an interactable */
+	float GetInteractionDistance() const { return InteractionDistance; }
+
 	/** The little hop back after the mask is torn off: how fast backwards, and how high */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mask|Pull", meta = (ClampMin = 0, Units = "cm/s"))
 	float MaskPulledStaggerSpeed = 120.0f;
@@ -1205,6 +1211,10 @@ protected:
 	/** Gives the price back to the owning player's own money when the server turned a shop purchase down */
 	UFUNCTION(Client, Reliable)
 	void ClientRefundPurchase(class AVendingMachineActor* Shop);
+
+	/** Same, for a purchase from the shelter's shop booth the server turned down */
+	UFUNCTION(Client, Reliable)
+	void ClientRefundBoothPurchase(class AShopBoothActor* Booth);
 	bool ProcessInteractionRequest(AActor* Target);
 
 	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.

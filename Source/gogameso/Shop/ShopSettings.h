@@ -22,6 +22,34 @@ struct FShopItemCount
 };
 
 /**
+ *  One thing the shelter shop may have on its counter, at one price. The same item may appear on several
+ *  rows with different prices, and each row is its own offer: a cheap battery and a dear one are two rows,
+ *  and the counter may end up showing either, or both. MaxSameItemPerBooth is what keeps one kind of item
+ *  from filling the counter, whichever rows it came from
+ */
+USTRUCT(BlueprintType)
+struct FShopStockEntry
+{
+	GENERATED_BODY()
+
+	/** Item kind this row offers. A row with no item is skipped */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop")
+	TSoftClassPtr<AItemBase> ItemClass;
+
+	/** What this row costs. The same item at another price belongs on its own row */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (ClampMin = 0))
+	int32 Price = 50;
+
+	/** How likely this row is against the others. 2 comes up twice as often as 1, 0 never */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (ClampMin = 0))
+	float Weight = 1.0f;
+
+	/** How many spots on one counter this row may take. Rows are usually once, so a price is not repeated */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (ClampMin = 1))
+	int32 MaxCount = 1;
+};
+
+/**
  *  Money and shop rules, under Project Settings > Game > Shop.
  *  Money is kept on each player's own computer; see UWalletSubsystem
  */
@@ -68,4 +96,19 @@ public:
 	/** Items in one row before a new row starts further out */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Starting Items", meta = (ClampMin = 1))
 	int32 ItemsPerRow = 5;
+
+	/**
+	 *  Everything the shelter shop may offer. Each shelter fills its six spots from this table on its own,
+	 *  so the three shelters on a map rarely carry the same goods. Leave it empty and every shop keeps
+	 *  whatever was laid out by hand in its level instead
+	 */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Shelter Shop")
+	TArray<FShopStockEntry> ShelterStock;
+
+	/**
+	 *  How many spots on one counter may hold the same kind of item, counting every price it is offered at.
+	 *  This is what stops a shop from being six batteries; it says nothing about the other shelters
+	 */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Shelter Shop", meta = (ClampMin = 1))
+	int32 MaxSameItemPerBooth = 2;
 };

@@ -137,13 +137,13 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 		return Candidates;
 	};
 
-	// distance on the ground from a slot to the nearest exit placed so far
-	auto DistanceToExit = [&](const AMapGenAnchorSlot& Slot)
+	// distance on the ground from a slot to the nearest module of this role placed so far, or a huge number for none
+	auto DistanceToRole = [&](const AMapGenAnchorSlot& Slot, EMapGenModuleRole FindRole)
 	{
 		float Best = TNumericLimits<float>::Max();
 		for (const FMapGenSlotAssignment& Entry : Result)
 		{
-			if (Entry.Role == EMapGenModuleRole::Exit)
+			if (Entry.Role == FindRole)
 			{
 				Best = FMath::Min(Best, FVector::Dist2D(Slot.GetActorLocation(), Entry.Transform.GetLocation()));
 			}
@@ -169,14 +169,15 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 		if (Required.Key == EMapGenModuleRole::Start)
 		{
 			// keep the slots far enough from the exit; if there are none, take the farthest
-			TArray<AMapGenAnchorSlot*> Far = Candidates.FilterByPredicate([&](const AMapGenAnchorSlot* Slot) { return DistanceToExit(*Slot) >= StartMinExitDistance; });
+			TArray<AMapGenAnchorSlot*> Far = Candidates.FilterByPredicate([&](const AMapGenAnchorSlot* Slot) { return DistanceToRole(*Slot, EMapGenModuleRole::Exit) >= StartMinExitDistance; });
 			if (Far.Num() > 0)
 			{
 				Candidates = MoveTemp(Far);
 			}
 			else
 			{
-				Candidates.StableSort([&](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B) { return DistanceToExit(A) > DistanceToExit(B); });
+				Candidates.StableSort([&](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B)
+					{ return DistanceToRole(A, EMapGenModuleRole::Exit) > DistanceToRole(B, EMapGenModuleRole::Exit); });
 			}
 		}
 
@@ -189,6 +190,73 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 		if (Placed < Required.Value)
 		{
 			UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: placed %d of %d required modules (role %d). Not enough slots or modules"), Placed, Required.Value, static_cast<int32>(Required.Key));
+		}
+	}
+
+	// 1b. shelters go in after the generators, one at a time. Standing apart is the rule: only the free slots far
+	// enough from the shelters already standing are considered, and of those a shelter takes the one nearest a
+	// generator. So the shop and the safe zone sit as close to the work as keeping the shelters apart allows
+	{
+		TArray<AMapGenAnchorSlot*> Candidates;
+		for (AMapGenAnchorSlot* Slot : Slots)
+		{
+			if (Slot->bCanHostRequired && !Used.Contains(Slot) && ModulesFor(EMapGenModuleRole::Shelter, Slot->SizeGrade, false).Num() > 0)
+			{
+				Candidates.Add(Slot);
+			}
+		}
+		// 자리마다 점수가 같을 때 어느 것을 고를지는 시드가 정합니다.
+		MapGen::Shuffle(Candidates, Rng);
+
+		int32 Placed = 0;
+		for (int32 i = 0; i < ShelterCount; ++i)
+		{
+			TArray<AMapGenAnchorSlot*> Free = Candidates.FilterByPredicate([&](const AMapGenAnchorSlot* Slot) { return !Used.Contains(Slot); });
+			if (Free.Num() == 0) break;
+
+			// 쉘터끼리 떨어뜨리는 것이 먼저입니다. 그만큼 떨어진 자리가 없으면 남은 자리 중 가장 먼 곳으로 물러섭니다.
+			TArray<AMapGenAnchorSlot*> Apart = Free.FilterByPredicate([&](const AMapGenAnchorSlot* Slot)
+				{ return DistanceToRole(*Slot, EMapGenModuleRole::Shelter) >= ShelterMinSelfDistance; });
+			if (Apart.Num() > 0)
+			{
+				Free = MoveTemp(Apart);
+			}
+			else
+			{
+				Free.StableSort([&](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B)
+					{ return DistanceToRole(A, EMapGenModuleRole::Shelter) > DistanceToRole(B, EMapGenModuleRole::Shelter); });
+				Free.SetNum(1);
+				UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: no free slot %.0fm clear of the other shelters for shelter %d. Taking the farthest"),
+					ShelterMinSelfDistance / 100.0f, Placed + 1);
+			}
+
+			// 그 자리들 가운데 발전기에 가장 가까운 곳입니다. 자리가 드문 배치에서는 이 거리가 멀어지므로 경고만 남깁니다.
+			AMapGenAnchorSlot* Best = Free[0];
+			float BestWork = TNumericLimits<float>::Max();
+			for (AMapGenAnchorSlot* Slot : Free)
+			{
+				const float Work = DistanceToRole(*Slot, EMapGenModuleRole::Generator);
+				if (Work < BestWork)
+				{
+					BestWork = Work;
+					Best = Slot;
+				}
+			}
+			if (BestWork > ShelterMaxGeneratorDistance)
+			{
+				// 자리 배치가 허락하는 최선을 이미 고른 뒤라 고칠 것이 없습니다. 슬롯을 더 깔지 판단하라고 남기는 기록입니다.
+				UE_LOG(Loggogameso, Log, TEXT("MapGenDirector: shelter %d stands %.0fm from the nearest generator, past the %.0fm it should keep"),
+					Placed + 1, BestWork / 100.0f, ShelterMaxGeneratorDistance / 100.0f);
+			}
+
+			Assign(Best, MapGen::PickWeighted(ModulesFor(EMapGenModuleRole::Shelter, Best->SizeGrade, false), Modules, Rng));
+			++Placed;
+		}
+
+		if (Placed < ShelterCount)
+		{
+			UE_LOG(Loggogameso, Warning, TEXT("MapGenDirector: placed %d of %d shelters. Not enough required slots of the shelter's grade"),
+				Placed, ShelterCount);
 		}
 	}
 
@@ -843,6 +911,7 @@ FText AMapGenDirector::GetModuleMapLabel(const FMapGenSlotAssignment& Assignment
 		{ TEXT("Junkyard"), NSLOCTEXT("FieldMap", "Junkyard", "쓰레기장") },
 		{ TEXT("Logging"), NSLOCTEXT("FieldMap", "Logging", "벌목장") },
 		{ TEXT("Well"), NSLOCTEXT("FieldMap", "Well", "우물") },
+		{ TEXT("Shelter"), NSLOCTEXT("FieldMap", "Shelter", "쉘터") },
 	};
 	if (const FText* Name = Names.Find(Folder)) return *Name;
 	return FText::GetEmpty();

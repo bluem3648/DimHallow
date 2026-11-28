@@ -9,6 +9,7 @@
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Monster/MonsterSafeZone.h"
 #include "NavigationSystem.h"
 #include "AIController.h"
 #include "MapGen/EdgeFieldDeathZone.h"
@@ -588,7 +589,9 @@ bool AKidnapperMonster::FindMusicBoxThreat(FVector& OutThreat) const
 	{
 		const USoundSourceComponent* Source = WeakSource.Get();
 
-		if (!Source || !Source->bCalmsMonsters || !Source->IsPlaying() || !Source->IsPointInRange(GetActorLocation()))
+		// a sound from inside a safe zone such as the shelter does not get out
+		if (!Source || !Source->bCalmsMonsters || !Source->IsPlaying() || !Source->IsPointInRange(GetActorLocation())
+			|| AMonsterSafeZone::IsPointSafe(this, Source->GetSourceLocation()))
 		{
 			continue;
 		}

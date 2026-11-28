@@ -1146,8 +1146,11 @@ protected:
 	/** Returns false to reject a candidate wander point */
 	virtual bool IsWanderPointAllowed(const FVector& Point) const { return true; }
 
-	/** Returns false to make this monster blind to a light source, both when it shines on us and when we see it */
-	virtual bool IsLightSourceRelevant(const ULightSourceComponent* LightSource) const { return true; }
+	/**
+	 *  Returns false to make this monster blind to a light source, both when it shines on us and when we see it.
+	 *  The base version ignores every light inside a monster safe zone
+	 */
+	virtual bool IsLightSourceRelevant(const ULightSourceComponent* LightSource) const;
 
 	/** Server: the attack caught this player. Return true to deal with them here instead of hurting them, the way the Kidnapper carries them off */
 	virtual bool TakeAttackVictim(class AgogamesoCharacter* Player) { return false; }

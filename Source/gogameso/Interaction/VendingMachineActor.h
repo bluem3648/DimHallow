@@ -38,6 +38,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (ClampMin = 0))
 	int32 Price = 50;
 
+	/**
+	 *  Sells inside a round and hands the item over at once, laid on the floor in front of the machine,
+	 *  instead of saving it for the start of the next round. The shelter module's machines are set this way
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop")
+	bool bDeliverNow = false;
+
+	/** How far in front of the buyer the item is laid down when it is handed over at once */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (EditCondition = "bDeliverNow", ClampMin = 0, Units = "cm"))
+	float DeliverDistance = 60.0f;
+
 	/** Coins dropping when the local player pays. Only the buyer hears it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop")
 	TObjectPtr<class USoundBase> PurchaseSound;
@@ -196,8 +207,17 @@ public:
 	/** Local: gives the price back to the local player's own money when the server turned the purchase down */
 	void RefundLocally() const;
 
-	/** Server: records one bought item for the character. The server does not check money. Returns false if nothing was recorded */
+	/**
+	 *  Server: records one bought item for the character, or hands it over at once when bDeliverNow is set.
+	 *  The server does not check money. Returns false if the buyer got nothing, so their machine pays them back
+	 */
 	bool TryPurchase(AgogamesoCharacter* Buyer);
+
+	/**
+	 *  Server: spawns one item and lays it on the floor between the buyer and the machine.
+	 *  Returns null when there was no room for it, in which case nothing was spawned
+	 */
+	AItemBase* DeliverItem(AgogamesoCharacter* Buyer);
 
 	/** Everyone but the buyer, who already saw and heard it when paying: plays the purchase flash and sound so the others notice too */
 	UFUNCTION(NetMulticast, Unreliable)
