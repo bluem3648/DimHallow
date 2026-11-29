@@ -38,6 +38,7 @@ ALobbyLiftActor::ALobbyLiftActor()
 	LiftButton->SetCollisionResponseToAllChannels(ECR_Ignore);
 	LiftButton->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	LiftButton->SetVisibility(false);
+	Cage.Create(this, RootComponent);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> ExitLiftMesh(TEXT("/Game/MapGen/Modules/Exit/Meshes/SM_Exit_LiftPlatform.SM_Exit_LiftPlatform"));
 	if (ExitLiftMesh.Succeeded()) ExitLiftPlatform = ExitLiftMesh.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftMove(TEXT("/Game/Audio/Interaction/Lift_Move.Lift_Move"));
@@ -184,6 +185,8 @@ void ALobbyLiftActor::UpdateLift()
 	const float Press = ButtonPressedAt >= 0.0 && Now - ButtonPressedAt < 0.35 ? 1.5f : 0.0f;
 	const FTransform Lift = LiftActor->GetActorTransform();
 	LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(-176.0f - Press, 0.0f, 110.0f)), Lift.GetRotation());
+	// 출발하면 리프트가 다시 내려올 때까지 아무도 리프트에서 내리거나 뛰어내리지 못합니다.
+	Cage.Update(Lift, DepartTime >= 0.0);
 	if (GetNetMode() == NM_DedicatedServer) return;
 	if (DepartTime < 0.0)
 	{

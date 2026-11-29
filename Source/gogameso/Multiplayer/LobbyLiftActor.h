@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Interaction/Interactable.h"
 #include "Interaction/LiftRideSound.h"
+#include "Interaction/LiftCage.h"
 #include "LobbyLiftActor.generated.h"
 
 class AStaticMeshActor;
@@ -23,6 +24,7 @@ UCLASS()
 class GOGAMESO_API ALobbyLiftActor : public AActor, public IInteractable
 {
 	GENERATED_BODY()
+	friend class FLiftCageTest;
 
 public:
 
@@ -103,6 +105,10 @@ private:
 	/** Button on the lift's post, moving with the lift like the exit lift's */
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<UStaticMeshComponent> LiftButton;
+
+	/** Invisible walls that keep the riders on the lift while it rises */
+	UPROPERTY(EditAnywhere, Category="Lobby|Lift")
+	FLiftCage Cage;
 
 	/** Lift platform in this level */
 	UPROPERTY(Transient)

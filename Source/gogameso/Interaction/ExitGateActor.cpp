@@ -50,6 +50,7 @@ AExitGateActor::AExitGateActor()
     LiftButton->SetCollisionResponseToAllChannels(ECR_Ignore);
     LiftButton->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
     LiftButton->SetVisibility(false);
+    Cage.Create(this, ExitMesh);
     Sign = CreateDefaultSubobject<UTextRenderComponent>(TEXT("ExitSign"));
     Sign->SetupAttachment(ExitMesh);
     Sign->SetRelativeLocation(FVector(-51, 0, 65));
@@ -250,6 +251,8 @@ void AExitGateActor::UpdateLift()
     const float Press = ButtonPressedAt >= 0.0 && Now - ButtonPressedAt < 0.35 ? 1.5f : 0.0f;
     const FTransform Lift = LiftActor->GetActorTransform();
     LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(-176.0f - Press, 0.0f, 110.0f)), Lift.GetRotation());
+    // 내려가기 시작하면 탄 사람은 리프트에서 내리거나 뛰어내리지 못합니다.
+    Cage.Update(Lift, DepartTime >= 0.0);
     UpdateAlarm(Now);
     if (GetNetMode() == NM_DedicatedServer) return;
     // 해치 위 표지판이 이 컴퓨터의 카메라 쪽을 보게 돌립니다(글자는 앞면에서만 보이므로).

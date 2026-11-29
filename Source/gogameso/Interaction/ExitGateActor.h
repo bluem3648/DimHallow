@@ -3,6 +3,7 @@
 #include "GameFramework/Actor.h"
 #include "Interactable.h"
 #include "Interaction/LiftRideSound.h"
+#include "Interaction/LiftCage.h"
 #include "ExitGateActor.generated.h"
 
 // 맵에 배치된 모든 발전기가 켜지면 탈출할 수 있는 출구입니다.
@@ -57,6 +58,8 @@ protected:
     FTransform LiftStart;
     /** Button on the lift's post. Pressing it with every living player aboard sends the lift down */
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escape|Lift") TObjectPtr<class UStaticMeshComponent> LiftButton;
+    /** Invisible walls that keep the riders on the lift while it goes down */
+    UPROPERTY(EditAnywhere, Category="Escape|Lift") FLiftCage Cage;
     /** Warning lamps on the hatch frame and the light shining up out of the shaft, lit while the exit is open */
     UPROPERTY(Transient) TArray<TObjectPtr<class UStaticMeshComponent>> FrameLamps;
     UPROPERTY(Transient) TArray<TObjectPtr<class UPointLightComponent>> FrameLights;
