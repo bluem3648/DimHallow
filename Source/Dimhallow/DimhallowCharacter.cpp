@@ -7,6 +7,7 @@
 #include "Match/RoundState.h"
 #include "Engine/DamageEvents.h"
 #include "Interaction/ExitGateActor.h"
+#include "Interaction/WellWinchActor.h"
 #include "Multiplayer/LobbyLiftActor.h"
 #include "Interaction/VendingMachineActor.h"
 #include "Interaction/SellMachineActor.h"
@@ -958,6 +959,13 @@ void ADimhallowCharacter::InteractInput()
 	{
 		return;
 	}
+	// 우물 손잡이는 E를 누르고 있는 동안 돌립니다
+	if (AWellWinchActor* Winch = Cast<AWellWinchActor>(Target))
+	{
+		bCrankingWinch = true;
+		ServerCrankWinch(Winch);
+		return;
+	}
 
 	// 이 로그는 E키를 누른 플레이어 쪽에서 출력합니다.
 	UE_LOG(
@@ -1049,7 +1057,13 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 
 void ADimhallowCharacter::InteractReleased()
 {
-	if (!bPullingMask || !IsLocallyControlled()) return;
+	if (!IsLocallyControlled()) return;
+	if (bCrankingWinch)
+	{
+		bCrankingWinch = false;
+		ServerCrankWinch(nullptr);
+	}
+	if (!bPullingMask) return;
 	bPullingMask = false;
 	ServerPullMask(nullptr);
 }
@@ -1087,6 +1101,18 @@ void ADimhallowCharacter::ServerPullMask_Implementation(ADimhallowCharacter* Vic
 	}
 	if (IsOutOfPlay() || Victim == this || !IsValid(Victim)) return;
 	if (AFaceClingerMonster* Mask = Cast<AFaceClingerMonster>(Victim->GetClingingMask())) Mask->StartPullOnServer(this);
+}
+
+void ADimhallowCharacter::ServerCrankWinch_Implementation(AWellWinchActor* Winch)
+{
+	// 손을 떼면 돌리던 손잡이를 놓습니다
+	if (!Winch)
+	{
+		for (TActorIterator<AWellWinchActor> It(GetWorld()); It; ++It) It->StopCrankOnServer(this);
+		return;
+	}
+	if (IsOutOfPlay() || !IsValid(Winch)) return;
+	Winch->StartCrankOnServer(this);
 }
 
 void ADimhallowCharacter::StaggerBackOnServer(const FVector& From)

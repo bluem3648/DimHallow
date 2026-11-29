@@ -1201,6 +1201,13 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void ServerPullMask(ADimhallowCharacter* Victim);
 
+	/** True while this machine's player holds E on a well crank */
+	bool bCrankingWinch = false;
+
+	/** Starts (or with nullptr stops) turning a well crank */
+	UFUNCTION(Server, Reliable)
+	void ServerCrankWinch(class AWellWinchActor* Winch);
+
 	// Server: 이 함수의 본문은 서버에서 실행합니다.
 	// Reliable: 연결이 유지되는 동안 재전송을 통해 전달을 보장합니다.
 	//
