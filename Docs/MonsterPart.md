@@ -1,6 +1,6 @@
 # 몬스터 파트 정리
 
-몬스터 파트에서 지금까지 구현한 내용과, 다른 파트(특히 아이템)에서 몬스터와 연결할 때 알아야 할 것을 정리한 문서입니다. 코드는 `Source/gogameso/Monster/`, 테스트 레벨은 `/Game/Levels/Monster_test`입니다.
+몬스터 파트에서 지금까지 구현한 내용과, 다른 파트(특히 아이템)에서 몬스터와 연결할 때 알아야 할 것을 정리한 문서입니다. 코드는 `Source/Dimhallow/Monster/`, 테스트 레벨은 `/Game/Levels/Monster_test`입니다.
 
 ## 1. 구현된 괴물
 
@@ -164,7 +164,7 @@
 - 아이템 `AFlashlightItem`으로 구현되어 있습니다. 캐릭터에는 더 이상 손전등이 없으니, 레벨에 손전등 아이템을 놓고 주워서 테스트합니다.
 - 스폿 라이트와 `LightSourceComponent`가 아이템 액터에 있고, 끌 때 라이트의 `SetVisibility(false)`를 씁니다. 다른 슬롯에 넣어 두면 꺼지고, 바닥에 버리면 켜진 상태가 유지됩니다.
 - 손전등은 `bIgnoreAfterAttack = false`로 둬야 합니다. 켜져 있는 동안 빛 괴물이 계속 쫓아오게 하는 설정입니다.
-- 서버가 다른 플레이어의 조준 방향을 알아야 빛 판정이 맞습니다. 들고 있는 아이템은 소유자의 카메라에 붙고, `AgogamesoCharacter::Tick`이 다른 컴퓨터에서도 카메라 회전을 맞춰 줍니다.
+- 서버가 다른 플레이어의 조준 방향을 알아야 빛 판정이 맞습니다. 들고 있는 아이템은 소유자의 카메라에 붙고, `ADimhallowCharacter::Tick`이 다른 컴퓨터에서도 카메라 회전을 맞춰 줍니다.
 
 ### 조명탄
 
@@ -188,7 +188,7 @@
 ### 무전기·음성 채팅
 
 - 말하는 동안 일정 간격으로 서버에서 `ReportSound(말하는 캐릭터 위치, 반경, 캐릭터)`를 호출하면 소리 괴물이 인식합니다. 블루프린트에서도 호출할 수 있습니다.
-- 근접 음성채팅은 `AHorrorCharacter`의 `UVoiceChatComponent`(`Source/gogameso/Voice/`)가 처리합니다. 엔진 VoIP(Steam OSS)를 쓰며, 기본은 상시 마이크입니다(`DefaultGame.ini`의 `bRequiresPushToTalk=false`).
+- 근접 음성채팅은 `AHorrorCharacter`의 `UVoiceChatComponent`(`Source/Dimhallow/Voice/`)가 처리합니다. 엔진 VoIP(Steam OSS)를 쓰며, 기본은 상시 마이크입니다(`DefaultGame.ini`의 `bRequiresPushToTalk=false`).
   - 다른 플레이어의 목소리는 그 캐릭터 위치에서 3D로 재생되고 `VoiceRadius`(기본 15m)에서 들리지 않게 됩니다. `VoiceAttenuation` 에셋을 지정하면 반경 대신 그 감쇠를 씁니다.
   - 말하는 동안 서버가 `NoiseInterval`(기본 0.5초)마다 `NoiseRadius`(기본 15m)로 `ReportSound`를 호출합니다. 죽은 캐릭터는 보고하지 않습니다.
   - 마이크 크기가 `MinHeardLevel`(기본 0.03, 약 -30 dB)보다 작으면 숨소리·키보드 소리로 보고 괴물에게 알리지 않습니다.
@@ -214,7 +214,7 @@
 
 - 라이트 시커의 빛 발견 포효(`AlertSound`)는 모든 컴퓨터에서 괴물 머리에 붙여 재생하며, 괴물 감지에는 보고하지 않습니다.
 - 소리 에셋은 `Content/Audio/Monster/<괴물>/`에 있고, 원본을 자르고 단발로 나눈 wav는 `C:\SoundLibrary\prepared`(git 밖)에 있습니다. 모든 소리는 각 컴퓨터가 복제된 상태를 보고 직접 재생하며, 괴물 감지에는 보고하지 않습니다.
-  - **발소리 (`Monster|Sound`):** `FootstepSounds` 중 하나를 발이 땅에 닿는 순간마다 재생합니다. 발이 움직이는 높이 범위를 잊는 속도(`FootstepRangeForgetRate`, 초당 3cm)가 시간 기준이라 프레임과 상관없이 같은 빠르기로 납니다. `log Loggogameso Verbose`를 켜면 발소리마다 `[Footstep]` 로그가 찍힙니다. `FootstepBones`(다리 끝 뼈)의 몸 기준 높이가 스윙의 바닥에 닿는 순간을 잡습니다(`FootstepMinGap`, `FootstepMinLift`). 라이트 시커·피어는 `ball_l/r`에 공용 `MonsterStep_01~10`, 거미는 다리 끝 8개에 `SS_Step`, 사슴은 앞뒤 발 4개에 `SF_Step`. 뼈를 못 찾으면 `FootstepFallbackInterval` 간격으로 냅니다. `FootstepSounds`가 비어 있으면 예전처럼 `MoveSound`를 반복합니다. 가면 괴물과 납치범은 생성자에서 `FootstepSounds.Reset()`으로 공용 발소리를 비웁니다(각각 무음, 방울 소리).
+  - **발소리 (`Monster|Sound`):** `FootstepSounds` 중 하나를 발이 땅에 닿는 순간마다 재생합니다. 발이 움직이는 높이 범위를 잊는 속도(`FootstepRangeForgetRate`, 초당 3cm)가 시간 기준이라 프레임과 상관없이 같은 빠르기로 납니다. `log LogDimhallow Verbose`를 켜면 발소리마다 `[Footstep]` 로그가 찍힙니다. `FootstepBones`(다리 끝 뼈)의 몸 기준 높이가 스윙의 바닥에 닿는 순간을 잡습니다(`FootstepMinGap`, `FootstepMinLift`). 라이트 시커·피어는 `ball_l/r`에 공용 `MonsterStep_01~10`, 거미는 다리 끝 8개에 `SS_Step`, 사슴은 앞뒤 발 4개에 `SF_Step`. 뼈를 못 찾으면 `FootstepFallbackInterval` 간격으로 냅니다. `FootstepSounds`가 비어 있으면 예전처럼 `MoveSound`를 반복합니다. 가면 괴물과 납치범은 생성자에서 `FootstepSounds.Reset()`으로 공용 발소리를 비웁니다(각각 무음, 방울 소리).
   - **공격·처형:** `AttackSound`는 휘두르기가 시작될 때(맞든 안 맞든), `ExecuteSound`는 처형이 시작될 때, `ExecuteBiteSound`는 턱이 머리 위로 닫히는 순간(`ExecuteBiteSoundTime`이 0 이상이면 그 시각)에 납니다. 라이트 시커·피어만 깨무는 소리가 있습니다.
   - **상태 변화:** `FleeSound`는 도망칠 때(라이트 피어), `ChaseSound`는 경계 단계 없이 바로 추격할 때(사슴) 납니다. 사슴이 총에 맞아 일어설 때 `RearSound`(울음).
   - **거미:** 땅에서 배회할 때 `IdleSoundInterval`(5~10초)마다 `IdleSounds` 중 하나, 매달렸다 떨어져 착지할 때 `LandSound`.
@@ -272,8 +272,8 @@
 ## 내비메시 검사 테스트
 
 - `GameMap.MonsterNavigation`: 실제 게임 맵(`Lv_MapGen_Main`)을 PIE로 띄워, 괴물이 전부 내비메시 위에 서는지 확인합니다(보통 15초 안쪽, 최대 90초).
-- 실행: `UnrealEditor-Cmd.exe gogameso.uproject -ExecCmds="Automation RunTests GameMap;Quit" -unattended -nopause -NullRHI`
-- `gogameso` 묶음과 따로 돌립니다. 묶음 안에서 돌리면 앞선 테스트들이 남긴 임시 월드 때문에 맵을 불러오다 에디터가 크래시합니다.
+- 실행: `UnrealEditor-Cmd.exe Dimhallow.uproject -ExecCmds="Automation RunTests GameMap;Quit" -unattended -nopause -NullRHI`
+- `Dimhallow` 묶음과 따로 돌립니다. 묶음 안에서 돌리면 앞선 테스트들이 남긴 임시 월드 때문에 맵을 불러오다 에디터가 크래시합니다.
 - 내비메시는 괴물·플레이어 주변만 만듭니다(인보커 35/50m). 맵 전체 빌드는 지형 충돌이 준비되기 전에 돌아 지형에 내비메시가 깔리지 않으므로 쓰지 않습니다. 이 테스트가 그 경우를 잡아냅니다.
 
 ## 가면 괴물
@@ -283,9 +283,9 @@
 - **뼈:** `eye_0`~`eye_3`, `jaw`, `leg_00_1`~`leg_23_3`(다리마다 3마디). 언리얼 컴포넌트 기준 뒷면(얼굴에 닿는 쪽)이 -Y, 위가 +Z입니다.
 - **포즈:** 애니메이션 없이 `UPoseableMeshComponent`(`MaskMesh`)의 뼈를 코드로 돌립니다. 붙어 있는 동안 다리는 머리를 감싸며 꿈틀대고 가끔 경련, 눈알은 각자 8방향·가운데로 확 움직였다 부르르, 턱은 이빨 딱딱과 부르르를 번갈아 합니다. 수치는 `Monster|Cling|Pose`.
 - **남은 시간 표시 (붙은 사람 화면에서만):** 기절까지 남은 시간을 가면 움직임으로 보여 줍니다. 다른 사람이 보는 모습은 그대로입니다. 진행도 `DreadStartProgress`(50%)부터 다리가 머리를 더 조이고(`DreadLegCurl` 20°), 다리·턱·눈알·키득 소리가 빨라지며(`DreadTempo` 1.8배), 눈알이 점점 가운데(피해자)를 보고, 가면이 `ViewDistance` 17cm에서 `DreadViewDistance` 14cm로 다가옵니다(더 가까우면 눈알이 카메라에 잘림). `FrenzyStartProgress`(80%)부터는 마지막 발작으로 더 조이고(`FrenzyLegCurl` 35°) 더 빨라지며(`FrenzyTempo` 3.5배) 눈알 4개가 정면에 고정된 채 점점 세게 떱니다(`FrenzyEyeTremble` 6°). 진행도 기준이라 옮겨 붙어 15초 만에 기절할 때도 같은 모습이 두 배 빠르게 나옵니다. 붙은 시각과 기절 시간을 복제해 피해자 컴퓨터가 계산합니다. 수치는 `Monster|Cling|Dread`. 화면도 진행도 `ClingRedStartProgress`(20%)부터 점점 붉어져 마지막에는 초록·파랑이 `ClingRedGreenBlueGain`(0.3)만 남고, 80%부터는 심장 박동처럼 맥박칩니다(플레이어 `Downed|FaceClinger`, 1인칭 카메라 후처리 색 조절).
-- **처형:** 30초(옮겨 붙었으면 15초)가 다 되면 바로 기절하지 않고 `ExecuteTime`(3초) 동안 처형한 뒤 기절시키고 떨어져 도망갑니다. 떼고 있던 동료는 손을 놓고(떼기 취소), 처형 중에는 새로 뗄 수 없습니다. 몸 모션은 쥐어뜯기 그대로입니다. 피해자 화면에서는 가면이 `ExecuteRamTime`(0.25초) 만에 `ExecuteRamDistance`(4cm) 더 박히며 떨고, 입이 `ExecuteMouthGape`(42°)까지 벌어지고, 눈알이 입 쪽으로 몰리며(`ExecuteEyeGather`) 화면 쪽으로 튀어나옵니다(`ExecuteEyeRush` 5cm). 화면은 `ExecuteRedShare`(45%)까지 새빨개지고 `ExecuteBlackShare`(70%)부터 검게 꺼지며, 기절 뒤에는 다른 처형처럼 검은 화면에서 깨어나는 연출로 이어집니다. 다른 사람(과 3인칭으로 보는 본인)에게는 가면 모습은 그대로이고, 가면과 얼굴 사이 가장자리에서 피가 `BloodSpurtInterval`(0.14~0.3초)마다 `BloodSpurtLength`(0.16초) 동안 2~4갈래로 분무기처럼 뿜어집니다. 아주 작은 방울(`BloodDropSize` 0.15~0.5cm)을 줄기당 초당 `BloodDropsPerSecond`(900)개 넓게 뿌리고, 공기 저항(`BloodDrag`)으로 금방 느려져 `BloodMistLife`(0.35~0.9초) 떠 있다 사라집니다. 바닥 자국은 남기지 않습니다(맵 생성 모듈 바닥은 데칼을 받지 않고, 판으로 깐 자국은 어울리지 않아 뺐습니다). 뿜을 때마다 `BloodSpurtSounds` 중 하나가 납니다. 피는 엔진 구체를 인스턴스로 그리는 코드 효과라 에셋이 없습니다. 처형 시작 시각을 복제해 모든 컴퓨터가 같은 진행도로 그립니다. 자동 테스트 `gogameso.Monster.FaceClingerExecute`가 남은 시간 연출 단계, 시간이 다 되면 처형 시작·떼기 취소, 처형 중 떼기 불가, 피해자 화면 붉어짐·암전, 처형 뒤 기절·가면 도망을 확인합니다. 수치는 `Monster|Cling|Execute`, `Monster|Cling|Execute|Blood`.
+- **처형:** 30초(옮겨 붙었으면 15초)가 다 되면 바로 기절하지 않고 `ExecuteTime`(3초) 동안 처형한 뒤 기절시키고 떨어져 도망갑니다. 떼고 있던 동료는 손을 놓고(떼기 취소), 처형 중에는 새로 뗄 수 없습니다. 몸 모션은 쥐어뜯기 그대로입니다. 피해자 화면에서는 가면이 `ExecuteRamTime`(0.25초) 만에 `ExecuteRamDistance`(4cm) 더 박히며 떨고, 입이 `ExecuteMouthGape`(42°)까지 벌어지고, 눈알이 입 쪽으로 몰리며(`ExecuteEyeGather`) 화면 쪽으로 튀어나옵니다(`ExecuteEyeRush` 5cm). 화면은 `ExecuteRedShare`(45%)까지 새빨개지고 `ExecuteBlackShare`(70%)부터 검게 꺼지며, 기절 뒤에는 다른 처형처럼 검은 화면에서 깨어나는 연출로 이어집니다. 다른 사람(과 3인칭으로 보는 본인)에게는 가면 모습은 그대로이고, 가면과 얼굴 사이 가장자리에서 피가 `BloodSpurtInterval`(0.14~0.3초)마다 `BloodSpurtLength`(0.16초) 동안 2~4갈래로 분무기처럼 뿜어집니다. 아주 작은 방울(`BloodDropSize` 0.15~0.5cm)을 줄기당 초당 `BloodDropsPerSecond`(900)개 넓게 뿌리고, 공기 저항(`BloodDrag`)으로 금방 느려져 `BloodMistLife`(0.35~0.9초) 떠 있다 사라집니다. 바닥 자국은 남기지 않습니다(맵 생성 모듈 바닥은 데칼을 받지 않고, 판으로 깐 자국은 어울리지 않아 뺐습니다). 뿜을 때마다 `BloodSpurtSounds` 중 하나가 납니다. 피는 엔진 구체를 인스턴스로 그리는 코드 효과라 에셋이 없습니다. 처형 시작 시각을 복제해 모든 컴퓨터가 같은 진행도로 그립니다. 자동 테스트 `Dimhallow.Monster.FaceClingerExecute`가 남은 시간 연출 단계, 시간이 다 되면 처형 시작·떼기 취소, 처형 중 떼기 불가, 피해자 화면 붉어짐·암전, 처형 뒤 기절·가면 도망을 확인합니다. 수치는 `Monster|Cling|Execute`, `Monster|Cling|Execute|Blood`.
 - **붙은 모습:** 붙은 사람 화면에서는 1인칭 카메라 앞 `ViewDistance`에, 다른 사람에게는 몸의 `head` 뼈 앞 `FaceOffset`에 붙습니다.
-- **붙은 사람 몸짓:** 다른 사람 눈에는 붙은 사람이 양손으로 가면을 감싸 쥐고 허리를 숙였다 펴며 몸부림칩니다. Meshy 모션 Head Hold in Pain을 플레이어 모델에 리깅해 뽑아 블렌더에서 마네킹 뼈대로 옮긴 `A_Player_MaskHeadHold`(3.7초 반복)를 `spine_01`부터 위 상체에만 덮고(`AgogamesoCharacter::ApplyMaskClawPose`), 다리는 걷기 그대로입니다. 원래 모션은 손이 머리 위를 잡아서, 위팔을 아래로 `MaskClawShoulderDrop`(40°) 내리고 팔꿈치를 `MaskClawElbowBend`(40°, 쥐어뜯듯 ±`MaskClawScratch` 8°) 더 굽히고 손끝을 얼굴 쪽으로 `MaskClawWristTurn`(30°) 돌립니다. 0.3초에 걸쳐 들어가고 빠지며(`Mask|Animation`), 머리를 숙이면 가면도 머리를 따라갑니다. 붙어 있는 동안은 손에 든 아이템이 안 보이고(맨손) 손전등도 꺼집니다.
+- **붙은 사람 몸짓:** 다른 사람 눈에는 붙은 사람이 양손으로 가면을 감싸 쥐고 허리를 숙였다 펴며 몸부림칩니다. Meshy 모션 Head Hold in Pain을 플레이어 모델에 리깅해 뽑아 블렌더에서 마네킹 뼈대로 옮긴 `A_Player_MaskHeadHold`(3.7초 반복)를 `spine_01`부터 위 상체에만 덮고(`ADimhallowCharacter::ApplyMaskClawPose`), 다리는 걷기 그대로입니다. 원래 모션은 손이 머리 위를 잡아서, 위팔을 아래로 `MaskClawShoulderDrop`(40°) 내리고 팔꿈치를 `MaskClawElbowBend`(40°, 쥐어뜯듯 ±`MaskClawScratch` 8°) 더 굽히고 손끝을 얼굴 쪽으로 `MaskClawWristTurn`(30°) 돌립니다. 0.3초에 걸쳐 들어가고 빠지며(`Mask|Animation`), 머리를 숙이면 가면도 머리를 따라갑니다. 붙어 있는 동안은 손에 든 아이템이 안 보이고(맨손) 손전등도 꺼집니다.
 - **텍스처:** 가면 텍스처는 작은 조각이 많아 낮은 밉에서 번지므로 NeverStream·밉 없음으로 둡니다. 재질은 양면입니다.
 - **살 꿈틀거림:** 붙어 있는 동안 가면 안쪽 근육이 띠처럼 미끄러지며 불룩거리고(가끔 한 부분이 빠르게 경련), 몸체 전체가 숨 쉬듯 부풀었다 줄며 물결치고 가끔 옆으로 움찔합니다. 뼈가 아니라 재질의 정점 이동(World Position Offset)입니다. `M_FaceClinger_Mask`의 부모를 엔진 FBX 재질에서 복사한 `M_FaceClinger_Base`로 바꾸고, 그 Custom 노드 `Writhe`에서 계산합니다. 정점은 위치로만 움직여서(법선 사용 안 함) 같은 자리의 경계 정점이 벌어지지 않고, 안쪽 면의 불룩한 곳은 색이 살짝 밝아집니다. 재질 파라미터(`Writhe` 그룹): `InnerAmp` 0.7cm, `BodyAmp` 0.65cm, `BreatheRate` 0.55회/초, `Speed` 1, `ShadeAmount` 0.45. 세기 `Writhe`는 코드가 정합니다. 평소 0, 붙으면 `MaskWrithe`(1), 동료가 떼는 중 `MaskWritheWhilePulled`(1.8), 붙은 사람 자기 화면에서는 `MaskWritheOwnViewScale`(0.8)배이고, 초당 `MaskWritheChangeRate`(2.5)씩 바뀝니다(`Monster|Cling|Writhe`).
 - **떼어 주는 모션:** 동료가 E를 누르기 시작하면 두 사람이 마주 선 채 고정됩니다(둘 다 걷기·점프 불가, 떼는 사람은 아이템 사용 불가). 떼는 사람은 피해자 정면 `PullStanceDistance`(35cm) 자리로 `MaskPullStepSpeed`(350cm/s)로 미끄러져 서고, 그동안 두 사람 캡슐은 서로 막지 않습니다(양쪽 모두 무시해야 합니다. 한쪽만 무시하면 겹친 몸을 풀려고 엔진이 피해자를 뒤로 밀어내 손이 닿지 않음). 두 사람 시선은 서로를 향해 돌아갑니다. 흐름은 다음과 같습니다.
@@ -297,7 +297,7 @@
      - 옮겨 붙기(`JumpToPullerChance` 30%): 손에서 그대로 떼는 사람 얼굴로 뛰어올라 붙습니다. 이때는 `ClingDownTimeOnPuller`(15초) 만에 기절합니다(처음 붙었을 때는 `ClingDownTime` 30초).
      - 서버만 결과를 정하고, 들고 있는 사람(`Holder`)·시작 시각·뛰어내리는 출발·도착 지점과 시각을 복제해 모든 컴퓨터가 같은 모습을 그립니다.
   4. 중간에 놓으면 손이 `MaskPullLetGoTime`(0.3초)에 걸쳐 아래로 떨어지고, 피해자는 다시 숙입니다.
-  - 모든 단계는 시간이 아니라 진행도와 고정 길이 값으로 움직이므로, `PullTime`(5초)을 바꿔도 모션이 그대로 맞습니다(길어지면 당기는 횟수만 늘어남). 수치는 `Monster|Cling|Pull`(가면)과 `Mask|Pull`(플레이어)에 있습니다. 새로 복제하는 값은 떼는 사람이 설 자리(`PullSpot`) 하나이고, 나머지는 이미 복제되던 떼는 사람·시작 시각으로 각 컴퓨터가 계산합니다. 자동 테스트 `gogameso.Monster.FaceClingerPull`이 고정·자리·놓기를 확인합니다.
+  - 모든 단계는 시간이 아니라 진행도와 고정 길이 값으로 움직이므로, `PullTime`(5초)을 바꿔도 모션이 그대로 맞습니다(길어지면 당기는 횟수만 늘어남). 수치는 `Monster|Cling|Pull`(가면)과 `Mask|Pull`(플레이어)에 있습니다. 새로 복제하는 값은 떼는 사람이 설 자리(`PullSpot`) 하나이고, 나머지는 이미 복제되던 떼는 사람·시작 시각으로 각 컴퓨터가 계산합니다. 자동 테스트 `Dimhallow.Monster.FaceClingerPull`이 고정·자리·놓기를 확인합니다.
 - **소리:** 근처에서는 `FC_Near_01·02`를 하나씩 번갈아 냅니다(`GiggleSounds`). 나머지는 위 "괴물이 내는 소리"의 가면 항목 참고.
 - **테스트 명령:** `TestClingMask`(내 얼굴에 바로 붙이기), `TestPullMask 1/0`(가장 가까운 붙은 동료의 가면 떼기 시작/중지), `TestSpawnFaceClinger`는 없고 `TestSpawnMonster FaceClinger 거리 1`을 씁니다.
 

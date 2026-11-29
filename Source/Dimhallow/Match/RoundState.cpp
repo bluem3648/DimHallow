@@ -1,0 +1,145 @@
+#include "RoundState.h"
+#include "DimhallowCharacter.h"
+#include "Inventory/InventoryComponent.h"
+#include "Items/ItemBase.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Multiplayer/LoadingScreenSubsystem.h"
+#include "DimhallowPlayerController.h"
+#include "Shop/ShopRules.h"
+#include "EngineUtils.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/GameStateBase.h"
+#include "Net/UnrealNetwork.h"
+#include "Camera/PlayerCameraManager.h"
+
+ARoundState::ARoundState()
+{
+    bReplicates = true;
+    bAlwaysRelevant = true;
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.TickInterval = 0.2f;
+}
+ARoundState* ARoundState::Find(const UWorld* World)
+{
+    if (World) for (TActorIterator<ARoundState> It(World); It; ++It) return *It;
+    return nullptr;
+}
+void ARoundState::AddSoldValue(int32 Amount)
+{
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing || Amount <= 0) return;
+    SoldValue += Amount;
+    ++SoldCount;
+    ForceNetUpdate();
+}
+bool ARoundState::IsPlaying(const UWorld* World)
+{
+    const auto* Round = Find(World);
+    return !Round || Round->Outcome == ERoundOutcome::Playing;
+}
+bool ARoundState::AreAllPlayersLoaded(const UWorld* World)
+{
+    const auto* Round = Find(World);
+    return Round && Round->bAllPlayersLoaded;
+}
+void ARoundState::UpdatePlayersLoaded()
+{
+    if (bAllPlayersLoaded) return;
+    auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
+    // 아직 맵에 도착하지 않은 인원 + 도착한 인원이 이번 판의 전체 인원입니다.
+    int32 Arrived = 0, Loaded = 0;
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        if (const auto* PC = Cast<ADimhallowPlayerController>(It->Get()))
+        {
+            ++Arrived;
+            if (PC->IsLoadingReady()) ++Loaded;
+        }
+    LoadedPlayers = Loaded;
+    ExpectedPlayers = Arrived + (Sessions ? Sessions->GetAwaitingPlayerCount() : 0);
+    const bool bAllReady = ExpectedPlayers > 0 && Loaded == ExpectedPlayers;
+    // 응답이 없는 플레이어 때문에 모두의 로딩 화면이 멈추지 않게 합니다.
+    const bool bTimedOut = StartupSeconds >= GetDefault<ULoadingScreenSettings>()->MaxPlayerWait;
+    if (!bAllReady && !bTimedOut) return;
+    bAllPlayersLoaded = true;
+    RoundStartTime = GetWorld()->GetTimeSeconds();
+    LoadedPlayers = ExpectedPlayers;
+    ForceNetUpdate();
+    UE_LOG(LogTemp, Display, TEXT("[Loading][Server] All players loaded after %.1f s%s"), StartupSeconds, bAllReady ? TEXT("") : TEXT(" (gave up waiting)"));
+}
+void ARoundState::Evaluate()
+{
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing) return;
+    int32 Active = 0;
+    PlayerCount = EscapedCount = 0;
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        const auto* PC = It->Get();
+        const auto* Player = PC ? Cast<ADimhallowCharacter>(PC->GetPawn()) : nullptr;
+        if (!IsValid(Player) || Player->IsActorBeingDestroyed()) continue;
+        ++PlayerCount;
+        if (Player->HasEscaped()) ++EscapedCount;
+        else if (!Player->IsDowned()) ++Active;
+    }
+    if (PlayerCount == 0) return;
+    // 남은 사람이 모두 탈출하거나 쓰러졌을 때 결과를 냅니다. 한 명이라도 탈출했으면 승리입니다.
+    if (Active == 0) Outcome = EscapedCount > 0 ? ERoundOutcome::Victory : ERoundOutcome::Defeat;
+    if (Outcome == ERoundOutcome::Playing) return;
+    // 결과 문구를 오래 띄우지 않고, 화면이 까맣게 사라지면 바로 로비(결산 화면)로 갑니다.
+    ReturnAt = GetWorld()->GetTimeSeconds() + ReturnFadeTime;
+    OnRep_Outcome();
+    for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+    {
+        It->StopRepairOnServer();
+        if (auto* Inventory = It->GetInventory())
+        {
+            if (auto* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+            Inventory->SetLocked(true);
+        }
+    }
+    ForceNetUpdate();
+    UE_LOG(LogTemp, Log, TEXT("[Round][Server] Result=%s Escaped=%d/%d"), Outcome == ERoundOutcome::Victory ? TEXT("Victory") : TEXT("Defeat"), EscapedCount, PlayerCount);
+    // 구매 아이템을 다음 판 몫으로 바꾸고, 승리면 탈출한 사람에게 상금을 보냅니다.
+    FShopRules::SettleRound(GetWorld(), Outcome);
+}
+void ARoundState::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (!HasAuthority()) return;
+    StartupSeconds += DeltaSeconds;
+    UpdatePlayersLoaded();
+    auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
+    // 맵 이동 중 아직 도착하지 않은 동료 때문에 결과가 조기 확정되지 않게 합니다.
+    if (StartupSeconds >= 3 && (!Sessions || !Sessions->IsAwaitingPlayers() || StartupSeconds >= 60)) Evaluate();
+    if (Outcome != ERoundOutcome::Playing && !bReturnRequested && GetWorld()->GetTimeSeconds() >= ReturnAt)
+    {
+        // A busy session has not accepted the request; retry next tick instead of getting stuck.
+        if (Sessions) bReturnRequested = Sessions->ReturnPartyToLobby();
+    }
+}
+void ARoundState::OnRep_Outcome()
+{
+    if (Outcome == ERoundOutcome::Playing || GetNetMode() == NM_DedicatedServer) return;
+    // 소리까지 함께 줄이며 까맣게 두고, 로비로 넘어갈 때 로딩 화면이 이어받습니다.
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        if (APlayerController* PC = It->Get(); PC && PC->IsLocalController() && PC->PlayerCameraManager)
+        {
+            // 이미 까매진 화면(리프트를 타고 떠난 사람)은 지금 어두운 정도에서 이어 가야 합니다. 0부터 다시 시작하면
+            // 잠깐 화면이 밝아져 내려가는 리프트가 보였다가 다시 까매집니다.
+            const float From = FMath::Clamp(PC->PlayerCameraManager->FadeAmount, 0.f, 1.f);
+            PC->PlayerCameraManager->StartCameraFade(From, 1.f, ReturnFadeTime * (1.f - From), FLinearColor::Black, true, true);
+        }
+}
+
+void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARoundState, Outcome);
+    DOREPLIFETIME(ARoundState, ReturnAt);
+    DOREPLIFETIME(ARoundState, EscapedCount);
+    DOREPLIFETIME(ARoundState, PlayerCount);
+    DOREPLIFETIME(ARoundState, bAllPlayersLoaded);
+    DOREPLIFETIME(ARoundState, LoadedPlayers);
+    DOREPLIFETIME(ARoundState, ExpectedPlayers);
+    DOREPLIFETIME(ARoundState, SoldValue);
+    DOREPLIFETIME(ARoundState, SoldCount);
+}

@@ -37,7 +37,7 @@
 | 도달 가능성 검증 | [확정] | **선택 사항**. 사용하지 않을 수도 있다 (4장 참고) |
 | 모듈 제작 단위 | [확정] | **Level Instance**. 모듈 하나를 레벨 에셋 하나로 만들고, 런타임에 시드로 골라 스폰한다 |
 | 메인 맵 레벨 | [확정] | `/Game/MapGen/Level/Lv_MapGen_Main`. 지형은 하이트맵으로 만든 Landscape `Terrain/Landscape_Main` (5장 "지형과 슬롯" 참고) |
-| 슬롯 구현 | [확정] | C++ 액터 `AMapGenAnchorSlot` (`Source/gogameso/MapGen/`). 시드 배치 로직도 C++로 만든다 |
+| 슬롯 구현 | [확정] | C++ 액터 `AMapGenAnchorSlot` (`Source/Dimhallow/MapGen/`). 시드 배치 로직도 C++로 만든다 |
 
 ---
 
@@ -58,7 +58,7 @@
 - 비율이 극단적으로 높을 때를 대비해 **최소 모듈 수**를 보장하는 하한을 둔다.
 
 ### 시드 배치 `AMapGenDirector` [확정]
-- C++: `Source/gogameso/MapGen/MapGenDirector.h/.cpp`(배치 담당 액터), `MapGenModuleSet.h`(모듈 목록 데이터 에셋)
+- C++: `Source/Dimhallow/MapGen/MapGenDirector.h/.cpp`(배치 담당 액터), `MapGenModuleSet.h`(모듈 목록 데이터 에셋)
 - 메인 맵의 `Gameplay/MapGenDirector`가 `/Game/MapGen/Data/DA_MapGen_Modules`를 읽는다.
 - 모듈 항목(`FMapGenModuleEntry`): `Id`, `Level`(Level Instance 원본), `Size`(S/M/L), `Role`(Normal / Exit / Generator / Start / Shelter), `MaxCount`(일반 모듈의 한 맵 최대 개수), `Weight`(가중치)
 
@@ -414,13 +414,13 @@
 
 ### 판 도중 구매 `bDeliverNow`
 
-- 로비 자판기는 산 물건을 `AgogamesoPlayerState`에 적어 두고 다음 판이 시작할 때 준다. 판 도중에 쓰는 쉘터에서는 그럴 수 없으므로, 자판기마다 `bDeliverNow`(Shop 카테고리)를 두었다. 켜 두면 서버가 그 자리에서 아이템을 소환해 **산 사람 앞 바닥에 놓는다**(`DeliverDistance`, 기본 60cm, 자판기 쪽으로).
+- 로비 자판기는 산 물건을 `ADimhallowPlayerState`에 적어 두고 다음 판이 시작할 때 준다. 판 도중에 쓰는 쉘터에서는 그럴 수 없으므로, 자판기마다 `bDeliverNow`(Shop 카테고리)를 두었다. 켜 두면 서버가 그 자리에서 아이템을 소환해 **산 사람 앞 바닥에 놓는다**(`DeliverDistance`, 기본 60cm, 자판기 쪽으로).
 - 놓는 규칙은 아이템 버리기와 같다(`UInventoryComponent::GiveItemOnFloor`). 자리를 못 찾으면 아이템을 지우고 구매를 실패 처리해서 기존 환불 경로(`ClientRefundPurchase`)로 돈이 돌아간다.
 - 꺼 두면(기본값) 예전처럼 다음 판에 지급된다. 로비 자판기 7대는 그대로 꺼져 있다.
 
 ### 판매 리프트 `ASellMachineActor`
 
-- 쉘터 바닥의 판매기(`Source/gogameso/Interaction/SellMachineActor.h/.cpp`). 손에 든 것을 E로 승강판 위에 **올려놓고**, 올려둔 것은 평범한 아이템처럼 E로 다시 주워 갈 수 있다. 조작대의 **빨간 버튼**을 E로 눌러야 판이 내려간다(판이 진행 중일 때만).
+- 쉘터 바닥의 판매기(`Source/Dimhallow/Interaction/SellMachineActor.h/.cpp`). 손에 든 것을 E로 승강판 위에 **올려놓고**, 올려둔 것은 평범한 아이템처럼 E로 다시 주워 갈 수 있다. 조작대의 **빨간 버튼**을 E로 눌러야 판이 내려간다(판이 진행 중일 때만).
 - 한 액터에 승강판과 버튼이 같이 있어서, 서버가 바라보는 지점의 **로컬 Z가 60cm를 넘는지**로 둘을 가른다(승강판은 높아야 7cm, 조작대 머리는 88cm부터). 승강판 위에 물건이 놓이면 「눈 → 액터 중심」 선이 막히므로, `ProcessInteractionRequest`의 일반 검사 앞에서 `HandleInteractionRequest`로 넘기고 거기서 시선을 따로 검사한다.
 - 버튼을 누르면 판이 **12m(`LiftDepth`) 아래로 440cm/s(`LowerSpeed`)에 내려간다** — 약 2.7초. 바닥에서 0.9초(`BottomHoldTime`) 머물고 600cm/s(`RaiseSpeed`)로 올라온다(약 2초). 한 번 누르면 5.6초짜리 왕복이다. 서버는 `bDown` 하나만 복제하고 각 컴퓨터가 같은 속도로 판을 움직인다.
 - 올려둔 물건은 판이 움직인 만큼 서버가 같이 옮긴다(물리 없음). **바닥에서 살 것만 사고**(값이 매겨진 것 중 `ImportantItemClasses`에 없는 것) 나머지는 판에 실린 채 올라온다. 구멍 밖으로 뱉어 내는 동작은 없다.
@@ -432,13 +432,13 @@
 
 ### 상점 창구 `AShopBoothActor`
 
-- 쉘터 창구(`Source/gogameso/Interaction/ShopBoothActor.h/.cpp`, 2026-11-24). 판매대 위 **6자리**를 파는데, 자리마다 `ItemClass`와 `Price`를 따로 준다(`FShopBoothSlot`, 아래 "무엇을 파는지" 참고). **자리마다 물건은 하나뿐이다** — 팔리면 그 자리는 모두의 화면에서 비고 다시 채워지지 않는다(2026-11-25). 팔린 자리는 `SoldSlots` 비트로 복제되므로 손님이 여럿이어도 같은 것을 두 번 사지 못한다.
+- 쉘터 창구(`Source/Dimhallow/Interaction/ShopBoothActor.h/.cpp`, 2026-11-24). 판매대 위 **6자리**를 파는데, 자리마다 `ItemClass`와 `Price`를 따로 준다(`FShopBoothSlot`, 아래 "무엇을 파는지" 참고). **자리마다 물건은 하나뿐이다** — 팔리면 그 자리는 모두의 화면에서 비고 다시 채워지지 않는다(2026-11-25). 팔린 자리는 `SoldSlots` 비트로 복제되므로 손님이 여럿이어도 같은 것을 두 번 사지 못한다.
 - **무엇을 파는지는 표에서 뽑는다**(2026-11-26). Project Settings → Game → Shop의 **쉘터 상점** 표(`UShopSettings::ShelterStock`)에 행을 적어 두면, 판이 시작될 때 서버가 창구마다 여섯 자리를 그 표에서 뽑아 채우고 `Slots`를 복제한다. 표를 비워 두면 레벨에 손으로 깔아 둔 자리를 그대로 쓴다 — `Lv_Shop_S01` 같은 작업용 레벨이 그 길을 쓴다.
   - **행은 아이템 하나와 가격 하나다.** 같은 아이템이라도 가격이 다르면 다른 행이라서, 싼 배터리와 바가지 배터리를 같이 둘 수 있다. `Weight`로 어느 쪽이 자주 걸릴지 정하고(싼 쪽을 높게 두었다), `MaxCount`는 그 행이 한 창구에서 차지할 수 있는 자리 수다(기본 1 — 같은 가격이 두 번 뜨지 않는다).
   - **같은 물건이 판을 뒤덮지 않게** `MaxSameItemPerBooth`(기본 2)가 가격이 다른 행까지 묶어서 종류별 자리 수를 제한한다. 범위는 **창구 하나**다 — 쉘터 셋은 각자 뽑으므로, 어느 쉘터를 찾아가도 배터리나 탄약 같은 필수품을 만날 수 있다.
   - 쓸 수 있는 행이 여섯보다 적으면 남는 자리는 **비워 둔다**(비운 자리는 아무것도 팔지 않는다).
   - 뽑기는 **맵 시드와 창구가 선 자리(x, y)를 섞은 시드**로 돌린다. 그래서 쉘터 셋이 서로 다른 물건을 팔고, 같은 시드로 판을 다시 열면 지난번과 같은 가게가 선다. 복제까지 하므로 시드가 늦게 도착하는 손님도 같은 진열을 본다.
-  - 기본 표(첫 안, 2026-11-26): 배터리 90·160, 탄약 40·75, 구급상자 120·210, 조명탄 60·110, 손전등 150, 무전기 180, 오르골 250, 샷건 400. 배터리는 블루프린트가 없어 `/Script/gogameso.BatteryItem` 클래스 경로로 적었다. **판을 돌려 보고 고칠 수치다** — 시작 돈 1000, 클리어 보상 1000이 기준이다.
+  - 기본 표(첫 안, 2026-11-26): 배터리 90·160, 탄약 40·75, 구급상자 120·210, 조명탄 60·110, 손전등 150, 무전기 180, 오르골 250, 샷건 400. 배터리는 블루프린트가 없어 `/Script/Dimhallow.BatteryItem` 클래스 경로로 적었다. **판을 돌려 보고 고칠 수치다** — 시작 돈 1000, 클리어 보상 1000이 기준이다.
 - **진열품과 실제 아이템을 나눈다.** 판매대에 서 있는 것은 아이템 액터가 아니라 그 아이템 메시의 복사본(`Display_0~5`)이라서 충돌도 줍기도 없다. 산 순간에만 진짜 `AItemBase`가 하나 생긴다. 물건을 밖에 내놓고 팔 수 있는 이유다.
 - 자리 배치는 `CounterSpot`(94, 0, 88 — 판매대 윗면)에서 `SlotSpacing`(70cm) 간격이고, 진열품은 비율을 지킨 채 `DisplayMaxSize`(56cm)를 넘을 때만 줄인다. 작은 물건은 실제 크기 그대로라 **탄약 상자처럼 작은 것은 작게 보인다**. 자리마다 조금씩 다르게 돌려(`DisplayYawSpread`) 찍어 낸 줄처럼 보이지 않게 했다.
 - 겨냥은 자리마다 덮어 둔 상자(`Reach_0~5`)가 받는다. 사람은 통과하고 **시선 검사만 막는다**. 상자는 **진열품을 그대로 감싼다** — 놓인 뒤의 바운드를 `ReachMargin`(5cm)만큼만 키우고, 탄약처럼 작은 것이 바늘구멍이 되지 않게 `ReachMinSize`(24cm) 아래로는 줄이지 않는다.
@@ -1163,7 +1163,7 @@
 4. 모듈은 `ULevelStreamingDynamic`으로 스트리밍한다. 레벨 이름은 `MapGen_Slot%02d_<ModuleId>`로 서버와 클라이언트가 같다. 나중에 모듈 안에 복제 액터(발전기 등)를 넣어도 같은 객체로 맞춰지게 하는 규칙이다.
 5. `AMapGenDirector::IsMapReady()`는 시드를 받았고 모든 모듈 레벨이 보이면 true다. 준비되면 `OnMapReady`를 한 번 브로드캐스트하고 `MapGenDirector: seed N ready, M modules (server|client)` 로그를 남긴다.
 6. 로딩 화면(`ULoadingScreenSubsystem::IsWorldReady`)은 월드에 Director가 있으면 `IsMapReady()`까지 기다린다. 그래서 서버의 모든 플레이어 로딩 완료 판정도 맵 생성 이후가 된다. `MaxPlayerWait`(60초)를 넘기면 경고를 남기고 진행한다.
-- 자동화 테스트: `gogameso.MapGen.Assignment`(`Source/gogameso/Tests/MapGenDirectorTest.cpp`). 같은 시드면 같은 배치, 시드가 다르면 다른 배치, 탈출구·발전기 수, 등급 일치, MaxCount를 시드 50개로 검사한다.
+- 자동화 테스트: `Dimhallow.MapGen.Assignment`(`Source/Dimhallow/Tests/MapGenDirectorTest.cpp`). 같은 시드면 같은 배치, 시드가 다르면 다른 배치, 탈출구·발전기 수, 등급 일치, MaxCount를 시드 50개로 검사한다.
 - 시작 위치와 장비: 시작 모듈과 보급 상자(5장 "시작 모듈" 참고). `BP_MultiplayerTestCharacter`의 `StartingItemClass`(플레이어마다 손전등 1개)는 아직 그대로 켜져 있다.
 - 발전기·탈출문 연결: `Lv_Generator_M01`에 `BP_Generator`(`Generator_Interact`), `Lv_Exit_L01`의 제어함에 `BP_ExitGate`(`ExitGate_Interact`)를 넣었다. 둘 다 그레이박스 모형을 감싸는 크기로 키우고 상자 모양만 숨겨서(충돌은 그대로) 모형을 보고 상호작용하면 작동한다. 탈출문은 0.25초마다 발전기 수를 다시 세므로 모듈이 스트리밍된 뒤 자동으로 `0 / 3`이 된다.
 - 상점 구매 아이템: 생성 맵에서는 게임 모드가 처음 스폰 자리에 놓지 않고, 디렉터가 플레이어를 시작 모듈로 옮긴 직후 놓는다. 시작 모듈의 보급 상자 뒤에 구매 테이블 자리 `ItemArea_BoughtTable_0~3`(`bBoughtItems`, `TableOrder` 순서)이 한 줄로 있고, 플레이어가 아이템을 받을 때마다 다음 자리를 하나 맡아 그 아래 땅에 나무 보급 테이블 `SM_Prop_SupplyTable`(Meshy 생성, `TableScale`로 1.6×0.8m, 원본 `SourceArt/MapGen/Props/SupplyTable`)을 서버에서 만들어(`ABoughtItemTable`) 모두에게 복제한다. 그래서 테이블은 사람 수만큼만 생긴다. 테이블 앞 가로대에는 크림색 판(`MI_Lib_PaintCream`)을 덧대고 주인의 스팀 이름을 한글 UI 글꼴로 적는다(긴 이름은 판에 맞게 줄어듦). 산 아이템은 자기 테이블 위 빈 자리에 놓이고, 탄약은 산 개수만큼의 탄을 담은 상자 하나로 합쳐진다. 자리가 모자라면 남은 것만 플레이어 앞 바닥에 놓는다. 이 자리들은 랜덤 아이템 추첨에서 빠진다. 시작 조명 `Start_Light`는 시작 지점·보급 상자·테이블 줄까지만 비춘다.

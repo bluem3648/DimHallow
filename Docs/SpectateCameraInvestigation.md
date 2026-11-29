@@ -29,11 +29,11 @@
 
 측정값: 관전 카메라를 놓은 자리와 화면이 실제로 그려진 자리가 **248cm** 차이.
 
-**해결**: `AgogamesoCharacter::CalcCamera`를 재정의해 끌려가는 동안에는 무조건
+**해결**: `ADimhallowCharacter::CalcCamera`를 재정의해 끌려가는 동안에는 무조건
 관전 카메라로 뷰를 계산합니다. 컴포넌트 활성화에 기대지 않습니다.
 
 ```cpp
-void AgogamesoCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+void ADimhallowCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
     if (bSpectating && DebugOrbitCamera) { /* 직접 계산해서 채움 */ return; }
     Super::CalcCamera(DeltaTime, OutResult);
@@ -126,7 +126,7 @@ PIE 프리뷰 창은 2인 테스트 + 디버그 드로잉 + 경량 렌더링 때
 ## 남아 있는 도구
 
 ```bash
-gogameso.SpectateDebug 1
+Dimhallow.SpectateDebug 1
 ```
 
 끌려가는 동안 화면에 표시합니다 (개발 빌드 전용, 기본 꺼짐):

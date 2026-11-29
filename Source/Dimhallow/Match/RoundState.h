@@ -1,0 +1,49 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "RoundState.generated.h"
+
+UENUM(BlueprintType)
+enum class ERoundOutcome : uint8 { Playing, Victory, Defeat };
+
+// 서버가 한 판의 결과를 한 번 확정합니다. 맵 재생성 시 모든 상태도 초기화됩니다.
+UCLASS()
+class DIMHALLOW_API ARoundState : public AActor
+{
+    GENERATED_BODY()
+public:
+    ARoundState();
+    virtual void Tick(float DeltaSeconds) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+    static ARoundState* Find(const UWorld* World);
+    static bool IsPlaying(const UWorld* World);
+    // 모든 플레이어가 게임 맵 로딩을 마쳤는지. 로딩 화면이 이 값을 기다립니다.
+    static bool AreAllPlayersLoaded(const UWorld* World);
+    void Evaluate();
+    UPROPERTY(ReplicatedUsing=OnRep_Outcome, BlueprintReadOnly) ERoundOutcome Outcome = ERoundOutcome::Playing;
+    /** Server time the party is sent back to the lobby, once the round has ended and the screen has faded out */
+    UPROPERTY(Replicated, BlueprintReadOnly) double ReturnAt = 0;
+    /** How long every screen takes to fade to black when the round ends; the party goes to the lobby (and its results screen) right after */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Round", meta=(ClampMin="0.1", Units="s")) float ReturnFadeTime = 2.5f;
+    /** Fades this computer's screens to black when the round ends */
+    UFUNCTION() void OnRep_Outcome();
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 EscapedCount = 0;
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 PlayerCount = 0;
+    UPROPERTY(Replicated, BlueprintReadOnly) bool bAllPlayersLoaded = false;
+    // 로딩 화면 진행률용: 로딩을 마친 인원과 이번 판에 들어올 전체 인원
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 LoadedPlayers = 0;
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 ExpectedPlayers = 0;
+    // 이번 판에 판매기에 판 상품 값의 합. 클리어하면 정산 때 살아서 탈출한 모두가 이 금액을 각각 받습니다.
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 SoldValue = 0;
+    // 서버: 판매한 상품 값을 이번 판 판매 수익에 더합니다.
+    void AddSoldValue(int32 Amount);
+    // 이번 판에 판매기에 넣은 상품 개수. 결산 화면에 보여 줍니다.
+    UPROPERTY(Replicated, BlueprintReadOnly) int32 SoldCount = 0;
+    // 서버: 모두 로딩을 마친 시각. 결산 화면의 진행 시간을 여기서부터 잽니다.
+    double RoundStartTime = 0;
+private:
+    // 서버: 맵에 도착한 모든 플레이어가 로딩 완료를 알렸는지 확인합니다.
+    void UpdatePlayersLoaded();
+    bool bReturnRequested = false;
+    float StartupSeconds = 0;
+};

@@ -1,0 +1,926 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+
+#include "MapGen/MapGenDirector.h"
+#include "MapGen/MapGenAnchorSlot.h"
+#include "MapGen/MapGenItemArea.h"
+#include "MapGen/MapGenStartPoint.h"
+#include "Items/ItemBase.h"
+#include "Items/BatteryItem.h"
+#include "Interaction/GeneratorActor.h"
+#include "Engine/World.h"
+#include "Engine/LevelStreamingDynamic.h"
+#include "Engine/Level.h"
+#include "Components/PrimitiveComponent.h"
+#include "EngineUtils.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
+#include "TimerManager.h"
+#include "LevelInstance/LevelInstanceActor.h"
+#include "Net/UnrealNetwork.h"
+#include "Dimhallow.h"
+#include "DimhallowGameMode.h"
+#include "Monster/MonsterBase.h"
+#include "Monster/LightSeekerMonster.h"
+#include "Monster/LightFearMonster.h"
+#include "Monster/SoundSeekerMonster.h"
+#include "Monster/ShotFearMonster.h"
+#include "Monster/FaceClingerMonster.h"
+#include "Monster/KidnapperMonster.h"
+#include "Components/CapsuleComponent.h"
+#include "LandscapeProxy.h"
+#include "Misc/Paths.h"
+
+namespace MapGen
+{
+	/** Fisher-Yates shuffle driven by the seeded stream */
+	template <typename T>
+	void Shuffle(TArray<T>& Items, const FRandomStream& Rng)
+	{
+		for (int32 i = Items.Num() - 1; i > 0; --i)
+		{
+			Items.Swap(i, Rng.RandRange(0, i));
+		}
+	}
+
+	/** Weighted pick among candidate module indices. Returns INDEX_NONE if there are none */
+	int32 PickWeighted(const TArray<int32>& Candidates, const TArray<FMapGenModuleEntry>& Modules, const FRandomStream& Rng)
+	{
+		float Total = 0.0f;
+		for (int32 Index : Candidates)
+		{
+			Total += FMath::Max(Modules[Index].Weight, 0.0f);
+		}
+
+		if (Candidates.Num() == 0 || Total <= 0.0f)
+		{
+			return Candidates.Num() > 0 ? Candidates[0] : INDEX_NONE;
+		}
+
+		float Roll = Rng.FRand() * Total;
+		for (int32 Index : Candidates)
+		{
+			Roll -= FMath::Max(Modules[Index].Weight, 0.0f);
+			if (Roll <= 0.0f)
+			{
+				return Index;
+			}
+		}
+		return Candidates.Last();
+	}
+}
+
+AMapGenDirector::AMapGenDirector()
+{
+	BatteryItemClass = ABatteryItem::StaticClass();
+	PrimaryActorTick.bCanEverTick = false;
+
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	// clients need the seed to build the same layout
+	bReplicates = true;
+	bAlwaysRelevant = true;
+
+	// 괴물 4종을 기본 후보로 둡니다
+	MonsterClasses = { ALightSeekerMonster::StaticClass(), ALightFearMonster::StaticClass(), ASoundSeekerMonster::StaticClass(), AShotFearMonster::StaticClass(), AFaceClingerMonster::StaticClass(), AKidnapperMonster::StaticClass() };
+}
+
+TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) const
+{
+	TArray<FMapGenSlotAssignment> Result;
+
+	if (!ModuleSet)
+	{
+		UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: no ModuleSet assigned"));
+		return Result;
+	}
+
+	const TArray<FMapGenModuleEntry>& Modules = ModuleSet->Modules;
+	const FRandomStream Rng(InSeed);
+
+	// gather slots in a stable order so the seed alone decides the layout
+	TArray<AMapGenAnchorSlot*> Slots;
+	for (TActorIterator<AMapGenAnchorSlot> It(GetWorld()); It; ++It)
+	{
+		Slots.Add(*It);
+	}
+	Slots.Sort([](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B) { return A.SlotIndex < B.SlotIndex; });
+
+	TSet<AMapGenAnchorSlot*> Used;
+	TMap<int32, int32> UseCount;
+
+	auto Assign = [&](AMapGenAnchorSlot* Slot, int32 ModuleIndex)
+	{
+		FMapGenSlotAssignment& Entry = Result.AddDefaulted_GetRef();
+		Entry.SlotIndex = Slot->SlotIndex;
+		Entry.ModuleIndex = ModuleIndex;
+		Entry.ModuleId = Modules[ModuleIndex].Id;
+		Entry.Role = Modules[ModuleIndex].Role;
+		Entry.Size = Slot->SizeGrade;
+		Entry.Transform = Slot->GetActorTransform();
+		Used.Add(Slot);
+		UseCount.FindOrAdd(ModuleIndex)++;
+	};
+
+	auto ModulesFor = [&](EMapGenModuleRole ModuleRole, EMapGenSlotSize Size, bool bRespectMaxCount)
+	{
+		TArray<int32> Candidates;
+		for (int32 i = 0; i < Modules.Num(); ++i)
+		{
+			const FMapGenModuleEntry& Module = Modules[i];
+			if (Module.Role == ModuleRole && Module.Size == Size && !Module.Level.IsNull()
+				&& (!bRespectMaxCount || UseCount.FindRef(i) < Module.MaxCount))
+			{
+				Candidates.Add(i);
+			}
+		}
+		return Candidates;
+	};
+
+	// distance on the ground from a slot to the nearest module of this role placed so far, or a huge number for none
+	auto DistanceToRole = [&](const AMapGenAnchorSlot& Slot, EMapGenModuleRole FindRole)
+	{
+		float Best = TNumericLimits<float>::Max();
+		for (const FMapGenSlotAssignment& Entry : Result)
+		{
+			if (Entry.Role == FindRole)
+			{
+				Best = FMath::Min(Best, FVector::Dist2D(Slot.GetActorLocation(), Entry.Transform.GetLocation()));
+			}
+		}
+		return Best;
+	};
+
+	// 1. required modules go first, into slots that allow them. The start goes after the exit so it can keep away from it
+	const TPair<EMapGenModuleRole, int32> RequiredRoles[] = { { EMapGenModuleRole::Exit, ExitCount }, { EMapGenModuleRole::Start, StartCount },
+		{ EMapGenModuleRole::Generator, GeneratorCount } };
+	for (const TPair<EMapGenModuleRole, int32>& Required : RequiredRoles)
+	{
+		TArray<AMapGenAnchorSlot*> Candidates;
+		for (AMapGenAnchorSlot* Slot : Slots)
+		{
+			if (Slot->bCanHostRequired && !Used.Contains(Slot) && ModulesFor(Required.Key, Slot->SizeGrade, false).Num() > 0)
+			{
+				Candidates.Add(Slot);
+			}
+		}
+		MapGen::Shuffle(Candidates, Rng);
+
+		if (Required.Key == EMapGenModuleRole::Start)
+		{
+			// keep the slots far enough from the exit; if there are none, take the farthest
+			TArray<AMapGenAnchorSlot*> Far = Candidates.FilterByPredicate([&](const AMapGenAnchorSlot* Slot) { return DistanceToRole(*Slot, EMapGenModuleRole::Exit) >= StartMinExitDistance; });
+			if (Far.Num() > 0)
+			{
+				Candidates = MoveTemp(Far);
+			}
+			else
+			{
+				Candidates.StableSort([&](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B)
+					{ return DistanceToRole(A, EMapGenModuleRole::Exit) > DistanceToRole(B, EMapGenModuleRole::Exit); });
+			}
+		}
+
+		const int32 Placed = FMath::Min(Required.Value, Candidates.Num());
+		for (int32 i = 0; i < Placed; ++i)
+		{
+			Assign(Candidates[i], MapGen::PickWeighted(ModulesFor(Required.Key, Candidates[i]->SizeGrade, false), Modules, Rng));
+		}
+
+		if (Placed < Required.Value)
+		{
+			UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: placed %d of %d required modules (role %d). Not enough slots or modules"), Placed, Required.Value, static_cast<int32>(Required.Key));
+		}
+	}
+
+	// 1b. shelters go in after the generators, one at a time. Standing apart is the rule: only the free slots far
+	// enough from the shelters already standing are considered, and of those a shelter takes the one nearest a
+	// generator. So the shop and the safe zone sit as close to the work as keeping the shelters apart allows
+	{
+		TArray<AMapGenAnchorSlot*> Candidates;
+		for (AMapGenAnchorSlot* Slot : Slots)
+		{
+			if (Slot->bCanHostRequired && !Used.Contains(Slot) && ModulesFor(EMapGenModuleRole::Shelter, Slot->SizeGrade, false).Num() > 0)
+			{
+				Candidates.Add(Slot);
+			}
+		}
+		// 자리마다 점수가 같을 때 어느 것을 고를지는 시드가 정합니다.
+		MapGen::Shuffle(Candidates, Rng);
+
+		int32 Placed = 0;
+		for (int32 i = 0; i < ShelterCount; ++i)
+		{
+			TArray<AMapGenAnchorSlot*> Free = Candidates.FilterByPredicate([&](const AMapGenAnchorSlot* Slot) { return !Used.Contains(Slot); });
+			if (Free.Num() == 0) break;
+
+			// 쉘터끼리 떨어뜨리는 것이 먼저입니다. 그만큼 떨어진 자리가 없으면 남은 자리 중 가장 먼 곳으로 물러섭니다.
+			TArray<AMapGenAnchorSlot*> Apart = Free.FilterByPredicate([&](const AMapGenAnchorSlot* Slot)
+				{ return DistanceToRole(*Slot, EMapGenModuleRole::Shelter) >= ShelterMinSelfDistance; });
+			if (Apart.Num() > 0)
+			{
+				Free = MoveTemp(Apart);
+			}
+			else
+			{
+				Free.StableSort([&](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B)
+					{ return DistanceToRole(A, EMapGenModuleRole::Shelter) > DistanceToRole(B, EMapGenModuleRole::Shelter); });
+				Free.SetNum(1);
+				UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: no free slot %.0fm clear of the other shelters for shelter %d. Taking the farthest"),
+					ShelterMinSelfDistance / 100.0f, Placed + 1);
+			}
+
+			// 그 자리들 가운데 발전기에 가장 가까운 곳입니다. 자리가 드문 배치에서는 이 거리가 멀어지므로 경고만 남깁니다.
+			AMapGenAnchorSlot* Best = Free[0];
+			float BestWork = TNumericLimits<float>::Max();
+			for (AMapGenAnchorSlot* Slot : Free)
+			{
+				const float Work = DistanceToRole(*Slot, EMapGenModuleRole::Generator);
+				if (Work < BestWork)
+				{
+					BestWork = Work;
+					Best = Slot;
+				}
+			}
+			if (BestWork > ShelterMaxGeneratorDistance)
+			{
+				// 자리 배치가 허락하는 최선을 이미 고른 뒤라 고칠 것이 없습니다. 슬롯을 더 깔지 판단하라고 남기는 기록입니다.
+				UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: shelter %d stands %.0fm from the nearest generator, past the %.0fm it should keep"),
+					Placed + 1, BestWork / 100.0f, ShelterMaxGeneratorDistance / 100.0f);
+			}
+
+			Assign(Best, MapGen::PickWeighted(ModulesFor(EMapGenModuleRole::Shelter, Best->SizeGrade, false), Modules, Rng));
+			++Placed;
+		}
+
+		if (Placed < ShelterCount)
+		{
+			UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: placed %d of %d shelters. Not enough required slots of the shelter's grade"),
+				Placed, ShelterCount);
+		}
+	}
+
+	// 2. leave a share of the remaining slots empty, but keep at least MinModuleCount modules
+	TArray<AMapGenAnchorSlot*> Free;
+	for (AMapGenAnchorSlot* Slot : Slots)
+	{
+		if (!Used.Contains(Slot))
+		{
+			Free.Add(Slot);
+		}
+	}
+
+	const int32 MaxEmpty = FMath::Max(0, Free.Num() - FMath::Max(0, MinModuleCount - Result.Num()));
+	const int32 EmptyCount = FMath::Min(FMath::FloorToInt(Free.Num() * EmptySlotRatio), MaxEmpty);
+
+	TArray<AMapGenAnchorSlot*> Shuffled = Free;
+	MapGen::Shuffle(Shuffled, Rng);
+	TSet<AMapGenAnchorSlot*> Empty;
+	for (int32 i = 0; i < EmptyCount; ++i)
+	{
+		Empty.Add(Shuffled[i]);
+	}
+
+	// 3. fill the rest in slot order with matching Normal modules, respecting MaxCount
+	for (AMapGenAnchorSlot* Slot : Free)
+	{
+		if (Empty.Contains(Slot))
+		{
+			continue;
+		}
+
+		const int32 ModuleIndex = MapGen::PickWeighted(ModulesFor(EMapGenModuleRole::Normal, Slot->SizeGrade, true), Modules, Rng);
+		if (ModuleIndex != INDEX_NONE)
+		{
+			Assign(Slot, ModuleIndex);
+		}
+	}
+
+	Result.Sort([](const FMapGenSlotAssignment& A, const FMapGenSlotAssignment& B) { return A.SlotIndex < B.SlotIndex; });
+	return Result;
+}
+
+void AMapGenDirector::Generate(int32 InSeed)
+{
+	Clear();
+
+	ActiveSeed = InSeed;
+	Assignments = ComputeAssignments(InSeed);
+	SpawnAssignments();
+
+	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: seed %d placed %d modules"), ActiveSeed, Assignments.Num());
+
+	// layouts with nothing to stream (or editor previews) are ready right away
+	CheckReady();
+}
+
+AMapGenDirector* AMapGenDirector::Find(const UWorld* World)
+{
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	for (TActorIterator<AMapGenDirector> It(World); It; ++It)
+	{
+		return *It;
+	}
+	return nullptr;
+}
+
+bool AMapGenDirector::IsMapReady() const
+{
+	if (ActiveSeed == 0)
+	{
+		return false;
+	}
+
+	// a module that failed to stream is skipped rather than waited on forever
+	for (const ULevelStreamingDynamic* Level : SpawnedLevels)
+	{
+		if (Level && !Level->IsLevelVisible())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void AMapGenDirector::HandleModuleShown()
+{
+	StopModuleMeshDecals();
+	CheckReady();
+}
+
+void AMapGenDirector::StopModuleMeshDecals()
+{
+	if (bModuleMeshesReceiveDecals || GetNetMode() == NM_DedicatedServer) return;
+	// 바닥 데칼은 위아래로 두께가 있는 상자 안의 모든 표면에 찍히므로, 모듈 안의 건물 벽 아랫부분·건초·상자·바닥에도 흙이 묻었습니다.
+	// 모듈 메시는 데칼을 받지 않게 해서 숲 바닥(랜드스케이프)에만 찍히게 합니다
+	for (const ULevelStreamingDynamic* Streamed : SpawnedLevels)
+	{
+		const ULevel* Level = Streamed && Streamed->IsLevelVisible() ? Streamed->GetLoadedLevel() : nullptr;
+		if (!Level) continue;
+		for (AActor* Actor : Level->Actors)
+		{
+			if (!Actor || Actor->IsA<ALandscapeProxy>()) continue;
+			TInlineComponentArray<UPrimitiveComponent*> Primitives(Actor);
+			for (UPrimitiveComponent* Primitive : Primitives)
+			{
+				if (Primitive->bReceivesDecals) Primitive->SetReceivesDecals(false);
+			}
+		}
+	}
+}
+
+void AMapGenDirector::CheckReady()
+{
+	if (bReadyBroadcast || !IsMapReady())
+	{
+		return;
+	}
+
+	bReadyBroadcast = true;
+	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: seed %d ready, %d modules (%s)"), ActiveSeed, Assignments.Num(),
+		HasAuthority() ? TEXT("server") : TEXT("client"));
+
+	if (HasAuthority() && GetWorld()->IsGameWorld())
+	{
+		SpawnItems();
+		SpawnMonsters();
+		MovePlayersToStart();
+
+		// pawns of players who arrive later still begin at the start module
+		if (!ActorSpawnedHandle.IsValid())
+		{
+			ActorSpawnedHandle = GetWorld()->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &AMapGenDirector::HandleActorSpawned));
+		}
+	}
+	OnMapReady.Broadcast(ActiveSeed);
+}
+
+void AMapGenDirector::Clear()
+{
+	for (ULevelStreamingDynamic* Level : SpawnedLevels)
+	{
+		if (Level)
+		{
+			Level->SetIsRequestingUnloadAndRemoval(true);
+		}
+	}
+	SpawnedLevels.Reset();
+
+	for (AActor* Actor : PreviewActors)
+	{
+		if (IsValid(Actor))
+		{
+			Actor->Destroy();
+		}
+	}
+	PreviewActors.Reset();
+
+	// items still lying where they were left are removed; picked up ones belong to their holder now
+	for (AActor* Item : SpawnedItems)
+	{
+		const AItemBase* AsItem = Cast<AItemBase>(Item);
+		if (IsValid(Item) && AsItem && !AsItem->GetHolder())
+		{
+			Item->Destroy();
+		}
+	}
+	SpawnedItems.Reset();
+
+	Assignments.Reset();
+	bReadyBroadcast = false;
+
+	StartedPlayers.Reset();
+	NextStartPoint = 0;
+	if (ActorSpawnedHandle.IsValid() && GetWorld())
+	{
+		GetWorld()->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
+	}
+	ActorSpawnedHandle.Reset();
+}
+
+void AMapGenDirector::SpawnAssignments()
+{
+	UWorld* World = GetWorld();
+	if (!World || !ModuleSet)
+	{
+		return;
+	}
+
+	for (const FMapGenSlotAssignment& Entry : Assignments)
+	{
+		const TSoftObjectPtr<UWorld>& Level = ModuleSet->Modules[Entry.ModuleIndex].Level;
+
+		if (World->IsGameWorld())
+		{
+			// stream the module in. The name keeps repeated modules apart and must match on server and clients,
+			// so replicated actors placed inside modules resolve to the same objects everywhere
+			bool bSuccess = false;
+			const FString Name = FString::Printf(TEXT("MapGen_Slot%02d_%s"), Entry.SlotIndex, *Entry.ModuleId.ToString());
+			if (ULevelStreamingDynamic* Streamed = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(this, Level, Entry.Transform, bSuccess, Name))
+			{
+				Streamed->OnLevelShown.AddUniqueDynamic(this, &AMapGenDirector::HandleModuleShown);
+				SpawnedLevels.Add(Streamed);
+			}
+			else
+			{
+				UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: failed to stream %s into slot %d"), *Entry.ModuleId.ToString(), Entry.SlotIndex);
+			}
+		}
+		else
+		{
+			// editor preview: transient Level Instance actors are never saved with the map
+			FActorSpawnParameters Params;
+			Params.ObjectFlags |= RF_Transient;
+			if (ALevelInstance* Instance = World->SpawnActor<ALevelInstance>(Entry.Transform.GetLocation(), Entry.Transform.Rotator(), Params))
+			{
+				Instance->SetWorldAsset(Level);
+#if WITH_EDITOR
+				Instance->SetActorLabel(FString::Printf(TEXT("Preview_Slot%02d_%s"), Entry.SlotIndex, *Entry.ModuleId.ToString()));
+				Instance->SetFolderPath(TEXT("MapGenPreview"));
+				Instance->LoadLevelInstance();
+#endif
+				PreviewActors.Add(Instance);
+			}
+		}
+	}
+}
+
+void AMapGenDirector::SpawnItems()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	TArray<AMapGenItemArea*> Areas;
+	TArray<AMapGenItemArea*> StartAreas;
+	for (TActorIterator<AMapGenItemArea> It(World); It; ++It)
+	{
+		// the bought item table is filled by the game mode, not by the draw
+		if (It->bBoughtItems)
+		{
+			continue;
+		}
+		(It->bStartingItems ? StartAreas : Areas).Add(*It);
+	}
+	SpawnStartingItems(StartAreas);
+
+	// 발전기마다 배터리 하나 + 여분을 먼저 아무 아이템 자리에 놓습니다. 그 자리는 아래 일반 뽑기에서 빠집니다
+	if (BatteryItemClass && Areas.Num() > 0)
+	{
+		Areas.Sort([](const AMapGenItemArea& A, const AMapGenItemArea& B) { return A.GetSeedKey() < B.GetSeedKey(); });
+		const FRandomStream BatteryRng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(FString(TEXT("Battery")))));
+		for (int32 i = Areas.Num() - 1; i > 0; --i) Areas.Swap(i, BatteryRng.RandRange(0, i));
+		// 실제로 깔린 발전기 중 배터리가 필요한 것을 셉니다. 모듈마다 발전기 수가 달라도, 발전기 수를 늘려도 그만큼 따라갑니다
+		int32 NeedBattery = 0;
+		for (TActorIterator<AGeneratorActor> It(World); It; ++It)
+			if (!It->HasBattery()) ++NeedBattery;
+		// 발전기를 못 찾으면(모듈 구성 오류 등) 설정한 발전기 수를 씁니다
+		if (NeedBattery == 0) NeedBattery = GeneratorCount;
+		const int32 Wanted = NeedBattery + SpareBatteries;
+		int32 Placed = 0;
+		for (int32 i = 0; i < Areas.Num() && Placed < Wanted;)
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AItemBase* Battery = World->SpawnActor<AItemBase>(BatteryItemClass, Areas[i]->GetActorTransform(), Params);
+			if (Battery && Areas[i]->PlaceItem(Battery, BatteryRng))
+			{
+				SpawnedItems.Add(Battery);
+				++Placed;
+				Areas.RemoveAt(i);
+				continue;
+			}
+			if (Battery) Battery->Destroy();
+			++i;
+		}
+		UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: left %d/%d batteries"), Placed, Wanted);
+	}
+
+	float TotalWeight = 0.0f;
+	for (const FMapGenItemEntry& Entry : ItemTable)
+	{
+		TotalWeight += Entry.ItemClass ? FMath::Max(Entry.Weight, 0.0f) : 0.0f;
+	}
+	if (Areas.Num() == 0)
+	{
+		return;
+	}
+	if (TotalWeight <= 0.0f)
+	{
+		UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: %d item areas but ItemTable is empty"), Areas.Num());
+		return;
+	}
+
+	// each area rolls on its own stream, so adding an area to one module does not change the others
+	int32 Spawned = 0;
+	for (AMapGenItemArea* Area : Areas)
+	{
+		const FRandomStream Rng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(Area->GetSeedKey())));
+		float Roll = Rng.FRand() * (TotalWeight + FMath::Max(EmptyWeight, 0.0f));
+		if (Roll >= TotalWeight)
+		{
+			continue;
+		}
+
+		TSubclassOf<AItemBase> ItemClass;
+		for (const FMapGenItemEntry& Entry : ItemTable)
+		{
+			if (!Entry.ItemClass)
+			{
+				continue;
+			}
+			ItemClass = Entry.ItemClass;
+			Roll -= FMath::Max(Entry.Weight, 0.0f);
+			if (Roll < 0.0f)
+			{
+				break;
+			}
+		}
+
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AItemBase* Item = World->SpawnActor<AItemBase>(ItemClass, Area->GetActorTransform(), Params);
+		if (!Item)
+		{
+			continue;
+		}
+		if (!Area->PlaceItem(Item, Rng))
+		{
+			UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: no free floor in item area %s"), *Area->GetSeedKey());
+			Item->Destroy();
+			continue;
+		}
+		SpawnedItems.Add(Item);
+		++Spawned;
+	}
+
+	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: left %d items in %d areas"), Spawned, Areas.Num());
+}
+
+void AMapGenDirector::SpawnStartingItems(const TArray<AMapGenItemArea*>& Areas)
+{
+	UWorld* World = GetWorld();
+	if (!World || StartingItems.Num() == 0)
+	{
+		return;
+	}
+	if (Areas.Num() == 0)
+	{
+		UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: %d starting items but no starting item area in the map"), StartingItems.Num());
+		return;
+	}
+
+	// a stable area order so the same seed lays the set out the same way
+	TArray<AMapGenItemArea*> Sorted = Areas;
+	Sorted.Sort([](const AMapGenItemArea& A, const AMapGenItemArea& B) { return A.GetSeedKey() < B.GetSeedKey(); });
+
+	int32 Spawned = 0;
+	for (int32 i = 0; i < StartingItems.Num(); ++i)
+	{
+		if (!StartingItems[i])
+		{
+			continue;
+		}
+
+		// one item per area in turn; if there are more items than areas, areas take several
+		AMapGenItemArea* Area = Sorted[i % Sorted.Num()];
+		const FRandomStream Rng(HashCombine(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(Area->GetSeedKey())), GetTypeHash(i)));
+
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AItemBase* Item = World->SpawnActor<AItemBase>(StartingItems[i], Area->GetActorTransform(), Params);
+		if (!Item)
+		{
+			continue;
+		}
+		if (!Area->PlaceItem(Item, Rng))
+		{
+			UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: no free floor for starting item %s in %s"), *GetNameSafe(StartingItems[i]), *Area->GetSeedKey());
+			Item->Destroy();
+			continue;
+		}
+		SpawnedItems.Add(Item);
+		++Spawned;
+	}
+
+	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: laid out %d of %d starting items in %d areas"), Spawned, StartingItems.Num(), Sorted.Num());
+}
+
+void AMapGenDirector::SpawnMonsters()
+{
+	UWorld* World = GetWorld();
+	TArray<TSubclassOf<AMonsterBase>> Kinds = MonsterClasses.FilterByPredicate([](const TSubclassOf<AMonsterBase>& Kind) { return Kind != nullptr; });
+	if (!World || Kinds.Num() == 0 || MonsterCount <= 0)
+	{
+		return;
+	}
+
+	// 같은 시드면 같은 배치가 나오도록 시드에서 뽑습니다. 괴물 자체는 서버가 만들어 모두에게 복제합니다
+	const FRandomStream Rng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(FName(TEXT("Monsters")))));
+
+	FVector StartAt = FVector::ZeroVector;
+	bool bHasStart = false;
+	for (TActorIterator<AMapGenStartPoint> It(World); It; ++It)
+	{
+		StartAt = It->GetActorLocation();
+		bHasStart = true;
+		break;
+	}
+
+	// 시작 모듈을 뺀 모듈을 섞어서, 모듈 근처 괴물은 서로 다른 모듈에 한 마리씩 둡니다
+	TArray<const FMapGenSlotAssignment*> Modules;
+	for (const FMapGenSlotAssignment& Entry : Assignments)
+	{
+		if (Entry.Role != EMapGenModuleRole::Start)
+		{
+			Modules.Add(&Entry);
+		}
+	}
+	MapGen::Shuffle(Modules, Rng);
+
+	// 종류마다 MonsterMinPerKind마리는 꼭 넣고, 나머지는 무작위 종류로 채운 뒤 순서를 섞습니다.
+	// 섞기 때문에 어느 종류가 모듈 근처에 갈지도 무작위입니다
+	TArray<TSubclassOf<AMonsterBase>> Picks;
+	for (int32 Index = 0; Index < MonsterCount; ++Index)
+	{
+		Picks.Add(Index < Kinds.Num() * MonsterMinPerKind ? Kinds[Index % Kinds.Num()] : Kinds[Rng.RandRange(0, Kinds.Num() - 1)]);
+	}
+	MapGen::Shuffle(Picks, Rng);
+
+	TArray<FVector> Placed;
+	TMap<FName, int32> KindCounts;
+	for (int32 Index = 0; Index < MonsterCount; ++Index)
+	{
+		const bool bNearModule = Index < ModuleMonsterCount && Modules.Num() > 0;
+		const TSubclassOf<AMonsterBase> Kind = Picks[Index];
+		const float HalfHeight = Kind->GetDefaultObject<AMonsterBase>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const float Radius = Kind->GetDefaultObject<AMonsterBase>()->GetCapsuleComponent()->GetScaledCapsuleRadius();
+
+		// 놓을 수 있는 자리를 여러 개 모은 뒤, 이미 놓인 괴물과 시작 지점에서 가장 먼 자리를 고릅니다(가장 먼 점 뽑기).
+		// 첫 자리에 바로 놓으면 운에 따라 한쪽에 몰리기 때문입니다
+		TArray<FVector> Spots;
+		for (int32 Try = 0; Try < MonsterSpawnTries && Spots.Num() < MonsterSpawnCandidates; ++Try)
+		{
+			FVector Candidate;
+			if (bNearModule)
+			{
+				// 모듈 가장자리 밖으로 ModuleMonsterGap만큼 떨어진 둘레 어딘가
+				const FMapGenSlotAssignment& Module = *Modules[Index % Modules.Num()];
+				const float Angle = Rng.FRandRange(0.0f, 2.0f * PI);
+				const float Distance = AMapGenAnchorSlot::GetHalfExtentCm(Module.Size) + Rng.FRandRange(ModuleMonsterGap.X, ModuleMonsterGap.Y);
+				Candidate = Module.Transform.GetLocation() + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * Distance;
+			}
+			else
+			{
+				Candidate = GetActorLocation() * FVector(1, 1, 0) + FVector(Rng.FRandRange(-MonsterAreaHalfSize, MonsterAreaHalfSize), Rng.FRandRange(-MonsterAreaHalfSize, MonsterAreaHalfSize), 0.0f);
+			}
+
+			if (bHasStart && FVector::Dist2D(Candidate, StartAt) < MonsterMinStartDistance) continue;
+			if (Placed.ContainsByPredicate([&](const FVector& Other) { return FVector::Dist2D(Other, Candidate) < MonsterMinSpacing; })) continue;
+
+			// 위에서 아래로 땅을 찾고, 평평하고 몸이 들어갈 자리일 때만 놓습니다
+			FHitResult Ground;
+			FCollisionQueryParams Query(SCENE_QUERY_STAT(MonsterSpawnGround), false, this);
+			const FVector Top(Candidate.X, Candidate.Y, 100000.0f);
+			if (!World->LineTraceSingleByChannel(Ground, Top, FVector(Candidate.X, Candidate.Y, -100000.0f), ECC_Visibility, Query) || Ground.ImpactNormal.Z < 0.8f) continue;
+			// 지형(랜드스케이프) 위에만 놓습니다. 건물 지붕이나 소품 위에 올라가 갇히지 않게 합니다
+			if (!Cast<ALandscapeProxy>(Ground.GetActor())) continue;
+			const FVector Location = Ground.ImpactPoint + FVector(0.0f, 0.0f, HalfHeight + 5.0f);
+			if (World->OverlapBlockingTestByChannel(Location, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight), Query)) continue;
+
+			// 둘레 8방향으로 몸 굵기만큼 밀어 보고, 막힌 방향이 많으면(나무·벽 사이 좁은 틈) 버립니다
+			int32 Open = 0;
+			for (int32 Dir = 0; Dir < 8; ++Dir)
+			{
+				const FVector Out = FVector(1.0f, 0.0f, 0.0f).RotateAngleAxis(Dir * 45.0f, FVector::UpVector) * MonsterClearance;
+				FHitResult Block;
+				if (!World->SweepSingleByChannel(Block, Location, Location + Out, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight * 0.8f), Query)) ++Open;
+			}
+			if (Open < 6) continue;
+			Spots.Add(Location);
+		}
+
+		// 가장 가까운 괴물(또는 시작 지점)까지의 거리가 가장 먼 자리부터 놓아 봅니다
+		auto Clearance = [&](const FVector& Spot)
+		{
+			double Nearest = bHasStart ? FVector::Dist2D(Spot, StartAt) : TNumericLimits<double>::Max();
+			for (const FVector& Other : Placed) Nearest = FMath::Min(Nearest, FVector::Dist2D(Spot, Other));
+			return Nearest;
+		};
+		Spots.Sort([&](const FVector& A, const FVector& B) { return Clearance(A) > Clearance(B); });
+		for (const FVector& Location : Spots)
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+			if (AMonsterBase* Monster = World->SpawnActor<AMonsterBase>(Kind, Location, FRotator(0.0f, Rng.FRandRange(0.0f, 360.0f), 0.0f), Params))
+			{
+				Placed.Add(Location);
+				KindCounts.FindOrAdd(Kind->GetFName())++;
+				break;
+			}
+		}
+	}
+
+	FString Summary;
+	for (const TPair<FName, int32>& Pair : KindCounts) Summary += FString::Printf(TEXT(" %s x%d"), *Pair.Key.ToString(), Pair.Value);
+	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: placed %d of %d monsters (%d near modules):%s"), Placed.Num(), MonsterCount,
+		FMath::Min(ModuleMonsterCount, Modules.Num() > 0 ? MonsterCount : 0), *Summary);
+}
+
+void AMapGenDirector::MovePlayersToStart()
+{
+	int32 Moved = 0;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const AController* Controller = It->Get();
+		if (Controller && MovePlayerToStart(Controller->GetPawn()))
+		{
+			++Moved;
+		}
+	}
+	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: moved %d players to the start module"), Moved);
+}
+
+bool AMapGenDirector::MovePlayerToStart(APawn* Pawn)
+{
+	if (!IsValid(Pawn) || !Pawn->IsPlayerControlled() || StartedPlayers.Contains(Pawn))
+	{
+		return false;
+	}
+
+	TArray<AMapGenStartPoint*> Points;
+	for (TActorIterator<AMapGenStartPoint> It(GetWorld()); It; ++It)
+	{
+		Points.Add(*It);
+	}
+	if (Points.Num() == 0)
+	{
+		// maps without a start module keep the PlayerStart spawn, and the bought items go in front of it
+		GrantBoughtItems(Pawn);
+		return false;
+	}
+	Points.Sort([](const AMapGenStartPoint& A, const AMapGenStartPoint& B)
+	{
+		return A.Order != B.Order ? A.Order < B.Order : A.GetName() < B.GetName();
+	});
+
+	// the point is the floor; the pawn's origin sits half its height above it
+	const AMapGenStartPoint* Point = Points[NextStartPoint++ % Points.Num()];
+	const FRotator Facing(0.0f, Point->GetActorRotation().Yaw, 0.0f);
+	const FVector Location = Point->GetActorLocation() + FVector(0.0f, 0.0f, Pawn->GetSimpleCollisionHalfHeight() + 2.0f);
+	Pawn->TeleportTo(Location, Facing, false, true);
+	if (AController* Controller = Pawn->GetController())
+	{
+		Controller->SetControlRotation(Facing);
+		Controller->ClientSetRotation(Facing, true);
+	}
+
+	StartedPlayers.Add(Pawn);
+	GrantBoughtItems(Pawn);
+	return true;
+}
+
+void AMapGenDirector::GrantBoughtItems(APawn* Pawn) const
+{
+	// the game mode skips this on generated maps, so the shop items appear at the start module instead of where the pawn first spawned
+	ADimhallowGameMode* GameMode = GetWorld()->GetAuthGameMode<ADimhallowGameMode>();
+	if (GameMode && Pawn)
+	{
+		GameMode->GrantRoundItems(Pawn->GetController());
+	}
+}
+
+void AMapGenDirector::HandleActorSpawned(AActor* Actor)
+{
+	APawn* Pawn = Cast<APawn>(Actor);
+	if (!Pawn)
+	{
+		return;
+	}
+
+	// the controller possesses the pawn right after spawning it, so check on the next tick
+	TWeakObjectPtr<APawn> WeakPawn = Pawn;
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakPawn]()
+	{
+		MovePlayerToStart(WeakPawn.Get());
+	}));
+}
+
+void AMapGenDirector::GeneratePreview()
+{
+	Generate(Seed != 0 ? Seed : FMath::RandRange(1, MAX_int32));
+}
+
+void AMapGenDirector::ClearPreview()
+{
+	Clear();
+	ActiveSeed = 0;
+}
+
+void AMapGenDirector::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// the server picks the seed; clients generate when it replicates
+	if (bGenerateOnBeginPlay && HasAuthority())
+	{
+		Generate(Seed != 0 ? Seed : FMath::RandRange(1, MAX_int32));
+	}
+}
+
+void AMapGenDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	Clear();
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void AMapGenDirector::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(AMapGenDirector, ActiveSeed);
+}
+
+void AMapGenDirector::OnRep_ActiveSeed()
+{
+	if (ActiveSeed != 0)
+	{
+		Generate(ActiveSeed);
+	}
+}
+
+FText AMapGenDirector::GetModuleMapLabel(const FMapGenSlotAssignment& Assignment) const
+{
+	if (!ModuleSet || !ModuleSet->Modules.IsValidIndex(Assignment.ModuleIndex)) return FText::GetEmpty();
+	const FMapGenModuleEntry& Entry = ModuleSet->Modules[Assignment.ModuleIndex];
+	if (!Entry.MapLabel.IsEmpty()) return Entry.MapLabel;
+	// 이름을 따로 적지 않은 모듈은 레벨 폴더 이름(/Game/MapGen/Modules/Cabin/...)으로 정합니다. 숲·공터는 지도에 그리지 않습니다.
+	const FString Path = Entry.Level.ToSoftObjectPath().GetLongPackageName();
+	FString Folder = FPaths::GetPathLeaf(FPaths::GetPath(Path));
+	static const TMap<FString, FText> Names = {
+		{ TEXT("Cabin"), NSLOCTEXT("FieldMap", "Cabin", "오두막") },
+		{ TEXT("Barn"), NSLOCTEXT("FieldMap", "Barn", "헛간") },
+		{ TEXT("Church"), NSLOCTEXT("FieldMap", "Church", "교회") },
+		{ TEXT("Junkyard"), NSLOCTEXT("FieldMap", "Junkyard", "쓰레기장") },
+		{ TEXT("Logging"), NSLOCTEXT("FieldMap", "Logging", "벌목장") },
+		{ TEXT("Well"), NSLOCTEXT("FieldMap", "Well", "우물") },
+		{ TEXT("Shelter"), NSLOCTEXT("FieldMap", "Shelter", "쉘터") },
+	};
+	if (const FText* Name = Names.Find(Folder)) return *Name;
+	return FText::GetEmpty();
+}
+
+FName AMapGenDirector::GetModuleKind(const FMapGenSlotAssignment& Assignment) const
+{
+	if (!ModuleSet || !ModuleSet->Modules.IsValidIndex(Assignment.ModuleIndex)) return NAME_None;
+	// 레벨이 들어 있는 폴더 이름(/Game/MapGen/Modules/Cabin/...)이 모듈 종류입니다.
+	const FString Path = ModuleSet->Modules[Assignment.ModuleIndex].Level.ToSoftObjectPath().GetLongPackageName();
+	return FName(*FPaths::GetPathLeaf(FPaths::GetPath(Path)));
+}

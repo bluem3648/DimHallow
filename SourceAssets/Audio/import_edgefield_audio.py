@@ -11,7 +11,7 @@
         plays flat in that player's ears rather than from a spot in the world.
 
 Run with the editor closed:
-    UnrealEditor-Cmd.exe <repo>/gogameso.uproject -run=pythonscript -script="<repo>/SourceAssets/Audio/import_edgefield_audio.py"
+    UnrealEditor-Cmd.exe <repo>/Dimhallow.uproject -run=pythonscript -script="<repo>/SourceAssets/Audio/import_edgefield_audio.py"
 """
 import os
 import unreal
