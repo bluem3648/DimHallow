@@ -1,5 +1,6 @@
 #include "Multiplayer/JoinGameWidget.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Shop/RoomBank.h"
 #include "SilentFogStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -22,6 +23,27 @@
 void UJoinGameRoomRow::Join()
 {
 	if (Owner) Owner->JoinRoom(RoomIndex, SearchRevision);
+}
+
+void UJoinGameSlotRow::Pick()
+{
+	if (Owner) Owner->PickSlot(SlotIndex, bContinue);
+}
+
+namespace
+{
+	/** Money as the shop writes it, such as $1,240 */
+	FString SlotMoney(int32 Money)
+	{
+		return TEXT("$") + FText::AsNumber(Money).ToString();
+	}
+
+	/** When a slot was saved, in this computer's time, such as 11월 28일 14:05 */
+	FString SlotDate(const FDateTime& SavedAt)
+	{
+		const FDateTime Local = SavedAt + (FDateTime::Now() - FDateTime::UtcNow());
+		return FString::Printf(TEXT("%d월 %d일 %02d:%02d"), Local.GetMonth(), Local.GetDay(), Local.GetHour(), Local.GetMinute());
+	}
 }
 
 TSharedRef<SWidget> UJoinGameWidget::RebuildWidget()
@@ -174,6 +196,27 @@ TSharedRef<SWidget> UJoinGameWidget::RebuildWidget()
 	CreateButton = MakeArrowButton(NSLOCTEXT("JoinGame", "Create", "방 만들기"), 17, 60);
 	CreateButton->OnClicked.AddDynamic(this, &ThisClass::HandleCreate);
 	NewRoom->AddChildToVerticalBox(CreateButton)->SetPadding(FMargin(-8, 14, 0, 0));
+	// 방 만들기를 누르면 그 아래에 세이브 슬롯 세 개가 펼쳐집니다. 기록이 있는 슬롯은 한 번 더 묻습니다.
+	SlotPicker = WidgetTree->ConstructWidget<UVerticalBox>();
+	SlotPicker->SetVisibility(ESlateVisibility::Collapsed);
+	NewRoom->AddChildToVerticalBox(SlotPicker)->SetPadding(FMargin(0, 6, 0, 0));
+	SlotPicker->AddChildToVerticalBox(MakeText(PickSlotLabel, 13, SilentFog::Ivory.CopyWithNewOpacity(0.55f)))->SetPadding(FMargin(0, 0, 0, 4));
+	SlotPickerRows = WidgetTree->ConstructWidget<UVerticalBox>();
+	SlotPicker->AddChildToVerticalBox(SlotPickerRows);
+	OverwritePanel = WidgetTree->ConstructWidget<UVerticalBox>();
+	OverwritePanel->SetVisibility(ESlateVisibility::Collapsed);
+	SlotPicker->AddChildToVerticalBox(OverwritePanel);
+	OverwriteText = MakeText(FText::GetEmpty(), 14, SilentFog::RedInk);
+	OverwriteText->SetAutoWrapText(true);
+	OverwritePanel->AddChildToVerticalBox(OverwriteText)->SetPadding(FMargin(0, 2, 0, 4));
+	auto* OverwriteButtons = WidgetTree->ConstructWidget<UHorizontalBox>();
+	OverwritePanel->AddChildToVerticalBox(OverwriteButtons)->SetPadding(FMargin(-8, 0, 0, 0));
+	UButton* ConfirmButton = MakeArrowButton(OverwriteLabel, 15, 40);
+	ConfirmButton->OnClicked.AddDynamic(this, &ThisClass::HandleOverwriteConfirm);
+	OverwriteButtons->AddChildToHorizontalBox(ConfirmButton);
+	UButton* CancelButton = MakeArrowButton(CancelLabel, 15, 40);
+	CancelButton->OnClicked.AddDynamic(this, &ThisClass::HandleOverwriteCancel);
+	OverwriteButtons->AddChildToHorizontalBox(CancelButton)->SetPadding(FMargin(12, 0, 0, 0));
 
 	// 오른쪽: 검색된 방 목록. 줄을 누르면 바로 참가합니다.
 	auto* Rooms = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -200,6 +243,37 @@ TSharedRef<SWidget> UJoinGameWidget::RebuildWidget()
 	FindButton->OnClicked.AddDynamic(this, &ThisClass::HandleFind);
 	Rooms->AddChildToVerticalBox(FindButton)->SetPadding(FMargin(0, 8, 0, 0));
 
+	// 저장된 방: 기록이 있는 슬롯을 누르면 그 방을 내가 방장으로 다시 엽니다.
+	auto* SavedGap = WidgetTree->ConstructWidget<USizeBox>();
+	SavedGap->SetHeightOverride(16);
+	Rooms->AddChildToVerticalBox(SavedGap);
+	MakeSection(Rooms, SavedRoomsHeading);
+	SavedRoomList = WidgetTree->ConstructWidget<UVerticalBox>();
+	Rooms->AddChildToVerticalBox(SavedRoomList);
+	NoSavedText = MakeText(NoSavedRoomsLabel, 14, SilentFog::Ivory.CopyWithNewOpacity(0.45f));
+	Rooms->AddChildToVerticalBox(NoSavedText)->SetPadding(FMargin(10, 4));
+	// 저장된 방을 누르면 바로 열지 않고, 새 방처럼 정원과 공개 범위를 고른 뒤 엽니다. 값은 새 방 설정과 같은 값입니다.
+	ContinuePanel = WidgetTree->ConstructWidget<UVerticalBox>();
+	ContinuePanel->SetVisibility(ESlateVisibility::Collapsed);
+	Rooms->AddChildToVerticalBox(ContinuePanel);
+	ContinueTitleText = MakeText(FText::GetEmpty(), 15, SilentFog::Ivory);
+	ContinuePanel->AddChildToVerticalBox(ContinueTitleText)->SetPadding(FMargin(0, 0, 0, 4));
+	AddInfoRow(ContinuePanel, NSLOCTEXT("JoinGame", "MaxPlayers", "최대 인원"),
+		MakeStepper(ContinueCapacityText, GET_FUNCTION_NAME_CHECKED(UJoinGameWidget, HandleCapacityDown), GET_FUNCTION_NAME_CHECKED(UJoinGameWidget, HandleCapacityUp)));
+	AddInfoRow(ContinuePanel, NSLOCTEXT("JoinGame", "Visibility", "공개 범위"),
+		MakeStepper(ContinueVisibilityText, GET_FUNCTION_NAME_CHECKED(UJoinGameWidget, HandleVisibilityPrev), GET_FUNCTION_NAME_CHECKED(UJoinGameWidget, HandleVisibilityNext)));
+	ContinueHintText = MakeText(FText::GetEmpty(), 12, SilentFog::Ivory.CopyWithNewOpacity(0.45f));
+	ContinueHintText->SetAutoWrapText(true);
+	ContinuePanel->AddChildToVerticalBox(ContinueHintText)->SetPadding(FMargin(0, 2, 0, 0));
+	auto* ContinueButtons = WidgetTree->ConstructWidget<UHorizontalBox>();
+	ContinuePanel->AddChildToVerticalBox(ContinueButtons)->SetPadding(FMargin(-8, 8, 0, 0));
+	UButton* OpenButton = MakeArrowButton(OpenRoomLabel, 15, 40);
+	OpenButton->OnClicked.AddDynamic(this, &ThisClass::HandleContinueConfirm);
+	ContinueButtons->AddChildToHorizontalBox(OpenButton);
+	UButton* BackButton = MakeArrowButton(CancelLabel, 15, 40);
+	BackButton->OnClicked.AddDynamic(this, &ThisClass::HandleContinueCancel);
+	ContinueButtons->AddChildToHorizontalBox(BackButton)->SetPadding(FMargin(12, 0, 0, 0));
+
 	// 진행 상황과 실패 안내 한 줄
 	StatusText = MakeText(FText::GetEmpty(), 13, SilentFog::Ivory.CopyWithNewOpacity(0.55f));
 	StatusText->SetAutoWrapText(true);
@@ -224,6 +298,7 @@ void UJoinGameWidget::NativeConstruct()
 	const APlayerController* PC = GetOwningPlayer();
 	HostNameText->SetText(FText::FromString(PC && PC->PlayerState ? PC->PlayerState->GetPlayerName() : FString()));
 	RefreshRoomSettings();
+	RebuildSlotRows();
 	// 창을 열 때마다 방을 새로 찾습니다. Steam이 없으면 상태 줄에 이유가 나옵니다.
 	if (Sessions && !Sessions->IsBusy() && !Sessions->IsInRoom()) Sessions->FindRooms();
 	RefreshMenu();
@@ -247,6 +322,7 @@ void UJoinGameWidget::RefreshMenu()
 		Step->SetIsEnabled(bIdle);
 		Step->SetRenderOpacity(bIdle ? 1.f : 0.4f);
 	}
+	for (UButton* SlotButton : SlotButtons) SlotButton->SetIsEnabled(bIdle);
 	const FString Status = Sessions->GetStatus();
 	StatusText->SetText(FText::FromString(Status));
 	bStatusIsWarning = false;
@@ -321,10 +397,14 @@ void UJoinGameWidget::RefreshRoomSettings()
 	if (!Sessions) return;
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("Capacity"), Sessions->GetNewRoomCapacity());
-	CapacityText->SetText(FText::Format(NSLOCTEXT("JoinGame", "MaxPlayersValue", "{Capacity}명"), Args));
+	const FText Capacity = FText::Format(NSLOCTEXT("JoinGame", "MaxPlayersValue", "{Capacity}명"), Args);
 	const int32 RoomVisibility = int32(Sessions->GetNewRoomVisibility());
-	VisibilityText->SetText(VisibilityLabels.IsValidIndex(RoomVisibility) ? VisibilityLabels[RoomVisibility] : FText::GetEmpty());
-	VisibilityHintText->SetText(VisibilityHints.IsValidIndex(RoomVisibility) ? VisibilityHints[RoomVisibility] : FText::GetEmpty());
+	const FText VisibilityName = VisibilityLabels.IsValidIndex(RoomVisibility) ? VisibilityLabels[RoomVisibility] : FText::GetEmpty();
+	const FText Hint = VisibilityHints.IsValidIndex(RoomVisibility) ? VisibilityHints[RoomVisibility] : FText::GetEmpty();
+	// 새 방 칸과 이어하기 칸은 같은 설정을 보여 줍니다.
+	for (UTextBlock* Text : { CapacityText.Get(), ContinueCapacityText.Get() }) if (Text) Text->SetText(Capacity);
+	for (UTextBlock* Text : { VisibilityText.Get(), ContinueVisibilityText.Get() }) if (Text) Text->SetText(VisibilityName);
+	for (UTextBlock* Text : { VisibilityHintText.Get(), ContinueHintText.Get() }) if (Text) Text->SetText(Hint);
 }
 
 void UJoinGameWidget::HandleCapacityDown()
@@ -360,7 +440,150 @@ void UJoinGameWidget::HandleVisibilityNext()
 	RefreshRoomSettings();
 }
 
-void UJoinGameWidget::HandleCreate() { if (Sessions) Sessions->CreateRoom(); RefreshMenu(); }
+void UJoinGameWidget::RebuildSlotRows()
+{
+	if (!SlotPickerRows || !SavedRoomList) return;
+	SlotPickerRows->ClearChildren();
+	SavedRoomList->ClearChildren();
+	SlotHandlers.Reset();
+	SlotButtons.Reset();
+	// 줄 하나는 방 목록 줄처럼 바탕 없이 두고, 마우스를 올리면 옅은 양피지색 바탕만 깝니다.
+	auto AddRow = [this](UVerticalBox* List, int32 SlotIndex, bool bContinue, const FString& Detail, bool bDim)
+	{
+		auto* Button = WidgetTree->ConstructWidget<UButton>();
+		FButtonStyle Style = Button->GetStyle();
+		Style.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
+		Style.Disabled = Style.Normal;
+		Style.Hovered = FSlateColorBrush(SilentFog::Ember.CopyWithNewOpacity(0.07f));
+		Style.Pressed = FSlateColorBrush(SilentFog::Ember.CopyWithNewOpacity(0.14f));
+		Style.NormalPadding = Style.PressedPadding = FMargin(0);
+		SilentFog::ApplyButtonSounds(Style);
+		Button->SetStyle(Style);
+		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("Slot"), SlotIndex + 1);
+		auto* Name = WidgetTree->ConstructWidget<UTextBlock>();
+		Name->SetText(FText::Format(SlotNameFormat, Args));
+		Name->SetFont(SilentFog::Font(15));
+		Name->SetColorAndOpacity(FLinearColor(0.90f, 0.88f, 0.82f));
+		Row->AddChildToHorizontalBox(Name)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		auto* Info = WidgetTree->ConstructWidget<UTextBlock>();
+		Info->SetText(FText::FromString(Detail));
+		Info->SetFont(SilentFog::Font(13));
+		Info->SetColorAndOpacity(bDim ? SilentFog::Ivory.CopyWithNewOpacity(0.4f) : SilentFog::Ember);
+		Row->AddChildToHorizontalBox(Info)->SetPadding(FMargin(12, 0, 0, 0));
+		Button->SetContent(Row);
+		if (auto* RowSlot = Cast<UButtonSlot>(Row->Slot)) { RowSlot->SetHorizontalAlignment(HAlign_Fill); RowSlot->SetPadding(FMargin(10, 7)); }
+		auto* Handler = NewObject<UJoinGameSlotRow>(this);
+		Handler->Owner = this; Handler->SlotIndex = SlotIndex; Handler->bContinue = bContinue;
+		Button->OnClicked.AddDynamic(Handler, &UJoinGameSlotRow::Pick);
+		SlotHandlers.Add(Handler);
+		SlotButtons.Add(Button);
+		List->AddChildToVerticalBox(Button)->SetPadding(FMargin(0, 1));
+	};
+	int32 Saved = 0;
+	for (int32 SlotIndex = 0; SlotIndex < URoomSaveSubsystem::NumSlots; ++SlotIndex)
+	{
+		const FRoomSlotInfo Info = URoomSaveSubsystem::ReadSlotInfo(SlotIndex);
+		AddRow(SlotPickerRows, SlotIndex, false, Info.bUsed ? SlotMoney(Info.Money) : EmptySlotLabel.ToString(), !Info.bUsed);
+		if (!Info.bUsed) continue;
+		AddRow(SavedRoomList, SlotIndex, true, SlotMoney(Info.Money) + TEXT("  ·  ") + SlotDate(Info.SavedAt), false);
+		++Saved;
+	}
+	NoSavedText->SetVisibility(Saved == 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+}
+
+void UJoinGameWidget::PickSlot(int32 SlotIndex, bool bContinue)
+{
+	if (!Sessions || Sessions->IsBusy() || Sessions->IsInRoom()) return;
+	const FRoomSlotInfo Info = URoomSaveSubsystem::ReadSlotInfo(SlotIndex);
+	if (bContinue)
+	{
+		// 저장된 방은 정원과 공개 범위를 고르고 나서 엽니다.
+		if (!Info.bUsed) { RebuildSlotRows(); return; }
+		PendingContinueSlot = SlotIndex;
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("Slot"), SlotIndex + 1);
+		Args.Add(TEXT("Money"), FText::AsNumber(Info.Money));
+		ContinueTitleText->SetText(FText::Format(ContinueTitleFormat, Args));
+		RefreshRoomSettings();
+		SavedRoomList->SetVisibility(ESlateVisibility::Collapsed);
+		ContinuePanel->SetVisibility(ESlateVisibility::Visible);
+		return;
+	}
+	if (Info.bUsed)
+	{
+		// 기록이 있는 슬롯은 지우기 전에 한 번 더 묻습니다.
+		PendingOverwriteSlot = SlotIndex;
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("Slot"), SlotIndex + 1);
+		Args.Add(TEXT("Money"), FText::AsNumber(Info.Money));
+		OverwriteText->SetText(FText::Format(OverwriteQuestion, Args));
+		SlotPickerRows->SetVisibility(ESlateVisibility::Collapsed);
+		OverwritePanel->SetVisibility(ESlateVisibility::Visible);
+		return;
+	}
+	CreateRoomInSlot(SlotIndex, bContinue);
+}
+
+void UJoinGameWidget::CreateRoomInSlot(int32 SlotIndex, bool bContinue)
+{
+	URoomSaveSubsystem* Saves = GetGameInstance() ? GetGameInstance()->GetSubsystem<URoomSaveSubsystem>() : nullptr;
+	if (!Sessions || !Saves || Sessions->IsBusy() || Sessions->IsInRoom()) return;
+	if (bContinue)
+	{
+		// 그 사이 파일이 깨졌거나 지워졌으면 목록만 새로 읽습니다.
+		if (!Saves->ContinueRoom(SlotIndex)) { RebuildSlotRows(); return; }
+	}
+	else
+	{
+		Saves->StartNewRoom(SlotIndex);
+	}
+	PendingOverwriteSlot = INDEX_NONE;
+	PendingContinueSlot = INDEX_NONE;
+	SlotPicker->SetVisibility(ESlateVisibility::Collapsed);
+	ContinuePanel->SetVisibility(ESlateVisibility::Collapsed);
+	SavedRoomList->SetVisibility(ESlateVisibility::Visible);
+	// 이어하기도 새 방과 같이 왼쪽에서 고른 정원·공개 범위로 방을 엽니다. 공개면 다른 사람의 방 검색에 나옵니다.
+	Sessions->CreateRoom();
+	RefreshMenu();
+}
+
+void UJoinGameWidget::HandleContinueConfirm()
+{
+	if (PendingContinueSlot != INDEX_NONE) CreateRoomInSlot(PendingContinueSlot, true);
+}
+
+void UJoinGameWidget::HandleContinueCancel()
+{
+	PendingContinueSlot = INDEX_NONE;
+	ContinuePanel->SetVisibility(ESlateVisibility::Collapsed);
+	SavedRoomList->SetVisibility(ESlateVisibility::Visible);
+}
+
+void UJoinGameWidget::HandleOverwriteConfirm()
+{
+	if (PendingOverwriteSlot != INDEX_NONE) CreateRoomInSlot(PendingOverwriteSlot, false);
+}
+
+void UJoinGameWidget::HandleOverwriteCancel()
+{
+	PendingOverwriteSlot = INDEX_NONE;
+	OverwritePanel->SetVisibility(ESlateVisibility::Collapsed);
+	SlotPickerRows->SetVisibility(ESlateVisibility::Visible);
+}
+
+void UJoinGameWidget::HandleCreate()
+{
+	// 방 만들기는 슬롯 고르기를 펼치거나 접습니다. 방은 슬롯을 고른 뒤에 만듭니다.
+	const bool bOpen = SlotPicker->GetVisibility() != ESlateVisibility::Collapsed;
+	PendingOverwriteSlot = INDEX_NONE;
+	OverwritePanel->SetVisibility(ESlateVisibility::Collapsed);
+	SlotPickerRows->SetVisibility(ESlateVisibility::Visible);
+	if (!bOpen) RebuildSlotRows();
+	SlotPicker->SetVisibility(bOpen ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	RefreshMenu();
+}
 void UJoinGameWidget::HandleFind() { if (Sessions) Sessions->FindRooms(); RefreshMenu(); }
 void UJoinGameWidget::HandleClose() { OnCloseRequested.Broadcast(); }
 

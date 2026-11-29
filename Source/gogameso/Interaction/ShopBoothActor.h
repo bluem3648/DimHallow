@@ -130,8 +130,6 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Sold)
 	int32 SoldSlots = 0;
 
-	/** The spot the local player last paid for, so a refund gives back what they actually spent */
-	mutable int32 LastPaidSlot = INDEX_NONE;
 
 	/** The spot whose goods the local player's outline is on right now, or INDEX_NONE */
 	mutable int32 OutlinedSlot = INDEX_NONE;
@@ -154,17 +152,14 @@ public:
 	virtual FText GetInteractionText_Implementation() const override;
 
 	/**
-	 *  Local: pays for whatever the local player is aiming at, out of the money on their own computer.
-	 *  Returns false and pays nothing when they aim at no spot or cannot afford it
+	 *  Local: whether the local player aims at goods the room looks able to pay for, so nothing else is sent.
+	 *  The server checks the aim and the money again when the request arrives
 	 */
-	bool TryPayLocally() const;
-
-	/** Local: gives back what TryPayLocally took, for when the server turns the purchase down */
-	void RefundLocally() const;
+	bool CanBuyLocally() const;
 
 	/**
-	 *  Server: sells the buyer whatever they are aiming at. Returns false if they aim at no spot, the spot
-	 *  is empty or there was nowhere to put the item, in which case their own computer pays them back
+	 *  Server: sells the buyer whatever they are aiming at, paid from the room money. Returns false and takes nothing
+	 *  if they aim at no spot, the spot is empty, the room cannot afford it or there was nowhere to put the item
 	 */
 	bool HandleInteractionRequest(AgogamesoCharacter* Buyer);
 
@@ -189,7 +184,7 @@ public:
 	/** Returns where the goods on a spot stand, in the actor's own space */
 	FVector GetSlotLocation(int32 SlotIndex) const;
 
-	/** Everyone but the buyer, who heard it the moment they paid: plays the purchase sound so the others notice */
+	/** Everyone, once the server took the money: plays the purchase sound */
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPurchaseSound(APawn* Buyer);
 

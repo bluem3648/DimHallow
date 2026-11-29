@@ -2,7 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "Shop/ShopRules.h"
 #include "Shop/ShopSettings.h"
-#include "Shop/PlayerWallet.h"
+#include "Shop/RoomBank.h"
 #include "Kismet/GameplayStatics.h"
 #include "gogamesoCharacter.h"
 #include "gogamesoPlayerState.h"
@@ -33,8 +33,10 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Team starts with one flashlight"), Starting.FindRef(Flashlight), 1);
 	TestEqual(TEXT("Team starts with one music box"), Starting.FindRef(MusicBox), 1);
 	TestEqual(TEXT("Three kinds of starting items"), Starting.Num(), 3);
-	TestEqual(TEXT("Starting money"), UShopSettings::Get()->StartingMoney, 1000);
-	TestEqual(TEXT("Victory reward"), UShopSettings::Get()->VictoryReward, 1000);
+	const UShopSettings* Settings = UShopSettings::Get();
+	TestEqual(TEXT("A new room starts with 500"), Settings->StartingMoney, 500);
+	TestEqual(TEXT("Victory pays 500"), Settings->VictoryRewardBase, 500);
+	TestEqual(TEXT("And 300 for each escaped player"), Settings->VictoryRewardPerEscaped, 300);
 
 	// 전원 사망: 들고 있던 것과 관계없이 모두 잃습니다.
 	{
@@ -110,53 +112,40 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	Inventory->TakeReserveShells(Inventory->GetReserveShells());
 	TestEqual(TEXT("Spare shells under the start count as none"), FShopRules::CountCarriedItems(Character).FindRef(Ammo), 0);
 
-	// 판 정산: 전원 사망이면 구매 목록이 비고, 클리어면 탈출한 사람만 남깁니다.
-	State->AddPurchase(Medkit, 2);
-	State2->AddPurchase(Medkit, 1);
+	// 판 정산은 팀 공용 금고에서 합니다. 전원 사망이면 구매 아이템을 모두 잃고 돈은 그대로입니다.
+	ARoomBank* Bank = ARoomBank::Get(World);
+	if (!TestNotNull(TEXT("Room bank"), Bank)) return false;
+	const int32 StartMoney = Bank->GetMoney();
+	Bank->AddPurchase(Medkit, 3);
 	FShopRules::SettleRound(World, ERoundOutcome::Defeat);
-	TestEqual(TEXT("Defeat clears the bought items"), State->GetPurchases().Num() + State2->GetPurchases().Num(), 0);
+	TestEqual(TEXT("Defeat clears the team's bought items"), Bank->GetPurchases().Num(), 0);
+	TestEqual(TEXT("Defeat pays nothing"), Bank->GetMoney(), StartMoney);
 
-	State->AddPurchase(Medkit, 2);
-	State2->AddPurchase(Medkit, 1);
+	// 클리어: 탈출한 사람이 들고 나온 것만 팀에 남습니다. 보상은 기본 500에 탈출한 사람마다 300입니다.
+	Bank->AddPurchase(Medkit, 3);
 	Escaper->GetInventory()->TryAddItem(World->SpawnActor<AItemBase>(Medkit, FVector(0, 2400, 0), FRotator::ZeroRotator, Spawn));
 	Escaper->EscapeOnServer();
-	// 상금은 각자의 PC 지갑으로 갑니다. 테스트 전용 지갑 하나로 받은 금액을 확인합니다.
-	const FString TestId = TEXT("AutomationCarryOverTest");
-	UGameplayStatics::DeleteGameInSlot(UPlayerWallet::MakeSlotName(TestId), 0);
-	UPlayerWallet* Wallet = NewObject<UPlayerWallet>();
-	Wallet->Load(TestId, 0);
-	UWalletSubsystem::TestWallet = Wallet;
 	FShopRules::SettleRound(World, ERoundOutcome::Victory);
-	TestEqual(TEXT("Player left behind loses the bought items"), State->GetPurchases().Num(), 0);
-	TestEqual(TEXT("Escaped player keeps the medkit carried out"), State2->GetPurchaseCount(Medkit), 1);
-	TestEqual(TEXT("Only the escaped player gets the victory reward"), Wallet->GetMoney(), UShopSettings::Get()->VictoryReward);
-	UWalletSubsystem::TestWallet.Reset();
-	UGameplayStatics::DeleteGameInSlot(UPlayerWallet::MakeSlotName(TestId), 0);
+	TestEqual(TEXT("Team keeps the medkit carried out"), Bank->GetPurchaseCount(Medkit), 1);
+	TestEqual(TEXT("Items left behind are lost"), Bank->GetPurchaseCount(Shotgun), 0);
+	const int32 AfterVictory = StartMoney + Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped;
+	TestEqual(TEXT("Room gets the base reward and one share for the escaped player"), Bank->GetMoney(), AfterVictory);
 
-	// 판 도중 로비 복귀: 그 순간 살아 있는 사람(탈출 포함)은 산 아이템을 지키고, 기절·사망한 사람은 잃습니다.
+	// 판 도중 로비 복귀: 판 사이에 저장된 상태로 그대로 돌아갑니다.
 	ARoundState* Round = World->SpawnActor<ARoundState>();
-	// 기절시키려면 체력 컴포넌트가 있는 실제 게임 캐릭터가 필요합니다.
-	UClass* HorrorClass = LoadClass<AgogamesoCharacter>(nullptr, TEXT("/Game/Variant_Horror/Blueprints/BP_HorrorCharacter.BP_HorrorCharacter_C"));
-	if (!TestNotNull(TEXT("Horror character class"), HorrorClass)) return false;
-	auto* Victim = World->SpawnActor<AgogamesoCharacter>(HorrorClass, FVector(600, 0, 100), FRotator::ZeroRotator, Spawn);
-	auto* PC3 = World->SpawnActor<APlayerController>();
-	auto* State3 = World->SpawnActor<AgogamesoPlayerState>();
-	PC3->PlayerState = State3; PC3->Possess(Victim); World->AddController(PC3);
-	State3->AddPurchase(Medkit, 2);
+	TestTrue(TEXT("Room money is spent during the round"), Bank->TrySpend(100));
+	Bank->AddPurchase(Flashlight, 2);
+	Bank->AddMoney(40);
 	FShopRules::SettleAbandonedRound(World);
-	TestEqual(TEXT("Alive player keeps the bought items when leaving mid-round"), State3->GetPurchaseCount(Medkit), 2);
-	UHealthComponent* Health = Victim->FindComponentByClass<UHealthComponent>();
-	if (!TestNotNull(TEXT("Health"), Health)) return false;
-	Health->CurrentHealth = Health->MaxHealth;
-	Health->OnOwnerTakeAnyDamage(Victim, Health->MaxHealth * 2.0f, nullptr, nullptr, nullptr);
-	TestTrue(TEXT("Hit downs the player"), Victim->IsDowned());
+	TestEqual(TEXT("Leaving mid-round gives back the money as saved before it"), Bank->GetMoney(), AfterVictory);
+	TestEqual(TEXT("Leaving mid-round drops what was bought during it"), Bank->GetPurchaseCount(Flashlight), 0);
+	TestEqual(TEXT("Leaving mid-round keeps what was bought before it"), Bank->GetPurchaseCount(Medkit), 1);
+
+	// 이미 결과가 난 판은 다시 되돌리지 않습니다.
 	Round->Outcome = ERoundOutcome::Victory;
+	Bank->AddMoney(25);
 	FShopRules::SettleAbandonedRound(World);
-	TestEqual(TEXT("A decided round is not settled again"), State3->GetPurchaseCount(Medkit), 2);
-	Round->Outcome = ERoundOutcome::Playing;
-	FShopRules::SettleAbandonedRound(World);
-	TestEqual(TEXT("Downed player loses the bought items when leaving mid-round"), State3->GetPurchases().Num(), 0);
-	TestEqual(TEXT("Escaped player keeps the bought items when leaving mid-round"), State2->GetPurchaseCount(Medkit), 1);
+	TestEqual(TEXT("A decided round is not turned back"), Bank->GetMoney(), AfterVictory + 25);
 
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

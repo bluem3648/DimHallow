@@ -18,9 +18,9 @@ class UStaticMeshComponent;
  *  not a valuable, and anything listed in ImportantItemClasses. Nothing is ever thrown out of the opening.
  *  The top of the shaft is survivable: down to SafeDepth you can ride the plate, or fall in, and come back up
  *  on it. Past that nobody comes back, riders included. The machine never says what is down there.
- *  Selling runs on the server: the item is destroyed and its price is added to the round's takings
- *  (ARoundState::SoldValue). Nobody is paid on the spot: if the round is cleared, every player who escaped
- *  alive gets the whole takings at the settlement, whoever sold. The button does nothing outside a round
+ *  Selling runs on the server: the item is destroyed and its price goes straight into the room money (ARoomBank),
+ *  and is counted in the round's takings (ARoundState::SoldValue) for the results. Like every change during a round
+ *  it is saved when the round is settled, and lost if the round is left halfway. The button does nothing outside a round
  */
 UCLASS(Blueprintable)
 class GOGAMESO_API ASellMachineActor : public AActor, public IInteractable
@@ -184,7 +184,7 @@ protected:
 	/** Server: kills everyone whose feet are past SafeDepth, riding the plate or not. Depth alone decides */
 	void KillDeepInShaft();
 
-	/** Server: adds the valuable's price to the round's takings and destroys it. False for anything it will not buy */
+	/** Server: pays the valuable's price into the room money, counts it in the round's takings and destroys it. False for anything it will not buy */
 	bool Buy(AItemBase* Item);
 
 	/** Returns true if the machine pays for this item */

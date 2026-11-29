@@ -24,7 +24,7 @@
 ## 코드 구조
 
 - `Monster/` — 괴물. `AMonsterBase`의 서버 FSM(`UpdateState`)을 상속해서 종류별로 구현. 빛 감지는 `LightSourceComponent` + `LightSourceSubsystem`, 소리 감지는 `SoundSourceComponent` + `SoundSourceSubsystem`. 괴물별 동작과 다른 파트 연동 방법은 [Docs/MonsterPart.md](Docs/MonsterPart.md)
-- `Shop/` — 돈과 상점 규칙. 돈은 각자 PC에 Steam ID별로 저장(`UWalletSubsystem`), 구매 목록은 방이 유지되는 동안 `AgogamesoPlayerState`에 보관. 판 정산·지급 규칙은 `FShopRules`, 수치는 Project Settings → Game → Shop. 서버에서 플레이어에게 돈을 줄 때는 `AgogamesoPlayerState::GiveMoneyOnServer`
+- `Shop/` — 돈과 상점 규칙. 돈과 구매 목록은 방마다 팀 공용(`ARoomBank`, 서버 권한·복제), 세이브는 방장 PC의 슬롯 3개(`URoomSaveSubsystem`, `Room_1~3`). 판 도중 변화는 정산 때만 저장되고 도중에 나가면 판 시작 전으로 되돌아감. 판 정산·지급 규칙은 `FShopRules`, 수치는 Project Settings → Game → Shop. 서버에서 방에 돈을 넣을 때는 `ARoomBank::Get(this)->AddMoney(Price)`
 - `Variant_Horror/` — 실제 게임에 쓰는 캐릭터·게임모드·UI
 - `Variant_Shooter/` — 엔진 템플릿 코드. 참고용이며 게임 기능을 여기에 추가하지 않음
 - `Content/`의 `.uasset`/`.umap`은 바이너리라 직접 편집 불가 — unreal-mcp로만 수정

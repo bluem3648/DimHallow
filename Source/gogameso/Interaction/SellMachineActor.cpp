@@ -3,6 +3,7 @@
 #include "Items/ValuableItem.h"
 #include "gogamesoCharacter.h"
 #include "Match/RoundState.h"
+#include "Shop/RoomBank.h"
 #include "gogameso.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -306,7 +307,7 @@ bool ASellMachineActor::TryPressButton(AgogamesoCharacter* Player)
 		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Button rejected: the plate is already away"));
 		return false;
 	}
-	// 판매 대금은 이번 판 정산에 들어가므로 판이 진행 중일 때만 받습니다.
+	// 판매 리프트는 판이 진행 중일 때만 움직입니다.
 	ARoundState* Round = ARoundState::Find(GetWorld());
 	if (!Round || Round->Outcome != ERoundOutcome::Playing)
 	{
@@ -440,10 +441,13 @@ bool ASellMachineActor::Buy(AItemBase* Item)
 	const int32 Price = Valuable->GetPrice();
 	const FString ItemName = GetNameSafe(Item->GetClass());
 	Item->Destroy();
+	// 판 값은 바로 방 돈에 들어갑니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
+	ARoomBank* Bank = ARoomBank::Get(this);
+	if (Bank) Bank->AddMoney(Price);
 	Round->AddSoldValue(Price);
 	MulticastPlaySound(SellSound);
-	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought at the bottom: %s / Price: %d / Round takings: %d"),
-		*ItemName, Price, Round->SoldValue);
+	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought at the bottom: %s / Price: %d / Round takings: %d / Room money: %d"),
+		*ItemName, Price, Round->SoldValue, Bank ? Bank->GetMoney() : 0);
 	return true;
 }
 

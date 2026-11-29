@@ -1,7 +1,6 @@
 #include "Match/RoundResultsWidget.h"
 #include "SilentFogStyle.h"
 #include "gogamesoPlayerController.h"
-#include "Shop/PlayerWallet.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -139,22 +138,14 @@ void URoundResultsWidget::SetSummary(const FRoundSummary& Summary)
 		AddRow(TeamList, Name, Player.bEscaped ? TEXT("탈출") : TEXT("쓰러짐"), Player.bEscaped ? SilentFog::Ember : SilentFog::RedInk);
 	}
 
-	// 정산: 받은 돈의 내역과 지금 가진 돈
+	// 정산: 방 돈에 들어온 내역과 지금 방 돈. 판매 리프트 돈은 팔 때마다 이미 들어갔습니다.
 	MoneyList->ClearChildren();
-	const bool bPaid = Summary.VictoryReward > 0 || Summary.SaleReward > 0;
-	if (bPaid)
-	{
+	if (Summary.bVictory)
 		AddRow(MoneyList, TEXT("승리 보상"), FormatMoney(Summary.VictoryReward, true), SilentFog::Ember);
-		AddRow(MoneyList, TEXT("판매 수익"), FormatMoney(Summary.SaleReward, true), Summary.SaleReward > 0 ? SilentFog::Ember : SilentFog::Muted);
-		AddRow(MoneyList, TEXT("합계"), FormatMoney(Summary.VictoryReward + Summary.SaleReward, true), SilentFog::Ember, true);
-	}
 	else
-	{
-		// 패배했거나, 승리했어도 쓰러져서 탈출하지 못하면 보상이 없습니다.
-		AddRow(MoneyList, Summary.bVictory ? TEXT("탈출하지 못해 보상 없음") : TEXT("전멸해 보상 없음"), FormatMoney(0, true), SilentFog::Muted);
-	}
-	const UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this);
-	AddRow(MoneyList, TEXT("현재 잔액"), FormatMoney(Wallet ? Wallet->GetMoney() : 0, false), SilentFog::Ivory, true);
+		AddRow(MoneyList, TEXT("전멸해 승리 보상 없음"), FormatMoney(0, true), SilentFog::Muted);
+	AddRow(MoneyList, TEXT("판매 수익"), FormatMoney(Summary.SaleReward, true), Summary.SaleReward > 0 ? SilentFog::Ember : SilentFog::Muted);
+	AddRow(MoneyList, TEXT("방 잔액"), FormatMoney(Summary.RoomMoney, false), SilentFog::Ivory, true);
 
 	// 기록: 진행 시간, 켠 발전기, 판 물건
 	RecordList->ClearChildren();

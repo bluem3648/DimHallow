@@ -1,6 +1,6 @@
 #include "Interaction/ShopBoothActor.h"
 #include "Items/ItemBase.h"
-#include "Shop/PlayerWallet.h"
+#include "Shop/RoomBank.h"
 #include "Shop/ShopSettings.h"
 #include "MapGen/MapGenDirector.h"
 #include "gogamesoCharacter.h"
@@ -146,7 +146,7 @@ void AShopBoothActor::FillSlotsFromStock()
 
 FText AShopBoothActor::GetInteractionText_Implementation() const
 {
-	// 안내 문구는 화면을 보는 로컬 플레이어가 어디를 겨누는지와, 그 PC에 가진 돈으로 정합니다.
+	// 안내 문구는 화면을 보는 로컬 플레이어가 어디를 겨누는지와, 모두가 함께 쓰는 방 돈으로 정합니다.
 	const UWorld* World = GetWorld();
 	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	const int32 SlotIndex = FindAimedSlot(PC ? Cast<AgogamesoCharacter>(PC->GetPawn()) : nullptr);
@@ -154,8 +154,8 @@ FText AShopBoothActor::GetInteractionText_Implementation() const
 	if (!Item) return FText::GetEmpty();
 
 	const int32 Price = GetSlotPrice(SlotIndex);
-	const UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this);
-	if (Wallet && !Wallet->CanAfford(Price))
+	const ARoomBank* Bank = ARoomBank::Find(this);
+	if (Bank && !Bank->CanAfford(Price))
 		return FText::Format(NSLOCTEXT("Shop", "BoothCannotAfford", "{0} 구매 (${1}) - 돈이 부족합니다"),
 			Item->GetDisplayName(), FText::AsNumber(Price));
 	return FText::Format(NSLOCTEXT("Shop", "BoothBuyPrompt", "{0} 구매 (${1})"),
@@ -181,42 +181,22 @@ int32 AShopBoothActor::FindAimedSlot(const AgogamesoCharacter* Player) const
 	return INDEX_NONE;
 }
 
-bool AShopBoothActor::TryPayLocally() const
+bool AShopBoothActor::CanBuyLocally() const
 {
-	LastPaidSlot = INDEX_NONE;
-
 	const UWorld* World = GetWorld();
 	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	const int32 SlotIndex = FindAimedSlot(PC ? Cast<AgogamesoCharacter>(PC->GetPawn()) : nullptr);
 	if (!IsSellingSlot(SlotIndex)) return false;
 
 	const int32 Price = GetSlotPrice(SlotIndex);
-	UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this);
-	if (!Wallet || !Wallet->TrySpend(Price))
+	const ARoomBank* Bank = ARoomBank::Find(this);
+	if (!Bank || !Bank->CanAfford(Price))
 	{
-		UE_LOG(Loggogameso, Log, TEXT("[Shop] Not bought: not enough money / Price: %d / Money: %d"),
-			Price, Wallet ? Wallet->GetMoney() : 0);
+		UE_LOG(Loggogameso, Log, TEXT("[Shop] Not bought: not enough room money / Price: %d / Money: %d"),
+			Price, Bank ? Bank->GetMoney() : 0);
 		return false;
 	}
-
-	LastPaidSlot = SlotIndex;
-	UE_LOG(Loggogameso, Log, TEXT("[Shop] Paid %d for %s at the booth / Money left: %d"),
-		Price, *GetNameSafe(GetSlotItemClass(SlotIndex)), Wallet->GetMoney());
-	if (PurchaseSound && GetNetMode() != NM_DedicatedServer)
-		UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation(), PurchaseSoundVolume);
 	return true;
-}
-
-void AShopBoothActor::RefundLocally() const
-{
-	if (!IsSellingSlot(LastPaidSlot)) return;
-	if (UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this))
-	{
-		Wallet->Add(GetSlotPrice(LastPaidSlot));
-		UE_LOG(Loggogameso, Log, TEXT("[Shop] Purchase turned down by the server. Refunded %d / Money: %d"),
-			GetSlotPrice(LastPaidSlot), Wallet->GetMoney());
-	}
-	LastPaidSlot = INDEX_NONE;
 }
 
 bool AShopBoothActor::HandleInteractionRequest(AgogamesoCharacter* Buyer)
@@ -232,8 +212,18 @@ bool AShopBoothActor::HandleInteractionRequest(AgogamesoCharacter* Buyer)
 		return false;
 	}
 
+	// 돈은 서버가 방 돈에서 뺍니다. 두 사람이 동시에 사도 먼저 도착한 요청만 남은 돈으로 계산됩니다.
+	const int32 Price = GetSlotPrice(SlotIndex);
+	ARoomBank* Bank = ARoomBank::Get(this);
+	if (!Bank || !Bank->TrySpend(Price))
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Booth rejected: room money %d is short of %d"), Bank ? Bank->GetMoney() : 0, Price);
+		return false;
+	}
+
 	if (!DeliverItem(Buyer, SlotIndex))
 	{
+		Bank->AddMoney(Price);
 		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Booth rejected: nowhere to put %s"),
 			*GetNameSafe(GetSlotItemClass(SlotIndex)));
 		return false;
@@ -244,8 +234,8 @@ bool AShopBoothActor::HandleInteractionRequest(AgogamesoCharacter* Buyer)
 	// 서버에서는 OnRep가 돌지 않으므로 여기서 직접 치웁니다.
 	RefreshDisplays();
 
-	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Booth sold %s (slot %d) to %s"),
-		*GetNameSafe(GetSlotItemClass(SlotIndex)), SlotIndex + 1, *GetNameSafe(Buyer->GetPlayerState()));
+	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Booth sold %s (slot %d) to %s / Room money: %d"),
+		*GetNameSafe(GetSlotItemClass(SlotIndex)), SlotIndex + 1, *GetNameSafe(Buyer->GetPlayerState()), Bank->GetMoney());
 	MulticastPurchaseSound(Buyer);
 	return true;
 }
@@ -315,8 +305,8 @@ bool AShopBoothActor::PlaceOnCounter(AItemBase* Item, int32 SlotIndex) const
 
 void AShopBoothActor::MulticastPurchaseSound_Implementation(APawn* Buyer)
 {
-	// 산 사람은 돈을 낼 때 이미 들었으니 두 번 나지 않게 건너뜁니다.
-	if (GetNetMode() == NM_DedicatedServer || (Buyer && Buyer->IsLocallyControlled())) return;
+	// 서버가 돈을 뺀 뒤에 모두에게 소리를 냅니다. 산 사람도 이때 듣습니다.
+	if (GetNetMode() == NM_DedicatedServer) return;
 	if (PurchaseSound) UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation(), PurchaseSoundVolume);
 }
 

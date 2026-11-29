@@ -111,10 +111,10 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PurchaseHeading = NSLOCTEXT("LobbyUI", "PurchaseHeading", "구매 현황");
     /** Shown in the purchase column while nobody has bought anything. */
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PurchaseEmptyLabel = NSLOCTEXT("LobbyUI", "PurchaseEmpty", "아직 산 물건이 없습니다.");
-    /** Small note under the purchase table explaining its two numbers. */
-    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PurchaseLegend = NSLOCTEXT("LobbyUI", "PurchaseLegend", "숫자: 나 / 팀 · ▼ 내 것 하나 되팔기");
+    /** Small note under the purchase table explaining it. */
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText PurchaseLegend = NSLOCTEXT("LobbyUI", "PurchaseLegend", "팀 공용 · ▼ 하나 되팔기");
     /** Caption beside the money in the sheet. */
-    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText WalletCaption = NSLOCTEXT("LobbyUI", "WalletCaption", "내 지갑");
+    UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText WalletCaption = NSLOCTEXT("LobbyUI", "WalletCaption", "방 돈");
     /** Item kinds per column of the purchase table before it starts a new column. */
     UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Look", meta = (ClampMin = 1, ClampMax = 20)) int32 PurchaseRowsPerColumn = 6;
     /** Width of the team and voice column of the sheet. */

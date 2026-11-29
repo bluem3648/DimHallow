@@ -2,7 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "gogamesoCharacter.h"
 #include "gogamesoPlayerState.h"
-#include "Shop/PlayerWallet.h"
+#include "Shop/RoomBank.h"
 #include "Kismet/GameplayStatics.h"
 #include "Inventory/InventoryComponent.h"
 #include "Interaction/SellMachineActor.h"
@@ -47,13 +47,10 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	PC->PlayerState = State;
 	PC->Possess(Character);
 	UInventoryComponent* Inventory = Character->GetInventory();
-	// 돈은 각자의 PC에 저장됩니다. 테스트 전용 슬롯의 지갑을 판매 대금을 받는 내 PC 지갑으로 씁니다.
-	const FString TestId = TEXT("AutomationSellTest");
-	UGameplayStatics::DeleteGameInSlot(UPlayerWallet::MakeSlotName(TestId), 0);
-	UPlayerWallet* Wallet = NewObject<UPlayerWallet>();
-	Wallet->Load(TestId, 500);
-	UWalletSubsystem::TestWallet = Wallet;
-	const int32 StartMoney = Wallet->GetMoney();
+	// 판매 대금은 방 돈으로 들어갑니다.
+	ARoomBank* Bank = ARoomBank::Get(World);
+	if (!TestNotNull(TEXT("Room bank"), Bank)) return false;
+	const int32 StartMoney = Bank->GetMoney();
 
 	// 겨누는 방향까지 흉내 내지 않고, 플레이어가 승강판과 버튼을 본 뒤의 처리를 바로 부릅니다.
 	ASellMachineActor* Shop = World->SpawnActor<ASellMachineActor>(ASellMachineActor::StaticClass(),
@@ -90,7 +87,7 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("Sold skull is gone"), !IsValid(Skull) || Skull->IsActorBeingDestroyed());
 	TestEqual(TEXT("Skull's price goes to the round's takings"), Round->SoldValue, SkullPrice);
-	TestEqual(TEXT("Nobody is paid on the spot"), Wallet->GetMoney(), StartMoney);
+	TestEqual(TEXT("The price goes into the room money at once"), Bank->GetMoney(), StartMoney + SkullPrice);
 	TestTrue(TEXT("Flare is not bought, it rides back up"), IsValid(Flare) && !Flare->IsActorBeingDestroyed());
 	TestTrue(TEXT("Flare is back where it was laid down"), FVector::Dist(Flare->GetActorLocation(), FlarePlaced) < 1.0f);
 
@@ -126,14 +123,12 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("The top of the shaft is survivable"), Shallow->IsDead());
 	TestFalse(TEXT("Standing clear of the opening is never touched"), Character->IsDead());
 
-	// 클리어 정산: 살아서 탈출한 사람이 승리 보상과 판매 수익 전부를 받습니다.
+	// 클리어 정산: 판매 대금은 이미 들어갔고, 승리 보상만 더해집니다. 이 월드의 플레이어 컨트롤러 셋 중 탈출은 한 명입니다.
 	Character->EscapeOnServer();
 	FShopRules::SettleRound(World, ERoundOutcome::Victory);
-	TestEqual(TEXT("Escaped player gets the reward and the takings"), Wallet->GetMoney(),
-		StartMoney + UShopSettings::Get()->VictoryReward + SkullPrice);
-
-	UWalletSubsystem::TestWallet.Reset();
-	UGameplayStatics::DeleteGameInSlot(UPlayerWallet::MakeSlotName(TestId), 0);
+	const UShopSettings* Settings = UShopSettings::Get();
+	TestEqual(TEXT("Room gets the victory reward on top of the takings"), Bank->GetMoney(),
+		StartMoney + SkullPrice + Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

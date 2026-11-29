@@ -5,7 +5,7 @@
 #include "Inventory/InventoryComponent.h"
 #include "Interaction/ShopBoothActor.h"
 #include "Items/ItemBase.h"
-#include "Shop/PlayerWallet.h"
+#include "Shop/RoomBank.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -35,12 +35,10 @@ bool FShopBoothTest::RunTest(const FString& Parameters)
 	PC->PlayerState = World->SpawnActor<AgogamesoPlayerState>();
 	PC->Possess(Character);
 
-	// 돈은 각자의 PC에 저장됩니다. 테스트 전용 슬롯의 지갑을 내 PC 지갑으로 씁니다.
-	const FString TestId = TEXT("AutomationBoothTest");
-	UGameplayStatics::DeleteGameInSlot(UPlayerWallet::MakeSlotName(TestId), 0);
-	UPlayerWallet* Wallet = NewObject<UPlayerWallet>();
-	Wallet->Load(TestId, 200);
-	UWalletSubsystem::TestWallet = Wallet;
+	// 돈은 방 전체가 함께 씁니다. 방 돈을 200으로 맞춰 둡니다.
+	ARoomBank* Bank = ARoomBank::Get(World);
+	if (!TestNotNull(TEXT("Room bank"), Bank)) return false;
+	Bank->TrySpend(Bank->GetMoney() - 200);
 
 	// 창구의 앞면(+X)이 캐릭터를 보도록 돌려 세우고, 판매대가 눈높이 앞에 오도록 놓습니다.
 	const FVector Eye = Character->GetPawnViewLocation();
@@ -76,14 +74,15 @@ bool FShopBoothTest::RunTest(const FString& Parameters)
 		Booth->GetSlotLocation(Beside) + FVector(40, 0, 0));
 	PC->SetControlRotation((Bare - Character->GetPawnViewLocation()).Rotation());
 	TestEqual(TEXT("Aiming at the bare counter sells nothing"), Booth->FindAimedSlot(Character), int32(INDEX_NONE));
-	TestFalse(TEXT("Nothing is paid for the bare counter"), Booth->TryPayLocally());
-	TestEqual(TEXT("Money is untouched"), Wallet->GetMoney(), 200);
+	TestFalse(TEXT("Nothing is sent for the bare counter"), Booth->CanBuyLocally());
+	TestFalse(TEXT("Server sells nothing for the bare counter"), Booth->HandleInteractionRequest(Character));
+	TestEqual(TEXT("Money is untouched"), Bank->GetMoney(), 200);
 
-	// 다시 물건을 보고 삽니다. 돈은 누르는 순간 내 PC에서 빠지고, 서버가 물건을 건넵니다.
+	// 다시 물건을 보고 삽니다. 서버가 방 돈에서 값을 빼고 물건을 건넵니다.
 	PC->SetControlRotation((Booth->Reaches[Sold]->GetComponentLocation() - Character->GetPawnViewLocation()).Rotation());
-	TestTrue(TEXT("Aimed goods are paid for"), Booth->TryPayLocally());
-	TestEqual(TEXT("Price taken from the own money"), Wallet->GetMoney(), 160);
+	TestTrue(TEXT("Aimed goods are sent"), Booth->CanBuyLocally());
 	TestTrue(TEXT("Server hands the item over"), Booth->HandleInteractionRequest(Character));
+	TestEqual(TEXT("Price taken from the room money"), Bank->GetMoney(), 160);
 	TestNotNull(TEXT("Bought item is in the inventory"), Character->GetInventory()->GetSlotItem(0));
 
 	// 자리마다 물건은 하나뿐입니다. 팔린 자리는 비고, 다시 살 수 없습니다.
@@ -92,16 +91,21 @@ bool FShopBoothTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Sold spot sells nothing"), Booth->IsSellingSlot(Sold));
 	TestEqual(TEXT("Nothing left to aim at"), Booth->FindAimedSlot(Character), int32(INDEX_NONE));
 	TestTrue(TEXT("Sold spot has no prompt"), Booth->Execute_GetInteractionText(Booth).IsEmpty());
-	TestFalse(TEXT("Sold spot cannot be paid for again"), Booth->TryPayLocally());
-	TestEqual(TEXT("A sold-out spot takes no more money"), Wallet->GetMoney(), 160);
+	TestFalse(TEXT("Sold spot cannot be sent again"), Booth->CanBuyLocally());
 	TestFalse(TEXT("Server turns down a second buy"), Booth->HandleInteractionRequest(Character));
+	TestEqual(TEXT("A sold-out spot takes no more money"), Bank->GetMoney(), 160);
+
+	// 방 돈이 모자라면 서버가 팔지 않습니다.
+	PC->SetControlRotation((Booth->Reaches[Beside]->GetComponentLocation() - Character->GetPawnViewLocation()).Rotation());
+	Bank->TrySpend(130);
+	TestFalse(TEXT("Not enough room money is not sent"), Booth->CanBuyLocally());
+	TestFalse(TEXT("Server turns down what the room cannot afford"), Booth->HandleInteractionRequest(Character));
+	TestEqual(TEXT("Turned down purchase keeps the money"), Bank->GetMoney(), 30);
 
 	// 옆자리는 그대로 팝니다. 비는 것은 산 자리 하나뿐입니다.
 	TestTrue(TEXT("The spot beside it still sells"), Booth->IsSellingSlot(Beside));
 	TestNotNull(TEXT("The spot beside it still shows its goods"), Booth->Displays[Beside]->GetStaticMesh().Get());
 
-	UWalletSubsystem::TestWallet.Reset();
-	UGameplayStatics::DeleteGameInSlot(UPlayerWallet::MakeSlotName(TestId), 0);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

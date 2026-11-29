@@ -51,6 +51,28 @@ void AMapGenItemArea::OnConstruction(const FTransform& Transform)
 	Label->SetTextRenderColor(Area->ShapeColor);
 }
 
+FVector AMapGenItemArea::GetAreaExtent() const
+{
+	return Area->GetScaledBoxExtent();
+}
+
+AMapGenItemArea* AMapGenItemArea::SpawnNextTableArea(const FVector& Step) const
+{
+	UWorld* World = GetWorld();
+	if (!World) return nullptr;
+	// 이 영역을 본떠 상자 크기·테이블 메시·배율을 그대로 가져갑니다.
+	FActorSpawnParameters Params;
+	Params.Template = const_cast<AMapGenItemArea*>(this);
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AMapGenItemArea* Next = World->SpawnActor<AMapGenItemArea>(GetClass(), FTransform(GetActorRotation(), GetActorLocation() + Step, GetActorScale3D()), Params);
+	if (!Next) return nullptr;
+	Next->SetActorLocationAndRotation(GetActorLocation() + Step, GetActorRotation());
+	Next->bBoughtItems = true;
+	Next->bStartingItems = false;
+	Next->TableOrder = TableOrder + 1;
+	return Next;
+}
+
 bool AMapGenItemArea::PlaceItem(AItemBase* Item, const FRandomStream& Rng) const
 {
 	UWorld* World = GetWorld();

@@ -41,6 +41,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="HUD")
 	FLinearColor CrosshairColor = FLinearColor(0.92f, 0.92f, 0.87f, 0.8f);
 
+	/** How fast the room money fades in and out when walking into or out of a shelter. Higher is faster */
+	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 0.1))
+	float ShelterMoneyFadeSpeed = 6.0f;
+
 protected:
 	/** Creates the state line and the stamina bar with the microphone indicator. */
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -54,4 +58,9 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UWidget> StaminaGroup;
 	/** Current opacity of the stamina bar, from 0 to 1. */
 	float StaminaOpacity = 0.f;
+	/** Room money in the top right corner, shown while the player stands in a shelter where the shop is. */
+	UPROPERTY(Transient) TObjectPtr<class UWidget> ShelterMoneyGroup;
+	UPROPERTY(Transient) TObjectPtr<class UTextBlock> ShelterMoneyText;
+	/** Current opacity of the room money, from 0 to 1. */
+	float ShelterMoneyOpacity = 0.f;
 };

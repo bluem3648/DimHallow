@@ -79,6 +79,15 @@ public:
 	 */
 	bool PlaceItem(AItemBase* Item, const FRandomStream& Rng) const;
 
+	/** Half size of the box, scaled */
+	FVector GetAreaExtent() const;
+
+	/**
+	 *  Server: adds another bought item table area like this one, moved by Step, with the next TableOrder.
+	 *  For when the team bought more than the tables placed in the level can hold
+	 */
+	AMapGenItemArea* SpawnNextTableArea(const FVector& Step) const;
+
 	/** Stable key used to seed this area's roll. Same on every run for the same module and slot */
 	FString GetSeedKey() const;
 

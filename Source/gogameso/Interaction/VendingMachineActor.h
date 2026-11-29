@@ -199,17 +199,14 @@ public:
 	virtual FText GetInteractionText_Implementation() const override;
 
 	/**
-	 *  Local: pays for one item from the local player's own money before the purchase is sent to the server.
-	 *  Returns false and pays nothing when the money is not enough
+	 *  Local: whether the room looks able to pay for one item, so a purchase the team cannot afford is not sent.
+	 *  The server checks the money again when the request arrives
 	 */
-	bool TryPayLocally() const;
-
-	/** Local: gives the price back to the local player's own money when the server turned the purchase down */
-	void RefundLocally() const;
+	bool CanBuyLocally() const;
 
 	/**
-	 *  Server: records one bought item for the character, or hands it over at once when bDeliverNow is set.
-	 *  The server does not check money. Returns false if the buyer got nothing, so their machine pays them back
+	 *  Server: takes the price from the room money and records one bought item for the team, or hands it over at once
+	 *  when bDeliverNow is set. Returns false and takes nothing if the room cannot afford it or the buyer got nothing
 	 */
 	bool TryPurchase(AgogamesoCharacter* Buyer);
 
@@ -219,7 +216,7 @@ public:
 	 */
 	AItemBase* DeliverItem(AgogamesoCharacter* Buyer);
 
-	/** Everyone but the buyer, who already saw and heard it when paying: plays the purchase flash and sound so the others notice too */
+	/** Everyone, once the server took the money: plays the purchase flash and sound */
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPurchaseEffect(APawn* Buyer);
 

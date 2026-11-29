@@ -432,7 +432,7 @@ void ULobbyMenuWidget::BuildSheet(UCanvasPanel* Canvas, int32 MenuZOrder)
 	VoiceEmptyText->SetText(VoiceEmptyLabel);
 	TeamColumn->AddChildToVerticalBox(VoiceEmptyText)->SetPadding(FMargin(0, 6, 0, 0));
 
-	// 가운데 칸: 내 돈과 구매 현황(나 / 팀)
+	// 가운데 칸: 방 돈과 팀 구매 현황
 	auto* ShopColumn = WidgetTree->ConstructWidget<UVerticalBox>();
 	auto* ShopSlot = Columns->AddChildToHorizontalBox(ShopColumn);
 	ShopSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -461,7 +461,7 @@ void ULobbyMenuWidget::RefreshPurchases()
 	TArray<FShopStatusLine> Lines;
 	const int32 Money = UShopStatusWidget::GatherPurchases(GetOwningPlayer(), Lines);
 	FString Signature = FString::FromInt(Money);
-	for (const FShopStatusLine& Line : Lines) Signature += FString::Printf(TEXT("|%s:%d:%d"), *Line.Name.ToString(), Line.Mine, Line.Team);
+	for (const FShopStatusLine& Line : Lines) Signature += FString::Printf(TEXT("|%s:%d"), *Line.Name.ToString(), Line.Count);
 	if (Signature == LastPurchaseSignature) return;
 	LastPurchaseSignature = Signature;
 
@@ -482,8 +482,8 @@ void ULobbyMenuWidget::RefreshPurchases()
 		Size->SetWidthOverride(Width); Size->SetContent(Label);
 		Cell->AddChildToHorizontalBox(Size)->SetVerticalAlignment(VAlign_Center);
 	};
-	// 한 칸에 PurchaseRowsPerColumn줄씩 위에서 아래로 채우고 다음 칸으로 넘어갑니다. 숫자는 나 / 팀입니다.
-	// 로비에서는 내가 산 줄 끝에 ▼ 버튼을 두어 하나씩 자판기 가격에 되팔 수 있습니다.
+	// 한 칸에 PurchaseRowsPerColumn줄씩 위에서 아래로 채우고 다음 칸으로 넘어갑니다. 숫자는 팀이 가진 개수입니다.
+	// 로비에서는 줄 끝에 ▼ 버튼을 두어 누가 샀든 하나씩 자판기 가격에 방 돈으로 되팔 수 있습니다.
 	const bool bCanSell = Sessions && Sessions->IsLobbyWorld();
 	SellButtons.Reset();
 	SellClasses.Reset();
@@ -493,8 +493,7 @@ void ULobbyMenuWidget::RefreshPurchases()
 		const FShopStatusLine& Line = Lines[Index];
 		auto* Cell = WidgetTree->ConstructWidget<UHorizontalBox>();
 		AddCell(Cell, Line.Name, SilentFog::Font(15), SilentFog::Ivory, 120.f, ETextJustify::Left);
-		AddCell(Cell, FText::AsNumber(Line.Mine), SilentFog::LatinFont(17),
-			Line.Mine > 0 ? SilentFog::Ivory : SilentFog::Ivory.CopyWithNewOpacity(0.25f), 26.f, ETextJustify::Right);
+		AddCell(Cell, FText::AsNumber(Line.Count), SilentFog::LatinFont(17), SilentFog::Ember, 30.f, ETextJustify::Right);
 		auto* Sell = WidgetTree->ConstructWidget<UButton>();
 		FButtonStyle Style = Sell->GetStyle();
 		Style.Normal.TintColor = FSlateColor(FLinearColor::Transparent);
@@ -509,7 +508,7 @@ void ULobbyMenuWidget::RefreshPurchases()
 		Arrow->SetText(FText::FromString(TEXT("▼")));
 		Sell->SetContent(Arrow);
 		Sell->SetToolTipText(FText::Format(NSLOCTEXT("LobbyUI", "SellBackTip", "{0} 하나 되팔기"), Line.Name));
-		const bool bSellable = bCanSell && Line.Mine > 0 && Line.ItemClass;
+		const bool bSellable = bCanSell && Line.Count > 0 && Line.ItemClass;
 		Sell->SetVisibility(bSellable ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
 		Sell->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSellBack);
 		auto* SellSize = WidgetTree->ConstructWidget<USizeBox>();
@@ -517,7 +516,6 @@ void ULobbyMenuWidget::RefreshPurchases()
 		Cell->AddChildToHorizontalBox(SellSize)->SetVerticalAlignment(VAlign_Center);
 		SellButtons.Add(Sell);
 		SellClasses.Add(Line.ItemClass);
-		AddCell(Cell, FText::AsNumber(Line.Team), SilentFog::LatinFont(17), SilentFog::Ember, 30.f, ETextJustify::Right);
 		PurchaseGrid->AddChildToGrid(Cell, Index % Rows, Index / Rows)->SetPadding(FMargin(0, 1, 36, 1));
 	}
 	PurchaseEmptyText->SetText(Lines.IsEmpty() ? PurchaseEmptyLabel : PurchaseLegend);

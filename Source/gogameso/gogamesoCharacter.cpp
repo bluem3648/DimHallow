@@ -967,12 +967,12 @@ void AgogamesoCharacter::InteractInput()
 		*Target->GetName()
 	);
 
-	// 상점은 내 PC에 저장된 돈으로 먼저 계산하고, 서버에는 구매 사실만 보냅니다. 돈이 모자라면 보내지 않습니다.
+	// 상점은 방 돈이 모자라 보이면 요청을 보내지 않습니다. 돈은 서버가 방 돈에서 뺍니다.
 	if (const auto* Shop = Cast<AVendingMachineActor>(Target))
-		if (!Shop->TryPayLocally()) return;
-	// 창구도 같습니다. 어느 자리를 겨누는지는 내 화면의 시선으로 정하고, 그 값으로 계산합니다.
+		if (!Shop->CanBuyLocally()) return;
+	// 창구도 같습니다. 어느 자리를 겨누는지는 내 화면의 시선으로 먼저 보고, 서버가 다시 확인합니다.
 	if (const auto* Booth = Cast<AShopBoothActor>(Target))
-		if (!Booth->TryPayLocally()) return;
+		if (!Booth->CanBuyLocally()) return;
 	// 배터리 없이 배터리 상자를 누르거나, 배터리를 안은 채 아이템을 누르면 아무 일도 없습니다
 	if (const AGeneratorBatteryBox* Box = Cast<AGeneratorBatteryBox>(Target))
 	{
@@ -1136,22 +1136,7 @@ void AgogamesoCharacter::SetClingingMaskOnServer(AActor* Mask)
 
 void AgogamesoCharacter::ServerRequestInteract_Implementation(AActor* Target)
 {
-	// 상점 구매는 구매자가 자기 PC에서 먼저 돈을 냈으므로, 서버가 거절하면 그 PC에서 돌려줍니다.
-	if (!ProcessInteractionRequest(Target))
-	{
-		if (auto* Shop = Cast<AVendingMachineActor>(Target)) ClientRefundPurchase(Shop);
-		if (auto* Booth = Cast<AShopBoothActor>(Target)) ClientRefundBoothPurchase(Booth);
-	}
-}
-
-void AgogamesoCharacter::ClientRefundPurchase_Implementation(AVendingMachineActor* Shop)
-{
-	if (IsValid(Shop)) Shop->RefundLocally();
-}
-
-void AgogamesoCharacter::ClientRefundBoothPurchase_Implementation(AShopBoothActor* Booth)
-{
-	if (IsValid(Booth)) Booth->RefundLocally();
+	ProcessInteractionRequest(Target);
 }
 
 bool AgogamesoCharacter::ProcessInteractionRequest(AActor* Target)

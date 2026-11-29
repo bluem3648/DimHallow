@@ -17,7 +17,7 @@ struct FRoundCarry
 	/** Whether the player escaped */
 	bool bEscaped = false;
 
-	/** Items the player had bought before the round */
+	/** Items the player had bought before the round. When a kind is carried by several players, those who bought more of it keep it first */
 	FItemCounts Purchased;
 
 	/** Items the player carried out, counted by kind */
@@ -52,15 +52,16 @@ struct GOGAMESO_API FShopRules
 	static FItemCounts GetTeamStartingItems(const UWorld* World);
 
 	/**
-	 *  Server: settles a finished round. Replaces every player's bought items by the round's result, and on a victory
-	 *  gives every player who escaped the victory reward plus everything the team sold to the sell machine this round.
+	 *  Server: settles a decided round. The team keeps what the escaped players carried out, less the team's starting
+	 *  items, as its bought items for the next round; a lost round keeps nothing. A won round pays the room
+	 *  VictoryRewardBase plus VictoryRewardPerEscaped for each escaped player. Saves the room afterwards.
 	 *  Call once when the round result is decided
 	 */
 	static void SettleRound(UWorld* World, ERoundOutcome Outcome);
 
 	/**
 	 *  Server: settles a round the host left before it was decided, such as by going back to the lobby mid-game.
-	 *  Players who are downed or dead at that moment lose every bought item; everyone else keeps theirs.
+	 *  The round counts for nothing: the room's money and bought items go back to how they were saved before it.
 	 *  Does nothing once the round is decided, since SettleRound has already run
 	 */
 	static void SettleAbandonedRound(UWorld* World);

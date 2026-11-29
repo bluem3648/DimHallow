@@ -1,6 +1,5 @@
 #include "Shop/ShopStatusWidget.h"
-#include "Shop/PlayerWallet.h"
-#include "gogamesoPlayerState.h"
+#include "Shop/RoomBank.h"
 #include "Items/ItemBase.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "SilentFogStyle.h"
@@ -21,39 +20,18 @@
 int32 UShopStatusWidget::GatherPurchases(const APlayerController* Owner, TArray<FShopStatusLine>& OutLines)
 {
 	OutLines.Reset();
-	if (!Owner) return 0;
-	const UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(Owner);
-	const auto* State = Owner->GetPlayerState<AgogamesoPlayerState>();
-
-	// 아이템 종류마다 한 줄씩, 처음 나온 순서를 유지합니다.
-	TArray<TSubclassOf<AItemBase>> Kinds;
-	auto Count = [&Kinds, &OutLines](const AgogamesoPlayerState* From, bool bMine)
+	const ARoomBank* Bank = Owner ? ARoomBank::Find(Owner) : nullptr;
+	if (!Bank) return 0;
+	// 아이템 종류마다 한 줄씩, 처음 산 순서를 유지합니다. 팀 공용이라 누가 샀는지는 따지지 않습니다.
+	for (const FPurchasedItem& Entry : Bank->GetPurchases())
 	{
-		if (!From) return;
-		for (const FPurchasedItem& Entry : From->GetPurchases())
-		{
-			if (!Entry.ItemClass || Entry.Count <= 0) continue;
-			int32 Index = Kinds.Find(Entry.ItemClass);
-			if (Index == INDEX_NONE)
-			{
-				Index = Kinds.Add(Entry.ItemClass);
-				FShopStatusLine& Line = OutLines.AddDefaulted_GetRef();
-				Line.Name = GetDefault<AItemBase>(Entry.ItemClass)->GetDisplayName();
-				Line.ItemClass = Entry.ItemClass;
-			}
-			(bMine ? OutLines[Index].Mine : OutLines[Index].Team) += Entry.Count;
-		}
-	};
-	Count(State, true);
-	if (const AGameStateBase* GameState = Owner->GetWorld() ? Owner->GetWorld()->GetGameState() : nullptr)
-	{
-		for (const APlayerState* Other : GameState->PlayerArray) Count(Cast<AgogamesoPlayerState>(Other), false);
+		if (!Entry.ItemClass || Entry.Count <= 0) continue;
+		FShopStatusLine& Line = OutLines.AddDefaulted_GetRef();
+		Line.Name = GetDefault<AItemBase>(Entry.ItemClass)->GetDisplayName();
+		Line.ItemClass = Entry.ItemClass;
+		Line.Count = Entry.Count;
 	}
-	else
-	{
-		Count(State, false);
-	}
-	return Wallet ? Wallet->GetMoney() : 0;
+	return Bank->GetMoney();
 }
 
 TSharedRef<SWidget> UShopStatusWidget::RebuildWidget()
@@ -110,14 +88,14 @@ TSharedRef<SWidget> UShopStatusWidget::RebuildWidget()
 	Add(MoneyLabel, 0);
 	Divider();
 	auto* MineHeading = MakeText(LabelFont, SilentFog::Ember);
-	MineHeading->SetText(NSLOCTEXT("Shop", "BandMine", "내 구매"));
+	MineHeading->SetText(NSLOCTEXT("Shop", "BandTeamItems", "팀 구매품"));
 	Add(MineHeading, 0, 10);
 	ItemsLabel = MakeText(SilentFog::Font(14), SilentFog::Ivory.CopyWithNewOpacity(0.75f));
 	ItemsLabel->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
 	ItemsLabel->SetClipping(EWidgetClipping::ClipToBounds);
 	Add(ItemsLabel, 0)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	auto* TeamHeading = MakeText(LabelFont, SilentFog::Ember);
-	TeamHeading->SetText(NSLOCTEXT("Shop", "BandTeam", "팀"));
+	TeamHeading->SetText(NSLOCTEXT("Shop", "BandTotal", "합계"));
 	Add(TeamHeading, 22, 8);
 	TeamLabel = MakeText(SilentFog::LatinFont(17), SilentFog::Ember);
 	Add(TeamLabel, 0);
@@ -141,10 +119,9 @@ void UShopStatusWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	int32 TeamTotal = 0;
 	for (const FShopStatusLine& Line : Lines)
 	{
-		TeamTotal += Line.Team;
-		if (Line.Mine <= 0) continue;
+		TeamTotal += Line.Count;
 		if (!Items.IsEmpty()) Items += TEXT("  ·  ");
-		Items += FString::Printf(TEXT("%s ×%d"), *Line.Name.ToString(), Line.Mine);
+		Items += FString::Printf(TEXT("%s ×%d"), *Line.Name.ToString(), Line.Count);
 	}
 	if (Items.IsEmpty()) Items = NSLOCTEXT("Shop", "BandNone", "아직 산 물건이 없습니다").ToString();
 

@@ -3,6 +3,10 @@
 #include "SilentFogStyle.h"
 #include "Variant_Horror/HorrorCharacter.h"
 #include "Voice/MicrophoneIndicatorWidget.h"
+#include "Monster/MonsterSafeZone.h"
+#include "Shop/RoomBank.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -37,6 +41,25 @@ TSharedRef<SWidget> USurvivalHUDWidget::RebuildWidget()
 	StatusText->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.8f)); StatusText->SetShadowOffset(FVector2D(1, 1));
 	auto* StatusSlot = Root->AddChildToCanvas(StatusText);
 	StatusSlot->SetPosition(FVector2D(32, 28)); StatusSlot->SetAutoSize(true);
+
+	// 쉘터 안에서는 오른쪽 위에 방 돈을 띄웁니다. 상점 창구와 자판기가 이 돈을 씁니다.
+	auto* MoneyRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	auto* MoneyCaption = WidgetTree->ConstructWidget<UTextBlock>();
+	MoneyCaption->SetText(NSLOCTEXT("HUD", "ShelterMoneyCaption", "방 돈"));
+	FSlateFontInfo CaptionFont = SilentFog::Font(13); CaptionFont.LetterSpacing = 200;
+	MoneyCaption->SetFont(CaptionFont); MoneyCaption->SetColorAndOpacity(SilentFog::Ember);
+	MoneyCaption->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.8f)); MoneyCaption->SetShadowOffset(FVector2D(1, 1));
+	MoneyRow->AddChildToHorizontalBox(MoneyCaption)->SetVerticalAlignment(VAlign_Center);
+	ShelterMoneyText = WidgetTree->ConstructWidget<UTextBlock>();
+	ShelterMoneyText->SetFont(SilentFog::LatinFont(26)); ShelterMoneyText->SetColorAndOpacity(SilentFog::Ivory);
+	ShelterMoneyText->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.8f)); ShelterMoneyText->SetShadowOffset(FVector2D(1, 1));
+	auto* MoneySlot = MoneyRow->AddChildToHorizontalBox(ShelterMoneyText);
+	MoneySlot->SetVerticalAlignment(VAlign_Center); MoneySlot->SetPadding(FMargin(12, 0, 0, 0));
+	auto* MoneyCanvas = Root->AddChildToCanvas(MoneyRow);
+	MoneyCanvas->SetAnchors(FAnchors(1.f, 0.f)); MoneyCanvas->SetAlignment(FVector2D(1.f, 0.f));
+	MoneyCanvas->SetPosition(FVector2D(-36, 28)); MoneyCanvas->SetAutoSize(true);
+	ShelterMoneyGroup = MoneyRow;
+	ShelterMoneyGroup->SetRenderOpacity(0.f);
 
 	// 화면 가운데 아래에 마이크 표시, 그 아래에 지구력 막대를 둡니다. 발전기 수리 창(맨 아래 가운데)과 겹치지 않게 조금 띄웁니다.
 	auto* BottomColumn = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -88,4 +111,11 @@ void USurvivalHUDWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	StaminaBar->SetFillColorAndOpacity(bExhausted ? FMath::Lerp(StaminaExhaustedColor, StaminaExhaustedColor * 0.7f + StaminaColor * 0.3f, Pulse) : StaminaColor);
 	StaminaOpacity = FMath::FInterpTo(StaminaOpacity, Stamina < 0.999f ? 1.f : 0.f, DeltaTime, StaminaFadeSpeed);
 	StaminaGroup->SetRenderOpacity(StaminaOpacity);
+
+	// 쉘터 안에 있는 동안만 방 돈이 보입니다.
+	const ARoomBank* Bank = ARoomBank::Find(this);
+	const bool bInShelter = Bank && !Character->IsOutOfPlay() && AMonsterSafeZone::IsActorSafe(Character);
+	if (Bank) ShelterMoneyText->SetText(FText::Format(NSLOCTEXT("HUD", "ShelterMoney", "${0}"), FText::AsNumber(Bank->GetMoney())));
+	ShelterMoneyOpacity = FMath::FInterpTo(ShelterMoneyOpacity, bInShelter ? 1.f : 0.f, DeltaTime, ShelterMoneyFadeSpeed);
+	ShelterMoneyGroup->SetRenderOpacity(ShelterMoneyOpacity);
 }

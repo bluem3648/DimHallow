@@ -51,7 +51,7 @@ struct FShopStockEntry
 
 /**
  *  Money and shop rules, under Project Settings > Game > Shop.
- *  Money is kept on each player's own computer; see UWalletSubsystem
+ *  Money is shared by the whole room and saved on the host's computer; see ARoomBank
  */
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Shop"))
 class GOGAMESO_API UShopSettings : public UDeveloperSettings
@@ -66,13 +66,17 @@ public:
 	/** Returns the settings */
 	static const UShopSettings* Get() { return GetDefault<UShopSettings>(); }
 
-	/** Money a player has the first time they play, or when their save is missing or broken */
+	/** Money a new room starts with */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
-	int32 StartingMoney = 1000;
+	int32 StartingMoney = 500;
 
-	/** Money given to every player who escaped when the round is won */
+	/** Money the room gets once for winning a round */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
-	int32 VictoryReward = 1000;
+	int32 VictoryRewardBase = 500;
+
+	/** Money the room gets on top of VictoryRewardBase for each player who escaped alive from a won round */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
+	int32 VictoryRewardPerEscaped = 300;
 
 	/**
 	 *  Items the whole team gets once at the start of every round, laid on the floor in front of the start.

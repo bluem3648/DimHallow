@@ -2,6 +2,7 @@
 #include "Shop/ShopSettings.h"
 #include "gogamesoCharacter.h"
 #include "gogamesoPlayerState.h"
+#include "Shop/RoomBank.h"
 #include "gogameso.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/AmmoItem.h"
@@ -101,18 +102,8 @@ void FShopRules::SettleAbandonedRound(UWorld* World)
 	const ARoundState* Round = ARoundState::Find(World);
 	if (!Round || Round->Outcome != ERoundOutcome::Playing) return;
 
-	// 판 도중에 로비로 돌아가면 그 순간 살아 있는 사람(탈출한 사람 포함)만 산 아이템을 지킵니다.
-	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
-	{
-		const APlayerController* PC = It->Get();
-		auto* State = PC ? PC->GetPlayerState<AgogamesoPlayerState>() : nullptr;
-		const auto* Character = PC ? Cast<AgogamesoCharacter>(PC->GetPawn()) : nullptr;
-		if (!State) continue;
-		const bool bAlive = IsValid(Character) && !Character->IsDowned() && !Character->IsDead();
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Left mid-round: %s %s bought items"),
-			*State->GetPlayerName(), bAlive ? TEXT("keeps") : TEXT("loses"));
-		if (!bAlive) State->ClearPurchases();
-	}
+	// 판 도중에 로비로 돌아가면 그 판은 없던 일이 됩니다. 돈과 구매 아이템이 판 시작 전 저장된 상태로 돌아갑니다.
+	if (ARoomBank* Bank = ARoomBank::Get(World)) Bank->Revert();
 }
 
 void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
@@ -122,6 +113,7 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	TArray<AgogamesoPlayerState*> States;
 	TArray<AgogamesoPlayerController*> Controllers;
 	TArray<FRoundCarry> Players;
+	int32 Escaped = 0;
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
 		const APlayerController* PC = It->Get();
@@ -130,24 +122,41 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 		const auto* Character = Cast<AgogamesoCharacter>(PC->GetPawn());
 		FRoundCarry& Carry = Players.AddDefaulted_GetRef();
 		Carry.bEscaped = IsValid(Character) && Character->HasEscaped();
-		for (const FPurchasedItem& Entry : State->GetPurchases()) Carry.Purchased.Add(Entry.ItemClass, Entry.Count);
-		if (Carry.bEscaped) Carry.Carried = CountCarriedItems(Character);
+		if (Carry.bEscaped)
+		{
+			Carry.Carried = CountCarriedItems(Character);
+			++Escaped;
+		}
 		States.Add(State);
 		Controllers.Add(Cast<AgogamesoPlayerController>(It->Get()));
 	}
 
-	const TArray<FItemCounts> Next = ComputeNextPurchases(Outcome, Players, GetTeamStartingItems(World));
-	// 판매기에 판 상품 값은 누가 팔았든 팀 전체 몫입니다. 클리어하면 살아서 탈출한 사람마다 그 합을 받습니다.
-	const ARoundState* Round = ARoundState::Find(World);
-	const int32 Sold = Round ? Round->SoldValue : 0;
-	const int32 Bonus = UShopSettings::Get()->VictoryReward;
-	const int32 Reward = Bonus + Sold;
+	// 구매 아이템은 팀 공용입니다. 탈출한 사람들이 들고 나온 것을 모두 합쳐 팀 기본 세트만큼 빼고 다음 판으로 넘깁니다.
+	FItemCounts Kept;
+	for (const FItemCounts& Counts : ComputeNextPurchases(Outcome, Players, GetTeamStartingItems(World)))
+		for (const TPair<TSubclassOf<AItemBase>, int32>& Pair : Counts) Kept.FindOrAdd(Pair.Key) += Pair.Value;
 
-	// 로비로 돌아가서 보여 줄 결산 내용. 팀원별 결과와 판 기록은 모두 같고, 받은 돈만 사람마다 다릅니다.
+	// 판매 리프트에 판 돈은 그때그때 방 돈에 들어갔습니다. 이기면 기본 보상에 살아 나온 사람 수만큼 더해 방 돈에 넣습니다.
+	const UShopSettings* Settings = UShopSettings::Get();
+	const ARoundState* Round = ARoundState::Find(World);
+	const int32 Reward = Outcome == ERoundOutcome::Victory ? Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped * Escaped : 0;
+	ARoomBank* Bank = ARoomBank::Get(World);
+	if (Bank)
+	{
+		Bank->SetPurchases(Kept);
+		Bank->AddMoney(Reward);
+		// 판이 정상적으로 끝났을 때만 저장합니다. 판 도중의 변화는 여기서 처음 파일에 남습니다.
+		Bank->Commit();
+	}
+
+	// 로비로 돌아가서 보여 줄 결산 내용. 모두 같은 내용이고, 자기 줄에만 표시가 붙습니다.
 	FRoundSummary Summary;
 	Summary.bVictory = Outcome == ERoundOutcome::Victory;
-	Summary.SoldValue = Sold;
+	Summary.SoldValue = Round ? Round->SoldValue : 0;
 	Summary.ItemsSold = Round ? Round->SoldCount : 0;
+	Summary.VictoryReward = Reward;
+	Summary.SaleReward = Summary.SoldValue;
+	Summary.RoomMoney = Bank ? Bank->GetMoney() : 0;
 	if (Round) Summary.DurationSeconds = FMath::Max(0, FMath::RoundToInt32(World->GetTimeSeconds() - Round->RoundStartTime));
 	for (TActorIterator<AGeneratorActor> It(World); It; ++It)
 	{
@@ -162,20 +171,15 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	}
 	for (int32 Index = 0; Index < States.Num(); ++Index)
 	{
-		States[Index]->SetPurchases(Next[Index]);
-		const bool bPaid = Outcome == ERoundOutcome::Victory && Players[Index].bEscaped;
-		if (bPaid) States[Index]->GiveMoneyOnServer(Reward);
 		if (AgogamesoPlayerController* PC = Controllers[Index])
 		{
 			FRoundSummary Mine = Summary;
 			Mine.Players[Index].bSelf = true;
-			Mine.VictoryReward = bPaid ? Bonus : 0;
-			Mine.SaleReward = bPaid ? Sold : 0;
 			PC->ClientReceiveRoundSummary(Mine);
 		}
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Round settled for %s: escaped=%d, kinds kept=%d, sold value=%d"),
-			*States[Index]->GetPlayerName(), Players[Index].bEscaped ? 1 : 0, Next[Index].Num(), Sold);
 	}
+	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Round settled: escaped %d/%d, reward %d, kinds kept %d, room money %d"),
+		Escaped, States.Num(), Reward, Kept.Num(), Summary.RoomMoney);
 }
 
 TArray<AItemBase*> FShopRules::SpawnItemsInFront(UWorld* World, const FTransform& Start, const TArray<TSubclassOf<AItemBase>>& Items)

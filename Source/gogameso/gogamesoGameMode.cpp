@@ -6,6 +6,7 @@
 #include "Items/ItemBase.h"
 #include "Match/RoundState.h"
 #include "Shop/ShopRules.h"
+#include "Shop/RoomBank.h"
 #include "MapGen/MapGenDirector.h"
 #include "MapGen/MapGenItemArea.h"
 #include "MapGen/BoughtItemTable.h"
@@ -26,7 +27,7 @@ AgogamesoGameMode::AgogamesoGameMode()
 	// SteamSockets는 이전 리슨 소켓을 다음 틱에 닫습니다. 비 seamless 이동은 같은 포트를
 	// 곧바로 다시 열다 실패하므로, 넷 드라이버를 유지하는 seamless 이동을 사용합니다.
 	bUseSeamlessTravel = true;
-	// 플레이어마다 방이 유지되는 동안의 구매 목록을 보관합니다. 돈은 각자의 PC에 저장합니다.
+	// 돈과 구매 목록은 방 전체가 함께 씁니다(ARoomBank). 플레이어 상태는 지도 표시만 맡습니다.
 	PlayerStateClass = AgogamesoPlayerState::StaticClass();
 }
 
@@ -108,9 +109,7 @@ void AgogamesoGameMode::GrantRoundItems(AController* Player)
 	if (!Pawn || !State || UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName() || ItemsGranted.Contains(State)) return;
 	ItemsGranted.Add(State);
 
-	// 팀 기본 세트는 처음 시작하는 플레이어 앞에 한 번만, 구매 아이템은 각자 자기 시작 위치 앞에 놓습니다.
-	FItemCounts Items;
-	for (const FPurchasedItem& Entry : State->GetPurchases()) Items.FindOrAdd(Entry.ItemClass) += Entry.Count;
+	// 팀 기본 세트와 팀 구매 아이템은 처음 놓이는 플레이어 때 한 번만 놓습니다.
 	TArray<TSubclassOf<AItemBase>> Spawn;
 	// 생성 맵은 디렉터가 기본 세트를 보급 상자 위에 놓으므로 여기서는 구매 아이템만 놓습니다
 	if (!bTeamItemsGranted && !TActorIterator<AMapGenDirector>(GetWorld()))
@@ -118,25 +117,64 @@ void AgogamesoGameMode::GrantRoundItems(AController* Player)
 		bTeamItemsGranted = true;
 		Spawn = FShopRules::ExpandCounts(FShopRules::GetTeamStartingItems());
 	}
-	Spawn.Append(FShopRules::ExpandCounts(Items));
+	if (!bBoughtItemsGranted)
+	{
+		bBoughtItemsGranted = true;
+		FItemCounts Items;
+		if (const ARoomBank* Bank = ARoomBank::Get(this))
+			for (const FPurchasedItem& Entry : Bank->GetPurchases()) Items.FindOrAdd(Entry.ItemClass) += Entry.Count;
+		Spawn.Append(FShopRules::ExpandCounts(Items));
+	}
+	if (Spawn.IsEmpty()) return;
 
-	// 탄약은 한 상자로 합칩니다. 시작 지점에 구매 테이블이 있으면 플레이어마다 자기 테이블 위 빈 자리에 올리고,
-	// 자리가 모자라거나 테이블이 없는 맵이면 남은 것을 앞 바닥에 놓습니다
+	// 탄약은 한 상자로 합칩니다. 시작 지점의 구매 테이블에 차례로 올리고, 한 테이블이 차면 다음 테이블을 놓습니다.
+	// 테이블이 모자라거나 테이블이 없는 맵이면 남은 것을 이 플레이어 앞 바닥에 놓습니다
 	const TArray<AItemBase*> Laid = FShopRules::SpawnMergingAmmo(GetWorld(), Pawn->GetActorTransform(), Spawn);
 	TArray<AItemBase*> Left = Laid;
 	int32 OnTable = 0;
-	if (const AMapGenItemArea* Table = TakeBoughtItemTable(State->GetPlayerName()))
+	const FRandomStream Rng(FMath::Rand());
+	int32 ExtraTables = 0;
+	while (Left.Num() > 0)
 	{
-		const FRandomStream Rng(FMath::Rand());
-		Left.Reset();
-		for (AItemBase* Item : Laid)
+		const AMapGenItemArea* Table = TakeBoughtItemTable(TeamTableLabel.ToString());
+		// 레벨에 놓인 테이블이 다 차면 마지막 테이블 옆에 같은 테이블을 더 놓습니다.
+		if (!Table && ExtraTables < MaxExtraTables && AddBoughtItemArea())
+		{
+			++ExtraTables;
+			Table = TakeBoughtItemTable(TeamTableLabel.ToString());
+		}
+		if (!Table) break;
+		TArray<AItemBase*> Rest;
+		for (AItemBase* Item : Left)
 		{
 			if (Table->PlaceItem(Item, Rng)) ++OnTable;
-			else Left.Add(Item);
+			else Rest.Add(Item);
 		}
+		// 한 개도 못 올리는 테이블이면 더 놓아도 소용이 없습니다.
+		const bool bNoneFit = Rest.Num() == Left.Num();
+		Left = MoveTemp(Rest);
+		if (bNoneFit) break;
 	}
 	FShopRules::LayOutItemsInFront(GetWorld(), Pawn->GetActorTransform(), Left);
-	UE_LOG(LogTemp, Log, TEXT("[Shop][Server] Laid out %d items for %s (%d on the table)"), Laid.Num(), *State->GetPlayerName(), OnTable);
+	UE_LOG(LogTemp, Log, TEXT("[Shop][Server] Laid out %d team items near %s (%d on tables, %d tables added)"), Laid.Num(), *State->GetPlayerName(), OnTable, ExtraTables);
+}
+
+AMapGenItemArea* AgogamesoGameMode::AddBoughtItemArea()
+{
+	TArray<AMapGenItemArea*> Areas;
+	for (TActorIterator<AMapGenItemArea> It(GetWorld()); It; ++It)
+		if (It->bBoughtItems) Areas.Add(*It);
+	if (Areas.IsEmpty()) return nullptr;
+	Areas.Sort([](const AMapGenItemArea& A, const AMapGenItemArea& B) { return A.TableOrder < B.TableOrder; });
+
+	// 마지막 두 테이블의 간격대로 줄을 이어 갑니다. 테이블이 하나뿐이면 그 옆으로 상자 폭만큼 띄웁니다.
+	const AMapGenItemArea* Last = Areas.Last();
+	FVector Step = Areas.Num() >= 2 ? Last->GetActorLocation() - Areas[Areas.Num() - 2]->GetActorLocation() : FVector::ZeroVector;
+	Step.Z = 0.0f;
+	if (Step.Size() < 10.0f) Step = Last->GetActorRightVector() * (Last->GetAreaExtent().Y * 2.0f + ExtraTableGap);
+	AMapGenItemArea* Added = Last->SpawnNextTableArea(Step);
+	UE_LOG(LogTemp, Log, TEXT("[Shop][Server] Bought item tables full: added table %d at %s"), Added ? Added->TableOrder : -1, Added ? *Added->GetActorLocation().ToCompactString() : TEXT("-"));
+	return Added;
 }
 
 AMapGenItemArea* AgogamesoGameMode::TakeBoughtItemTable(const FString& OwnerName)
@@ -172,6 +210,10 @@ void AgogamesoGameMode::StartPlay()
 {
     Super::StartPlay();
     const bool bLobby = UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName();
+    // 방 돈과 팀 구매 목록을 모두에게 보여 줄 금고를 둡니다. 로비는 판 사이의 안전한 시점이라 여기서 방을 저장합니다
+    // (새 방이면 이때 슬롯에 처음 씁니다).
+    if (ARoomBank* Bank = ARoomBank::Get(this))
+        if (bLobby) Bank->Commit();
     if (!bLobby && !ARoundState::Find(GetWorld()))
         GetWorld()->SpawnActor<ARoundState>();
     // 로비에서는 리프트 방의 리프트로 게임을 시작합니다.

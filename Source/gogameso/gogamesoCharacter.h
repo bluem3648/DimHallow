@@ -1208,13 +1208,6 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void ServerRequestInteract(AActor* Target);
 
-	/** Gives the price back to the owning player's own money when the server turned a shop purchase down */
-	UFUNCTION(Client, Reliable)
-	void ClientRefundPurchase(class AVendingMachineActor* Shop);
-
-	/** Same, for a purchase from the shelter's shop booth the server turned down */
-	UFUNCTION(Client, Reliable)
-	void ClientRefundBoothPurchase(class AShopBoothActor* Booth);
 	bool ProcessInteractionRequest(AActor* Target);
 
 	// G키는 선택된 슬롯만 버립니다. 위치와 아이템 종류는 서버가 결정합니다.

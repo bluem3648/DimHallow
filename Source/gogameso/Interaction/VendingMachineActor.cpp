@@ -1,7 +1,7 @@
 #include "Interaction/VendingMachineActor.h"
 #include "Interaction/VendingSignWidget.h"
 #include "Items/ItemBase.h"
-#include "Shop/PlayerWallet.h"
+#include "Shop/RoomBank.h"
 #include "gogamesoCharacter.h"
 #include "Inventory/InventoryComponent.h"
 #include "gogamesoPlayerState.h"
@@ -165,57 +165,55 @@ FText AVendingMachineActor::GetInteractionText_Implementation() const
 	const AItemBase* Item = GetItemDefaults();
 	if (!Item) return FText::GetEmpty();
 
-	// 안내 문구는 화면을 보는 로컬 플레이어가 자기 PC에 가진 돈으로 판단합니다.
-	const UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this);
-	if (Wallet && !Wallet->CanAfford(Price))
+	// 안내 문구는 모두가 함께 쓰는 방 돈으로 판단합니다.
+	const ARoomBank* Bank = ARoomBank::Find(this);
+	if (Bank && !Bank->CanAfford(Price))
 		return FText::Format(NSLOCTEXT("Shop", "CannotAffordPrompt", "{0} 구매 (${1}) - 돈이 부족합니다"),
 			Item->GetDisplayName(), FText::AsNumber(Price));
 	return FText::Format(NSLOCTEXT("Shop", "BuyPrompt", "{0} 구매 (${1})"), Item->GetDisplayName(), FText::AsNumber(Price));
 }
 
-bool AVendingMachineActor::TryPayLocally() const
+bool AVendingMachineActor::CanBuyLocally() const
 {
-	UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this);
-	if (!ItemClass || !Wallet || !Wallet->TrySpend(Price))
+	const ARoomBank* Bank = ARoomBank::Find(this);
+	if (!ItemClass || !Bank || !Bank->CanAfford(Price))
 	{
-		UE_LOG(Loggogameso, Log, TEXT("[Shop] Not bought: not enough money / Price: %d / Money: %d"), Price, Wallet ? Wallet->GetMoney() : 0);
+		UE_LOG(Loggogameso, Log, TEXT("[Shop] Not bought: not enough room money / Price: %d / Money: %d"), Price, Bank ? Bank->GetMoney() : 0);
 		return false;
 	}
-	UE_LOG(Loggogameso, Log, TEXT("[Shop] Paid %d for %s / Money left: %d"), Price, *GetNameSafe(ItemClass), Wallet->GetMoney());
-	if (PurchaseSound && GetNetMode() != NM_DedicatedServer) UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation(), PurchaseSoundVolume);
-	PurchaseFlashStart = GetWorld()->GetTimeSeconds();
 	return true;
-}
-
-void AVendingMachineActor::RefundLocally() const
-{
-	if (UPlayerWallet* Wallet = UWalletSubsystem::FindWallet(this))
-	{
-		Wallet->Add(Price);
-		UE_LOG(Loggogameso, Log, TEXT("[Shop] Purchase turned down by the server. Refunded %d / Money: %d"), Price, Wallet->GetMoney());
-	}
 }
 
 bool AVendingMachineActor::TryPurchase(AgogamesoCharacter* Buyer)
 {
 	if (!HasAuthority() || !IsValid(Buyer) || !ItemClass) return false;
 
+	// 돈은 서버가 방 돈에서 뺍니다. 두 사람이 동시에 사도 먼저 도착한 요청만 남은 돈으로 계산됩니다.
+	ARoomBank* Bank = ARoomBank::Get(this);
+	if (!Bank || !Bank->TrySpend(Price))
+	{
+		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Not bought: room money %d is short of %d"), Bank ? Bank->GetMoney() : 0, Price);
+		return false;
+	}
+
 	// 쉘터 자판기는 판이 진행 중일 때 쓰므로 다음 판으로 미루지 않고 그 자리에서 바닥에 내려놓습니다.
 	if (bDeliverNow)
 	{
-		if (!DeliverItem(Buyer)) return false;
-		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Handed over now: %s to %s"),
-			*GetNameSafe(ItemClass), *GetNameSafe(Buyer->GetPlayerState()));
+		if (!DeliverItem(Buyer))
+		{
+			Bank->AddMoney(Price);
+			return false;
+		}
+		UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Handed over now: %s to %s / Room money: %d"),
+			*GetNameSafe(ItemClass), *GetNameSafe(Buyer->GetPlayerState()), Bank->GetMoney());
 		MulticastPurchaseEffect(Buyer);
 		return true;
 	}
 
-	// 돈은 구매자가 자기 PC에서 이미 냈습니다. 서버는 구매 목록에만 추가하고, 아이템은 다음 판 시작 때 줍니다.
-	AgogamesoPlayerState* State = Buyer->GetPlayerState<AgogamesoPlayerState>();
-	if (!State) return false;
-	State->AddPurchase(ItemClass);
-	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought: %s by %s / Owned now: %d"),
-		*GetNameSafe(ItemClass), *State->GetPlayerName(), State->GetPurchaseCount(ItemClass));
+	// 구매 아이템은 팀 공용 목록에 들어가고, 다음 판 시작 때 구매 테이블에 놓입니다.
+	Bank->AddPurchase(ItemClass);
+	UE_LOG(Loggogameso, Log, TEXT("[Shop][Server] Bought: %s by %s / Team owns now: %d / Room money: %d"),
+		*GetNameSafe(ItemClass), *GetNameSafe(Buyer->GetPlayerState()), Bank->GetPurchaseCount(ItemClass), Bank->GetMoney());
 	MulticastPurchaseEffect(Buyer);
 	return true;
 }
@@ -244,10 +242,9 @@ AItemBase* AVendingMachineActor::DeliverItem(AgogamesoCharacter* Buyer)
 
 void AVendingMachineActor::MulticastPurchaseEffect_Implementation(APawn* Buyer)
 {
-	// the buyer's own machine lit up the moment they paid, so starting it again would flash twice
-	if (GetNetMode() == NM_DedicatedServer || (Buyer && Buyer->IsLocallyControlled())) return;
+	// 서버가 돈을 뺀 뒤에 모두에게 빛과 소리를 냅니다. 산 사람도 이때 듣습니다.
+	if (GetNetMode() == NM_DedicatedServer) return;
 	PurchaseFlashStart = GetWorld()->GetTimeSeconds();
-	// 산 사람은 돈을 낼 때 이미 들었으니, 다른 사람에게도 같은 소리가 납니다
 	if (PurchaseSound) UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation(), PurchaseSoundVolume);
 }
 

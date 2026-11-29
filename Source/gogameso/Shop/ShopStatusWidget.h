@@ -8,7 +8,7 @@ class UBorder;
 class UTextBlock;
 class APlayerController;
 
-/** One kind of bought item, with how many the local player and the whole team (local player included) bought. */
+/** One kind of item the team bought, with how many. */
 struct FShopStatusLine
 {
 	/** Item name shown to players */
@@ -17,16 +17,13 @@ struct FShopStatusLine
 	/** Item kind, for selling one back */
 	TSubclassOf<class AItemBase> ItemClass;
 
-	/** Bought by the local player */
-	int32 Mine = 0;
-
-	/** Bought by everyone in the room */
-	int32 Team = 0;
+	/** How many the team has */
+	int32 Count = 0;
 };
 
 /**
  *  Thin lobby band across the top of the screen while the TAB menu is closed.
- *  Shows the room title, the player count, the local player's own money, what they bought and how many items the team bought.
+ *  Shows the room title, the player count, the room money and what the team bought.
  *  The TAB menu (ULobbyMenuWidget) opens the same band downward with the full purchase table, voice sliders and buttons
  */
 UCLASS()
@@ -37,8 +34,8 @@ class GOGAMESO_API UShopStatusWidget : public UUserWidget
 public:
 
 	/**
-	 *  Counts purchases per item kind, in the order kinds were first bought, for the player of Owner and the whole team.
-	 *  @return the local player's money
+	 *  Lists the team's bought items per kind, in the order kinds were first bought.
+	 *  @return the room money, or 0 before the room's bank reached this machine
 	 */
 	static int32 GatherPurchases(const APlayerController* Owner, TArray<FShopStatusLine>& OutLines);
 
