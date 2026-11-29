@@ -108,7 +108,7 @@ void AShotgunItem::StartUse()
 
 	if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
 	{
-		Subsystem->ReportSound(Start, NoiseRadius, Holder);
+		Subsystem->ReportSound(Start, NoiseRadius, Holder, EMonsterSoundKind::Gunshot);
 	}
 
 	UE_LOG(LogDimhallow, Log, TEXT("[Shotgun][Server] %s fired / actors hit: %d / loaded: %d"),

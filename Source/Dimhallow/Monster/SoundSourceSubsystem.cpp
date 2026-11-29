@@ -23,7 +23,7 @@ void USoundSourceSubsystem::UnregisterSoundSource(USoundSourceComponent* SoundSo
 	SoundSources.Remove(SoundSource);
 }
 
-void USoundSourceSubsystem::ReportSound(const FVector& Location, float Radius, AActor* Instigator)
+void USoundSourceSubsystem::ReportSound(const FVector& Location, float Radius, AActor* Instigator, EMonsterSoundKind Kind)
 {
 	// monsters only listen on the server
 	if (GetWorld()->GetNetMode() == NM_Client || Radius <= 0.0f)
@@ -42,6 +42,7 @@ void USoundSourceSubsystem::ReportSound(const FVector& Location, float Radius, A
 	Sound.Location = Location;
 	Sound.Radius = Radius;
 	Sound.Instigator = Instigator;
+	Sound.Kind = Kind;
 
 	OnSoundReported.Broadcast(Sound);
 }

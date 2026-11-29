@@ -50,6 +50,8 @@
 #include "Match/RoundResultsWidget.h"
 #include "MapGen/MapGenDirector.h"
 #include "MapGen/MapGenAnchorSlot.h"
+#include "Interaction/WellWinchActor.h"
+#include "Monster/WellHauntActor.h"
 
 ADimhallowPlayerController::ADimhallowPlayerController()
 {
@@ -560,6 +562,34 @@ void ADimhallowPlayerController::TestInteract()
 {
 #if !UE_BUILD_SHIPPING
 	if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) PlayerPawn->InteractInput();
+#endif
+}
+
+void ADimhallowPlayerController::TestWellGhost()
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority() || !GetPawn()) return;
+	AWellHauntActor* Nearest = nullptr;
+	float Best = TNumericLimits<float>::Max();
+	for (TActorIterator<AWellHauntActor> It(GetWorld()); It; ++It)
+	{
+		const float Distance = FVector::Dist(It->GetActorLocation(), GetPawn()->GetActorLocation());
+		if (!It->HasWoken() && Distance < Best) { Best = Distance; Nearest = *It; }
+	}
+	if (Nearest)
+	{
+		Nearest->FillGaugeOnServer();
+		return;
+	}
+	// 깨울 우물이 없으면 가장 가까운 감개를 끝까지 감아 올립니다(매달린 사람 구조 시험용)
+	AWellWinchActor* Winch = nullptr;
+	Best = TNumericLimits<float>::Max();
+	for (TActorIterator<AWellWinchActor> It(GetWorld()); It; ++It)
+	{
+		const float Distance = FVector::Dist(It->GetActorLocation(), GetPawn()->GetActorLocation());
+		if (Distance < Best) { Best = Distance; Winch = *It; }
+	}
+	if (Winch) Winch->SetRopeLengthOnServer(0.0f);
 #endif
 }
 

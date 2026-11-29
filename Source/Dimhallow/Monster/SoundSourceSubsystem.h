@@ -9,9 +9,28 @@ class USoundSourceComponent;
 class UAudioComponent;
 class USoundBase;
 
+/** What made a noise. Monsters hear every kind alike; things that weigh noises differently, such as the well's haunt gauge, read it */
+UENUM(BlueprintType)
+enum class EMonsterSoundKind : uint8
+{
+	/** Anything not listed below */
+	Other,
+	/** A running footstep */
+	Footstep,
+	/** A moment of voice chat */
+	Voice,
+	/** A gunshot */
+	Gunshot,
+	/** A creak of the well crank */
+	Creak
+};
+
 /** A single noise monsters can hear */
 struct FMonsterSound
 {
+	/** What made the noise */
+	EMonsterSoundKind Kind = EMonsterSoundKind::Other;
+
 	/** Where the noise came from */
 	FVector Location = FVector::ZeroVector;
 
@@ -61,7 +80,7 @@ public:
 	 *  Does nothing on clients
 	 */
 	UFUNCTION(BlueprintCallable, Category="Sound Source")
-	void ReportSound(const FVector& Location, float Radius, AActor* Instigator = nullptr);
+	void ReportSound(const FVector& Location, float Radius, AActor* Instigator = nullptr, EMonsterSoundKind Kind = EMonsterSoundKind::Other);
 
 	/** Returns true if the point is within range of a playing sound source that calms monsters */
 	bool IsPointCalmed(const FVector& Point) const;

@@ -96,7 +96,7 @@ void UFootstepNoiseComponent::ReportFootstep()
 			{
 				if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
 				{
-					Subsystem->ReportSound(Owner->GetActorLocation(), NoiseRadius, Owner);
+					Subsystem->ReportSound(Owner->GetActorLocation(), NoiseRadius, Owner, EMonsterSoundKind::Footstep);
 				}
 			}
 		}

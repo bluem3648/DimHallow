@@ -345,7 +345,7 @@ void UVoiceChatComponent::ReportNoise()
 
 	if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
 	{
-		Subsystem->ReportSound(GetOwner()->GetActorLocation(), GetNoiseRadiusForLevel(Level), GetOwner());
+		Subsystem->ReportSound(GetOwner()->GetActorLocation(), GetNoiseRadiusForLevel(Level), GetOwner(), EMonsterSoundKind::Voice);
 	}
 }
 
