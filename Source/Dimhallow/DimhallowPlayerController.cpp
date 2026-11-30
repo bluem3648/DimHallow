@@ -561,7 +561,11 @@ void ADimhallowPlayerController::TestEscapeMenu()
 void ADimhallowPlayerController::TestInteract()
 {
 #if !UE_BUILD_SHIPPING
-	if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) PlayerPawn->InteractInput();
+	// 다음 틱에 누릅니다. 에디터 파이썬에서 보낸 명령은 RPC를 그 자리에서 로컬로 실행해 버리므로 그 호출 밖에서 실제 입력처럼 처리합니다
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) PlayerPawn->InteractInput();
+	}));
 #endif
 }
 

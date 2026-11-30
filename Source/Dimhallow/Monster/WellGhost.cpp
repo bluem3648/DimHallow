@@ -21,6 +21,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/UObjectIterator.h"
 
 AWellGhost::AWellGhost()
 {
@@ -32,25 +33,17 @@ AWellGhost::AWellGhost()
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	RootComponent = Root;
 
-	// 임시 모델: 꼬리가 아래로 늘어진 고깔 몸통과 공 머리
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-
-	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
-	Body->SetupAttachment(Root);
-	Body->SetStaticMesh(ConeMesh.Object);
-	Body->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -20.0f), FRotator(180.0f, 0.0f, 0.0f));
-	Body->SetRelativeScale3D(FVector(0.55f, 0.55f, 1.5f));
-	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Body->SetCanEverAffectNavigation(false);
-
-	Head = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Head"));
-	Head->SetupAttachment(Root);
-	Head->SetStaticMesh(SphereMesh.Object);
-	Head->SetRelativeLocation(FVector(0.0f, 0.0f, 85.0f));
-	Head->SetRelativeScale3D(FVector(0.32f, 0.3f, 0.38f));
-	Head->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Head->SetCanEverAffectNavigation(false);
+	// 귀신 몸: 얼굴이 액터 원점에 오도록 내리고(잡힌 사람 시선이 원점을 봅니다), 모델이 +Y를 보므로 앞(+X)으로 돌립니다
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> GhostMesh(TEXT("/Game/Monster/WellGhost/SK_WellGhost.SK_WellGhost"));
+	Mesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Mesh"));
+	Mesh->SetupAttachment(Root);
+	Mesh->SetSkeletalMeshAsset(GhostMesh.Object);
+	Mesh->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -150.0f), FRotator(0.0f, -90.0f, 0.0f));
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh->SetCanEverAffectNavigation(false);
+	Mesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+	// 손 위치로 잡힌 사람을 옮기므로 화면에 안 보여도 포즈를 계산합니다
+	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
 	WellLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("WellLight"));
 	WellLight->SetupAttachment(Root);
@@ -76,6 +69,18 @@ AWellGhost::AWellGhost()
 	JumpscareSound = Scream.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Struggle(TEXT("/Game/Characters/Player/Anims/A_Player_HangStruggle.A_Player_HangStruggle"));
 	StruggleAnimation = Struggle.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> HeldStruggle(TEXT("/Game/Characters/Player/Anims/A_Player_GrabStruggle.A_Player_GrabStruggle"));
+	HeldStruggleAnimation = HeldStruggle.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> AppearAnim(TEXT("/Game/Monster/WellGhost/A_WellGhost_Appear.A_WellGhost_Appear"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> ChaseAnim(TEXT("/Game/Monster/WellGhost/A_WellGhost_Chase.A_WellGhost_Chase"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> GrabAnim(TEXT("/Game/Monster/WellGhost/A_WellGhost_Grab.A_WellGhost_Grab"));
+	AppearAnimation = AppearAnim.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> RiseAnim(TEXT("/Game/Monster/WellGhost/A_WellGhost_Rise.A_WellGhost_Rise"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> IdleAnim(TEXT("/Game/Monster/WellGhost/A_WellGhost_Idle.A_WellGhost_Idle"));
+	RiseAnimation = RiseAnim.Object;
+	IdleAnimation = IdleAnim.Object;
+	ChaseAnimation = ChaseAnim.Object;
+	GrabAnimation = GrabAnim.Object;
 }
 
 void AWellGhost::InitWell(AWellWinchActor* InWinch, const FVector& InWellOrigin)
@@ -88,12 +93,6 @@ void AWellGhost::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// 흰 기본 재질에 창백한 색을 입힙니다
-	for (UStaticMeshComponent* Part : { Body.Get(), Head.Get() })
-	{
-		if (UMaterialInstanceDynamic* Pale = Part->CreateDynamicMaterialInstance(0))
-			Pale->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.75f, 0.8f, 0.85f));
-	}
 	// 빨간 불은 우물 속에 둡니다
 	WellLight->SetWorldLocation(FVector(WellOrigin) + FVector(0.0f, 0.0f, -150.0f));
 
@@ -110,6 +109,7 @@ void AWellGhost::BeginPlay()
 void AWellGhost::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	RestoreLights();
+	RestoreChaseLights();
 	ClearVictimScreen();
 	StopVictimStruggle();
 	// 어떤 이유로든 사라지면 잡고 있던 사람을 놓아줍니다
@@ -135,6 +135,33 @@ void AWellGhost::OnRep_Phase()
 	// 드러나기 전에는 몸도 빨간 불도 보이지 않습니다
 	SetActorHiddenInGame(Phase == EWellGhostPhase::Reveal || Phase == EWellGhostPhase::Hang);
 	if (Phase != EWellGhostPhase::Reveal) RestoreLights();
+	if (Phase == EWellGhostPhase::Appear) AppearLocalStart = GetWorld()->GetTimeSeconds();
+	UpdateGhostAnimation();
+}
+
+float AWellGhost::GetRiseTime() const
+{
+	return RiseAnimation ? RiseAnimation->GetPlayLength() : 0.0f;
+}
+
+void AWellGhost::UpdateGhostAnimation()
+{
+	// 출현은 앞으로 접힌 자세에서 허리를 펴고 잠깐 가만히 떠 있다가, 추격은 달려드는 동작, 잡은 뒤로는 잡은 자세 그대로 다이빙합니다. 복귀는 접힌 자세
+	UAnimSequenceBase* Wanted = AppearAnimation;
+	bool bLoop = true;
+	if (Phase == EWellGhostPhase::Appear)
+	{
+		const float Since = GetWorld()->GetTimeSeconds() - AppearLocalStart;
+		if (Since >= AppearDuration + GetRiseTime() && IdleAnimation) Wanted = IdleAnimation;
+		else if (Since >= AppearDuration && RiseAnimation) { Wanted = RiseAnimation; bLoop = false; }
+	}
+	else if (Phase == EWellGhostPhase::Hunt) Wanted = ChaseAnimation;
+	else if (Phase == EWellGhostPhase::Grab || Phase == EWellGhostPhase::Dive || Phase == EWellGhostPhase::Hang) Wanted = GrabAnimation;
+	if (!Wanted || !Mesh) return;
+	const UAnimSingleNodeInstance* Single = Mesh->GetSingleNodeInstance();
+	if (Wanted == PlayingAnimation && Single && Single->GetAnimationAsset() == Wanted) return;
+	PlayingAnimation = Wanted;
+	Mesh->PlayAnimation(Wanted, bLoop);
 }
 
 float AWellGhost::GetServerTime() const
@@ -145,7 +172,22 @@ float AWellGhost::GetServerTime() const
 
 FVector AWellGhost::GetNeckLocation() const
 {
-	return GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, 62.0f));
+	static const FName NeckBone(TEXT("neck"));
+	if (Mesh && Mesh->GetBoneIndex(NeckBone) != INDEX_NONE) return Mesh->GetBoneLocation(NeckBone);
+	return GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, -13.0f));
+}
+
+FRotator AWellGhost::GetVictimView(const FVector& Eyes) const
+{
+	// 매달린 뒤에는 우물 입구(숨은 귀신 자리)를 올려다봅니다
+	if (Phase == EWellGhostPhase::Hang) return (GetActorLocation() - Eyes).Rotation();
+	// 우물에 들어가면 바닥을 내려다봅니다. 바닥이 점점 다가옵니다
+	if (Phase == EWellGhostPhase::Dive && Eyes.Z < WellOrigin.Z - LookDownDepth)
+		return FRotationMatrix::MakeFromXZ(FVector(0.0f, 0.0f, -1.0f), GetActorForwardVector()).Rotator();
+	// 귀신 얼굴을 보되, 귀신 머리 위쪽이 화면 위쪽이 되게 화면을 돌립니다
+	static const FName HeadBone(TEXT("Head"));
+	const FVector Face = Mesh && Mesh->GetBoneIndex(HeadBone) != INDEX_NONE ? Mesh->GetBoneLocation(HeadBone) : GetActorLocation();
+	return FRotationMatrix::MakeFromXZ(Face - Eyes, GetActorUpVector()).Rotator();
 }
 
 USkeletalMeshComponent* AWellGhost::GetHangedBody() const
@@ -176,7 +218,72 @@ void AWellGhost::Tick(float DeltaSeconds)
 		SetActorLocationAndRotation(Location, Rotation);
 	}
 
+	if (Phase == EWellGhostPhase::Appear) UpdateGhostAnimation();
 	TickVictim();
+	TickChaseFlicker();
+}
+
+void AWellGhost::TickChaseFlicker()
+{
+	const bool bChasing = Phase == EWellGhostPhase::Hunt || Phase == EWellGhostPhase::Grab;
+	if (!bChasing || GetNetMode() == NM_DedicatedServer)
+	{
+		RestoreChaseLights();
+		return;
+	}
+
+	const FVector Centre = GetActorLocation();
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now >= NextChaseGatherTime)
+	{
+		// 귀신 근처에 새로 들어온 불빛(손전등 포함)을 찾습니다. 귀신 자신의 빨간 불은 뺍니다
+		NextChaseGatherTime = Now + 0.25f;
+		for (TObjectIterator<ULocalLightComponent> It; It; ++It)
+		{
+			ULocalLightComponent* Light = *It;
+			if (Light->GetWorld() != GetWorld() || Light->GetOwner() == this || !Light->IsRegistered()) continue;
+			if (FVector::Dist(Light->GetComponentLocation(), Centre) > ChaseFlickerRadius) continue;
+			if (ChaseLights.ContainsByPredicate([Light](const FChaseLight& Entry) { return Entry.Light.Get() == Light; })) continue;
+			ChaseLights.Add({ Light, Light->Intensity, Light->Intensity });
+		}
+	}
+
+	// 가까울수록 자주 꺼집니다. 범위를 벗어난 불빛은 원래 밝기로 돌려놓습니다
+	const float Time = GetServerTime();
+	const int32 Step = FMath::FloorToInt(Time / ChaseFlickerInterval);
+	for (int32 Index = ChaseLights.Num() - 1; Index >= 0; --Index)
+	{
+		FChaseLight& Entry = ChaseLights[Index];
+		ULocalLightComponent* Light = Entry.Light.Get();
+		if (!Light) { ChaseLights.RemoveAtSwap(Index); continue; }
+		if (!FMath::IsNearlyEqual(Light->Intensity, Entry.Applied, 0.001f)) Entry.Base = Light->Intensity;
+
+		const float Distance = FVector::Dist(Light->GetComponentLocation(), Centre);
+		if (Distance > ChaseFlickerRadius)
+		{
+			Light->SetIntensity(Entry.Base);
+			ChaseLights.RemoveAtSwap(Index);
+			continue;
+		}
+		const float Closeness = 1.0f - Distance / FMath::Max(ChaseFlickerRadius, 1.0f);
+		const uint32 Seed = HashCombine(GetTypeHash(Light), GetTypeHash(Step));
+		const float Noise = FMath::Frac(FMath::Sin(static_cast<float>(Seed % 100000u) * 12.9898f + 4.1f) * 43758.5453f);
+		const float Level = Noise < FMath::Lerp(ChaseFlickerChanceFar, ChaseFlickerChanceNear, Closeness) ? FlickerLow : 1.0f;
+		Entry.Applied = Entry.Base * Level;
+		Light->SetIntensity(Entry.Applied);
+	}
+}
+
+void AWellGhost::RestoreChaseLights()
+{
+	for (const FChaseLight& Entry : ChaseLights)
+	{
+		ULocalLightComponent* Light = Entry.Light.Get();
+		if (!Light) continue;
+		// 그 사이 주인이 밝기를 바꿨으면 그 값을 그대로 둡니다
+		Light->SetIntensity(FMath::IsNearlyEqual(Light->Intensity, Entry.Applied, 0.001f) ? Entry.Base : Light->Intensity);
+	}
+	ChaseLights.Reset();
 }
 
 void AWellGhost::TickReveal()
@@ -298,7 +405,7 @@ void AWellGhost::TickServer(float DeltaSeconds)
 		break;
 
 	case EWellGhostPhase::Appear:
-		if (Elapsed >= AppearDuration) SetPhase(EWellGhostPhase::Hunt);
+		if (Elapsed >= AppearDuration + GetRiseTime() + IdleHoldTime) SetPhase(EWellGhostPhase::Hunt);
 		break;
 
 	case EWellGhostPhase::Hunt:
@@ -307,7 +414,7 @@ void AWellGhost::TickServer(float DeltaSeconds)
 
 	case EWellGhostPhase::Grab:
 		if (!IsValid(Victim)) { FinishCatch(); break; }
-		// 잡힌 사람 눈앞에 얼굴을 바짝 들이밉니다
+		// 잡은 자리에 떠서 붙든 사람을 마주 봅니다
 		MoveGhostTo(GrabSpot, FRotator(0.0f, (Victim->GetActorLocation() - GrabSpot).GetSafeNormal2D().Rotation().Yaw, 0.0f));
 		if (Elapsed >= GrabDuration) SetPhase(EWellGhostPhase::Dive);
 		break;
@@ -397,9 +504,8 @@ void AWellGhost::Catch(ADimhallowCharacter* Caught)
 	Victim = Caught;
 	// 조작을 잠그고 시선을 귀신에게 돌립니다(다른 괴물 처형과 같은 방식)
 	Victim->BeginExecutionOnServer(this);
-	const FVector Eyes = Victim->GetPawnViewLocation();
-	const FVector Facing = Victim->GetActorForwardVector().GetSafeNormal2D();
-	GrabSpot = Eyes + Facing * GrabFaceDistance - FVector(0.0f, 0.0f, FaceHeight);
+	// 귀신은 그 자리에 멈추고, 사람이 귀신 손으로 끌려옵니다(TickVictim)
+	GrabSpot = GetActorLocation();
 	MulticastJumpscare();
 	UE_LOG(LogDimhallow, Warning, TEXT("[WellGhost] %s caught %s"), *GetName(), *GetNameSafe(Victim));
 	SetPhase(EWellGhostPhase::Grab);
@@ -417,7 +523,14 @@ void AWellGhost::TickDive(float DeltaSeconds)
 	const FVector Next = FMath::VInterpConstantTo(GetActorLocation(), Goal, DeltaSeconds, DiveSpeed);
 	const FVector Heading = (Goal - GetActorLocation()).GetSafeNormal();
 	// 머리(+Z)가 나아가는 쪽을 향하므로 내려갈 때는 거꾸로 뒤집힙니다
-	const FRotator Turned = Heading.IsNearlyZero() ? GetActorRotation() : FRotationMatrix::MakeFromZX(Heading, GetActorForwardVector()).Rotator();
+	FRotator Turned = Heading.IsNearlyZero() ? GetActorRotation() : FRotationMatrix::MakeFromZX(Heading, GetActorForwardVector()).Rotator();
+	// 잡은 자세는 몸이 앞으로 기울어 있으므로, 몸통(엉덩이에서 머리)이 곧장 나아가는 쪽을 향하게 그만큼 더 돌립니다. 우물로는 수직으로 꽂힙니다
+	static const FName HipsBone(TEXT("Hips")), HeadBone(TEXT("Head"));
+	if (!Heading.IsNearlyZero() && Mesh && Mesh->GetBoneIndex(HipsBone) != INDEX_NONE && Mesh->GetBoneIndex(HeadBone) != INDEX_NONE)
+	{
+		const FVector LocalBody = GetActorQuat().UnrotateVector(Mesh->GetBoneLocation(HeadBone) - Mesh->GetBoneLocation(HipsBone)).GetSafeNormal();
+		if (!LocalBody.IsNearlyZero()) Turned = (Turned.Quaternion() * FQuat::FindBetweenNormals(LocalBody, FVector::UpVector)).Rotator();
+	}
 	MoveGhostTo(Next, FMath::RInterpTo(GetActorRotation(), Turned, DeltaSeconds, 8.0f));
 
 	if (!Next.Equals(Goal, 1.0f)) return;
@@ -477,9 +590,11 @@ void AWellGhost::TickVictim()
 		return;
 	}
 
-	// 끌려 내려가는 동안과 매달린 동안 몸이 버둥거립니다(모든 컴퓨터에서 각자).
+	// 귀신 손에 붙들린 동안은 팔을 떼어내려 버둥거리고, 매달린 동안은 목을 잡고 버둥거립니다(모든 컴퓨터에서 각자).
 	// 다른 코드가 애니메이션을 다시 초기화하면 재생이 비므로, 비어 있으면 매 틱 다시 겁니다
-	if (StruggleAnimation && (Phase == EWellGhostPhase::Dive || Phase == EWellGhostPhase::Hang))
+	const bool bHeld = Phase == EWellGhostPhase::Grab || Phase == EWellGhostPhase::Dive;
+	UAnimSequenceBase* VictimAnimation = bHeld ? HeldStruggleAnimation.Get() : StruggleAnimation.Get();
+	if (VictimAnimation && (bHeld || Phase == EWellGhostPhase::Hang))
 	{
 		if (USkeletalMeshComponent* VictimBody = Victim->GetMesh())
 		{
@@ -491,16 +606,42 @@ void AWellGhost::TickVictim()
 				bVictimStruggling = true;
 			}
 			const UAnimSingleNodeInstance* Single = VictimBody->GetSingleNodeInstance();
-			if (VictimBody->GetAnimationMode() != EAnimationMode::AnimationSingleNode || !Single || Single->GetAnimationAsset() != StruggleAnimation)
-				VictimBody->PlayAnimation(StruggleAnimation, true);
+			if (VictimBody->GetAnimationMode() != EAnimationMode::AnimationSingleNode || !Single || Single->GetAnimationAsset() != VictimAnimation)
+			{
+				VictimBody->PlayAnimation(VictimAnimation, true);
+				// 바뀐 자세를 바로 뼈에 반영합니다. 안 그러면 잡힌 첫 프레임에 손 위치를 옛 자세로 재서 몸이 튑니다
+				VictimBody->TickAnimation(0.0f, false);
+				VictimBody->RefreshBoneTransforms();
+			}
 		}
 	}
 
-	if (Phase == EWellGhostPhase::Dive)
+	// 카메라는 1인칭 몸의 머리에 붙어 있으므로, 붙들린 동안은 1인칭 몸도 같은 동작을 해 눈이 실제 머리 자리(귀신 얼굴 앞)에 오게 합니다
+	USkeletalMeshComponent* ViewBody = Victim->GetFirstPersonMesh();
+	if (bHeld && HeldStruggleAnimation && ViewBody)
 	{
-		// 머리를 귀신이 붙든 채 몸이 뒤로 따라옵니다(모든 컴퓨터에서 같은 계산)
-		Victim->SetActorLocationAndRotation(GetActorLocation() - GetActorUpVector() * VictimTrail, GetActorRotation(),
-			false, nullptr, ETeleportType::TeleportPhysics);
+		bVictimViewPosed = true;
+		const UAnimSingleNodeInstance* ViewSingle = ViewBody->GetSingleNodeInstance();
+		if (ViewBody->GetAnimationMode() != EAnimationMode::AnimationSingleNode || !ViewSingle || ViewSingle->GetAnimationAsset() != HeldStruggleAnimation)
+		{
+			ViewBody->PlayAnimation(HeldStruggleAnimation, true);
+			// 3인칭 몸과 같은 박자로 버둥거립니다
+			if (const USkeletalMeshComponent* VictimBody = Victim->GetMesh())
+				if (const UAnimSingleNodeInstance* BodySingle = VictimBody->GetSingleNodeInstance())
+					ViewBody->SetPosition(BodySingle->GetCurrentTime(), false);
+			// 머리에 붙은 카메라가 잡힌 첫 프레임부터 새 자세의 머리 자리에 오게 바로 반영합니다
+			ViewBody->TickAnimation(0.0f, false);
+			ViewBody->RefreshBoneTransforms();
+		}
+	}
+	else
+	{
+		StopVictimViewPose();
+	}
+
+	if (bHeld)
+	{
+		HoldVictim();
 	}
 	else if (Phase == EWellGhostPhase::Hang && Winch)
 	{
@@ -512,6 +653,18 @@ void AWellGhost::TickVictim()
 	APlayerController* Viewer = Victim->GetFirstPersonViewer();
 	APlayerCameraManager* Camera = Viewer ? Viewer->PlayerCameraManager.Get() : nullptr;
 	if (!Camera) return;
+
+	// 우물 바닥을 내려다보는 동안은 머리부터 앞서 내려가는 귀신이 바닥을 가리지 않게, 잡힌 사람 화면에서만 귀신을 숨깁니다
+	const bool bLookingDown = Phase == EWellGhostPhase::Dive && Camera->GetCameraLocation().Z < WellOrigin.Z - LookDownDepth;
+	if (bLookingDown && !bHiddenFromVictim && Mesh)
+	{
+		bHiddenFromVictim = true;
+		Viewer->HiddenPrimitiveComponents.AddUnique(Mesh);
+	}
+	else if (!bLookingDown)
+	{
+		ShowToVictim();
+	}
 
 	const bool bDeep = Victim->GetActorLocation().Z < WellOrigin.Z - BlackoutDepth;
 	if (!bVictimDark && ((Phase == EWellGhostPhase::Dive && bDeep) || Phase == EWellGhostPhase::Hang))
@@ -532,8 +685,45 @@ void AWellGhost::TickVictim()
 	HangVignette->Settings.VignetteIntensity = FMath::Lerp(VignetteStart, VignetteEnd, FMath::Clamp(Hung / FMath::Max(HangTime, 0.1f), 0.0f, 1.0f));
 }
 
+void AWellGhost::HoldVictim()
+{
+	USkeletalMeshComponent* VictimBody = Victim->GetMesh();
+	if (!VictimBody || !Mesh) return;
+	static const FName LeftHand(TEXT("LeftHand")), RightHand(TEXT("RightHand")), LeftArm(TEXT("upperarm_l")), RightArm(TEXT("upperarm_r"));
+
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (HoldStartTime < 0.0f)
+	{
+		HoldStartTime = Now;
+		HoldFrom = Victim->GetActorTransform();
+	}
+
+	// 귀신을 마주 보고 뒤로 젖힌 자세. 귀신이 뒤집혀 다이빙하면 같이 뒤집힙니다
+	const FQuat WantRotation = GetActorQuat() * FRotator(GrabLeanBack, 180.0f, 0.0f).Quaternion();
+	Victim->SetActorRotation(WantRotation, ETeleportType::TeleportPhysics);
+	// 귀신 손바닥에 위팔이 오도록 몸을 옮깁니다(애니메이션으로 몸이 움직여도 매 틱 다시 맞춥니다)
+	const FVector Palms = (Mesh->GetBoneLocation(LeftHand) + Mesh->GetBoneLocation(RightHand)) * 0.5f + GetActorForwardVector() * PalmReach;
+	const FVector Grip = (VictimBody->GetBoneLocation(LeftArm) + VictimBody->GetBoneLocation(RightArm)) * 0.5f - Victim->GetActorUpVector() * GripDrop;
+	const FVector WantLocation = Victim->GetActorLocation() + (Palms - Grip);
+
+	// GrabPullTime이 0이면 잡힌 순간 바로 귀신 손에 붙습니다. 0보다 크면 서 있던 자리에서 부드럽게 끌려옵니다
+	const float Alpha = GrabPullTime > 0.0f ? FMath::SmoothStep(0.0f, 1.0f, (Now - HoldStartTime) / GrabPullTime) : 1.0f;
+	const FQuat Rotation = FQuat::Slerp(HoldFrom.GetRotation(), WantRotation, Alpha);
+	const FVector Location = FMath::Lerp(HoldFrom.GetLocation(), WantLocation, Alpha);
+	Victim->SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void AWellGhost::StopVictimViewPose()
+{
+	if (!bVictimViewPosed) return;
+	bVictimViewPosed = false;
+	if (IsValid(Victim))
+		if (USkeletalMeshComponent* ViewBody = Victim->GetFirstPersonMesh()) ViewBody->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+}
+
 void AWellGhost::StopVictimStruggle()
 {
+	StopVictimViewPose();
 	if (!bVictimStruggling) return;
 	bVictimStruggling = false;
 	if (IsValid(Victim))
@@ -543,8 +733,17 @@ void AWellGhost::StopVictimStruggle()
 		if (USkeletalMeshComponent* VictimBody = Victim->GetMesh()) VictimBody->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 }
 
+void AWellGhost::ShowToVictim()
+{
+	if (!bHiddenFromVictim) return;
+	bHiddenFromVictim = false;
+	if (IsValid(Victim))
+		if (APlayerController* Viewer = Victim->GetFirstPersonViewer()) Viewer->HiddenPrimitiveComponents.Remove(Mesh);
+}
+
 void AWellGhost::ClearVictimScreen()
 {
+	ShowToVictim();
 	HangVignette->bEnabled = false;
 	if (!bVictimDark || !IsValid(Victim)) return;
 	bVictimDark = false;

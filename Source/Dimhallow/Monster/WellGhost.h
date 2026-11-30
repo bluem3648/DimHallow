@@ -14,7 +14,6 @@ class UPointLightComponent;
 class UPostProcessComponent;
 class USkeletalMeshComponent;
 class USoundBase;
-class UStaticMeshComponent;
 
 /** What the well's ghost is doing */
 UENUM()
@@ -47,17 +46,13 @@ class DIMHALLOW_API AWellGhost : public AActor
 {
 	GENERATED_BODY()
 
-	/** Root at the ghost's chest */
+	/** Root at the ghost's face, which is where a caught player's view is turned to */
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<USceneComponent> Root;
 
-	/** Placeholder body: a cone hanging tip down */
+	/** The ghost's body, chest at the root */
 	UPROPERTY(VisibleAnywhere, Category="Components")
-	TObjectPtr<UStaticMeshComponent> Body;
-
-	/** Placeholder head */
-	UPROPERTY(VisibleAnywhere, Category="Components")
-	TObjectPtr<UStaticMeshComponent> Head;
+	TObjectPtr<USkeletalMeshComponent> Mesh;
 
 	/** Red light down in the well, lit when the ghost appears */
 	UPROPERTY(VisibleAnywhere, Category="Components")
@@ -92,13 +87,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, ClampMax = 1))
 	float FlickerLow = 0.05f;
 
-	/** Seconds the ghost floats above the well before it gives chase */
+	/** Seconds the ghost floats folded over above the well before it straightens up */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
 	float AppearDuration = 1.2f;
 
 	/** Height above the well's origin the ghost appears at */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (Units = "cm"))
-	float AppearHeight = 200.0f;
+	float AppearHeight = 240.0f;
 
 	/** Laugh at the start of the reveal. Placeholder */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
@@ -136,13 +131,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "s"))
 	float ChokeCooldown = 2.5f;
 
+	/** While chasing and grabbing, lights (flashlights included) within this distance of the ghost flicker. Farther away they are fine again */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm"))
+	float ChaseFlickerRadius = 1200.0f;
+
+	/** Seconds each on/off step of the chase flicker lasts */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0.01, Units = "s"))
+	float ChaseFlickerInterval = 0.08f;
+
+	/** Chance a light is off during a step, at the edge of ChaseFlickerRadius */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, ClampMax = 1))
+	float ChaseFlickerChanceFar = 0.15f;
+
+	/** Chance a light is off during a step, right at the ghost */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, ClampMax = 1))
+	float ChaseFlickerChanceNear = 0.6f;
+
 	/** Distance from a player's chest at which the ghost catches them */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm"))
 	float CatchRadius = 90.0f;
 
-	/** Height above a player's origin the ghost flies at */
+	/** Height above a player's origin the ghost's face flies at */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (Units = "cm"))
-	float ChaseHeight = 30.0f;
+	float ChaseHeight = 80.0f;
 
 	/** The ghost goes back into the well once nobody has been within this distance of it for LeaveTime */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm"))
@@ -152,17 +163,53 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "s"))
 	float LeaveTime = 30.0f;
 
-	/** Seconds the ghost holds its face up to the caught player before diving */
+	/** Pose held while floating above the well, and while going back into it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
+	TObjectPtr<class UAnimSequenceBase> AppearAnimation;
+
+	/** Straightening up from the folded pose into the still one, after AppearDuration */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
+	TObjectPtr<class UAnimSequenceBase> RiseAnimation;
+
+	/** Still, upright pose held after straightening up, before the chase */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
+	TObjectPtr<class UAnimSequenceBase> IdleAnimation;
+
+	/** Seconds the ghost holds still, upright, before it gives chase */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
+	float IdleHoldTime = 0.8f;
+
+	/** Loop played while chasing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
+	TObjectPtr<class UAnimSequenceBase> ChaseAnimation;
+
+	/** Pose held while holding the caught player, the dive included */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
+	TObjectPtr<class UAnimSequenceBase> GrabAnimation;
+
+	/** Motion the caught player's body loops while held in the ghost's hands: kicking and trying to prise its arms off */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
+	TObjectPtr<class UAnimSequenceBase> HeldStruggleAnimation;
+
+	/** Seconds the ghost holds its face up to the caught player before diving. Kept short so they are dragged off almost at once, but long enough for their view to settle on the face first */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "s"))
-	float GrabDuration = 1.2f;
+	float GrabDuration = 0.2f;
 
-	/** How far in front of the caught player's eyes the ghost's face is held */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cm"))
-	float GrabFaceDistance = 40.0f;
+	/** Seconds the caught player takes to be pulled from where they stood into the ghost's hands. 0 puts them there at once */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "s"))
+	float GrabPullTime = 0.0f;
 
-	/** Height of the ghost's face above its origin, where it is held up to the player's eyes */
+	/** How far back the held player is tipped, away from the ghost */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float GrabLeanBack = 25.0f;
+
+	/** How far in front of its wrists the ghost's palms close */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
-	float FaceHeight = 85.0f;
+	float PalmReach = 6.0f;
+
+	/** How far below the top of the player's upper arms the ghost's hands close */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
+	float GripDrop = 7.0f;
 
 	/** Speed of the dive into the well */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 1, Units = "cm/s"))
@@ -172,13 +219,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
 	float DiveRise = 400.0f;
 
-	/** How far behind the ghost the player's middle trails while it carries them head first */
+	/** How far the dive takes the ghost below the depth the player will hang at, so the player it holds gets there */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cm"))
 	float VictimTrail = 110.0f;
 
+	/** Once the caught player's eyes are this far below the top of the well during the dive, they look down at the bottom */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
+	float LookDownDepth = 0.0f;
+
 	/** The caught player's screen goes black once their middle is this far below the well's origin */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
-	float BlackoutDepth = 300.0f;
+	float BlackoutDepth = 650.0f;
 
 	/** Scream when the ghost catches someone. Placeholder */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
@@ -240,6 +291,12 @@ public:
 
 	/** Current phase */
 	EWellGhostPhase GetPhase() const { return Phase; }
+
+	/** Where the caught player looks from Eyes: at the ghost's face, turned with it so the face stays upright, and down at the bottom once inside the well */
+	FRotator GetVictimView(const FVector& Eyes) const;
+
+	/** The ghost's own body, which wears the rope's noose while it is out */
+	USkeletalMeshComponent* GetBodyMesh() const { return Mesh; }
 
 	/** Body of the player hanging from the rope by the neck, or null when nobody hangs */
 	USkeletalMeshComponent* GetHangedBody() const;
@@ -309,6 +366,25 @@ protected:
 	/** Every machine: lights near the well and their own brightness, kept while the reveal plays with them */
 	TArray<TPair<TWeakObjectPtr<ULocalLightComponent>, float>> FlickerLights;
 
+	/** A light the chase is flickering */
+	struct FChaseLight
+	{
+		/** The light */
+		TWeakObjectPtr<ULocalLightComponent> Light;
+
+		/** Its own brightness, given back once it is out of range */
+		float Base = 0.0f;
+
+		/** Brightness the flicker last set. Anything else means its owner changed it, which becomes the new Base */
+		float Applied = 0.0f;
+	};
+
+	/** Every machine: lights near the chasing ghost */
+	TArray<FChaseLight> ChaseLights;
+
+	/** Every machine: world time to look for lights near the ghost again */
+	float NextChaseGatherTime = 0.0f;
+
 	/** Every machine: lights have been gathered for the reveal */
 	bool bLightsGathered = false;
 
@@ -329,6 +405,40 @@ protected:
 
 	/** Every machine: the caught player's body is looping StruggleAnimation */
 	bool bVictimStruggling = false;
+
+	/** Every machine: the caught player's first person body loops the held struggle too, so their eyes follow their body in the ghost's hands */
+	bool bVictimViewPosed = false;
+
+	/** Every machine: hands the caught player's first person body back to its own animation */
+	void StopVictimViewPose();
+
+	/** Every machine: local world time the caught player started being pulled into the ghost's hands, below zero before */
+	float HoldStartTime = -1.0f;
+
+	/** Every machine: where the caught player was when the pull started */
+	FTransform HoldFrom;
+
+	/** Every machine: local world time the appear phase started */
+	float AppearLocalStart = 0.0f;
+
+	/** Every machine: the ghost is hidden from the caught player's own screen while they look down the well past it */
+	bool bHiddenFromVictim = false;
+
+	/** Every machine: shows the ghost on the caught player's own screen again */
+	void ShowToVictim();
+
+	/** Seconds the straightening up takes */
+	float GetRiseTime() const;
+
+	/** Every machine: animation the ghost's body is playing */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimSequenceBase> PlayingAnimation;
+
+	/** Every machine: plays the ghost's animation for the current phase */
+	void UpdateGhostAnimation();
+
+	/** Every machine: puts the caught player's upper arms in the ghost's hands, tipped back and facing it */
+	void HoldVictim();
 
 	/** How the victim's body ticked its pose before the struggle, put back afterwards */
 	EVisibilityBasedAnimTickOption VictimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
@@ -362,6 +472,12 @@ protected:
 
 	/** Every machine: gives every flickered light back its brightness and lifts the blackout */
 	void RestoreLights();
+
+	/** Every machine: flickers lights near the ghost while it chases or grabs, and gives back the ones it left behind */
+	void TickChaseFlicker();
+
+	/** Every machine: gives every chase-flickered light back its brightness */
+	void RestoreChaseLights();
 
 	/** Server: runs the current phase */
 	void TickServer(float DeltaSeconds);

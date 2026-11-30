@@ -100,6 +100,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch|Noose", meta = (ClampMin = 0, ClampMax = 1))
 	float NooseAlongNeck = 0.75f;
 
+	/** The ghost's neck bone, where the noose sits while the ghost is out */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch|Noose")
+	FName GhostNooseNeckBone = TEXT("neck");
+
+	/** The ghost's head bone, which sets which way the noose goes round its neck */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch|Noose")
+	FName GhostNooseHeadBone = TEXT("Head");
+
+	/** How far from the ghost's neck bone toward its head bone the noose sits */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch|Noose", meta = (ClampMin = 0, ClampMax = 1))
+	float GhostNooseAlongNeck = 0.4f;
+
+	/** Radius of the noose round the ghost's neck */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch|Noose", meta = (ClampMin = 1, Units = "cm"))
+	float GhostNooseRadius = 6.0f;
+
 	/** Radius of the loop of rope round the neck */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch|Noose", meta = (ClampMin = 1, Units = "cm"))
 	float NooseRadius = 7.5f;
@@ -112,7 +128,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch|Noose", meta = (ClampMin = 0, Units = "cm"))
 	float NooseKnotBack = 14.0f;
 
-	/** Where the rope from the pulley leaves the drum, from the drum's axis */
+	/** Which way the drum and crank stick out of the post, turned from the well's X axis toward the outside so they clear the post's brace */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch", meta = (Units = "deg"))
+	float CrankYaw = 45.0f;
+
+	/** Where the rope from the pulley leaves the drum, from the drum's axis (along the drum is X) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch")
 	FVector DrumRopeTop = FVector(18.0f, 0.0f, 10.0f);
 
