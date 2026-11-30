@@ -100,7 +100,7 @@ void AWellGhost::BeginPlay()
 	{
 		RevealStartTime = GetServerTime();
 		PhaseStartTime = GetWorld()->GetTimeSeconds();
-		MoveGhostTo(FVector(WellOrigin) + FVector(0.0f, 0.0f, AppearHeight), FRotator(0.0f, GetActorRotation().Yaw, 0.0f));
+		MoveGhostTo(GetEmergeLocation(0.0f), FRotator(0.0f, GetActorRotation().Yaw, 0.0f));
 		UE_LOG(LogDimhallow, Log, TEXT("[WellGhost] %s reveal starts"), *GetName());
 	}
 	OnRep_Phase();
@@ -132,8 +132,9 @@ void AWellGhost::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 
 void AWellGhost::OnRep_Phase()
 {
-	// 드러나기 전에는 몸도 빨간 불도 보이지 않습니다
-	SetActorHiddenInGame(Phase == EWellGhostPhase::Reveal || Phase == EWellGhostPhase::Hang);
+	// 드러나기 전에는 몸도 빨간 불도 보이지 않습니다. 깜빡임 끝무렵 우물 속에서 솟아오르는 몸만 먼저 보이고, 빨간 불은 다 올라온 뒤 암전이 끝날 때 켜집니다
+	SetActorHiddenInGame((Phase == EWellGhostPhase::Reveal && !bEmerging) || Phase == EWellGhostPhase::Hang);
+	WellLight->SetVisibility(Phase != EWellGhostPhase::Reveal);
 	if (Phase != EWellGhostPhase::Reveal) RestoreLights();
 	if (Phase == EWellGhostPhase::Appear) AppearLocalStart = GetWorld()->GetTimeSeconds();
 	UpdateGhostAnimation();
@@ -286,9 +287,26 @@ void AWellGhost::RestoreChaseLights()
 	ChaseLights.Reset();
 }
 
+FVector AWellGhost::GetEmergeLocation(float RevealTime) const
+{
+	const float Arrive = FlickerDuration;
+	const float Alpha = EmergeTime > 0.0f ? FMath::Clamp((RevealTime - (Arrive - EmergeTime)) / EmergeTime, 0.0f, 1.0f) : 1.0f;
+	// 처음엔 빠르게 솟구치고 끝에서 멈추듯 느려집니다
+	const float Eased = 1.0f - FMath::Square(1.0f - Alpha);
+	return FVector(WellOrigin) + FVector(0.0f, 0.0f, FMath::Lerp(-EmergeDepth, AppearHeight, Eased));
+}
+
 void AWellGhost::TickReveal()
 {
 	const float Time = GetServerTime() - RevealStartTime;
+
+	if (!bEmerging && Time >= FlickerDuration - EmergeTime)
+	{
+		bEmerging = true;
+		// 다른 컴퓨터는 우물 속 자리에서 바로 시작합니다(멀리서 미끄러져 오지 않게)
+		if (!HasAuthority()) SetActorLocation(ServerLocation);
+		SetActorHiddenInGame(false);
+	}
 
 	if (!bLaughed)
 	{
@@ -391,6 +409,7 @@ void AWellGhost::TickServer(float DeltaSeconds)
 	switch (Phase)
 	{
 	case EWellGhostPhase::Reveal:
+		MoveGhostTo(GetEmergeLocation(GetServerTime() - RevealStartTime), FRotator(0.0f, GetActorRotation().Yaw, 0.0f));
 		// 깜빡임이 중간쯤 빨라졌을 때 손잡이를 놓치고 줄이 풀려 내려갑니다
 		if (!bReleased && Elapsed >= FlickerDuration * ReleaseAtFraction)
 		{

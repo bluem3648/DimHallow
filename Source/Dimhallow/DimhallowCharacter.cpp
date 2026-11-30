@@ -819,6 +819,13 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 	}
 
     UpdateInteractionTarget();
+
+	// 보던 손잡이가 대상에서 빠지면(귀신이 손잡이를 낚아챘거나 시선을 돌렸으면) E를 누르고 있어도 감기를 놓습니다
+	if (bCrankingWinch && !Cast<AWellWinchActor>(FocusedInteractable.Get()))
+	{
+		bCrankingWinch = false;
+		ServerCrankWinch(nullptr);
+	}
 }
 
 void ADimhallowCharacter::UpdateInteractionTarget()

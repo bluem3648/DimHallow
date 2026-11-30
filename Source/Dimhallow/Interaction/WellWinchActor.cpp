@@ -230,6 +230,11 @@ void AWellWinchActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	// 귀신이 손잡이를 낚아챈 동안은 손잡이를 볼 수도 잡을 수도 없습니다(모든 컴퓨터에서). 감던 사람도 이걸로 손을 놓습니다
+	const ECollisionResponse ZoneResponse = bLocked ? ECR_Ignore : ECR_Block;
+	if (CrankZone->GetCollisionResponseToChannel(ECC_Visibility) != ZoneResponse)
+		CrankZone->SetCollisionResponseToChannel(ECC_Visibility, ZoneResponse);
+
 	if (HasAuthority())
 	{
 		// 쓰러지거나 손잡이에서 멀어지면 놓은 것으로 봅니다.

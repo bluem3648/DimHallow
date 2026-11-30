@@ -91,6 +91,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
 	float AppearDuration = 1.2f;
 
+	/** Seconds the ghost takes to rise out of the well in the flickering light. It is all the way out when the blackout starts, before the red light comes on */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
+	float EmergeTime = 1.6f;
+
+	/** How far below the well's origin the ghost starts rising from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "cm"))
+	float EmergeDepth = 400.0f;
+
 	/** Height above the well's origin the ghost appears at */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (Units = "cm"))
 	float AppearHeight = 240.0f;
@@ -111,13 +119,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0.1))
 	float ChokePitch = 1.5f;
 
-	/** Flying speed while chasing. Between walking and sprinting, so only running gets away */
+	/** Flying speed while chasing */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm/s"))
-	float FlySpeed = 450.0f;
+	float FlySpeed = 900.0f;
 
 	/** Distance from the pulley the rope lets the ghost's neck go */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm"))
-	float LeashLength = 1500.0f;
+	float LeashLength = 1800.0f;
 
 	/** How far the rope yanks the ghost back when it pulls past the end */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm"))
@@ -157,7 +165,7 @@ public:
 
 	/** The ghost goes back into the well once nobody has been within this distance of it for LeaveTime */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm"))
-	float LeaveRadius = 1800.0f;
+	float LeaveRadius = 2100.0f;
 
 	/** Seconds with nobody near the well before the ghost goes back */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "s"))
@@ -393,6 +401,12 @@ protected:
 
 	/** Every machine: the screen is faded out for the blackout */
 	bool bScreenDark = false;
+
+	/** Every machine: the ghost has started rising out of the well and is shown, before the red light */
+	bool bEmerging = false;
+
+	/** Where the ghost is during the reveal: deep in the well, then rising out of it up to AppearHeight */
+	FVector GetEmergeLocation(float RevealTime) const;
 
 	/** Server: where the ghost holds its face up to the caught player */
 	FVector GrabSpot = FVector::ZeroVector;
