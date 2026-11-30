@@ -35,8 +35,8 @@ Steam EndSession 콜백·복귀 요청 재시도·원격 메뉴 RPC·지연 중 
 
 ## 실행 결과
 
-- `gogamesoEditor Win64 Development`: 빌드 성공.
-- `Automation RunTests gogameso.`: 프로젝트 테스트 10개 모두 성공.
+- `DimhallowEditor Win64 Development`: 빌드 성공.
+- `Automation RunTests Dimhallow.`: 프로젝트 테스트 10개 모두 성공.
 - 구급상자, 기절/부활, 탈출, 발전기 수리, 상호작용, 이탈 아이템 드롭, 아이템 사용, 팀 결과, 괴물 타격, 서버 달리기 검증을 포함합니다.
 - 괴물 타격 테스트는 실제 엔진 피해 경로를 사용하며, 테스트 월드에도 권한 GameMode를 생성합니다. 벽이 있으면 피해 없음 / 벽을 제거하면 정확히 한 번 피해 / 결과 확정 후 추가 피해 없음까지 확인했습니다.
 - 빌드의 엔진 deprecated API 경고 및 권장 버전보다 새로운 MSVC 경고는 남아 있습니다.

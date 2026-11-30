@@ -19,7 +19,7 @@
 - 로비는 `drafts/dimhallow-silent-fog-v2/concept-board.png` 기준: 작은 팀원 목록과 초록 연결 점, 구분선, 테두리 있는 TAB/WASD 키 안내, 오른쪽의 작은 메뉴. 빈 방 검색 영역과 인벤토리는 숨긴다.
 - 방 메뉴는 오른쪽의 작은 반투명 패널이며, 버튼에 마우스를 올리거나 키보드로 선택하면 왼쪽에 가는 아이보리 선이 표시된다.
 - 인벤토리는 오른쪽 아래 정렬, 슬롯 안 왼쪽 위에 번호, 오른쪽 아래에 탄약/상태를 표시한다. 슬롯 128, 간격 12, 외곽선 1이다. 존재하지 않는 배터리 잔량을 임의로 만들지 않는다.
-- 한글 UI는 [나눔명조 Regular](https://github.com/google/fonts/tree/main/ofl/nanummyeongjo), 타이틀 로고는 기존 Cormorant Garamond를 사용한다. 공통 서체/색은 `Source/gogameso/SilentFogStyle.h`에서 관리한다. 나눔명조의 SIL OFL 원문은 `Content/UI/Fonts/NanumMyeongjo-OFL.txt`에 포함했다.
+- 한글 UI는 [나눔명조 Regular](https://github.com/google/fonts/tree/main/ofl/nanummyeongjo), 타이틀 로고는 기존 Cormorant Garamond를 사용한다. 공통 서체/색은 `Source/Dimhallow/SilentFogStyle.h`에서 관리한다. 나눔명조의 SIL OFL 원문은 `Content/UI/Fonts/NanumMyeongjo-OFL.txt`에 포함했다.
 - 생성 시안 속 글자는 실제 폰트 원본이 없으므로 획과 분위기가 가까운 서체를 사용했다. 시안의 숲 지형과 오두막은 이번 UI 변경 범위에 포함하지 않는다.
 
 - 텍스처: 콘텐츠 드로어 `UI/SilentFog`. UI 압축/알파 유지, 아이콘 최대 크기 256, 밉맵 없음.
@@ -28,7 +28,7 @@
 - 인벤토리 위치/크기/색: `UI/Inventory/WBP_Inventory`의 Designer와 클래스 기본값.
 - 로비 메뉴 배치/문구: `UI/Multiplayer/WBP_LobbyMenu`. BindWidget 이름을 유지한다. 패널 크기는 입장 상태에 따라 C++에서 조절한다.
 - 타이틀과 작은 팀원 HUD는 C++ UMG(`TitleScreenWidget`, `LobbyHUDWidget`). 실제 맵 카메라를 쓰려면 `bUseForestBackdrop=false`.
-- 수리/가로 스킬 체크는 `Source/gogameso/Interaction/GeneratorRepairWidget.cpp`에서 수정한다. 상시 상태 HUD 클래스와 생성 코드는 제거했다.
+- 수리/가로 스킬 체크는 `Source/Dimhallow/Interaction/GeneratorRepairWidget.cpp`에서 수정한다. 상시 상태 HUD 클래스와 생성 코드는 제거했다.
 
 시안의 숲 오두막 로비 지형은 컨셉 배경이다. 이번 변경은 UI이며 기존 로비 맵 지형은 바꾸지 않았다. 타이틀 숲은 임시 정적 배경이고, 시안 이미지를 통째로 UI에 붙인 방식이 아니라 버튼과 데이터는 실제 UMG로 동작한다.
 
@@ -37,7 +37,7 @@
 - `UI/SilentFog` 쿠킹 포함, `UI/Fonts` UFS 스테이징 포함.
 - 폰트는 [Google Fonts Cormorant Garamond](https://github.com/google/fonts/tree/main/ofl/cormorantgaramond)이며 SIL OFL 원문을 `Content/UI/Fonts/OFL.txt`에 포함했다.
 - Win64 Development Editor 빌드 성공.
-- 기존 `gogameso.*` 자동화 테스트 10개 성공.
+- 기존 `Dimhallow.*` 자동화 테스트 10개 성공.
 - 에디터 PIE: 타이틀/설정 패널, 시작하기 → L_Lobby, Tab 메뉴 열기, 게임 맵의 기본 손전등 아이콘 확인.
 - 이전 원형 스킬 체크 구현은 `01 / MINIMAL` 시안의 가로 트랙 구현으로 교체했다.
 - 시안 배치 교체 후 Win64 Editor 빌드 성공. 타이틀 파일은 이번 변경에서 제외했다.

@@ -1,0 +1,266 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Info.h"
+#include "GameFramework/SaveGame.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "Templates/SubclassOf.h"
+#include "RoomBank.generated.h"
+
+class AItemBase;
+
+/** One kind of item the team bought and how many */
+USTRUCT(BlueprintType)
+struct FPurchasedItem
+{
+	GENERATED_BODY()
+
+	/** Item kind */
+	UPROPERTY(BlueprintReadOnly, Category="Shop")
+	TSubclassOf<AItemBase> ItemClass;
+
+	/** How many are bought */
+	UPROPERTY(BlueprintReadOnly, Category="Shop")
+	int32 Count = 0;
+};
+
+/** Save file of one room: the team's money and bought items. Kept on the host's computer only */
+UCLASS()
+class DIMHALLOW_API URoomSaveGame : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Money the team has */
+	UPROPERTY()
+	int32 Money = 0;
+
+	/** Items the team bought and still has, as class paths, with how many of each (PurchaseCounts, same order) */
+	UPROPERTY()
+	TArray<FString> PurchaseClasses;
+
+	/** How many of each item in PurchaseClasses */
+	UPROPERTY()
+	TArray<int32> PurchaseCounts;
+
+	/** When the room was last saved, in UTC */
+	UPROPERTY()
+	FDateTime SavedAt;
+};
+
+/** What the title screen shows for one save slot */
+struct FRoomSlotInfo
+{
+	/** Whether the slot holds a readable save */
+	bool bUsed = false;
+
+	/** Money in the save */
+	int32 Money = 0;
+
+	/** Bought items in the save, counting every one */
+	int32 ItemCount = 0;
+
+	/** When it was last saved, in UTC */
+	FDateTime SavedAt;
+};
+
+/**
+ *  The team's money and bought items while a room is open, with the copy last written to the save file.
+ *  Changes during a round stay here unsaved; Commit writes them at a safe point (the lobby or the end of a round),
+ *  Revert throws them away when a round is left before it ends
+ */
+UCLASS()
+class DIMHALLOW_API URoomLedger : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Starts over with this money and nothing bought. Saved and live copies are the same afterwards */
+	void Reset(int32 StartingMoney, const FString& InSaveSlot);
+
+	/** Loads a save into both copies. Returns false and changes nothing when the save is missing or broken */
+	bool Load(const FString& InSaveSlot);
+
+	/** Makes the live copy the saved one and writes it to the save slot, if there is one */
+	void Commit();
+
+	/** Throws away the changes since the last commit */
+	void Revert();
+
+	/** Save slot written by Commit. Empty for a room that is never written, such as one started in the editor */
+	const FString& GetSaveSlot() const { return SaveSlot; }
+
+	/** Money the team has right now */
+	UPROPERTY()
+	int32 Money = 0;
+
+	/** Items the team has bought right now. A property so the item classes stay loaded after the lobby is left */
+	UPROPERTY()
+	TArray<FPurchasedItem> Purchases;
+
+private:
+
+	/** Money at the last commit */
+	UPROPERTY()
+	int32 SavedMoney = 0;
+
+	/** Bought items at the last commit */
+	UPROPERTY()
+	TArray<FPurchasedItem> SavedPurchases;
+
+	/** Save slot written by Commit */
+	UPROPERTY()
+	FString SaveSlot;
+};
+
+/**
+ *  Room save slots on this computer. Only the host's copy counts: the host picks a slot on the title screen,
+ *  starting it over or continuing it, and the room's money and bought items live here across map changes.
+ *  Players who join someone else's room never touch their own slots
+ */
+UCLASS()
+class DIMHALLOW_API URoomSaveSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Number of save slots on the title screen */
+	static constexpr int32 NumSlots = 3;
+
+	/** Creates an unsaved room with the starting money, for rooms opened straight from the editor */
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	/** Returns the subsystem of the world's game instance. Null without a game instance */
+	static URoomSaveSubsystem* Get(const UObject* WorldContext);
+
+	/** Returns the save slot name of a slot index, such as Room_1 */
+	static FString MakeSlotName(int32 SlotIndex);
+
+	/** Reads what a slot holds, for the title screen */
+	static FRoomSlotInfo ReadSlotInfo(int32 SlotIndex);
+
+	/** Starts a new room in a slot with the starting money. The slot is overwritten once the lobby opens */
+	void StartNewRoom(int32 SlotIndex);
+
+	/** Continues the room saved in a slot. Returns false when the slot is empty or broken */
+	bool ContinueRoom(int32 SlotIndex);
+
+	/** Returns the open room's money and bought items */
+	URoomLedger* GetLedger() const { return Ledger; }
+
+	/** Writes a room save to a slot. Returns false when it could not be written */
+	static bool WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases);
+
+	/**
+	 *  Reads a room save from a slot. Returns null when the file is missing, broken or of another kind.
+	 *  The save game data is written after a small header (marker, length, CRC) so a broken file is found before
+	 *  the engine tries to read it
+	 */
+	static URoomSaveGame* ReadSave(const FString& Slot);
+
+	/** Turns the class paths and counts of a save into bought items, skipping kinds that no longer exist */
+	static TArray<FPurchasedItem> ReadPurchases(const URoomSaveGame& Save);
+
+protected:
+
+	/** The open room */
+	UPROPERTY(Transient)
+	TObjectPtr<URoomLedger> Ledger;
+};
+
+/**
+ *  The room's shared money and bought items in one world. Every player sees the same values; only the server
+ *  changes them. Anyone may spend the money and sell back anything the team bought.
+ *  The server makes one per world when it is first asked for (ARoomBank::Get) and fills it from the host's open
+ *  room, so the values carry across map changes. Saved only at safe points: changes in the lobby are written at once,
+ *  changes during a round are written when the round is settled
+ */
+UCLASS(NotPlaceable)
+class DIMHALLOW_API ARoomBank : public AInfo
+{
+	GENERATED_BODY()
+	friend class FRoomBankTest;
+
+public:
+
+	/** Constructor */
+	ARoomBank();
+
+	/** Called on the server and on every client when the money or the bought items change */
+	FSimpleMulticastDelegate OnBankChanged;
+
+	/** Returns the world's bank, or null if there is none yet. Use this on clients and in widgets */
+	static ARoomBank* Find(const UObject* WorldContext);
+
+	/** Server: returns the world's bank, making it on first use. Returns Find on clients */
+	static ARoomBank* Get(const UObject* WorldContext);
+
+	/** Replicated properties */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Money the team has */
+	int32 GetMoney() const { return Money; }
+
+	/** Returns true if the team has at least this much money */
+	bool CanAfford(int32 Amount) const { return Amount >= 0 && Money >= Amount; }
+
+	/** Items the team bought, one entry per kind */
+	const TArray<FPurchasedItem>& GetPurchases() const { return Purchases; }
+
+	/** Returns how many of the item kind the team bought */
+	int32 GetPurchaseCount(TSubclassOf<AItemBase> ItemClass) const;
+
+	/** Server: takes the money if the team has enough. Returns false and changes nothing otherwise */
+	bool TrySpend(int32 Amount);
+
+	/**
+	 *  Server: adds money, such as a reward or an item sold. Use it whenever the team earns something:
+	 *  	if (ARoomBank* Bank = ARoomBank::Get(this)) Bank->AddMoney(Price);
+	 */
+	void AddMoney(int32 Amount);
+
+	/** Server: adds bought items of a kind, handed out at the start of the next round */
+	void AddPurchase(TSubclassOf<AItemBase> ItemClass, int32 Count = 1);
+
+	/** Server: takes back bought items of a kind, such as one sold back in the lobby. Returns false if there were not that many */
+	bool RemovePurchase(TSubclassOf<AItemBase> ItemClass, int32 Count = 1);
+
+	/** Server: replaces every bought item, such as after a round */
+	void SetPurchases(const TMap<TSubclassOf<AItemBase>, int32>& Counts);
+
+	/** Server: writes the current values to the save, such as when a round is settled */
+	void Commit();
+
+	/** Server: goes back to the last saved values, such as when a round is left before it ends */
+	void Revert();
+
+protected:
+
+	/** Money the team has */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	int32 Money = 0;
+
+	/** Items the team bought, one entry per kind */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	TArray<FPurchasedItem> Purchases;
+
+	/** The open room the values come from. The host's game instance keeps it across map changes */
+	UPROPERTY(Transient)
+	TObjectPtr<URoomLedger> Ledger;
+
+	/** Server: returns the open room, taking it from the game instance or making an unsaved one */
+	URoomLedger* GetLedger();
+
+	/** Server: copies the open room into the replicated values and tells listeners */
+	void PullFromLedger();
+
+	/** Server: writes the values when no round is being played, so a round left halfway never reaches the save */
+	void CommitIfSafe();
+
+	/** Tells listeners on clients */
+	UFUNCTION()
+	void OnRep_Bank();
+};

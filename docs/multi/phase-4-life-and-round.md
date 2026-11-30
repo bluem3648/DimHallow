@@ -28,7 +28,7 @@
 괴물의 **서버에서만** 공격 거리/쿨다운/명중을 확인하고 다음 중 하나를 호출합니다.
 
 ```cpp
-// PlayerPawn: AgogamesoCharacter*
+// PlayerPawn: ADimhallowCharacter*
 if (HasAuthority() && IsValid(PlayerPawn) && PlayerPawn->CanPlay())
 {
     PlayerPawn->DownPlayer();

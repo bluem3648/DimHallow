@@ -1,0 +1,300 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Interaction/Interactable.h"
+#include "ItemBase.generated.h"
+
+class APawn;
+class UAnimSequence;
+class UStaticMeshComponent;
+class UTexture2D;
+
+/**
+ *  An item that lies in the world and can be carried in a player's inventory.
+ *  Picking it up keeps the same actor alive: it's hidden, attached to the holder's camera and keeps its own state
+ *  (ammo, on/off), so the state follows the item when it's dropped and picked up by someone else.
+ *  All state changes run on the server. Use requests are sent through this actor, which the holder owns
+ */
+UCLASS()
+class DIMHALLOW_API AItemBase : public AActor, public IInteractable
+{
+	GENERATED_BODY()
+	friend class FItemUseTest;
+	friend class FMedkitTest;
+
+protected:
+
+	/** Shape of the item on the floor. Also used to draw it in the holder's hands */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Item")
+	TObjectPtr<UStaticMeshComponent> ItemMesh;
+
+	/** Prompt shown when looking at the item on the floor */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	FText InteractionText;
+
+	/** Name shown in the inventory slot */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	FText DisplayName;
+
+	/** Picture of the item shown in the inventory slot */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	TObjectPtr<UTexture2D> Icon;
+
+	/** Held with both hands, like the shotgun: the left hand supports the front of the item. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item")
+	bool bHeldWithBothHands = false;
+
+	/** Point on the item, from its pivot, that sits in the holder's palm. Item axes: X points away from the holder, Z up */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector HandGripPoint = FVector::ZeroVector;
+
+	/** Extra turn of the item in the holder's hand, such as tipping a coin up to face the holder */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator HandGripRotation = FRotator::ZeroRotator;
+
+	/** How far the holder's fingers close around the item. Thin items take more, wide ones less. Negative straightens them past their rest pose */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -30, ClampMax = 90, Units = "deg"))
+	float HandFingerCurl = 35.0f;
+
+	/** Bend of each finger on its own instead of HandFingerCurl, in the order index, middle, ring, pinky: X the knuckle, Y the middle joint, Z the tip joint. Needs all four entries */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	TArray<FVector> HandFingerJointCurls;
+
+	/** How far the holder's thumb bends over the item. Negative bends it back */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -90, ClampMax = 90, Units = "deg"))
+	float HandThumbCurl = 15.0f;
+
+	/** How far the holder's four fingers fan apart from the middle finger. Negative closes them together. The thumb is left alone */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -30, ClampMax = 30, Units = "deg"))
+	float HandFingerSpread = 0.0f;
+
+	/** Turn of the thumb's root joint, so the thumb can lie across the item instead of along it */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator HandThumbRotation = FRotator::ZeroRotator;
+
+	/** Turn of the holder's whole hand around the palm, along the look direction, such as pointing the fingers up to wrap a forward-pointing flashlight */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator HandTurn = FRotator::ZeroRotator;
+
+	/**
+	 *  If true, the item stays put in the holder's view at HeldViewTransform and the right hand reaches for it.
+	 *  HandGripPoint and HandGripRotation then place the hand bone on the item, in item space
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	bool bFixedInView = false;
+
+	/** Where the item sits from the holder's eyes along the look direction while bFixedInView is set: X forward, Y right, Z up */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (EditCondition = "bFixedInView"))
+	FTransform HeldViewTransform;
+
+	/** Animation whose hands hold this item, such as a gun stance. Only the hands' grip on the item is used: their angles, fingers and spacing along the line from the right hand to the left. None places the hands in code */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	TObjectPtr<UAnimSequence> HoldPoseAnimation;
+
+	/** Time in the hold animation to take the pose from */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = 0, Units = "s"))
+	float HoldPoseTime = 0.0f;
+
+	/** Aim of the item and the hands holding it, relative to the look direction. Zero points the line from the right hand to the left hand where the holder looks */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator HoldPoseTurn = FRotator::ZeroRotator;
+
+	/** Moves the right hand from the holder's two-handed hand position along the look direction: X forward, Y right, Z up. The left hand follows */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector HoldPoseOffset = FVector::ZeroVector;
+
+	/** Where the holder's other hand holds a two-handed item, such as under the shotgun's forend. On the moving part if there is one, else on the item. Zero lets the holder place the hand */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector SupportHandPoint = FVector::ZeroVector;
+
+	/** If true, the other hand also turns to SupportHandRotation on the item, such as gripping a handle from the side, instead of cupping it from below */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	bool bTurnSupportHand = false;
+
+	/** Turn of the other hand's bone on the item, in item space, while bTurnSupportHand is set */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (EditCondition = "bTurnSupportHand"))
+	FRotator SupportHandRotation = FRotator::ZeroRotator;
+
+	/** Moves the holder's hand for this item along the look direction: X forward, Y right, Z up. Used to keep the arm low when the hand turns */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector HandShift = FVector::ZeroVector;
+
+	/** Offset from the holder's camera while carried. Lights and muzzles on the item point along its forward axis */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	FTransform HeldOffset = FTransform(FVector(30.0f, 17.5f, -5.0f));
+
+	/** Played for everyone nearby when the item is picked up */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound")
+	TObjectPtr<class USoundBase> PickupSound;
+
+	/** How far the item's own sounds, such as switching on or reloading, carry */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float ItemSoundRadius = 1500.0f;
+
+	/** Pawn carrying this item. Null while it lies in the world */
+	UPROPERTY(ReplicatedUsing = OnRep_HeldState)
+	TObjectPtr<APawn> Holder;
+
+	/** If true, the holder has this item in the selected slot */
+	UPROPERTY(ReplicatedUsing = OnRep_HeldState)
+	bool bEquipped = false;
+
+public:
+
+	/** Constructor */
+	AItemBase();
+
+	/** Keeps every part of the item, such as the shotgun's barrel, from taking the ground decals' pattern */
+	virtual void BeginPlay() override;
+
+	/** Replicated properties */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Returns the pickup prompt */
+	virtual FText GetInteractionText_Implementation() const override;
+
+	/** Returns the label shown in the inventory slot, such as the name and ammo count */
+	virtual FText GetSlotLabel() const;
+
+	/** Returns the item's name, such as on a shop sign */
+	FText GetDisplayName() const { return DisplayName; }
+
+	/** Returns the picture shown in the inventory slot, or null */
+	UTexture2D* GetIcon() const { return Icon; }
+
+	/** Returns the floor mesh */
+	const UStaticMeshComponent* GetItemMesh() const { return ItemMesh; }
+
+	/** Returns a part that moves on its own, such as the shotgun's barrels, drawn next to the floor mesh in the holder's hands. Null if there is none */
+	virtual const UStaticMeshComponent* GetMovingPart() const { return nullptr; }
+
+	/** Returns a second part that moves on its own, such as the music box's drum next to its crank. Null if there is none */
+	virtual const UStaticMeshComponent* GetSecondMovingPart() const { return nullptr; }
+
+	/** Turn of the first (0) or second (1) moving part from its rest placement, for parts the item turns by itself such as the music box's crank */
+	virtual FQuat GetMovingPartTurn(int32 PartIndex) const { return FQuat::Identity; }
+	/** Whether the holder supports this item with the left hand too. */
+	bool IsHeldWithBothHands() const { return bHeldWithBothHands; }
+
+	/** Returns the point on the item that sits in the holder's palm */
+	FVector GetHandGripPoint() const { return HandGripPoint; }
+
+	/** Returns the extra turn of the item in the holder's hand */
+	FRotator GetHandGripRotation() const { return HandGripRotation; }
+
+	/** Returns how far the holder's fingers close around the item */
+	float GetHandFingerCurl() const { return HandFingerCurl; }
+	const TArray<FVector>& GetHandFingerJointCurls() const { return HandFingerJointCurls; }
+
+	/** Returns how far the holder's thumb bends over the item */
+	float GetHandThumbCurl() const { return HandThumbCurl; }
+
+	/** How far the holder's four fingers fan apart */
+	float GetHandFingerSpread() const { return HandFingerSpread; }
+
+	/** Returns the turn of the thumb's root joint */
+	FRotator GetHandThumbRotation() const { return HandThumbRotation; }
+
+	/** Returns the turn of the holder's hand around the palm */
+	FRotator GetHandTurn() const { return HandTurn; }
+
+	/** Returns true if the item stays put in the holder's view and the hand reaches for it */
+	bool IsFixedInView() const { return bFixedInView; }
+
+	/** Returns where the item sits in the holder's view while fixed there */
+	const FTransform& GetHeldViewTransform() const { return HeldViewTransform; }
+
+	/** Returns where the hand bone sits on the item while it's fixed in the holder's view, in item space */
+	FTransform GetHandInItem() const { return FTransform(HandGripRotation, HandGripPoint); }
+
+	/** Returns the animation whose arms hold this item, or null */
+	UAnimSequence* GetHoldPoseAnimation() const { return HoldPoseAnimation; }
+
+	/** Returns the time in the hold animation to take the pose from */
+	float GetHoldPoseTime() const { return HoldPoseTime; }
+
+	/** Returns the aim of the item and the hands holding it, relative to the look direction */
+	FRotator GetHoldPoseTurn() const { return HoldPoseTurn; }
+
+	/** Returns how far the right hand moves from the holder's two-handed hand position */
+	FVector GetHoldPoseOffset() const { return HoldPoseOffset; }
+
+	/** Returns where the holder's other hand holds a two-handed item, or zero to let the holder place it */
+	FVector GetSupportHandPoint() const { return SupportHandPoint; }
+	bool TurnsSupportHand() const { return bTurnSupportHand; }
+	FRotator GetSupportHandRotation() const { return SupportHandRotation; }
+
+	/** Returns how far the holder's hand moves for this item */
+	FVector GetHandShift() const { return HandShift; }
+
+	/** Returns the pawn carrying this item, or null */
+	APawn* GetHolder() const { return Holder; }
+
+	/** Returns true if the holder has this item in hand */
+	bool IsEquipped() const { return bEquipped; }
+
+	/** Server: hands the item to a pawn. The item stays alive and hidden */
+	virtual void OnPickedUp(APawn* NewHolder);
+
+	/** Server: puts the item back into the world at the given location, turned to the given rotation */
+	virtual void OnDropped(const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator);
+
+	/** Server: puts the item in or out of the holder's hands */
+	void SetEquipped(bool bNewEquipped);
+
+	/** Server: ends a held use without unequipping, such as when the holder is downed */
+	void CancelUseOnServer();
+
+	/** Local: asks the server to start using the item (mouse button pressed) */
+	void RequestStartUse();
+
+	/** Local: asks the server to stop using the item (mouse button released) */
+	void RequestStopUse();
+
+	/** Local: asks the server to reload the item */
+	void RequestReload();
+
+protected:
+
+	/** Server RPC for starting to use the item */
+	UFUNCTION(Server, Reliable)
+	void ServerStartUse();
+
+	/** Server RPC for stopping using the item */
+	UFUNCTION(Server, Reliable)
+	void ServerStopUse();
+
+	/** Server RPC for reloading the item */
+	UFUNCTION(Server, Reliable)
+	void ServerReload();
+
+	/** Server: plays a one-shot sound for this item on every machine, at the holder's head or where the item lies */
+	void PlayItemSound(class USoundBase* Sound);
+
+	/** Plays the item sound on every machine */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayItemSound(class USoundBase* Sound);
+
+	/** Server: item specific use. Only called while equipped by a player who can act */
+	virtual void StartUse() {}
+
+	/** Server: item specific release. Also called when the item leaves the holder's hands */
+	virtual void StopUse() {}
+
+	/** Server: item specific reload */
+	virtual void Reload() {}
+
+	/** Called on every machine when the holder or equipped state changes */
+	UFUNCTION()
+	void OnRep_HeldState();
+
+	/** Applies visibility, collision and attachment for the current holder. Subclasses update their lights or sounds */
+	virtual void ApplyHeldState();
+
+	/** Returns true if the holder is a local player who may use the item right now */
+	bool CanHolderRequest() const;
+
+	/** Returns true on the server if the holder may use the item right now */
+	bool CanHolderUse() const;
+};
