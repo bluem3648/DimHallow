@@ -58,6 +58,18 @@ class DIMHALLOW_API AWellGhost : public AActor
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<UPointLightComponent> WellLight;
 
+	/** Light in front of the ghost's face while it holds a player, so they see the face in the dark. Only lit where that player's view is shown */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<UPointLightComponent> FaceLight;
+
+	/** Blobs of black water pouring from the screaming mouth, moved by code on every machine */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<class UInstancedStaticMeshComponent> VomitBlobs;
+
+	/** Black drops stuck to the caught player's own screen; fixed to their camera, only filled where their view is shown */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<class UInstancedStaticMeshComponent> ScreenDrops;
+
 	/** Darkens the edges of the hanging player's own screen. Only switched on where that player's view is shown */
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<UPostProcessComponent> HangVignette;
@@ -77,7 +89,7 @@ public:
 
 	/** Seconds of darkness after the flicker */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
-	float BlackoutDuration = 1.0f;
+	float BlackoutDuration = 0.5f;
 
 	/** Lights within this distance of the well flicker, flashlights included */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "cm"))
@@ -89,11 +101,11 @@ public:
 
 	/** Seconds the ghost floats folded over above the well before it straightens up */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
-	float AppearDuration = 1.2f;
+	float AppearDuration = 0.25f;
 
 	/** Seconds the ghost takes to rise out of the well in the flickering light. It is all the way out when the blackout starts, before the red light comes on */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
-	float EmergeTime = 1.6f;
+	float EmergeTime = 0.6f;
 
 	/** How far below the well's origin the ghost starts rising from */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "cm"))
@@ -121,7 +133,7 @@ public:
 
 	/** Flying speed while chasing */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm/s"))
-	float FlySpeed = 900.0f;
+	float FlySpeed = 1300.0f;
 
 	/** Distance from the pulley the rope lets the ghost's neck go */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm"))
@@ -179,13 +191,53 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
 	TObjectPtr<class UAnimSequenceBase> RiseAnimation;
 
+	/** How much faster than recorded the ghost straightens up and lifts its head */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation", meta = (ClampMin = 0.1))
+	float RisePlayRate = 3.0f;
+
 	/** Still, upright pose held after straightening up, before the chase */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
 	TObjectPtr<class UAnimSequenceBase> IdleAnimation;
 
 	/** Seconds the ghost holds still, upright, before it gives chase */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
-	float IdleHoldTime = 0.8f;
+	float IdleHoldTime = 0.15f;
+
+	/** How far the mouth gapes while rising out of the well and straightening up (MouthOpen morph target, 0..1) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0, ClampMax = 1))
+	float MouthOpenReveal = 1.0f;
+
+	/** How far the mouth stays open while it holds still, before the chase */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0, ClampMax = 1))
+	float MouthOpenIdle = 0.25f;
+
+	/** How far the mouth hangs open while chasing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0, ClampMax = 1))
+	float MouthOpenChase = 0.6f;
+
+	/** How far the mouth gapes while holding a player in front of its face */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0, ClampMax = 1))
+	float MouthOpenGrab = 1.0f;
+
+	/** How much the open mouth trembles while chasing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0, ClampMax = 1))
+	float MouthTremble = 0.15f;
+
+	/** How quickly the mouth follows to the wanted opening */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0))
+	float MouthSpeed = 10.0f;
+
+	/** Angle off the face at which the eyes are rolled all the way to the side of their sockets */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 1, ClampMax = 90, Units = "deg"))
+	float EyeMaxAngle = 35.0f;
+
+	/** How quickly the eyes turn to the player they watch */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0))
+	float EyeTrackSpeed = 12.0f;
+
+	/** Eyes follow the nearest player within this distance; the held player while it holds one */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0, Units = "cm"))
+	float EyeWatchRadius = 3000.0f;
 
 	/** Loop played while chasing */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
@@ -199,9 +251,149 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
 	TObjectPtr<class UAnimSequenceBase> HeldStruggleAnimation;
 
-	/** Seconds the ghost holds its face up to the caught player before diving. Kept short so they are dragged off almost at once, but long enough for their view to settle on the face first */
+	/** Seconds the ghost just stares at the caught player, mouth shut and face blank, before its head starts to turn and it sets off for the well */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "s"))
-	float GrabDuration = 0.2f;
+	float GrabStareTime = 0.35f;
+
+	/** Seconds the head takes to roll over sideways, twitching, while it flies off; then it screams */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "s"))
+	float GrabTiltTime = 0.45f;
+
+	/** How far the head rolls over sideways while holding a player */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = -180, ClampMax = 180, Units = "deg"))
+	float HeadTiltAngle = 30.0f;
+
+	/** Size of the sudden jerks laid over the head roll */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "deg"))
+	float HeadTwitchAngle = 5.0f;
+
+	/** How many times a second the head jerks to a new angle */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0))
+	float HeadTwitchRate = 13.0f;
+
+	/** How quickly the head rolls back upright once the hold is over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0))
+	float HeadRecoverSpeed = 6.0f;
+
+	/** How quickly the mouth tears open at the scream */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0))
+	float MouthSnapSpeed = 40.0f;
+
+	/** Seconds the blood tears take to run all the way down once the ghost has caught someone */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0.01, Units = "s"))
+	float TearsFlowTime = 1.6f;
+
+	/** Brightness of the blue light under the ghost's chin once it screams. Kept low enough that the pale face stays blue instead of washing out white */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cd"))
+	float FaceLightIntensity = 3.0f;
+
+	/** Brightness of the white flashes that strobe with the blue once it screams */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cd"))
+	float FaceLightFlashIntensity = 6.0f;
+
+	/** Brightness of the light under the ghost's chin while it only stares, barely enough to make out the face */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cd"))
+	float FaceLightStareIntensity = 0.7f;
+
+	/** Colour of the light on the ghost's face: a cold blue */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch")
+	FLinearColor FaceLightColor = FLinearColor(0.25f, 0.55f, 1.0f);
+
+	/** Colour of the flashes that strobe with the blue once it screams */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch")
+	FLinearColor FaceLightFlashColor = FLinearColor(1.0f, 1.0f, 1.0f);
+
+	/** How many times a second the light may jump between blue and white once it screams; the jumps are uneven */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0))
+	float FaceLightStrobeRate = 14.0f;
+
+	/** Share of the strobe steps that flash white; the rest stay blue */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, ClampMax = 1))
+	float FaceLightFlashShare = 0.4f;
+
+	/** Reach of the light on the ghost's face */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cm"))
+	float FaceLightRadius = 120.0f;
+
+	/** How far in front of the ghost's head bone the face light sits, so it is in front of the chin */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
+	float FaceLightForward = 30.0f;
+
+	/** How far below the ghost's head bone the face light sits, so it lights the face from under the chin */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
+	float FaceLightBelow = 20.0f;
+
+	/** How far above the mouth the caught player's view is aimed, so the whole face stays in view while the head rolls */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
+	float ViewAimAboveMouth = 5.0f;
+
+	/** Where the mouth is from the head bone: X along the face, Y up the head */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (Units = "cm"))
+	FVector2D MouthOffset = FVector2D(12.0f, 5.5f);
+
+	/** Seconds the black water pours from the mouth after the scream, the dive included */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 0, Units = "s"))
+	float VomitPourTime = 0.8f;
+
+	/** Blobs of black water poured out of the mouth each second while it screams */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 0))
+	float VomitRate = 50.0f;
+
+	/** Speed the black water leaves the mouth at */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 0, Units = "cm/s"))
+	float VomitSpeed = 90.0f;
+
+	/** How widely the blobs scatter from the line out of the mouth, 0 is a straight stream */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 0, ClampMax = 1))
+	float VomitSpread = 0.3f;
+
+	/** Size of a blob of black water */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 0, Units = "cm"))
+	float VomitSize = 1.1f;
+
+	/** Seconds a blob lasts before it is gone */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 0.05, Units = "s"))
+	float VomitLife = 0.8f;
+
+	/** Splatters of blood that hit the caught player's own screen at the scream */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 0, ClampMax = 40))
+	int32 ScreenDropCount = 5;
+
+	/** How far in front of the caught player's eyes the splatters sit; must be past the camera's near clip */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 10, Units = "cm"))
+	float ScreenDropDistance = 14.0f;
+
+	/** Width of the largest splatter, flecks included, at that distance */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 0, Units = "cm"))
+	float ScreenDropSize = 11.0f;
+
+	/** How fast the splatters creep down the screen */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 0, Units = "cm/s"))
+	float ScreenDropSlide = 0.35f;
+
+	/** Seconds over which the splatters land one after another */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (ClampMin = 0, Units = "s"))
+	float ScreenDropSpread = 0.15f;
+
+	/** Flat card a splatter is drawn on */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit")
+	TObjectPtr<class UStaticMesh> ScreenBloodMesh;
+
+	/** See-through blood splatters, four to an atlas; each card's custom data picks one */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit")
+	TObjectPtr<class UMaterialInterface> ScreenBloodMaterial;
+
+	/** Shape of a blob of black water */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit")
+	TObjectPtr<class UStaticMesh> VomitMesh;
+
+	/** Glossy black of the water */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit")
+	TObjectPtr<class UMaterialInterface> VomitMaterial;
+
+	/** How much nearer the ghost's face the caught player is held than its hands alone would put them */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cm"))
+	float FaceCloseIn = 10.0f;
 
 	/** Seconds the caught player takes to be pulled from where they stood into the ghost's hands. 0 puts them there at once */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "s"))
@@ -239,7 +431,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
 	float BlackoutDepth = 650.0f;
 
-	/** Scream when the ghost catches someone. Placeholder */
+	/** Scream when the held ghost tears its mouth open in the caught player's face. Placeholder */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
 	TObjectPtr<USoundBase> JumpscareSound;
 
@@ -448,6 +640,83 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<class UAnimSequenceBase> PlayingAnimation;
 
+	/** Every machine: how far the mouth is open now */
+	float MouthWeight = 0.0f;
+
+	/** Every machine: where the eyes look now, X to the ghost's left and Y up, each -1..1 */
+	FVector2D EyeWeight = FVector2D::ZeroVector;
+
+	/** Every machine: local world time the grab phase started */
+	float GrabLocalStart = 0.0f;
+
+	/** Every machine: the scream of this hold has started */
+	bool bScreamed = false;
+
+	/** Every machine: local world time of this hold's scream */
+	float ScreamLocalStart = 0.0f;
+
+	/** Every machine: seconds since this hold's scream, below zero before it */
+	float GetSinceScream() const { return bScreamed ? GetWorld()->GetTimeSeconds() - ScreamLocalStart : -1.0f; }
+
+	/** Every machine: how far the irises have shrunk to pinpoints, 0..1 */
+	float PinpointWeight = 0.0f;
+
+	/** Every machine: how far the blood tears have run, 0..1 */
+	float TearsWeight = 0.0f;
+
+	/** Every machine: how far the head is rolled over now */
+	float HeadRollNow = 0.0f;
+
+	/** Seconds into the hold at which the ghost screams */
+	float GetScreamTime() const { return GrabStareTime + GrabTiltTime; }
+
+	/** Every machine: seconds since the hold started, the dive included; below zero when not holding */
+	float GetHoldTime() const;
+
+	/** One blob of black water in flight */
+	struct FVomitBlob
+	{
+		FVector Location;
+		FVector Velocity;
+		float Age = 0.0f;
+		float Size = 1.0f;
+	};
+
+	/** Every machine: blobs of black water in flight */
+	TArray<FVomitBlob> Blobs;
+
+	/** Every machine: blobs owed to the stream but not yet poured */
+	float BlobDebt = 0.0f;
+
+	/** One blood splatter on the caught player's screen */
+	struct FScreenSplat
+	{
+		/** Where on the screen, in the camera's frame: X right, Y up */
+		FVector2D Where = FVector2D::ZeroVector;
+		float Size = 1.0f;
+		/** Seconds after the scream it lands */
+		float Delay = 0.0f;
+		/** Which quarter of the atlas */
+		int32 Cell = 0;
+		/** Mirrored left to right */
+		bool bFlip = false;
+	};
+
+	/** Every machine: splatters on the caught player's screen */
+	TArray<FScreenSplat> Drops;
+
+	/** Every machine: opens the mouth for the current phase, turns the eyes to the watched player and rolls the head during a hold */
+	void TickFace(float DeltaSeconds);
+
+	/** Every machine: pours black water from the screaming mouth and keeps the drops on the caught player's screen */
+	void TickVomit(float DeltaSeconds);
+
+	/** Every machine: takes the drops off the caught player's screen */
+	void ClearScreenDrops();
+
+	/** A point on the face now, in the world: the mouth raised by ExtraUp along the head. Turns with the head */
+	FVector GetFacePoint(float ExtraUp = 0.0f) const;
+
 	/** Every machine: plays the ghost's animation for the current phase */
 	void UpdateGhostAnimation();
 
@@ -471,10 +740,6 @@ protected:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastChoke();
 
-	/** Plays the scream of the catch on every machine */
-	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastJumpscare();
-
 	/** Server: moves to a new phase */
 	void SetPhase(EWellGhostPhase NewPhase);
 
@@ -489,6 +754,9 @@ protected:
 
 	/** Every machine: flickers lights near the ghost while it chases or grabs, and gives back the ones it left behind */
 	void TickChaseFlicker();
+
+	/** Every machine: lights the ghost's face for the caught player while it holds them, until their screen goes dark */
+	void TickFaceLight();
 
 	/** Every machine: gives every chase-flickered light back its brightness */
 	void RestoreChaseLights();

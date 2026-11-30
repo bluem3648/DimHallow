@@ -9,6 +9,10 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Animation/AnimSingleNodeInstance.h"
+#include "Camera/CameraComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Monster/WellGhostAnimInstance.h"
 #include "Components/StaticMeshComponent.h"
 #include "Dimhallow.h"
 #include "DimhallowCharacter.h"
@@ -41,7 +45,9 @@ AWellGhost::AWellGhost()
 	Mesh->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -150.0f), FRotator(0.0f, -90.0f, 0.0f));
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetCanEverAffectNavigation(false);
-	Mesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+	// 한 번에 동작 하나를 틀되, 잡았을 때 그 위에 고개를 옆으로 꺾을 수 있는 애니메이션 인스턴스를 씁니다
+	Mesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	Mesh->AnimClass = UWellGhostAnimInstance::StaticClass();
 	// 손 위치로 잡힌 사람을 옮기므로 화면에 안 보여도 포즈를 계산합니다
 	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
@@ -53,6 +59,43 @@ AWellGhost::AWellGhost()
 	WellLight->SetAttenuationRadius(900.0f);
 	WellLight->SetLightColor(FLinearColor(1.0f, 0.04f, 0.02f));
 	WellLight->SetCastShadows(false);
+
+	FaceLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FaceLight"));
+	FaceLight->SetupAttachment(Root);
+	FaceLight->SetUsingAbsoluteLocation(true);
+	FaceLight->SetIntensityUnits(ELightUnits::Candelas);
+	FaceLight->SetLightColor(FaceLightColor);
+	FaceLight->SetCastShadows(false);
+	FaceLight->SetVisibility(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> BlobShape(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BlackWater(TEXT("/Game/Monster/WellGhost/M_WellGhost_BlackWater.M_WellGhost_BlackWater"));
+	VomitMesh = BlobShape.Object;
+	VomitMaterial = BlackWater.Object;
+	// 검은 물 덩어리는 월드 자리로 직접 옮기고, 화면 방울은 잡힌 사람 카메라에 붙여 카메라 기준 자리로 둡니다
+	VomitBlobs = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("VomitBlobs"));
+	VomitBlobs->SetupAttachment(Root);
+	VomitBlobs->SetUsingAbsoluteLocation(true);
+	VomitBlobs->SetUsingAbsoluteRotation(true);
+	VomitBlobs->SetUsingAbsoluteScale(true);
+	ScreenDrops = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("ScreenDrops"));
+	ScreenDrops->SetupAttachment(Root);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Card(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ScreenBlood(TEXT("/Game/Monster/WellGhost/M_WellGhost_ScreenBlood.M_WellGhost_ScreenBlood"));
+	ScreenBloodMesh = Card.Object;
+	ScreenBloodMaterial = ScreenBlood.Object;
+	for (UInstancedStaticMeshComponent* Blob : { VomitBlobs.Get(), ScreenDrops.Get() })
+	{
+		Blob->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Blob->SetCanEverAffectNavigation(false);
+		Blob->SetCastShadow(false);
+	}
+	VomitBlobs->SetStaticMesh(VomitMesh);
+	if (VomitMaterial) VomitBlobs->SetMaterial(0, VomitMaterial);
+	ScreenDrops->SetStaticMesh(ScreenBloodMesh);
+	if (ScreenBloodMaterial) ScreenDrops->SetMaterial(0, ScreenBloodMaterial);
+	// 각 카드가 아틀라스 네 칸 중 어느 칸인지(U·V 오프셋)
+	ScreenDrops->NumCustomDataFloats = 2;
 
 	HangVignette = CreateDefaultSubobject<UPostProcessComponent>(TEXT("HangVignette"));
 	HangVignette->SetupAttachment(Root);
@@ -111,6 +154,7 @@ void AWellGhost::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	RestoreLights();
 	RestoreChaseLights();
 	ClearVictimScreen();
+	ClearScreenDrops();
 	StopVictimStruggle();
 	// 어떤 이유로든 사라지면 잡고 있던 사람을 놓아줍니다
 	if (HasAuthority() && IsValid(Victim) && Victim->GetCaptor() == this) Victim->EndExecutionOnServer();
@@ -137,12 +181,17 @@ void AWellGhost::OnRep_Phase()
 	WellLight->SetVisibility(Phase != EWellGhostPhase::Reveal);
 	if (Phase != EWellGhostPhase::Reveal) RestoreLights();
 	if (Phase == EWellGhostPhase::Appear) AppearLocalStart = GetWorld()->GetTimeSeconds();
+	if (Phase == EWellGhostPhase::Grab)
+	{
+		GrabLocalStart = GetWorld()->GetTimeSeconds();
+		bScreamed = false;
+	}
 	UpdateGhostAnimation();
 }
 
 float AWellGhost::GetRiseTime() const
 {
-	return RiseAnimation ? RiseAnimation->GetPlayLength() : 0.0f;
+	return RiseAnimation ? RiseAnimation->GetPlayLength() / FMath::Max(RisePlayRate, 0.1f) : 0.0f;
 }
 
 void AWellGhost::UpdateGhostAnimation()
@@ -150,19 +199,23 @@ void AWellGhost::UpdateGhostAnimation()
 	// 출현은 앞으로 접힌 자세에서 허리를 펴고 잠깐 가만히 떠 있다가, 추격은 달려드는 동작, 잡은 뒤로는 잡은 자세 그대로 다이빙합니다. 복귀는 접힌 자세
 	UAnimSequenceBase* Wanted = AppearAnimation;
 	bool bLoop = true;
+	float Rate = 1.0f;
 	if (Phase == EWellGhostPhase::Appear)
 	{
 		const float Since = GetWorld()->GetTimeSeconds() - AppearLocalStart;
 		if (Since >= AppearDuration + GetRiseTime() && IdleAnimation) Wanted = IdleAnimation;
-		else if (Since >= AppearDuration && RiseAnimation) { Wanted = RiseAnimation; bLoop = false; }
+		else if (Since >= AppearDuration && RiseAnimation) { Wanted = RiseAnimation; bLoop = false; Rate = FMath::Max(RisePlayRate, 0.1f); }
 	}
 	else if (Phase == EWellGhostPhase::Hunt) Wanted = ChaseAnimation;
 	else if (Phase == EWellGhostPhase::Grab || Phase == EWellGhostPhase::Dive || Phase == EWellGhostPhase::Hang) Wanted = GrabAnimation;
 	if (!Wanted || !Mesh) return;
-	const UAnimSingleNodeInstance* Single = Mesh->GetSingleNodeInstance();
-	if (Wanted == PlayingAnimation && Single && Single->GetAnimationAsset() == Wanted) return;
+	// 고개 꺾기 인스턴스를 유지해야 하므로 Mesh->PlayAnimation(인스턴스를 새로 만듦) 대신 인스턴스에 직접 겁니다
+	UAnimSingleNodeInstance* Single = Mesh->GetSingleNodeInstance();
+	if (!Single) return;
+	if (Wanted == PlayingAnimation && Single->GetAnimationAsset() == Wanted) return;
 	PlayingAnimation = Wanted;
-	Mesh->PlayAnimation(Wanted, bLoop);
+	Single->SetAnimationAsset(Wanted, bLoop, Rate);
+	Single->SetPlaying(true);
 }
 
 float AWellGhost::GetServerTime() const
@@ -185,10 +238,8 @@ FRotator AWellGhost::GetVictimView(const FVector& Eyes) const
 	// 우물에 들어가면 바닥을 내려다봅니다. 바닥이 점점 다가옵니다
 	if (Phase == EWellGhostPhase::Dive && Eyes.Z < WellOrigin.Z - LookDownDepth)
 		return FRotationMatrix::MakeFromXZ(FVector(0.0f, 0.0f, -1.0f), GetActorForwardVector()).Rotator();
-	// 귀신 얼굴을 보되, 귀신 머리 위쪽이 화면 위쪽이 되게 화면을 돌립니다
-	static const FName HeadBone(TEXT("Head"));
-	const FVector Face = Mesh && Mesh->GetBoneIndex(HeadBone) != INDEX_NONE ? Mesh->GetBoneLocation(HeadBone) : GetActorLocation();
-	return FRotationMatrix::MakeFromXZ(Face - Eyes, GetActorUpVector()).Rotator();
+	// 귀신 얼굴 한가운데를 봅니다. 고개가 옆으로 꺾여도 얼굴을 따라가고, 화면 위쪽은 귀신 몸의 위쪽 그대로라 꺾인 고개가 기울어져 보입니다
+	return FRotationMatrix::MakeFromXZ(GetFacePoint(ViewAimAboveMouth) - Eyes, GetActorUpVector()).Rotator();
 }
 
 USkeletalMeshComponent* AWellGhost::GetHangedBody() const
@@ -221,7 +272,252 @@ void AWellGhost::Tick(float DeltaSeconds)
 
 	if (Phase == EWellGhostPhase::Appear) UpdateGhostAnimation();
 	TickVictim();
+	TickFaceLight();
 	TickChaseFlicker();
+	TickFace(DeltaSeconds);
+	TickVomit(DeltaSeconds);
+}
+
+void AWellGhost::TickFace(float DeltaSeconds)
+{
+	if (GetNetMode() == NM_DedicatedServer || !Mesh || IsHidden()) return;
+
+	// 입: 솟아오르며 비명 지르듯 크게 벌리고, 가만히 있을 땐 살짝, 쫓을 땐 벌린 채 떨고, 잡으면 얼굴 앞에서 한껏 벌립니다
+	float WantMouth = 0.0f;
+	const float Now = GetWorld()->GetTimeSeconds();
+	switch (Phase)
+	{
+	case EWellGhostPhase::Reveal: WantMouth = MouthOpenReveal; break;
+	case EWellGhostPhase::Appear:
+		WantMouth = Now - AppearLocalStart >= AppearDuration + GetRiseTime() ? MouthOpenIdle : MouthOpenReveal;
+		break;
+	case EWellGhostPhase::Hunt:
+		WantMouth = MouthOpenChase + MouthTremble * FMath::Sin(Now * 23.0f) * FMath::Sin(Now * 7.3f);
+		break;
+	case EWellGhostPhase::Grab:
+	case EWellGhostPhase::Dive:
+	case EWellGhostPhase::Hang:
+		// 잡은 직후에는 입을 다문 무표정으로 쳐다보다가, 비명 때 입이 갑자기 찢어지듯 벌어집니다
+		WantMouth = Phase != EWellGhostPhase::Hang && GetHoldTime() < GetScreamTime() ? 0.0f : MouthOpenGrab;
+		break;
+	default: break;
+	}
+	const bool bHolding = Phase == EWellGhostPhase::Grab || Phase == EWellGhostPhase::Dive || Phase == EWellGhostPhase::Hang;
+	MouthWeight = FMath::FInterpTo(MouthWeight, FMath::Clamp(WantMouth, 0.0f, 1.0f), DeltaSeconds, bHolding && WantMouth > MouthWeight ? MouthSnapSpeed : MouthSpeed);
+	Mesh->SetMorphTarget(TEXT("MouthOpen"), MouthWeight);
+
+	// 비명: 각 컴퓨터에서 입이 열리는 순간 한 번
+	if (!bScreamed && GetHoldTime() >= GetScreamTime())
+	{
+		bScreamed = true;
+		ScreamLocalStart = Now;
+		if (JumpscareSound) UGameplayStatics::PlaySoundAtLocation(this, JumpscareSound, GetActorLocation());
+	}
+
+	// 잡으면 눈동자가 바늘구멍만큼 줄고, 피눈물이 흘러내립니다
+	PinpointWeight = FMath::FInterpTo(PinpointWeight, bHolding ? 1.0f : 0.0f, DeltaSeconds, 8.0f);
+	TearsWeight = bHolding ? FMath::Min(TearsWeight + DeltaSeconds / FMath::Max(TearsFlowTime, 0.01f), 1.0f) : FMath::FInterpTo(TearsWeight, 0.0f, DeltaSeconds, 2.0f);
+	Mesh->SetMorphTarget(TEXT("EyesPinpoint"), PinpointWeight);
+	Mesh->SetMorphTarget(TEXT("TearsFlow"), TearsWeight);
+
+	// 고개: 응시가 끝나면 옆으로 천천히 거의 직각까지 꺾이며, 중간중간 프레임 단위로 홱홱 튑니다. 다이빙까지 꺾인 채로 갑니다
+	if (Phase == EWellGhostPhase::Grab || Phase == EWellGhostPhase::Dive)
+	{
+		const float Hold = GetHoldTime();
+		const float Tilt = FMath::SmoothStep(GrabStareTime, GetScreamTime(), Hold);
+		const int32 Step = FMath::FloorToInt(Now * FMath::Max(HeadTwitchRate, 0.1f));
+		const float Jerk = FMath::Frac(FMath::Sin(Step * 12.9898f) * 43758.5453f) * 2.0f - 1.0f;
+		HeadRollNow = HeadTiltAngle * Tilt + (Hold >= GrabStareTime ? HeadTwitchAngle * Jerk : 0.0f);
+	}
+	else
+	{
+		HeadRollNow = FMath::FInterpTo(HeadRollNow, 0.0f, DeltaSeconds, HeadRecoverSpeed);
+	}
+	if (UWellGhostAnimInstance* Anim = Cast<UWellGhostAnimInstance>(Mesh->GetAnimInstance())) Anim->HeadRoll = HeadRollNow;
+
+	// 눈: 잡고 있으면 잡힌 사람을, 아니면 가장 가까운 사람을 봅니다. 머리 뼈 기준으로 좌우·위아래 각도를 재서 눈알을 굴립니다
+	static const FName HeadBone(TEXT("Head")), HeadTop(TEXT("head_end")), HeadFront(TEXT("headfront"));
+	FVector2D WantEyes = FVector2D::ZeroVector;
+	if (Mesh->GetBoneIndex(HeadFront) != INDEX_NONE && Mesh->GetBoneIndex(HeadTop) != INDEX_NONE)
+	{
+		const FVector Head = Mesh->GetBoneLocation(HeadBone);
+		const FVector Forward = (Mesh->GetBoneLocation(HeadFront) - Head).GetSafeNormal();
+		const FVector Up = FVector::VectorPlaneProject(Mesh->GetBoneLocation(HeadTop) - Head, Forward).GetSafeNormal();
+		// 고개를 꺾어도 머리 기준이 되도록 왼쪽은 어깨가 아니라 얼굴 앞·위 방향으로 구합니다(언리얼 좌표에서 앞×위 = 왼쪽)
+		const FVector Left = FVector::CrossProduct(Forward, Up).GetSafeNormal();
+
+		const ACharacter* Watched = IsValid(Victim) && Victim->GetCaptor() == this ? Victim.Get() : nullptr;
+		if (!Watched)
+		{
+			float Best = EyeWatchRadius;
+			for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+			{
+				if (It->IsDead()) continue;
+				const float Distance = FVector::Dist(It->GetActorLocation(), Head);
+				if (Distance < Best) { Best = Distance; Watched = *It; }
+			}
+		}
+		if (Watched && !Forward.IsNearlyZero() && !Left.IsNearlyZero())
+		{
+			const FVector To = Watched->GetPawnViewLocation() - Head;
+			const float Ahead = FVector::DotProduct(To, Forward);
+			const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(To, Left), FMath::Max(Ahead, 1.0f)));
+			const float Pitch = FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(To, Up), FMath::Max(Ahead, 1.0f)));
+			WantEyes = FVector2D(FMath::Clamp(Yaw / EyeMaxAngle, -1.0f, 1.0f), FMath::Clamp(Pitch / EyeMaxAngle, -1.0f, 1.0f));
+		}
+	}
+	EyeWeight = FMath::Vector2DInterpTo(EyeWeight, WantEyes, DeltaSeconds, EyeTrackSpeed);
+	Mesh->SetMorphTarget(TEXT("EyesLeft"), FMath::Max(EyeWeight.X, 0.0f));
+	Mesh->SetMorphTarget(TEXT("EyesRight"), FMath::Max(-EyeWeight.X, 0.0f));
+	Mesh->SetMorphTarget(TEXT("EyesUp"), FMath::Max(EyeWeight.Y, 0.0f));
+	Mesh->SetMorphTarget(TEXT("EyesDown"), FMath::Max(-EyeWeight.Y, 0.0f));
+}
+
+float AWellGhost::GetHoldTime() const
+{
+	return Phase == EWellGhostPhase::Grab || Phase == EWellGhostPhase::Dive ? GetWorld()->GetTimeSeconds() - GrabLocalStart : -1.0f;
+}
+
+FVector AWellGhost::GetFacePoint(float ExtraUp) const
+{
+	static const FName HeadBone(TEXT("Head")), HeadTop(TEXT("head_end")), HeadFront(TEXT("headfront"));
+	if (!Mesh || Mesh->GetBoneIndex(HeadFront) == INDEX_NONE || Mesh->GetBoneIndex(HeadTop) == INDEX_NONE) return GetActorLocation();
+	// 머리 뼈에서 얼굴 앞·머리 위 방향으로 잽니다. 고개가 꺾이면 입도 같이 돕니다
+	const FVector Head = Mesh->GetBoneLocation(HeadBone);
+	const FVector Forward = (Mesh->GetBoneLocation(HeadFront) - Head).GetSafeNormal();
+	const FVector Up = FVector::VectorPlaneProject(Mesh->GetBoneLocation(HeadTop) - Head, Forward).GetSafeNormal();
+	return Head + Forward * MouthOffset.X + Up * (MouthOffset.Y + ExtraUp);
+}
+
+void AWellGhost::TickFaceLight()
+{
+	// 다른 괴물 처형처럼 잡힌 사람 화면에서만 켭니다. 턱 아래 앞에서 차가운 빛으로 얼굴을 밑에서 비춥니다.
+	// 응시하는 동안은 겨우 보일 만큼 어둡고, 비명과 함께 지직거리다 확 밝아집니다. 우물 속으로 내려가 바닥을 보거나 화면이 꺼지면 끕니다
+	const bool bHeld = Phase == EWellGhostPhase::Grab || Phase == EWellGhostPhase::Dive;
+	const bool bLit = bHeld && FaceLightIntensity > 0.0f && Mesh && IsValid(Victim) && Victim->GetCaptor() == this
+		&& Victim->GetFirstPersonViewer() != nullptr && !bVictimDark && !bHiddenFromVictim;
+	if (FaceLight->IsVisible() != bLit) FaceLight->SetVisibility(bLit);
+	if (!bLit) return;
+
+	// 응시하는 동안은 어둑한 푸른빛, 비명부터는 푸른빛과 흰빛이 불규칙하게 번갈아 번쩍입니다
+	float Intensity = FaceLightStareIntensity;
+	FLinearColor Colour = FaceLightColor;
+	if (GetSinceScream() >= 0.0f)
+	{
+		const int32 Step = FMath::FloorToInt(GetWorld()->GetTimeSeconds() * FMath::Max(FaceLightStrobeRate, 0.1f));
+		const bool bFlash = FMath::Frac(FMath::Sin(Step * 78.233f) * 43758.5453f) < FaceLightFlashShare;
+		Intensity = bFlash ? FaceLightFlashIntensity : FaceLightIntensity;
+		Colour = bFlash ? FaceLightFlashColor : FaceLightColor;
+	}
+	FaceLight->SetIntensity(Intensity);
+	FaceLight->SetLightColor(Colour);
+	FaceLight->SetAttenuationRadius(FaceLightRadius);
+	static const FName HeadBone(TEXT("Head"));
+	const FVector Head = Mesh->GetBoneIndex(HeadBone) != INDEX_NONE ? Mesh->GetBoneLocation(HeadBone) : GetActorLocation();
+	FaceLight->SetWorldLocation(Head + GetActorForwardVector() * FaceLightForward - GetActorUpVector() * FaceLightBelow);
+}
+
+void AWellGhost::TickVomit(float DeltaSeconds)
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+
+	// 비명부터 다이빙 전까지 입에서 검은 물이 쏟아집니다. 덩어리는 중력으로 떨어지며 흐르는 쪽으로 늘어납니다
+	const bool bPouring = (Phase == EWellGhostPhase::Grab || Phase == EWellGhostPhase::Dive) && GetSinceScream() >= 0.0f && GetSinceScream() < VomitPourTime
+		&& !IsHidden() && VomitMesh;
+	if (bPouring)
+	{
+		const FVector Mouth = GetFacePoint();
+		const FVector Out = GetActorForwardVector();
+		BlobDebt += VomitRate * DeltaSeconds;
+		while (BlobDebt >= 1.0f)
+		{
+			BlobDebt -= 1.0f;
+			FVomitBlob& Blob = Blobs.AddDefaulted_GetRef();
+			Blob.Location = Mouth + FMath::VRand() * 1.5f;
+			// 앞으로 뿜지 않고 턱을 타고 아래로 쏟아집니다. 잡힌 사람 눈앞을 가리지 않게 합니다
+			Blob.Velocity = (Out * 0.35f - GetActorUpVector() + FMath::VRand() * VomitSpread).GetSafeNormal() * VomitSpeed * FMath::FRandRange(0.6f, 1.15f);
+			Blob.Size = VomitSize * FMath::FRandRange(0.5f, 1.3f);
+		}
+	}
+	else
+	{
+		BlobDebt = 0.0f;
+	}
+
+	const float Gravity = GetWorld()->GetGravityZ();
+	for (int32 Index = Blobs.Num() - 1; Index >= 0; --Index)
+	{
+		FVomitBlob& Blob = Blobs[Index];
+		Blob.Age += DeltaSeconds;
+		Blob.Velocity.Z += Gravity * DeltaSeconds;
+		Blob.Location += Blob.Velocity * DeltaSeconds;
+		if (Blob.Age >= VomitLife) Blobs.RemoveAtSwap(Index);
+	}
+	TArray<FTransform> Shapes;
+	Shapes.Reserve(Blobs.Num());
+	for (const FVomitBlob& Blob : Blobs)
+	{
+		// 기본 구는 지름 100cm. 끝무렵 작아지며 사라지고, 빠를수록 흐르는 쪽으로 늘어납니다
+		const float Radius = Blob.Size * (1.0f - FMath::Square(Blob.Age / VomitLife)) / 50.0f;
+		const float Stretch = 1.0f + Blob.Velocity.Size() / 200.0f;
+		Shapes.Emplace(FRotationMatrix::MakeFromX(Blob.Velocity).ToQuat(), Blob.Location, FVector(Radius * Stretch, Radius, Radius));
+	}
+	if (VomitBlobs->GetInstanceCount() > 0) VomitBlobs->ClearInstances();
+	if (Shapes.Num() > 0) VomitBlobs->AddInstances(Shapes, false, true);
+
+	// 잡힌 사람 화면: 비명 순간 검은 방울이 튀어 붙고, 천천히 흘러내립니다. 화면이 꺼지면 떼어냅니다
+	UCameraComponent* Camera = IsValid(Victim) && Victim->GetCaptor() == this && Victim->GetFirstPersonViewer() ? Victim->GetFirstPersonCameraComponent() : nullptr;
+	const bool bSplashed = Camera && ScreenBloodMesh && !bVictimDark
+		&& (Phase == EWellGhostPhase::Grab || Phase == EWellGhostPhase::Dive) && GetSinceScream() >= 0.0f;
+	if (!bSplashed)
+	{
+		ClearScreenDrops();
+		return;
+	}
+	if (ScreenDrops->GetAttachParent() != Camera)
+	{
+		ScreenDrops->AttachToComponent(Camera, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		Drops.Reset();
+		// 화면 가운데·아래쪽 위주로 흩뿌립니다. 시야각 90도 근처면 화면 반폭이 거리와 비슷합니다
+		const float Across = ScreenDropDistance * 0.85f;
+		for (int32 Index = 0; Index < ScreenDropCount; ++Index)
+		{
+			FScreenSplat& Splat = Drops.AddDefaulted_GetRef();
+			Splat.Where = FVector2D(FMath::FRandRange(-Across, Across) * 0.8f, FMath::FRandRange(-Across * 0.5f, Across * 0.3f));
+			Splat.Size = ScreenDropSize * FMath::FRandRange(0.45f, 1.0f);
+			Splat.Delay = FMath::FRandRange(0.0f, ScreenDropSpread);
+			Splat.Cell = Index % 4;
+			Splat.bFlip = FMath::RandBool();
+		}
+	}
+
+	// 카드는 기본 평면(100cm, 위가 +Z): X는 화면 오른쪽, Y는 화면 아래, 앞면은 카메라 쪽
+	static const FQuat Facing = FMatrix(FVector(0.0f, 1.0f, 0.0f), FVector(0.0f, 0.0f, -1.0f), FVector(-1.0f, 0.0f, 0.0f), FVector::ZeroVector).ToQuat();
+	const float SinceScream = GetSinceScream();
+	if (ScreenDrops->GetInstanceCount() > 0) ScreenDrops->ClearInstances();
+	for (int32 Index = 0; Index < Drops.Num(); ++Index)
+	{
+		const FScreenSplat& Splat = Drops[Index];
+		const float Landed = SinceScream - Splat.Delay;
+		if (Landed < 0.0f) continue;
+		// 철썩 붙으며 살짝 퍼지고, 그 뒤로는 무게만큼 천천히 흘러내립니다
+		const float Spread = FMath::Lerp(0.75f, 1.0f, FMath::Clamp(Landed / 0.06f, 0.0f, 1.0f));
+		const float Down = ScreenDropSlide * Landed * (Splat.Size / FMath::Max(ScreenDropSize, 0.01f));
+		const float Scale = Splat.Size * Spread / 100.0f;
+		// 겹칠 때 깜빡이지 않게 카드마다 조금씩 앞뒤로 둡니다
+		const FVector At(ScreenDropDistance + Index * 0.02f, Splat.Where.X, Splat.Where.Y - Down);
+		const int32 Added = ScreenDrops->AddInstance(FTransform(Facing, At, FVector(Splat.bFlip ? -Scale : Scale, Scale, Scale)), false);
+		const float CellData[2] = { (Splat.Cell % 2) * 0.5f, (Splat.Cell / 2) * 0.5f };
+		ScreenDrops->SetCustomData(Added, CellData, true);
+	}
+}
+
+void AWellGhost::ClearScreenDrops()
+{
+	Drops.Reset();
+	if (!ScreenDrops) return;
+	if (ScreenDrops->GetInstanceCount() > 0) ScreenDrops->ClearInstances();
+	if (ScreenDrops->GetAttachParent() != Root) ScreenDrops->AttachToComponent(Root, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 }
 
 void AWellGhost::TickChaseFlicker()
@@ -433,9 +729,10 @@ void AWellGhost::TickServer(float DeltaSeconds)
 
 	case EWellGhostPhase::Grab:
 		if (!IsValid(Victim)) { FinishCatch(); break; }
-		// 잡은 자리에 떠서 붙든 사람을 마주 봅니다
+		// 잡은 자리에 떠서 붙든 사람을 마주 봅니다. 응시하고, 고개를 꺾고, 비명을 지른 뒤 다이빙합니다
 		MoveGhostTo(GrabSpot, FRotator(0.0f, (Victim->GetActorLocation() - GrabSpot).GetSafeNormal2D().Rotation().Yaw, 0.0f));
-		if (Elapsed >= GrabDuration) SetPhase(EWellGhostPhase::Dive);
+		// 응시가 끝나면 고개를 돌리기 시작하며 바로 날아갑니다. 고개 꺾임과 비명은 날아가는 동안 이어집니다
+		if (Elapsed >= GrabStareTime) SetPhase(EWellGhostPhase::Dive);
 		break;
 
 	case EWellGhostPhase::Dive:
@@ -525,7 +822,6 @@ void AWellGhost::Catch(ADimhallowCharacter* Caught)
 	Victim->BeginExecutionOnServer(this);
 	// 귀신은 그 자리에 멈추고, 사람이 귀신 손으로 끌려옵니다(TickVictim)
 	GrabSpot = GetActorLocation();
-	MulticastJumpscare();
 	UE_LOG(LogDimhallow, Warning, TEXT("[WellGhost] %s caught %s"), *GetName(), *GetNameSafe(Victim));
 	SetPhase(EWellGhostPhase::Grab);
 }
@@ -723,7 +1019,8 @@ void AWellGhost::HoldVictim()
 	// 귀신 손바닥에 위팔이 오도록 몸을 옮깁니다(애니메이션으로 몸이 움직여도 매 틱 다시 맞춥니다)
 	const FVector Palms = (Mesh->GetBoneLocation(LeftHand) + Mesh->GetBoneLocation(RightHand)) * 0.5f + GetActorForwardVector() * PalmReach;
 	const FVector Grip = (VictimBody->GetBoneLocation(LeftArm) + VictimBody->GetBoneLocation(RightArm)) * 0.5f - Victim->GetActorUpVector() * GripDrop;
-	const FVector WantLocation = Victim->GetActorLocation() + (Palms - Grip);
+	// 손 위치보다 조금 더 귀신 얼굴 쪽으로 붙입니다
+	const FVector WantLocation = Victim->GetActorLocation() + (Palms - Grip) - GetActorForwardVector() * FaceCloseIn;
 
 	// GrabPullTime이 0이면 잡힌 순간 바로 귀신 손에 붙습니다. 0보다 크면 서 있던 자리에서 부드럽게 끌려옵니다
 	const float Alpha = GrabPullTime > 0.0f ? FMath::SmoothStep(0.0f, 1.0f, (Now - HoldStartTime) / GrabPullTime) : 1.0f;
@@ -768,12 +1065,6 @@ void AWellGhost::ClearVictimScreen()
 	bVictimDark = false;
 	if (APlayerController* Viewer = Victim->GetFirstPersonViewer())
 		if (Viewer->PlayerCameraManager) Viewer->PlayerCameraManager->StopCameraFade();
-}
-
-void AWellGhost::MulticastJumpscare_Implementation()
-{
-	if (JumpscareSound && GetNetMode() != NM_DedicatedServer)
-		UGameplayStatics::PlaySoundAtLocation(this, JumpscareSound, GetActorLocation());
 }
 
 void AWellGhost::MulticastChoke_Implementation()
