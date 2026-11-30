@@ -40,7 +40,9 @@ AWellWinchActor::AWellWinchActor()
 	// 드럼은 오른쪽 기둥(y +110) 앞면에서 바깥(+X)으로 튀어나와 손 높이에 있습니다.
 	Crank = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Crank"));
 	Crank->SetupAttachment(Root);
-	Crank->SetRelativeLocation(FVector(9.6f, 110.4f, 110.0f));
+	// 기둥 바깥쪽 모서리에서 비스듬히 뻗어 나와 기둥 버팀목과 겹치지 않습니다
+	Crank->SetRelativeLocation(FVector(8.0f, 116.0f, 110.0f));
+	Crank->SetRelativeRotation(FRotator(0.0f, CrankYaw, 0.0f));
 	Crank->SetStaticMesh(CrankMesh.Object);
 	Crank->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Crank->SetCanEverAffectNavigation(false);
@@ -274,15 +276,26 @@ void AWellWinchActor::Tick(float DeltaSeconds)
 
 bool AWellWinchActor::PlaceNoose(FVector& OutKnot, TArray<FTransform>& Pieces) const
 {
+	// 올가미는 매달린 사람 목에, 아무도 안 매달렸으면 나와 있는 귀신 목에 감깁니다
 	const USkeletalMeshComponent* Body = IsValid(LeashGhost) ? LeashGhost->GetHangedBody() : nullptr;
-	if (!Body || Body->GetBoneIndex(NooseNeckBone) == INDEX_NONE || Body->GetBoneIndex(NooseHeadBone) == INDEX_NONE) return false;
+	FName NeckBone = NooseNeckBone, HeadBone = NooseHeadBone;
+	float Along = NooseAlongNeck, Radius = NooseRadius;
+	if (!Body && IsValid(LeashGhost) && !LeashGhost->IsHidden())
+	{
+		Body = LeashGhost->GetBodyMesh();
+		NeckBone = GhostNooseNeckBone;
+		HeadBone = GhostNooseHeadBone;
+		Along = GhostNooseAlongNeck;
+		Radius = GhostNooseRadius;
+	}
+	if (!Body || Body->GetBoneIndex(NeckBone) == INDEX_NONE || Body->GetBoneIndex(HeadBone) == INDEX_NONE) return false;
 
 	// 목 뼈에서 머리 뼈로 가는 방향을 축으로 같은 줄 토막을 둥글게 이어 고리를 만들고, 매듭은 목 뒤쪽에 둡니다
 	const FTransform& Actor = GetActorTransform();
-	const FVector NeckBottom = Actor.InverseTransformPosition(Body->GetBoneLocation(NooseNeckBone));
-	const FVector NeckTop = Actor.InverseTransformPosition(Body->GetBoneLocation(NooseHeadBone));
+	const FVector NeckBottom = Actor.InverseTransformPosition(Body->GetBoneLocation(NeckBone));
+	const FVector NeckTop = Actor.InverseTransformPosition(Body->GetBoneLocation(HeadBone));
 	const FVector Axis = (NeckTop - NeckBottom).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
-	const FVector Center = FMath::Lerp(NeckBottom, NeckTop, NooseAlongNeck);
+	const FVector Center = FMath::Lerp(NeckBottom, NeckTop, Along);
 	const FVector Forward = Actor.InverseTransformVectorNoScale(Body->GetOwner()->GetActorForwardVector());
 	const FVector Back = FVector::VectorPlaneProject(-Forward, Axis).GetSafeNormal(UE_SMALL_NUMBER, -FVector::ForwardVector);
 	const FVector Side = FVector::CrossProduct(Axis, Back);
@@ -299,11 +312,11 @@ bool AWellWinchActor::PlaceNoose(FVector& OutKnot, TArray<FTransform>& Pieces) c
 	{
 		const float From = 2.0f * PI * Index / Count;
 		const float To = 2.0f * PI * (Index + 1) / Count;
-		AddPiece(Center + (Back * FMath::Cos(From) + Side * FMath::Sin(From)) * NooseRadius,
-			Center + (Back * FMath::Cos(To) + Side * FMath::Sin(To)) * NooseRadius);
+		AddPiece(Center + (Back * FMath::Cos(From) + Side * FMath::Sin(From)) * Radius,
+			Center + (Back * FMath::Cos(To) + Side * FMath::Sin(To)) * Radius);
 	}
-	OutKnot = Center + Back * FMath::Max(NooseKnotBack, NooseRadius);
-	AddPiece(Center + Back * NooseRadius, OutKnot);
+	OutKnot = Center + Back * FMath::Max(NooseKnotBack, Radius);
+	AddPiece(Center + Back * Radius, OutKnot);
 	return true;
 }
 
@@ -314,7 +327,7 @@ void AWellWinchActor::ApplyLength(float Length)
 
 	// 감은 길이만큼 도르래와 드럼이 돕니다(반지름으로 나눈 라디안).
 	Pulley->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees(Wound / PulleyRadius), 0.0f, 0.0f));
-	Crank->SetRelativeRotation(FRotator(0.0f, 0.0f, FMath::RadiansToDegrees(Wound / DrumRadius)));
+	Crank->SetRelativeRotation(FRotator(0.0f, CrankYaw, FMath::RadiansToDegrees(Wound / DrumRadius)));
 
 	const UStaticMesh* Mesh = Rope->GetStaticMesh();
 	if (!Mesh) return;
@@ -330,7 +343,7 @@ void AWellWinchActor::ApplyLength(float Length)
 		Tilt = FQuat(Axis, FMath::DegreesToRadians(Angle));
 	}
 
-	// 귀신이 나와 있으면 늘어진 줄은 도르래에서 귀신 목까지, 사람이 매달려 있으면 그 사람 목의 매듭까지 곧게 이어집니다.
+	// 귀신이 나와 있으면 늘어진 줄은 도르래에서 귀신 목 올가미의 매듭까지, 사람이 매달려 있으면 그 사람 목의 매듭까지 곧게 이어집니다.
 	// 매달린 몸이 버둥거려 목이 움직이면 줄 끝도 매 프레임 따라갑니다
 	FVector Knot;
 	const bool bHanged = PlaceNoose(Knot, Pieces);
@@ -358,7 +371,7 @@ void AWellWinchActor::ApplyLength(float Length)
 	Sack->SetRelativeLocationAndRotation(HangingRopeTop + Tilt.RotateVector(FVector(0.0f, 0.0f, -Length - 19.0f)), Tilt);
 
 	// 드럼에서 도르래로 올라가는 줄: 한 토막을 그 길이로 늘립니다.
-	const FVector From = Crank->GetRelativeLocation() + DrumRopeTop;
+	const FVector From = Crank->GetRelativeLocation() + FRotator(0.0f, CrankYaw, 0.0f).RotateVector(DrumRopeTop);
 	const FVector Run = PulleyRopeTop - From;
 	Pieces.Add(FTransform(FRotationMatrix::MakeFromZ(-Run).ToQuat(), From, FVector(1.0f, 1.0f, Run.Size() / RopeSegmentLength)));
 

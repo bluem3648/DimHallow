@@ -8,6 +8,7 @@
 #include "Engine/DamageEvents.h"
 #include "Interaction/ExitGateActor.h"
 #include "Interaction/WellWinchActor.h"
+#include "Monster/WellGhost.h"
 #include "Multiplayer/LobbyLiftActor.h"
 #include "Interaction/VendingMachineActor.h"
 #include "Interaction/SellMachineActor.h"
@@ -725,6 +726,8 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 				bViewHeadAxisTaken = false;
 				FRotator Wanted = (Target - Eyes).Rotation();
 				Wanted.Roll = Monster ? Monster->GetExecuteViewRoll() : 0.0f;
+				// 우물 귀신은 거꾸로 날아도 얼굴이 똑바로 보이게 화면을 같이 돌리고, 우물에 들어가면 바닥을 내려다보게 합니다
+				if (const AWellGhost* Ghost = Cast<AWellGhost>(Executor)) Wanted = Ghost->GetVictimView(Eyes);
 				Now = bExecutionLookSnapped ? FMath::RInterpTo(GetDrivenView(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
 			}
 			SetDrivenView(Now);
