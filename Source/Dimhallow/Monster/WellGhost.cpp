@@ -2,6 +2,7 @@
 
 #include "Monster/WellGhost.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
 #include "Components/LocalLightComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -20,9 +21,12 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Interaction/WellWinchActor.h"
+#include "Items/FlashlightItem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Monster/SoundSourceSubsystem.h"
 #include "Net/UnrealNetwork.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
@@ -104,12 +108,45 @@ AWellGhost::AWellGhost()
 	HangVignette->Priority = 10.0f;
 	HangVignette->Settings.bOverride_VignetteIntensity = true;
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> Laugh(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_Laugh_01.S_Kidnapper_Laugh_01"));
-	static ConstructorHelpers::FObjectFinder<USoundBase> Choke(TEXT("/Game/Audio/Monster/FaceClinger/FC_Pull.FC_Pull"));
-	LaughSound = Laugh.Object;
-	ChokeSound = Choke.Object;
-	static ConstructorHelpers::FObjectFinder<USoundBase> Scream(TEXT("/Game/Audio/Monster/FaceClinger/FC_Execute_01.FC_Execute_01"));
-	JumpscareSound = Scream.Object;
+	// 소리 재생기: 깜빡임 지직, 추격 음악 두 겹(부드러운 심장·쿵쾅 심장, 함께 돌며 거리로 섞음), 매달린 사람 주변 울림
+	auto MakeAudio = [this](const TCHAR* Name, bool bSpatial)
+	{
+		UAudioComponent* Audio = CreateDefaultSubobject<UAudioComponent>(Name);
+		Audio->SetupAttachment(Root);
+		Audio->SetUsingAbsoluteLocation(true);
+		Audio->bAutoActivate = false;
+		Audio->bAllowSpatialization = bSpatial;
+		return Audio;
+	};
+	FlickerAudio = MakeAudio(TEXT("FlickerAudio"), true);
+	ChaseSoftAudio = MakeAudio(TEXT("ChaseSoftAudio"), false);
+	ChaseHeavyAudio = MakeAudio(TEXT("ChaseHeavyAudio"), false);
+	HangEchoAudio = MakeAudio(TEXT("HangEchoAudio"), true);
+
+	// 우물 귀신 소리는 /Game/Audio/Monster/WellGhost 에 모아 두었습니다
+	auto LoadSound = [](const TCHAR* Name) -> USoundBase*
+	{
+		return LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/Monster/WellGhost/%s.%s"), Name, Name));
+	};
+	LaughSound = LoadSound(TEXT("WG_Cry"));
+	ChokeSound = LoadSound(TEXT("WG_Choke"));
+	JumpscareSound = LoadSound(TEXT("WG_Scream"));
+	FlickerSound = LoadSound(TEXT("WG_Flicker_Loop"));
+	EmergeSound = LoadSound(TEXT("WG_Emerge"));
+	ChaseSoftSound = LoadSound(TEXT("WG_ChaseSoft_Loop"));
+	ChaseHeavySound = LoadSound(TEXT("WG_ChaseHeavy_Loop"));
+	StareSound = LoadSound(TEXT("WG_Stare"));
+	VomitSound = LoadSound(TEXT("WG_Vomit"));
+	DiveSound = LoadSound(TEXT("WG_Dive"));
+	HangChokeSound = LoadSound(TEXT("WG_HangChoke"));
+	HangEchoSound = LoadSound(TEXT("WG_HangEcho_Loop"));
+	HangCreakSound = LoadSound(TEXT("WG_WoodCreak"));
+	RescueSound = LoadSound(TEXT("WG_Rescue"));
+	ReturnBreathSound = LoadSound(TEXT("WG_ReturnBreath"));
+	ReturnBubbleSound = LoadSound(TEXT("WG_ReturnBubbles"));
+	// 손전등을 직접 켜고 끌 때와 같은 딸깍 소리입니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> Click(TEXT("/Game/Audio/Interaction/Flashlight_On.Flashlight_On"));
+	FlashlightClickSound = Click.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Struggle(TEXT("/Game/Characters/Player/Anims/A_Player_HangStruggle.A_Player_HangStruggle"));
 	StruggleAnimation = Struggle.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> HeldStruggle(TEXT("/Game/Characters/Player/Anims/A_Player_GrabStruggle.A_Player_GrabStruggle"));
@@ -187,6 +224,7 @@ void AWellGhost::OnRep_Phase()
 		bScreamed = false;
 	}
 	UpdateGhostAnimation();
+	PlayPhaseSounds();
 }
 
 float AWellGhost::GetRiseTime() const
@@ -276,6 +314,7 @@ void AWellGhost::Tick(float DeltaSeconds)
 	TickChaseFlicker();
 	TickFace(DeltaSeconds);
 	TickVomit(DeltaSeconds);
+	TickSounds(DeltaSeconds);
 }
 
 void AWellGhost::TickFace(float DeltaSeconds)
@@ -311,7 +350,7 @@ void AWellGhost::TickFace(float DeltaSeconds)
 	{
 		bScreamed = true;
 		ScreamLocalStart = Now;
-		if (JumpscareSound) UGameplayStatics::PlaySoundAtLocation(this, JumpscareSound, GetActorLocation());
+		PlayGhostSound(JumpscareSound, GetActorLocation());
 	}
 
 	// 잡으면 눈동자가 바늘구멍만큼 줄고, 피눈물이 흘러내립니다
@@ -424,6 +463,11 @@ void AWellGhost::TickVomit(float DeltaSeconds)
 	// 비명부터 다이빙 전까지 입에서 검은 물이 쏟아집니다. 덩어리는 중력으로 떨어지며 흐르는 쪽으로 늘어납니다
 	const bool bPouring = (Phase == EWellGhostPhase::Grab || Phase == EWellGhostPhase::Dive) && GetSinceScream() >= 0.0f && GetSinceScream() < VomitPourTime
 		&& !IsHidden() && VomitMesh;
+	if (bPouring && !bVomitHeard)
+	{
+		bVomitHeard = true;
+		PlayGhostSound(VomitSound, GetFacePoint());
+	}
 	if (bPouring)
 	{
 		const FVector Mouth = GetFacePoint();
@@ -559,6 +603,7 @@ void AWellGhost::TickChaseFlicker()
 		if (Distance > ChaseFlickerRadius)
 		{
 			Light->SetIntensity(Entry.Base);
+			ClickFlashlight(Light, false);
 			ChaseLights.RemoveAtSwap(Index);
 			continue;
 		}
@@ -568,6 +613,7 @@ void AWellGhost::TickChaseFlicker()
 		const float Level = Noise < FMath::Lerp(ChaseFlickerChanceFar, ChaseFlickerChanceNear, Closeness) ? FlickerLow : 1.0f;
 		Entry.Applied = Entry.Base * Level;
 		Light->SetIntensity(Entry.Applied);
+		ClickFlashlight(Light, Level < 1.0f);
 	}
 }
 
@@ -579,8 +625,27 @@ void AWellGhost::RestoreChaseLights()
 		if (!Light) continue;
 		// 그 사이 주인이 밝기를 바꿨으면 그 값을 그대로 둡니다
 		Light->SetIntensity(FMath::IsNearlyEqual(Light->Intensity, Entry.Applied, 0.001f) ? Entry.Base : Light->Intensity);
+		ClickFlashlight(Light, false);
 	}
 	ChaseLights.Reset();
+}
+
+void AWellGhost::ClickFlashlight(ULocalLightComponent* Light, bool bDark)
+{
+	// 손전등만 딸깍입니다. 손전등은 많아야 사람 수만큼이라 상태는 지우지 않고 둡니다
+	if (!FlashlightClickSound || !Light || GetNetMode() == NM_DedicatedServer || !Cast<AFlashlightItem>(Light->GetOwner())) return;
+	FFlashlightClick& State = FlashlightClicks.FindOrAdd(Light);
+	if (State.bDark == bDark) return;
+	State.bDark = bDark;
+
+	// 꺼져 있거나 가방에 든 손전등은 빛이 안 보이니 소리도 내지 않습니다
+	if (!Light->IsVisible()) return;
+
+	// 빠르게 깜빡일 때는 몇 번 건너뛰어 다다닥 울리지 않게 합니다
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - State.LastClickTime < FlashlightClickMinInterval) return;
+	State.LastClickTime = Now;
+	UGameplayStatics::PlaySoundAtLocation(this, FlashlightClickSound, Light->GetComponentLocation(), FlashlightClickVolume);
 }
 
 FVector AWellGhost::GetEmergeLocation(float RevealTime) const
@@ -603,13 +668,30 @@ void AWellGhost::TickReveal()
 		if (!HasAuthority()) SetActorLocation(ServerLocation);
 		SetActorHiddenInGame(false);
 	}
+	if (bEmerging && !bEmergeHeard)
+	{
+		bEmergeHeard = true;
+		if (Time < FlickerDuration) PlayGhostSound(EmergeSound, FVector(WellOrigin));
+	}
 
 	if (!bLaughed)
 	{
 		bLaughed = true;
-		if (LaughSound && Time < 1.5f && GetNetMode() != NM_DedicatedServer)
-			UGameplayStatics::PlaySoundAtLocation(this, LaughSound, FVector(WellOrigin) + FVector(0.0f, 0.0f, 100.0f), 1.0f, LaughPitch);
+		if (Time < 1.5f) PlayGhostSound(LaughSound, FVector(WellOrigin) + FVector(0.0f, 0.0f, 100.0f), 1.0f, LaughPitch);
 	}
+
+	// 불이 깜빡이는 동안 전기가 지직거리다가, 암전되는 순간 뚝 끊깁니다
+	if (!bFlickerStarted && Time >= 0.0f && Time < FlickerDuration - 0.2f && FlickerSound && GetNetMode() != NM_DedicatedServer)
+	{
+		bFlickerStarted = true;
+		FlickerAudio->SetWorldLocation(FVector(WellOrigin) + FVector(0.0f, 0.0f, 100.0f));
+		FlickerAudio->SetSound(FlickerSound);
+		FlickerAudio->bOverrideAttenuation = true;
+		FlickerAudio->AttenuationOverrides = USoundSourceSubsystem::MakeAttenuation(GhostSoundRadius);
+		FlickerAudio->SetVolumeMultiplier(FlickerVolume);
+		FlickerAudio->Play(FMath::Max(Time, 0.0f));
+	}
+	if (Time >= FlickerDuration && FlickerAudio->IsPlaying()) FlickerAudio->Stop();
 
 	if (!bLightsGathered)
 	{
@@ -644,7 +726,11 @@ void AWellGhost::TickReveal()
 
 	for (const TPair<TWeakObjectPtr<ULocalLightComponent>, float>& Entry : FlickerLights)
 	{
-		if (ULocalLightComponent* Light = Entry.Key.Get()) Light->SetIntensity(Entry.Value * Level);
+		if (ULocalLightComponent* Light = Entry.Key.Get())
+		{
+			Light->SetIntensity(Entry.Value * Level);
+			ClickFlashlight(Light, Level < 1.0f);
+		}
 	}
 
 	// 암전: 근처에 있는 내 화면도 까맣게 합니다
@@ -669,7 +755,11 @@ void AWellGhost::RestoreLights()
 	bLightsRestored = true;
 	for (const TPair<TWeakObjectPtr<ULocalLightComponent>, float>& Entry : FlickerLights)
 	{
-		if (ULocalLightComponent* Light = Entry.Key.Get()) Light->SetIntensity(Entry.Value);
+		if (ULocalLightComponent* Light = Entry.Key.Get())
+		{
+			Light->SetIntensity(Entry.Value);
+			ClickFlashlight(Light, false);
+		}
 	}
 	FlickerLights.Reset();
 	if (bScreenDark && GetWorld())
@@ -873,6 +963,7 @@ void AWellGhost::TickHang()
 		Saved->SetActorLocationAndRotation(Spot, FRotator(0.0f, Saved->GetActorRotation().Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
 		Saved->EndExecutionOnServer();
 		Saved->DownPlayer();
+		MulticastRescued(Saved->GetActorLocation());
 		UE_LOG(LogDimhallow, Log, TEXT("[WellGhost] %s was wound up alive"), *GetNameSafe(Saved));
 		FinishCatch();
 		return;
@@ -1070,6 +1161,138 @@ void AWellGhost::ClearVictimScreen()
 void AWellGhost::MulticastChoke_Implementation()
 {
 	UE_LOG(LogDimhallow, Log, TEXT("[WellGhost] %s chokes on the rope"), *GetName());
-	if (ChokeSound && GetNetMode() != NM_DedicatedServer)
-		UGameplayStatics::PlaySoundAtLocation(this, ChokeSound, GetNeckLocation(), 1.0f, ChokePitch);
+	PlayGhostSound(ChokeSound, GetNeckLocation(), 1.0f, ChokePitch);
+}
+
+void AWellGhost::MulticastRescued_Implementation(FVector_NetQuantize Location)
+{
+	PlayGhostSound(RescueSound, Location);
+}
+
+void AWellGhost::PlayGhostSound(USoundBase* Sound, const FVector& Location, float Volume, float Pitch)
+{
+	if (!Sound || GetNetMode() == NM_DedicatedServer) return;
+	if (!GhostAttenuation)
+	{
+		GhostAttenuation = NewObject<USoundAttenuation>(this);
+		GhostAttenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GhostSoundRadius);
+	}
+	UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, FRotator::ZeroRotator, Volume, Pitch, 0.0f, GhostAttenuation);
+}
+
+void AWellGhost::PlayPhaseSounds()
+{
+	if (Phase == SoundPhase || GetNetMode() == NM_DedicatedServer) return;
+	SoundPhase = Phase;
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	if (Phase != EWellGhostPhase::Reveal && FlickerAudio->IsPlaying()) FlickerAudio->Stop();
+	if (Phase != EWellGhostPhase::Hang && HangEchoAudio->IsPlaying()) HangEchoAudio->FadeOut(1.0f, 0.0f);
+
+	switch (Phase)
+	{
+	case EWellGhostPhase::Grab:
+		// 얼굴을 맞대고 쳐다보는 동안 숨을 몰아쉽니다. 검은 물·다이빙 소리는 이번 잡기에서 다시 납니다
+		bVomitHeard = false;
+		bDiveHeard = false;
+		PlayGhostSound(StareSound, GetFacePoint());
+		break;
+
+	case EWellGhostPhase::Hang:
+		// 바닥에 매달린 사람 주변으로 물속 같은 울림이 깔리고, 가끔 켁켁거리고 도르래가 삐걱입니다
+		NextHangChoke = Now + FMath::FRandRange(0.8f, 1.6f);
+		NextHangCreak = Now + FMath::FRandRange(HangCreakInterval.X, HangCreakInterval.Y) * 0.5f;
+		if (HangEchoSound)
+		{
+			HangEchoAudio->SetSound(HangEchoSound);
+			HangEchoAudio->bOverrideAttenuation = true;
+			HangEchoAudio->AttenuationOverrides = USoundSourceSubsystem::MakeAttenuation(HangEchoRadius);
+			HangEchoAudio->SetVolumeMultiplier(HangEchoVolume);
+			HangEchoAudio->FadeIn(1.5f, 1.0f);
+		}
+		break;
+
+	case EWellGhostPhase::Return:
+		// 숨을 내쉬며 우물로 돌아갑니다. 숨소리는 귀신을 따라 움직입니다
+		bBubblesHeard = false;
+		if (ReturnBreathSound)
+		{
+			if (!GhostAttenuation)
+			{
+				GhostAttenuation = NewObject<USoundAttenuation>(this);
+				GhostAttenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GhostSoundRadius);
+			}
+			UGameplayStatics::SpawnSoundAttached(ReturnBreathSound, Root, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset,
+				true, 1.0f, 1.0f, 0.0f, GhostAttenuation);
+		}
+		break;
+
+	default: break;
+	}
+}
+
+void AWellGhost::TickSounds(float DeltaSeconds)
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FVector Ghost = GetActorLocation();
+
+	// 다이빙: 우물 입구 아래로 꽂히는 순간 한 번
+	if (Phase == EWellGhostPhase::Dive && !bDiveHeard && Ghost.Z < WellOrigin.Z + 50.0f)
+	{
+		bDiveHeard = true;
+		PlayGhostSound(DiveSound, FVector(WellOrigin));
+	}
+
+	// 복귀: 우물 속으로 가라앉을 때 물거품
+	if (Phase == EWellGhostPhase::Return && !bBubblesHeard && Ghost.Z < WellOrigin.Z)
+	{
+		bBubblesHeard = true;
+		PlayGhostSound(ReturnBubbleSound, FVector(WellOrigin));
+	}
+
+	// 매달림: 울림은 매달린 사람을 따라가고, 켁켁거림과 도르래 삐걱임은 가끔씩 납니다
+	if (Phase == EWellGhostPhase::Hang && IsValid(Victim))
+	{
+		const FVector Body = Victim->GetActorLocation();
+		HangEchoAudio->SetWorldLocation(Body);
+		if (Now >= NextHangChoke)
+		{
+			NextHangChoke = Now + FMath::FRandRange(HangChokeInterval.X, HangChokeInterval.Y);
+			PlayGhostSound(HangChokeSound, Body);
+		}
+		if (Now >= NextHangCreak)
+		{
+			NextHangCreak = Now + FMath::FRandRange(HangCreakInterval.X, HangCreakInterval.Y);
+			PlayGhostSound(HangCreakSound, GetLeashAnchor(), 0.8f, FMath::FRandRange(0.85f, 1.05f));
+		}
+	}
+
+	// 추격 음악: 쫓는 동안 깔리고, 귀신이 가까울수록 쿵쾅 심장 쪽으로 넘어갑니다. 우물에서 멀리 있으면 들리지 않습니다
+	const bool bChasing = Phase == EWellGhostPhase::Hunt;
+	ChaseLevel = FMath::FInterpConstantTo(ChaseLevel, bChasing ? 1.0f : 0.0f, DeltaSeconds, 1.0f / FMath::Max(ChaseFadeTime, 0.01f));
+	if (ChaseLevel <= 0.0f || !ChaseSoftSound || !ChaseHeavySound)
+	{
+		if (ChaseSoftAudio->IsPlaying()) ChaseSoftAudio->Stop();
+		if (ChaseHeavyAudio->IsPlaying()) ChaseHeavyAudio->Stop();
+		return;
+	}
+	if (!ChaseSoftAudio->IsPlaying() || !ChaseHeavyAudio->IsPlaying())
+	{
+		// 둘을 같은 순간에 틀어야 박자가 맞습니다
+		ChaseSoftAudio->SetSound(ChaseSoftSound);
+		ChaseHeavyAudio->SetSound(ChaseHeavySound);
+		ChaseSoftAudio->Play();
+		ChaseHeavyAudio->Play();
+	}
+	FVector Listener = Ghost;
+	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager)
+		Listener = PC->PlayerCameraManager->GetCameraLocation();
+	const float Distance = FVector::Dist(Listener, Ghost);
+	const float Heavy = FMath::Clamp((ChaseSoftDistance - Distance) / FMath::Max(ChaseSoftDistance - ChaseHeavyDistance, 1.0f), 0.0f, 1.0f);
+	const float Hear = FMath::Clamp((GhostSoundRadius - Distance) / FMath::Max(ChaseFadeDistance, 1.0f), 0.0f, 1.0f);
+	const float Volume = ChaseVolume * ChaseLevel * Hear;
+	// 0으로 두면 엔진이 소리를 꺼 버려 박자가 어긋나므로 아주 작게 남겨 둡니다
+	ChaseSoftAudio->SetVolumeMultiplier(FMath::Max(Volume * (1.0f - Heavy), 0.001f));
+	ChaseHeavyAudio->SetVolumeMultiplier(FMath::Max(Volume * Heavy, 0.001f));
 }

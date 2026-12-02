@@ -74,6 +74,22 @@ class DIMHALLOW_API AWellGhost : public AActor
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<UPostProcessComponent> HangVignette;
 
+	/** Electric crackle while the lights flicker during the reveal. Cut dead at the blackout */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<class UAudioComponent> FlickerAudio;
+
+	/** Chase music with the softer heartbeat, heard while the ghost is further off. Not placed in the world */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<class UAudioComponent> ChaseSoftAudio;
+
+	/** The same chase music with the pounding heartbeat, faded in as the ghost closes in. Plays in step with the soft one */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<class UAudioComponent> ChaseHeavyAudio;
+
+	/** Hollow underwater echo around the player hanging at the bottom of the well */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<class UAudioComponent> HangEchoAudio;
+
 public:
 
 	/** Constructor */
@@ -115,21 +131,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (Units = "cm"))
 	float AppearHeight = 240.0f;
 
-	/** Laugh at the start of the reveal. Placeholder */
+	/** Woman crying at the start of the reveal */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
 	TObjectPtr<USoundBase> LaughSound;
 
 	/** Pitch of the laugh */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0.1))
-	float LaughPitch = 1.35f;
+	float LaughPitch = 1.0f;
 
-	/** Choke when the rope yanks the ghost back. Placeholder */
+	/** Short choke when the rope yanks the ghost back */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
 	TObjectPtr<USoundBase> ChokeSound;
 
 	/** Pitch of the choke */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0.1))
-	float ChokePitch = 1.5f;
+	float ChokePitch = 1.3f;
+
+	/** Switch click of a lit flashlight going out or coming back while the ghost flickers the lights */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> FlashlightClickSound;
+
+	/** Shortest gap between two clicks of the same flashlight, so the fast flicker doesn't rattle */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0, Units = "s"))
+	float FlashlightClickMinInterval = 0.12f;
+
+	/** Volume of the flashlight click */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0))
+	float FlashlightClickVolume = 1.0f;
 
 	/** Flying speed while chasing */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm/s"))
@@ -431,9 +459,105 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
 	float BlackoutDepth = 650.0f;
 
-	/** Scream when the held ghost tears its mouth open in the caught player's face. Placeholder */
+	/** Scream when the held ghost tears its mouth open in the caught player's face */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
 	TObjectPtr<USoundBase> JumpscareSound;
+
+	/** How far the ghost's own sounds carry. Its chase music is heard by distance instead */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float GhostSoundRadius = 3000.0f;
+
+	/** Electric crackle looped while the lights flicker during the reveal */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> FlickerSound;
+
+	/** Volume of the flicker crackle */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0))
+	float FlickerVolume = 0.8f;
+
+	/** Eerie swell as the ghost rises out of the well */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> EmergeSound;
+
+	/** Chase music with a softer heartbeat, looped while the ghost hunts and the player is not yet close to it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> ChaseSoftSound;
+
+	/** The same chase music with a pounding heartbeat, which takes over as the ghost closes in. Must be as long as the soft one */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> ChaseHeavySound;
+
+	/** Volume of the chase music */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0))
+	float ChaseVolume = 0.8f;
+
+	/** Ghost this close or closer: only the pounding heartbeat is heard */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float ChaseHeavyDistance = 500.0f;
+
+	/** Ghost this far or further: only the softer heartbeat is heard */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float ChaseSoftDistance = 1500.0f;
+
+	/** The chase music fades out over this last stretch before GhostSoundRadius */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float ChaseFadeDistance = 800.0f;
+
+	/** Seconds the chase music takes to fade in when the hunt starts and out when it ends */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0, Units = "s"))
+	float ChaseFadeTime = 1.0f;
+
+	/** Breath in the caught player's face as the ghost stares at them, before the scream */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> StareSound;
+
+	/** Wet splatter as the black water pours from the mouth */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> VomitSound;
+
+	/** Plunge as the ghost goes into the well with the player */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> DiveSound;
+
+	/** The hanging player choking on the rope, now and then */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> HangChokeSound;
+
+	/** Seconds between the hanging player's chokes, picked at random in this range */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0.1, Units = "s"))
+	FVector2D HangChokeInterval = FVector2D(4.0f, 8.0f);
+
+	/** Hollow underwater echo looped around the hanging player */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> HangEchoSound;
+
+	/** Volume of the hanging echo */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0))
+	float HangEchoVolume = 0.7f;
+
+	/** How far the hanging echo carries; the hanging player is right in it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float HangEchoRadius = 1500.0f;
+
+	/** Wood creaking at the pulley under the hanging player's weight, now and then */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> HangCreakSound;
+
+	/** Seconds between the pulley's creaks while someone hangs, picked at random in this range */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound", meta = (ClampMin = 0.1, Units = "s"))
+	FVector2D HangCreakInterval = FVector2D(3.0f, 7.0f);
+
+	/** Gasping of a player wound up alive */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> RescueSound;
+
+	/** Ghostly breath as the ghost flies back to the well */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> ReturnBreathSound;
+
+	/** Bubbles as the ghost sinks back into the water */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Sound")
+	TObjectPtr<USoundBase> ReturnBubbleSound;
 
 	/** Motion the caught player's body loops while carried down and while hanging: kicking and struggling */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hang")
@@ -581,6 +705,19 @@ protected:
 
 	/** Every machine: lights near the chasing ghost */
 	TArray<FChaseLight> ChaseLights;
+
+	/** A flickered flashlight's switch state, for its click */
+	struct FFlashlightClick
+	{
+		/** The flicker has it dark now */
+		bool bDark = false;
+
+		/** World time it last clicked */
+		float LastClickTime = -100.0f;
+	};
+
+	/** Every machine: flashlights the reveal or the chase is flickering */
+	TMap<TWeakObjectPtr<ULocalLightComponent>, FFlashlightClick> FlashlightClicks;
 
 	/** Every machine: world time to look for lights near the ghost again */
 	float NextChaseGatherTime = 0.0f;
@@ -740,6 +877,19 @@ protected:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastChoke();
 
+	/** Plays the rescued player's gasping on every machine */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastRescued(FVector_NetQuantize Location);
+
+	/** Every machine: one of the ghost's sounds here, fading out by GhostSoundRadius */
+	void PlayGhostSound(USoundBase* Sound, const FVector& Location, float Volume = 1.0f, float Pitch = 1.0f);
+
+	/** Every machine: chase music, the hanging player's sounds and the ghost's one-off sounds that follow where it is */
+	void TickSounds(float DeltaSeconds);
+
+	/** Every machine: one-off sounds when the phase changes */
+	void PlayPhaseSounds();
+
 	/** Server: moves to a new phase */
 	void SetPhase(EWellGhostPhase NewPhase);
 
@@ -760,6 +910,9 @@ protected:
 
 	/** Every machine: gives every chase-flickered light back its brightness */
 	void RestoreChaseLights();
+
+	/** Every machine: plays a lit flashlight's switch click when the flicker turns it dark or back on */
+	void ClickFlashlight(ULocalLightComponent* Light, bool bDark);
 
 	/** Server: runs the current phase */
 	void TickServer(float DeltaSeconds);
@@ -787,6 +940,29 @@ protected:
 
 	/** Server: puts the ghost here and tells the other machines */
 	void MoveGhostTo(const FVector& Location, const FRotator& Rotation);
+
+	/** Every machine: fall-off shared by the ghost's sounds, made on first use */
+	UPROPERTY(Transient)
+	TObjectPtr<class USoundAttenuation> GhostAttenuation;
+
+	/** Every machine: phase the phase sounds were last played for */
+	EWellGhostPhase SoundPhase = EWellGhostPhase::Reveal;
+
+	/** Every machine: the flicker crackle was started for the reveal */
+	bool bFlickerStarted = false;
+
+	/** Every machine: the rising swell, the vomit splatter, the plunge and the bubbles have played */
+	bool bEmergeHeard = false;
+	bool bVomitHeard = false;
+	bool bDiveHeard = false;
+	bool bBubblesHeard = false;
+
+	/** Every machine: how far the chase music has faded in, 0 to 1 */
+	float ChaseLevel = 0.0f;
+
+	/** Every machine: world time of the hanging player's next choke and the pulley's next creak */
+	float NextHangChoke = 0.0f;
+	float NextHangCreak = 0.0f;
 
 	/** Where the rope comes off the pulley, in the world */
 	FVector GetLeashAnchor() const;

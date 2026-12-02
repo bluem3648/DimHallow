@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Interaction/WellWinchActor.h"
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -98,6 +99,10 @@ AWellWinchActor::AWellWinchActor()
 
 	static ConstructorHelpers::FObjectFinder<USoundBase> Creak(TEXT("/Game/Audio/Interaction/Door_Open.Door_Open"));
 	CreakSound = Creak.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> Wood(TEXT("/Game/Audio/Monster/WellGhost/WG_WoodCreak.WG_WoodCreak"));
+	CreakWoodSound = Wood.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> RopeRun(TEXT("/Game/Audio/Monster/WellGhost/WG_RopeRun.WG_RopeRun"));
+	RopeRunSound = RopeRun.Object;
 	LidOpenSound = Creak.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> Thud(TEXT("/Game/Audio/Items/Battery_Drop.Battery_Drop"));
 	CrateLandSound = Thud.Object;
@@ -160,6 +165,15 @@ void AWellWinchActor::ReleaseForGhostOnServer()
 	Cranker = nullptr;
 	LoseCrateOnServer();
 	ForceNetUpdate();
+	if (RopeLength < MaxRopeLength - 1.0f) MulticastRopeRun();
+}
+
+void AWellWinchActor::MulticastRopeRun_Implementation()
+{
+	if (!RopeRunSound || GetNetMode() == NM_DedicatedServer) return;
+	// 손잡이가 거꾸로 휙휙 돌며 줄이 촤르륵 풀립니다
+	RopeRunAudio = UGameplayStatics::SpawnSoundAtLocation(this, RopeRunSound, CrankZone->GetComponentLocation());
+	RopeRunStart = GetWorld()->GetTimeSeconds();
 }
 
 void AWellWinchActor::BeginHangOnServer(float Length)
@@ -319,6 +333,9 @@ void AWellWinchActor::MulticastCreak_Implementation(float Pitch)
 	if (!CreakSound || GetNetMode() == NM_DedicatedServer) return;
 	UGameplayStatics::PlaySoundAtLocation(this, CreakSound, CrankZone->GetComponentLocation(), 1.0f, Pitch, 0.0f,
 		nullptr, nullptr, nullptr);
+	// 낡은 나무가 삐걱이는 소리를 작게 같이 깝니다
+	if (CreakWoodSound)
+		UGameplayStatics::PlaySoundAtLocation(this, CreakWoodSound, CrankZone->GetComponentLocation(), CreakWoodVolume, FMath::FRandRange(0.9f, 1.1f));
 }
 
 void AWellWinchActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -421,6 +438,13 @@ void AWellWinchActor::Tick(float DeltaSeconds)
 	const float Drawn = DrawnLength < 0.0f ? RopeLength
 		: FMath::FInterpConstantTo(DrawnLength, RopeLength, DeltaSeconds, FMath::Max3(WindSpeed, UnwindSpeed, ReelSpeed) * 1.5f + 1.0f);
 	if (Drawn != DrawnLength || bSwaying || IsValid(LeashGhost) || bNooseShown) ApplyLength(Drawn);
+	// 줄이 소리보다 일찍 바닥에 닿으면(조금만 감겨 있었으면) 풀리는 소리도 거기서 끊습니다. 끝까지 풀렸으면 멈추는 쿵 소리까지 둡니다
+	if (RopeRunAudio && Drawn >= MaxRopeLength - 1.0f)
+	{
+		if (RopeRunAudio->IsPlaying() && GetWorld()->GetTimeSeconds() - RopeRunStart < RopeRunSound->GetDuration() - 0.4f)
+			RopeRunAudio->FadeOut(0.12f, 0.0f);
+		RopeRunAudio = nullptr;
+	}
 }
 
 bool AWellWinchActor::PlaceNoose(FVector& OutKnot, TArray<FTransform>& Pieces) const
@@ -475,8 +499,26 @@ void AWellWinchActor::ApplyLength(float Length)
 	const float Wound = MaxRopeLength - Length;
 
 	// 감은 길이만큼 도르래와 드럼이 돕니다(반지름으로 나눈 라디안).
-	Pulley->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees(Wound / PulleyRadius), 0.0f, 0.0f));
-	Crank->SetRelativeRotation(FRotator(0.0f, CrankYaw, FMath::RadiansToDegrees(Wound / DrumRadius)));
+	// 귀신이 낚아채 줄이 확 풀릴 때는 실제로는 초당 10바퀴가 넘어 화면에서 멈춘 듯 보이므로, 한 프레임에 도는 양을 MaxDrawnSpinSpeed로 줄입니다.
+	// 못 따라간 만큼은 버립니다. 줄이 멈추면 손잡이도 같이 멈추고, 각도가 감은 길이와 조금 어긋나도 보기에는 차이가 없습니다
+	const float CrankTarget = FMath::RadiansToDegrees(Wound / DrumRadius);
+	const float PulleyTarget = -FMath::RadiansToDegrees(Wound / PulleyRadius);
+	if (!bSpinDrawn)
+	{
+		bSpinDrawn = true;
+		DrawnCrankAngle = CrankTarget;
+		DrawnPulleyAngle = PulleyTarget;
+	}
+	else
+	{
+		const float MaxStep = MaxDrawnSpinSpeed * GetWorld()->GetDeltaSeconds();
+		DrawnCrankAngle += FMath::Clamp(CrankTarget - LastCrankTarget, -MaxStep, MaxStep);
+		DrawnPulleyAngle += FMath::Clamp(PulleyTarget - LastPulleyTarget, -MaxStep, MaxStep);
+	}
+	LastCrankTarget = CrankTarget;
+	LastPulleyTarget = PulleyTarget;
+	Pulley->SetRelativeRotation(FRotator(DrawnPulleyAngle, 0.0f, 0.0f));
+	Crank->SetRelativeRotation(FRotator(0.0f, CrankYaw, DrawnCrankAngle));
 
 	const UStaticMesh* Mesh = Rope->GetStaticMesh();
 	if (!Mesh) return;

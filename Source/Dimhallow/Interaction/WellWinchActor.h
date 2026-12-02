@@ -161,6 +161,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch", meta = (ClampMin = 1, Units = "cm"))
 	float DrumRadius = 10.0f;
 
+	/** Fastest the crank and pulley are drawn turning. When the ghost tears the crank away the rope runs out faster than this, but drawn any faster the handle strobes and looks still */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch", meta = (ClampMin = 1, Units = "deg/s"))
+	float MaxDrawnSpinSpeed = 1080.0f;
+
 	/** Length of one rope piece mesh, which hangs down from its origin */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch", meta = (ClampMin = 1, Units = "cm"))
 	float RopeSegmentLength = 50.0f;
@@ -272,6 +276,18 @@ public:
 	/** Sound of the crank creaking. Played at a random pitch */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Creak")
 	TObjectPtr<USoundBase> CreakSound;
+
+	/** Old wood creaking laid quietly under each creak of the crank */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Creak")
+	TObjectPtr<USoundBase> CreakWoodSound;
+
+	/** Volume of the wood creak under the crank's creak */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Creak", meta = (ClampMin = 0))
+	float CreakWoodVolume = 0.35f;
+
+	/** Crank spinning back and rope rushing out when the ghost tears the crank away. Cut short if the rope reaches the bottom sooner */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Creak")
+	TObjectPtr<USoundBase> RopeRunSound;
 
 	/** Seconds between creaks while someone turns the crank, picked at random in this range */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Creak", meta = (ClampMin = 0.05, Units = "s"))
@@ -421,6 +437,17 @@ protected:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastCreak(float Pitch);
 
+	/** Plays the rope rushing out on every machine */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastRopeRun();
+
+	/** Every machine: the rope rushing out, kept to cut it once the rope stops */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> RopeRunAudio;
+
+	/** Every machine: world time the rope run started */
+	float RopeRunStart = 0.0f;
+
 	/** Server: creaks now and then while the crank turns, and lets monsters and the well hear it */
 	void TickCreak(float DeltaSeconds);
 
@@ -429,6 +456,17 @@ protected:
 
 	/** Rope length as drawn on this machine, easing to the replicated one */
 	float DrawnLength = -1.0f;
+
+	/** Crank and pulley angles as drawn on this machine. They turn as the rope winds, but no faster than MaxDrawnSpinSpeed */
+	float DrawnCrankAngle = 0.0f;
+	float DrawnPulleyAngle = 0.0f;
+
+	/** Crank and pulley angles the wound rope asked for last time, to tell how far it turned since */
+	float LastCrankTarget = 0.0f;
+	float LastPulleyTarget = 0.0f;
+
+	/** Crank and pulley angles have been set from the rope once */
+	bool bSpinDrawn = false;
 
 	/** Starts the rope all the way down */
 	virtual void BeginPlay() override;
