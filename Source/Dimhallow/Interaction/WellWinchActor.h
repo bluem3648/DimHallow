@@ -14,7 +14,20 @@ class UBoxComponent;
 class UPointLightComponent;
 class USoundBase;
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
+
+/** Where the well's treasure crate is */
+UENUM()
+enum class EWellCrateState : uint8
+{
+	/** Tied to the bottom of the hanging rope */
+	Hanging,
+	/** Fell down the well when the ghost woke */
+	Lost,
+	/** Wound up, dropped beside the well and opened */
+	Dropped
+};
 
 /**
  *  The well's rope gear, placed at the well's origin in the well module.
@@ -47,13 +60,17 @@ class DIMHALLOW_API AWellWinchActor : public AActor, public IInteractable
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<UBoxComponent> CrankZone;
 
-	/** Treasure sack tied to the bottom end of the hanging rope */
+	/** Treasure crate tied by the ring on its lid to the bottom end of the hanging rope */
 	UPROPERTY(VisibleAnywhere, Category="Components")
-	TObjectPtr<UStaticMeshComponent> Sack;
+	TObjectPtr<UStaticMeshComponent> Crate;
 
-	/** Faint glow on the sack so players looking down the well notice it. Monsters don't see it */
+	/** The crate's lid, turning about its hinge at its origin */
 	UPROPERTY(VisibleAnywhere, Category="Components")
-	TObjectPtr<UPointLightComponent> SackGlow;
+	TObjectPtr<UStaticMeshComponent> CrateLid;
+
+	/** Warm light inside the crate. It casts shadows, so while the lid is shut it only leaks out through the gaps between the boards. Monsters don't see it */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<UPointLightComponent> CrateGlow;
 
 public:
 
@@ -148,23 +165,99 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch", meta = (ClampMin = 1, Units = "cm"))
 	float RopeSegmentLength = 50.0f;
 
-	/** Items in the sack, laid on the ground beside the crank once the sack is wound all the way up */
+	/** Items the crate's loot is picked from, each one at random */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure")
-	TArray<TSubclassOf<AItemBase>> SackLoot;
+	TArray<TSubclassOf<AItemBase>> CrateLootPool;
 
-	/** Where the sack's items are laid out, from the actor. They are laid in rows going along the actor's +Y */
+	/** How many items lie in the crate */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0))
+	int32 CrateLootCount = 3;
+
+	/** Where the items lie on the crate's floor, from the crate's origin. Extra items reuse these spots from the start */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure")
-	FVector LootSpot = FVector(0.0f, 170.0f, 30.0f);
+	TArray<FVector> CrateLootSpots = { FVector(-14.0f, -3.0f, 2.5f), FVector(1.0f, 5.0f, 2.5f), FVector(15.0f, -4.0f, 2.5f) };
 
-	/** Brightness of the sack's glow */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "cd"))
-	float SackGlowIntensity = 6.0f;
-
-	/** How far the sack's glow reaches */
+	/** Where the rope ties on above the crate's origin: the top of the knot on the lid's ring */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "cm"))
-	float SackGlowRadius = 250.0f;
+	float CrateKnotHeight = 45.5f;
 
-	/** Greatest angle the hanging rope swings out to while the sack hangs on it */
+	/** Where the lid's hinge sits, from the crate's origin */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure")
+	FVector CrateLidHinge = FVector(0.0f, -21.0f, 30.0f);
+
+	/** Where the crate lands once it is wound all the way up, from the actor. The ground is found below this */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure")
+	FVector CrateLandSpot = FVector(215.0f, -30.0f, 0.0f);
+
+	/** The crate lands turned this far at most either way from the well's own facing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "deg"))
+	float CrateLandYawSpread = 20.0f;
+
+	/** How long the crate flies from the rope to the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0.05, Units = "s"))
+	float CrateFlyTime = 0.65f;
+
+	/** How high the crate rises above the straight line on its way to the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "cm"))
+	float CrateFlyArc = 45.0f;
+
+	/** How far the crate tips over while it flies */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "deg"))
+	float CrateTumbleAngle = 30.0f;
+
+	/** How long the crate's small hop lasts after it hits the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0.01, Units = "s"))
+	float CrateBounceTime = 0.25f;
+
+	/** How high the crate hops after it hits the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "cm"))
+	float CrateBounceHeight = 7.0f;
+
+	/** Seconds after the crate settles before its lid starts to open */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "s"))
+	float LidOpenDelay = 0.35f;
+
+	/** How long the lid takes to swing open */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0.05, Units = "s"))
+	float LidOpenTime = 0.7f;
+
+	/** How far the lid swings open */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, ClampMax = 180, Units = "deg"))
+	float LidOpenAngle = 105.0f;
+
+	/** Brightness of the light in the crate while the lid is shut */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "cd"))
+	float CrateGlowIntensity = 2.5f;
+
+	/** Brightness of the light in the crate once the lid is open */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "cd"))
+	float CrateOpenGlowIntensity = 3.0f;
+
+	/** How far the crate's light reaches */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "cm"))
+	float CrateGlowRadius = 300.0f;
+
+	/** How brightly the inside of the crate glows while the lid is shut, seen through the gaps (material Glow) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0))
+	float CrateInsideGlow = 0.15f;
+
+	/** How brightly the inside of the crate glows once the lid is open (material Glow) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0))
+	float CrateOpenInsideGlow = 0.25f;
+
+	/** Sound of the crate hitting the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure")
+	TObjectPtr<USoundBase> CrateLandSound;
+
+	/** Sound of the lid creaking open */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure")
+	TObjectPtr<USoundBase> LidOpenSound;
+
+	/** Pitch of the lid's creak */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0.1))
+	float LidOpenPitch = 0.6f;
+
+	/** Greatest angle the hanging rope swings out to while the crate hangs on it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "deg"))
 	float SwayAngle = 1.2f;
 
@@ -196,7 +289,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Winch", meta = (ClampMin = 0, Units = "cm/s"))
 	float ReelSpeed = 700.0f;
 
-	/** Server: the ghost wakes. Whoever turns the crank loses hold of it, the sack falls, and the rope runs out by itself. The crank can't be turned again */
+	/** Server: the ghost wakes. Whoever turns the crank loses hold of it, the crate falls, and the rope runs out by itself. The crank can't be turned again */
 	void ReleaseForGhostOnServer();
 
 	/** Server: a caught player now hangs on the rope at this length. The crank turns again, so the others can wind them up */
@@ -211,11 +304,11 @@ public:
 	/** True once the ghost has torn the crank away */
 	bool IsLocked() const { return bLocked; }
 
-	/** Server: the sack slips off the rope and falls down the well, gone for good */
-	void LoseSackOnServer();
+	/** Server: the crate slips off the rope and falls down the well, gone for good */
+	void LoseCrateOnServer();
 
-	/** True while the sack still hangs on the rope */
-	bool HasSack() const { return bHasSack; }
+	/** True while the crate still hangs on the rope */
+	bool HasCrate() const { return CrateState == EWellCrateState::Hanging; }
 
 	/** Server: starts turning the crank for this player, if they are close enough. Returns whether they now turn it */
 	bool StartCrankOnServer(ADimhallowCharacter* Character);
@@ -250,9 +343,49 @@ protected:
 	UPROPERTY(Replicated)
 	TObjectPtr<ADimhallowCharacter> Cranker;
 
-	/** True while the sack hangs on the rope. Server owned */
-	UPROPERTY(ReplicatedUsing=OnRep_HasSack)
-	bool bHasSack = true;
+	/** Where the crate is. Server owned */
+	UPROPERTY(ReplicatedUsing=OnRep_CrateState)
+	EWellCrateState CrateState = EWellCrateState::Hanging;
+
+	/** Where the crate comes to rest on the ground, in the world. Server owned, set when it drops */
+	UPROPERTY(Replicated)
+	FVector_NetQuantize10 CrateLandLocation = FVector::ZeroVector;
+
+	/** Which way the crate faces once it rests on the ground. Server owned */
+	UPROPERTY(Replicated)
+	float CrateLandYaw = 0.0f;
+
+	/** Server world time the crate left the rope, so every machine plays the drop in step. Server owned */
+	UPROPERTY(Replicated)
+	double CrateDropTime = 0.0;
+
+	/** Server: the crate's items have been put in it */
+	bool bCrateLootSpawned = false;
+
+	/** Every machine: the landing thud has played */
+	bool bCrateLandHeard = false;
+
+	/** Every machine: the lid's creak has played */
+	bool bLidOpenHeard = false;
+
+	/** Every machine: the drop has played to its end and the crate no longer moves */
+	bool bCrateSettled = false;
+
+	/** Material on the inside of the crate, whose Glow is turned up as the lid opens */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrateInsideMaterial;
+
+	/** The crate's transform hanging at the bottom of the rope, from the actor, for this rope length and sway */
+	FTransform GetHangingCrateTransform(float Length, const FQuat& Tilt) const;
+
+	/** Every machine: places the crate, its lid and its glow for the time since it left the rope */
+	void TickCrateDrop();
+
+	/** Server: puts the crate's items on its floor */
+	void SpawnCrateLoot();
+
+	/** Sets the light and inside glow: 0 shut, 1 fully open */
+	void SetCrateGlow(float OpenAmount);
 
 	/** True once the ghost has torn the crank away. Server owned */
 	UPROPERTY(Replicated)
@@ -280,9 +413,9 @@ protected:
 	/** Every machine: the rope loop round a neck was drawn last time */
 	bool bNooseShown = false;
 
-	/** Shows or hides the sack for bHasSack */
+	/** Shows or hides the crate and turns its collision on once it lies on the ground */
 	UFUNCTION()
-	void OnRep_HasSack();
+	void OnRep_CrateState();
 
 	/** Plays a creak at the crank on every machine */
 	UFUNCTION(NetMulticast, Unreliable)
@@ -291,8 +424,8 @@ protected:
 	/** Server: creaks now and then while the crank turns, and lets monsters and the well hear it */
 	void TickCreak(float DeltaSeconds);
 
-	/** Server: lays the sack's items beside the crank once the sack is up */
-	void UnpackSack();
+	/** Server: the crate is wound all the way up. It slips off the rope and drops beside the well */
+	void DropCrateOnServer();
 
 	/** Rope length as drawn on this machine, easing to the replicated one */
 	float DrawnLength = -1.0f;

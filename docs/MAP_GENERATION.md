@@ -230,7 +230,7 @@
 | `BP_Item_Ammo` | 35 | 15% |
 | `BP_Item_Flare` | 25 | 10% |
 | `BP_Item_Medkit` | 15 | 6% |
-| `BP_Item_Valuable_Skull` | 13 | 5% |
+| `BP_Item_Valuable_Coin` | 13 | 5% |
 | `BP_Item_Valuable_Totem` | 12 | 5% |
 
 - 모듈 12개 안팎이면 한 판에 영역이 17~27개쯤 들어오고 아이템은 대략 3~11개 놓인다(2026-11-12 세 판 확인). 표가 비어 있으면 경고 로그만 남기고 아무것도 놓지 않는다.

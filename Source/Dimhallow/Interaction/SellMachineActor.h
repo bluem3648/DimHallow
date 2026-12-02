@@ -11,7 +11,7 @@ class AValuableItem;
 class UStaticMeshComponent;
 
 /**
- *  Sell lift set into the shelter floor that buys valuables, such as coins (skulls) and totems, from players.
+ *  Sell lift set into the shelter floor that buys valuables, such as coins and totems, from players.
  *  Players lay the item in their hands on the plate with E, and take it back off the same way, until someone
  *  presses the red button on the control post. The plate then drops down the shaft, fast, carrying everything
  *  standing on it, and comes back up a moment later with whatever the machine would not buy: anything that is

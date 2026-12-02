@@ -158,13 +158,13 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 
 	// 상품: 클릭해도 아무 일도 없고, 버리면 그대로 바닥에 놓입니다. 이름과 가격은 블루프린트마다 다릅니다.
 	UClass* TotemClass = LoadClass<AValuableItem>(nullptr, TEXT("/Game/Items/BP_Item_Valuable_Totem.BP_Item_Valuable_Totem_C"));
-	UClass* SkullClass = LoadClass<AValuableItem>(nullptr, TEXT("/Game/Items/BP_Item_Valuable_Skull.BP_Item_Valuable_Skull_C"));
-	if (TestNotNull(TEXT("Totem class"), TotemClass) && TestNotNull(TEXT("Skull class"), SkullClass))
+	UClass* CoinClass = LoadClass<AValuableItem>(nullptr, TEXT("/Game/Items/BP_Item_Valuable_Coin.BP_Item_Valuable_Coin_C"));
+	if (TestNotNull(TEXT("Totem class"), TotemClass) && TestNotNull(TEXT("Coin class"), CoinClass))
 	{
 		const AValuableItem* TotemDefaults = TotemClass->GetDefaultObject<AValuableItem>();
-		const AValuableItem* SkullDefaults = SkullClass->GetDefaultObject<AValuableItem>();
-		TestTrue(TEXT("Totem is worth more than the skull"), TotemDefaults->GetPrice() > SkullDefaults->GetPrice());
-		TestFalse(TEXT("Valuables have their own names"), TotemDefaults->GetSlotLabel().EqualTo(SkullDefaults->GetSlotLabel()));
+		const AValuableItem* CoinDefaults = CoinClass->GetDefaultObject<AValuableItem>();
+		TestTrue(TEXT("Totem is worth more than the coin"), TotemDefaults->GetPrice() > CoinDefaults->GetPrice());
+		TestFalse(TEXT("Valuables have their own names"), TotemDefaults->GetSlotLabel().EqualTo(CoinDefaults->GetSlotLabel()));
 
 		AValuableItem* Totem = World->SpawnActor<AValuableItem>(TotemClass, FVector(0, 1300, 0), FRotator::ZeroRotator, Spawn);
 		TestEqual(TEXT("Totem goes to slot 2"), Inventory->TryAddItem(Totem), 1);

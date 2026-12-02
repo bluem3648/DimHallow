@@ -48,6 +48,8 @@ public:
 	UFUNCTION(Exec) void TestInteract();
 	/** Development only: fills the haunt gauge of the well nearest you, so its ghost wakes now. With no well left to wake, winds the nearest rope all the way up instead, to test saving a hanging player. Host only */
 	UFUNCTION(Exec) void TestWellGhost();
+	/** Development only: sets how far the rope of the well nearest you hangs. 0 winds it all the way up, so its treasure crate drops and opens. Host only */
+	UFUNCTION(Exec) void TestWellCrate(float Length = 0.0f);
 	/** Development only: adds an item to the team's bought items, such as Radio for BP_Item_Radio, as if bought at the shop. It appears from the next start of a game map */
 	UFUNCTION(Exec) void TestBuy(const FString& ItemName, int32 Count = 1);
 	UFUNCTION(Server, Reliable) void ServerTestBuy(const FString& ItemName, int32 Count);
