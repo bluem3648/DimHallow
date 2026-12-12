@@ -162,10 +162,58 @@ bool ADoorActor::BlocksSegment(const FVector& Start, const FVector& End) const
 	return false;
 }
 
-bool ADoorActor::WasSeenClosingBy(const AMonsterBase* Monster) const
+FVector2D ADoorActor::GetDoorwayHalfSize() const
 {
-	const float* Seen = Witnesses.Find(Monster);
-	return Seen && GetWorld()->GetTimeSeconds() - *Seen <= WitnessTime;
+	// 문간 상자는 문틀 크기 그대로이고, 문마다 폭이 X나 Y 어느 쪽으로든 놓일 수 있습니다
+	const FVector Extent = SightBlock->GetScaledBoxExtent();
+	return FVector2D(FMath::Max(Extent.X, Extent.Y), Extent.Z);
+}
+
+float ADoorActor::GetInsideClearance() const
+{
+	if (InsideClearance >= 0.0f) return InsideClearance;
+	UWorld* World = GetWorld();
+	if (!World) return 0.0f;
+
+	// 문 양쪽 바닥 여러 곳에서 위아래로 재서, 천장이 잡히는 쪽을 실내로 봅니다. 건물 메시의 단순 충돌은 실내를 통째로 덮기도 해서 실제 면으로 잽니다
+	const FVector Centre = GetDoorCentre();
+	const FVector Normal = GetDoorNormal();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Normal);
+	const float Floor = Centre.Z - GetDoorwayHalfSize().Y;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DoorClearance), true, this);
+	const FCollisionObjectQueryParams Static(ECC_WorldStatic);
+	TArray<float> Inside;
+	for (const float Side : { 1.0f, -1.0f })
+	{
+		TArray<float> Heights;
+		for (const float Depth : { 100.0f, 200.0f, 300.0f, 400.0f, 600.0f, 800.0f })
+		{
+			for (const float Across : { -200.0f, -100.0f, 0.0f, 100.0f, 200.0f })
+			{
+				FVector Low = Centre + Normal * Side * Depth + Right * Across;
+				Low.Z = Floor + 80.0f;
+				FHitResult Down, Up;
+				if (World->LineTraceSingleByObjectType(Down, Low, Low - FVector(0.0f, 0.0f, 200.0f), Static, Params)
+					&& World->LineTraceSingleByObjectType(Up, Low, Low + FVector(0.0f, 0.0f, 1500.0f), Static, Params))
+					Heights.Add(Up.ImpactPoint.Z - Down.ImpactPoint.Z);
+			}
+		}
+		if (Heights.Num() > Inside.Num()) Inside = MoveTemp(Heights);
+	}
+	// 책상·선반 밑을 잰 값에 끌려가지 않게 가운데값을 실내 높이로 봅니다
+	Inside.Sort();
+	InsideClearance = Inside.Num() > 0 ? Inside[Inside.Num() / 2] : 0.0f;
+	UE_LOG(LogDimhallow, Log, TEXT("[Door] %s: inside clearance %.0f cm from %d spots"), *GetName(), InsideClearance, Inside.Num());
+	return InsideClearance;
+}
+
+bool ADoorActor::CrossesDoorway(const FVector& Start, const FVector& End) const
+{
+	const FTransform& Box = SightBlock->GetComponentTransform();
+	const FVector A = Box.InverseTransformPosition(Start);
+	const FVector B = Box.InverseTransformPosition(End);
+	const FVector Extent = SightBlock->GetUnscaledBoxExtent();
+	return !(A - B).IsNearlyZero() && FMath::LineBoxIntersection(FBox(-Extent, Extent), A, B, B - A);
 }
 
 FVector ADoorActor::GetDoorCentre() const

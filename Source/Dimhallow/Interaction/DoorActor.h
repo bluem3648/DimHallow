@@ -77,10 +77,6 @@ public:
 
 	/** Returns true if a closed leaf is in the way between the two points */
 	bool BlocksSegment(const FVector& Start, const FVector& End) const;
-
-	/** Returns true if this monster saw somebody shut the door lately */
-	bool WasSeenClosingBy(const AMonsterBase* Monster) const;
-
 	/** Middle of the doorway */
 	UFUNCTION(BlueprintPure, Category="Door")
 	FVector GetDoorCentre() const;
@@ -88,6 +84,16 @@ public:
 	/** Horizontal direction through the doorway */
 	UFUNCTION(BlueprintPure, Category="Door")
 	FVector GetDoorNormal() const;
+
+	/** Half the width and half the height of the doorway, in cm */
+	FVector2D GetDoorwayHalfSize() const;
+
+	/** Usual height from floor to ceiling inside the building (the middle of what is measured), or 0 if there is no roof on either side */
+	UFUNCTION(BlueprintPure, Category="Door")
+	float GetInsideClearance() const;
+
+	/** Returns true if the segment passes through the doorway, whether the door is open or not */
+	bool CrossesDoorway(const FVector& Start, const FVector& End) const;
 
 protected:
 
@@ -105,15 +111,11 @@ protected:
 
 	/** If true the door stands open when the round begins */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Door")
-	bool bStartOpen = true;
+	bool bStartOpen = false;
 
 	/** Time a broken leaf takes to hit the floor */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Door|Break", meta = (ClampMin = 0.05, Units = "s"))
 	float FallTime = 0.45f;
-
-	/** How long a monster remembers seeing the door shut */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Door|Break", meta = (ClampMin = 0, Units = "s"))
-	float WitnessTime = 20.0f;
 
 	/** How far a blow shakes the leaves */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Door|Break", meta = (ClampMin = 0, Units = "deg"))
@@ -160,6 +162,9 @@ protected:
 	void OnRep_State();
 
 private:
+
+	/** GetInsideClearance's answer, worked out the first time it is asked. Negative until then */
+	mutable float InsideClearance = -1.0f;
 
 	/** Puts the leaves where OpenAlpha and FallAlpha say */
 	void ApplyPose();

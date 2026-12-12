@@ -375,6 +375,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
 	float ExecuteHoldDistance = 125.0f;
 
+	/** Room needed above the standing body to execute. With less, or with the held player's spot blocked, the player is downed with a blow instead */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float ExecuteHeadroom = 30.0f;
+
 	/** How close the grabbed player is pulled in to the body while the head rears up and comes down, so the neck doesn't have to stretch */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
 	float ExecutePullDistance = 62.0f;
@@ -1139,6 +1143,27 @@ protected:
 	/** If true closed doors are left to the subclass, for example while carrying somebody off */
 	virtual bool IgnoresDoors() const { return false; }
 
+	/**
+	 *  If true the monster turns the other rules round: it breaks the door in once it has pounded for DoorKnockTime,
+	 *  unless light shines on it meanwhile, which drives it off the door at once
+	 */
+	virtual bool BreaksDoorUnlessLit() const { return false; }
+
+	/** Server: called after the monster gave up on a door, so it forgets the noise or light behind it instead of coming straight back */
+	virtual void OnGaveUpDoor() {}
+
+	/** Server: the closed door into the room where Goal is, seen from the other side, or null */
+	class ADoorActor* FindDoorInto(const FVector& Goal) const;
+
+	/** Server: a noise or a light behind a closed door sends the monster to pound on it. Returns true if it does */
+	bool GoKnockOnDoorInto(const FVector& Goal);
+
+	/** Returns true if the building behind the door is lower inside than the body stands, so the monster neither breaks the door nor goes in */
+	bool IsTooTallFor(const class ADoorActor* Door) const;
+
+	/** Server: returns true if there is room to stand at full height and hold the victim in front for an execution */
+	bool HasRoomToExecute(const APawn* Victim) const;
+
 public:
 
 	/** Server: returns true if the monster is after somebody and can see the doorway */
@@ -1173,11 +1198,46 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "s"))
 	float DoorGiveUpTime = 12.0f;
 
+	/** How far away from the doorway the monster starts squeezing in to fit through it, measured from the body's edge */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorSqueezeDistance = 250.0f;
+
+	/** Room the monster needs above its head inside a building, on top of its height. A lower building is left alone: no breaking in, no going in */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorInsideHeadroom = 20.0f;
+
+	/** Within this distance of a building's door the monster also stoops under a low ceiling, such as a cabin's eaves */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorCeilingCheckDistance = 2000.0f;
+
+	/** Room left between the squeezed body and the door frame on every side */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorSqueezeMargin = 5.0f;
+
 	/** How far away from the door the monster wanders after giving up */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
 	float DoorGiveUpDistance = 2000.0f;
 
 private:
+
+	/** Capsule radius and half height while squeezing through a doorway too small for the body, or zero at full size */
+	UPROPERTY(ReplicatedUsing=OnRep_SqueezeSize)
+	FVector2D SqueezeSize = FVector2D::ZeroVector;
+
+	UFUNCTION()
+	void OnRep_SqueezeSize();
+
+	/** Server: squeezes the body in near an open or broken doorway it doesn't fit through, and lets it out again once there is room */
+	void UpdateDoorwaySqueeze();
+
+	/** Every machine: sizes the capsule to SqueezeSize, or back to full size, keeping the feet on the floor */
+	void ApplySqueeze();
+
+	/** Every machine: bends the body forward at the waist so the head stays under a doorway or a low ceiling while squeezed */
+	void ApplyDuckPose(TArray<FTransform>& Pose);
+
+	/** How far the head is lowered right now, easing towards what the squeeze asks for */
+	float DuckDrop = 0.0f;
 
 	/** Server: deals with a closed door in the way. Returns true while it keeps the monster busy, so UpdateState is skipped */
 	bool HandleDoor();

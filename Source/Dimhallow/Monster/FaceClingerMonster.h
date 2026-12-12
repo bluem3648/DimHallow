@@ -464,6 +464,9 @@ protected:
 	virtual void Tick(float DeltaTime) override;
 	virtual void UpdateState() override;
 	virtual bool CanTouchAttack() const override { return false; }
+
+	/** Never pounds on a closed door. Somebody behind one is given up */
+	virtual bool CanBreakDoors() const override { return false; }
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//~End AMonsterBase interface
 
