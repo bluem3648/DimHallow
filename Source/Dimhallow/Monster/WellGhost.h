@@ -74,6 +74,14 @@ class DIMHALLOW_API AWellGhost : public AActor
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<UPostProcessComponent> HangVignette;
 
+	/** Takes the picture down to black during the blackout, all but the eyes */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<UPostProcessComponent> BlackoutView;
+
+	/** Red glints over the two eyes, so they can be made out from afar in the dark */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TArray<TObjectPtr<class UStaticMeshComponent>> EyeGlints;
+
 	/** Electric crackle while the lights flicker during the reveal. Cut dead at the blackout */
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<class UAudioComponent> FlickerAudio;
@@ -97,7 +105,7 @@ public:
 
 	/** Seconds the lights flicker before the blackout. They flicker faster and faster */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0.1, Units = "s"))
-	float FlickerDuration = 4.0f;
+	float FlickerDuration = 3.0f;
 
 	/** How far through the flicker the crank is torn out of the player's hands and the rope starts to run out */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, ClampMax = 1))
@@ -105,7 +113,15 @@ public:
 
 	/** Seconds of darkness after the flicker */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
-	float BlackoutDuration = 0.5f;
+	float BlackoutDuration = 0.85f;
+
+	/** Seconds into the blackout the ghost's red eyes light up in the dark. Until then there is nothing to see or hear */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
+	float EyesIgniteDelay = 0.3f;
+
+	/** Stops of exposure taken off the picture during the blackout. The eyes are brightened by as much, so only they are left */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, ClampMax = 12))
+	float BlackoutStops = 9.0f;
 
 	/** Lights within this distance of the well flicker, flashlights included */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "cm"))
@@ -115,13 +131,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, ClampMax = 1))
 	float FlickerLow = 0.05f;
 
-	/** Seconds the ghost floats folded over above the well before it straightens up */
+	/** Seconds into the blackout the ghost stays folded over above the well before it lifts its head and straightens up */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
-	float AppearDuration = 0.25f;
+	float AppearDuration = 0.1f;
 
 	/** Seconds the ghost takes to rise out of the well in the flickering light. It is all the way out when the blackout starts, before the red light comes on */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
 	float EmergeTime = 0.6f;
+
+	/** Seconds its textures are kept fully loaded from the moment it wakes, so its face is sharp the first time it is seen up close */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
+	float TexturePreloadTime = 300.0f;
 
 	/** How far below the well's origin the ghost starts rising from */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "cm"))
@@ -195,6 +215,54 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, ClampMax = 1))
 	float ChaseFlickerChanceNear = 0.6f;
 
+	/** While chasing, seconds the ghost is seen standing still in the light between two blinks. It is really flying on all the while, and is seen where it has got to after the next blink */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "s"))
+	float BlinkLitTime = 0.22f;
+
+	/** Seconds the lights near the ghost are out, and the ghost gone, in each blink */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0.02, Units = "s"))
+	float BlinkDarkTime = 0.09f;
+
+	/** When the rope keeps everyone out of reach, how far inside its reach someone has to come before the ghost flies at them again */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm"))
+	float StareReleaseMargin = 0.0f;
+
+	/** How far off a player out of reach can be for the ghost to stare at them */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm"))
+	float StareRadius = 4000.0f;
+
+	/** How quickly the ghost turns after the player it stares at */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0))
+	float StareTurnSpeed = 5.0f;
+
+	/** How far the head is cocked to one side while it stares */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float StareTiltAngle = 38.0f;
+
+	/** Seconds between the head snapping over to the other side while it stares */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0.1, Units = "s"))
+	float StareSnapInterval = 2.2f;
+
+	/** Width of a red eye glint for each centimetre the viewer is away, so the eyes can be made out from afar */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0))
+	float EyeGlintSize = 0.005f;
+
+	/** Where the left eye's glint sits in the model's rest pose: out to the side, forward, up. The right one mirrors it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (Units = "cm"))
+	FVector EyeGlintPlace = FVector(3.2f, 11.5f, 156.7f);
+
+	/** Closer than this the glints are gone and only the real eyes are left */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0, Units = "cm"))
+	float EyeGlintNear = 250.0f;
+
+	/** Colour and brightness of the glints. Any brighter and they wash out to white */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face")
+	FLinearColor EyeGlintColor = FLinearColor(0.7f, 0.006f, 0.003f);
+
+	/** How much wider apart than the real eyes the glints get from far away, so the two don't run into one dot */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 1, ClampMax = 2))
+	float EyeGlintSpread = 1.4f;
+
 	/** Distance from a player's chest at which the ghost catches them */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Hunt", meta = (ClampMin = 0, Units = "cm"))
 	float CatchRadius = 90.0f;
@@ -227,9 +295,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Animation")
 	TObjectPtr<class UAnimSequenceBase> IdleAnimation;
 
-	/** Seconds the ghost holds still, upright, before it gives chase */
+	/** Seconds the ghost holds still, upright in the red light, before it gives chase */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Reveal", meta = (ClampMin = 0, Units = "s"))
-	float IdleHoldTime = 0.15f;
+	float IdleHoldTime = 0.35f;
 
 	/** How far the mouth gapes while rising out of the well and straightening up (MouthOpen morph target, 0..1) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Face", meta = (ClampMin = 0, ClampMax = 1))
@@ -307,25 +375,41 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0))
 	float MouthSnapSpeed = 40.0f;
 
+	/** How black the eye sockets go while it holds someone: at 1 no light reaches them, so they look like holes. The irises still burn through it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, ClampMax = 1))
+	float GrabSocketDark = 1.0f;
+
+	/** How far the irises stay shrunk toward pinpoints once they light up at the scream, 0 (full size) to 1; below 0 they swell past full size. Until the scream they are pinpoints and dark */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = -1, ClampMax = 1))
+	float ScreamPinpoint = -0.1f;
+
+	/** How brightly the eyes burn from the scream on, as a share of their usual glow. This close, the full glow washes out to white instead of red */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0))
+	float ScreamEyeGlow = 0.1f;
+
+	/** How quickly the eyes light up at the scream */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0))
+	float EyeIgniteSpeed = 25.0f;
+
 	/** Seconds the blood tears take to run all the way down once the ghost has caught someone */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0.01, Units = "s"))
 	float TearsFlowTime = 1.6f;
 
 	/** Brightness of the blue light under the ghost's chin once it screams. Kept low enough that the pale face stays blue instead of washing out white */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cd"))
-	float FaceLightIntensity = 3.0f;
+	float FaceLightIntensity = 0.14f;
 
 	/** Brightness of the white flashes that strobe with the blue once it screams */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cd"))
-	float FaceLightFlashIntensity = 6.0f;
+	float FaceLightFlashIntensity = 0.55f;
 
 	/** Brightness of the light under the ghost's chin while it only stares, barely enough to make out the face */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cd"))
-	float FaceLightStareIntensity = 0.7f;
+	float FaceLightStareIntensity = 0.022f;
 
 	/** Colour of the light on the ghost's face: a cold blue */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch")
-	FLinearColor FaceLightColor = FLinearColor(0.25f, 0.55f, 1.0f);
+	FLinearColor FaceLightColor = FLinearColor(0.1f, 0.36f, 0.9f);
 
 	/** Colour of the flashes that strobe with the blue once it screams */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch")
@@ -353,7 +437,11 @@ public:
 
 	/** How far above the mouth the caught player's view is aimed, so the whole face stays in view while the head rolls */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (Units = "cm"))
-	float ViewAimAboveMouth = 5.0f;
+	float ViewAimAboveMouth = 5.5f;
+
+	/** How quickly the caught player's view follows the face as the head rolls and jerks. The ghost's own turns are followed at once, so the face never slides off the screen */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0))
+	float VictimViewFollowSpeed = 14.0f;
 
 	/** Where the mouth is from the head bone: X along the face, Y up the head */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit", meta = (Units = "cm"))
@@ -419,9 +507,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Vomit")
 	TObjectPtr<class UMaterialInterface> VomitMaterial;
 
-	/** How much nearer the ghost's face the caught player is held than its hands alone would put them */
+	/** How much nearer the ghost's face the caught player is held than its hands alone would put them. More than a few cm puts their eyes under its chin, looking up */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "cm"))
-	float FaceCloseIn = 10.0f;
+	float FaceCloseIn = 0.0f;
 
 	/** Seconds the caught player takes to be pulled from where they stood into the ghost's hands. 0 puts them there at once */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Ghost|Catch", meta = (ClampMin = 0, Units = "s"))
@@ -619,8 +707,14 @@ public:
 	/** Where the caught player looks from Eyes: at the ghost's face, turned with it so the face stays upright, and down at the bottom once inside the well */
 	FRotator GetVictimView(const FVector& Eyes) const;
 
+	/** Whether the ghost itself turns the caught player's view now, after it has moved, instead of the player following it a little late */
+	bool DrivesVictimView(const FVector& Eyes) const;
+
 	/** The ghost's own body, which wears the rope's noose while it is out */
 	USkeletalMeshComponent* GetBodyMesh() const { return Mesh; }
+
+	/** Whether the ghost is gone for a moment, in the dark part of a chase blink */
+	bool IsBlinkedOut() const { return bBlinkDark; }
 
 	/** Body of the player hanging from the rope by the neck, or null when nobody hangs */
 	USkeletalMeshComponent* GetHangedBody() const;
@@ -728,8 +822,61 @@ protected:
 	/** Every machine: lights have been given back their brightness */
 	bool bLightsRestored = false;
 
-	/** Every machine: the screen is faded out for the blackout */
+	/** Every machine: the local player is near enough for the blackout, which has started */
 	bool bScreenDark = false;
+
+	/** Every machine: how far into the blackout the local player's picture is, 0 to 1 */
+	float BlackoutWeight = 0.0f;
+
+	/** Every machine: the game's sound, all but voice chat, is cut for the blackout and has to be given back */
+	bool bSoundCut = false;
+
+	/** Every machine: darkens the local player's picture for the blackout and brings it back */
+	void TickBlackout(float DeltaSeconds);
+
+	/** Every machine: gives the game its sound back after the blackout */
+	void RestoreSound();
+
+	/** Server owned: everyone is out of the rope's reach, so the ghost hangs at its end and stares */
+	UPROPERTY(Replicated)
+	bool bStaring = false;
+
+	/** Every machine: local world time the stare started, below zero when not staring */
+	float StareLocalStart = -1.0f;
+
+	/** Every machine: local world time the rope's yank is over and the ghost may blink again */
+	float ChokeLocalEnd = -1.0f;
+
+	/** Every machine: seconds into the current chase blink, light part first */
+	float BlinkClock = 0.0f;
+
+	/** Every machine: the dark part of a chase blink */
+	bool bBlinkDark = false;
+
+	/** Every machine: the body is being shown at HeldBody instead of where the ghost is */
+	bool bBodyHeld = false;
+
+	/** Every machine: where the body is shown until the next blink */
+	FTransform HeldBody;
+
+	/** The body's own place on the actor */
+	FTransform BodyOffset;
+
+	/** Every machine: puts the body back on the actor */
+	void ReleaseBody();
+
+	/** Every machine: while the ghost flies at someone, shows it standing still and only lets it be nearer after each blink */
+	void TickBlink(float DeltaSeconds);
+
+	/** Every machine: sizes and lights the glints over the eyes for the local viewer */
+	void TickEyeGlints(float Glow);
+
+	/** Rest pose of the head bone in the model, for placing the glints */
+	FTransform HeadRestPose;
+
+	/** Material of the glints */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> GlintMaterial;
 
 	/** Every machine: the ghost has started rising out of the well and is shown, before the red light */
 	bool bEmerging = false;
@@ -761,8 +908,8 @@ protected:
 	/** Every machine: where the caught player was when the pull started */
 	FTransform HoldFrom;
 
-	/** Every machine: local world time the appear phase started */
-	float AppearLocalStart = 0.0f;
+	/** Seconds since the lights went out in the reveal */
+	float GetBlackoutTime() const { return GetServerTime() - RevealStartTime - FlickerDuration; }
 
 	/** Every machine: the ghost is hidden from the caught player's own screen while they look down the well past it */
 	bool bHiddenFromVictim = false;
@@ -794,6 +941,21 @@ protected:
 
 	/** Every machine: seconds since this hold's scream, below zero before it */
 	float GetSinceScream() const { return bScreamed ? GetWorld()->GetTimeSeconds() - ScreamLocalStart : -1.0f; }
+
+	/** Every machine: the face's skin and eye whites, whose sockets are blacked out from code */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UMaterialInstanceDynamic>> SocketMaterials;
+
+	/** Every machine: the irises' own material, dimmed and lit from code */
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> IrisMaterial;
+
+	/** Glow and colour the iris material came with */
+	FLinearColor IrisGlowBase = FLinearColor::Black;
+	FLinearColor IrisColorBase = FLinearColor::Black;
+
+	/** Every machine: how brightly the eyes glow now, as a share of IrisGlowBase */
+	float EyeGlowNow = 1.0f;
 
 	/** Every machine: how far the irises have shrunk to pinpoints, 0..1 */
 	float PinpointWeight = 0.0f;
@@ -842,6 +1004,9 @@ protected:
 	/** Every machine: splatters on the caught player's screen */
 	TArray<FScreenSplat> Drops;
 
+	/** Server: the yaw that faces the living player nearest the well, or the ghost's own yaw if there is none */
+	float GetNearestPlayerYaw() const;
+
 	/** Every machine: opens the mouth for the current phase, turns the eyes to the watched player and rolls the head during a hold */
 	void TickFace(float DeltaSeconds);
 
@@ -862,6 +1027,15 @@ protected:
 
 	/** How the victim's body ticked its pose before the struggle, put back afterwards */
 	EVisibilityBasedAnimTickOption VictimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
+
+	/** The caught player's view in the ghost's own space, so it turns with the ghost */
+	FQuat VictimViewInGhost = FQuat::Identity;
+
+	/** Whether VictimViewInGhost has been taken for this hold */
+	bool bVictimViewTaken = false;
+
+	/** Machines drawing the caught player's view: points it at the ghost's face once the ghost and the player are in place this frame */
+	void TickVictimView(float DeltaSeconds);
 
 	/** Every machine: hands the caught player's body back to its own animation, unless being downed or dead has taken it over */
 	void StopVictimStruggle();

@@ -427,10 +427,17 @@ void UPlayerOptionsSubsystem::ApplyFieldOfView()
 	}
 }
 
+void UPlayerOptionsSubsystem::SetGameSoundCut(bool bCut)
+{
+	if (bGameSoundCut == bCut) return;
+	bGameSoundCut = bCut;
+	ApplyVolume();
+}
+
 void UPlayerOptionsSubsystem::ApplyVolume()
 {
 	UWorld* World = GetWorld();
-	const float Volume = FMath::Clamp(UPlayerOptions::Get()->MasterVolume, UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume);
+	const float Volume = bGameSoundCut ? 0.0f : FMath::Clamp(UPlayerOptions::Get()->MasterVolume, UPlayerOptions::MinVolume, UPlayerOptions::MaxVolume);
 
 	// 게임 볼륨은 장치 전체 볼륨이 아니라 게임 소리의 사운드 클래스 볼륨으로 줄입니다.
 	// 장치 전체 볼륨은 로딩 화면과 화면 페이드(맵 이동, 괴물에게 잡혀 기절할 때)가 직접 1로 되돌려서, 설정한 볼륨이 풀렸습니다.

@@ -453,7 +453,7 @@ bool AWellWinchActor::PlaceNoose(FVector& OutKnot, TArray<FTransform>& Pieces) c
 	const USkeletalMeshComponent* Body = IsValid(LeashGhost) ? LeashGhost->GetHangedBody() : nullptr;
 	FName NeckBone = NooseNeckBone, HeadBone = NooseHeadBone;
 	float Along = NooseAlongNeck, Radius = NooseRadius;
-	if (!Body && IsValid(LeashGhost) && !LeashGhost->IsHidden())
+	if (!Body && IsValid(LeashGhost) && !LeashGhost->IsHidden() && !LeashGhost->IsBlinkedOut())
 	{
 		Body = LeashGhost->GetBodyMesh();
 		NeckBone = GhostNooseNeckBone;

@@ -727,8 +727,11 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 				FRotator Wanted = (Target - Eyes).Rotation();
 				Wanted.Roll = Monster ? Monster->GetExecuteViewRoll() : 0.0f;
 				// 우물 귀신은 거꾸로 날아도 얼굴이 똑바로 보이게 화면을 같이 돌리고, 우물에 들어가면 바닥을 내려다보게 합니다
-				if (const AWellGhost* Ghost = Cast<AWellGhost>(Executor)) Wanted = Ghost->GetVictimView(Eyes);
-				Now = bExecutionLookSnapped ? FMath::RInterpTo(GetDrivenView(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
+				const AWellGhost* Ghost = Cast<AWellGhost>(Executor);
+				if (Ghost) Wanted = Ghost->GetVictimView(Eyes);
+				// 얼굴을 보는 동안은 귀신이 움직인 뒤 직접 시선을 맞추므로(SetExecutionView) 여기서는 그대로 둡니다
+				if (Ghost && bExecutionLookSnapped && Ghost->DrivesVictimView(Eyes)) Now = GetDrivenView();
+				else Now = bExecutionLookSnapped ? FMath::RInterpTo(GetDrivenView(), Wanted, DeltaSeconds, ExecutionLookSpeed) : Wanted;
 			}
 			SetDrivenView(Now);
 			bExecutionLookSnapped = true;
@@ -2689,6 +2692,11 @@ void ADimhallowCharacter::RefreshExecutionView()
 		Now = (Head * ViewInHead).Rotator();
 	}
 	SetDrivenView(Now);
+}
+
+void ADimhallowCharacter::SetExecutionView(const FRotator& View)
+{
+	if (GetFirstPersonViewer() && Executor && !bExecutionBlackout) SetDrivenView(View);
 }
 
 FRotator ADimhallowCharacter::GetDrivenView() const

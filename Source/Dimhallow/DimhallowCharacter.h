@@ -329,6 +329,9 @@ public:
 	 */
 	void RefreshExecutionView();
 
+	/** Local: an executor that moves the victim itself turns their view here, once both are in place for the frame */
+	void SetExecutionView(const FRotator& View);
+
 
 
 	/** How fast the victim's view turns to the monster's head during an execution */
