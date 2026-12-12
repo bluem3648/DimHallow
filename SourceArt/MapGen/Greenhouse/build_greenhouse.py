@@ -62,7 +62,7 @@ ITEM_SPOTS = [(140, 240), (550, -240)]
 CLEAR_R = 70                  # no clutter this close to an item spot
 
 NAMES = ["SM_Greenhouse_Main", "SM_Greenhouse_Shed", "SM_Greenhouse_Pots", "SM_Greenhouse_ColdFrame",
-         "SM_Greenhouse_PotStack", "SM_Greenhouse_Wheelbarrow"]
+         "SM_Greenhouse_PotStack", "SM_Greenhouse_Wheelbarrow", "SM_Greenhouse_DoorGlass", "SM_Greenhouse_DoorShed"]
 COLORS = {"M_Brick": ((0.34, 0.14, 0.09), 0.9), "M_Frame": ((0.62, 0.6, 0.55), 0.7),
           "M_Wood": ((0.33, 0.25, 0.16), 0.9), "M_Iron": ((0.11, 0.11, 0.11), 0.6),
           "M_Rust": ((0.32, 0.15, 0.07), 0.85), "M_Glass": ((0.55, 0.68, 0.66), 0.1),
@@ -215,6 +215,60 @@ def shard_on(b, rnd, x, y, z):
 
 
 # ---------------------------------------------------------------- glasshouse
+def glass_leaf(b, rnd, mp, glass):
+    """Glazed door leaf (68 x 205): local x across, y up, z thickness"""
+    mapped_box(b, mp, (4, 102.5, 0), (8, 205, 4), "M_Frame")
+    mapped_box(b, mp, (64, 102.5, 0), (8, 205, 4), "M_Frame")
+    for yc, h in ((6, 12), (92, 8), (199, 12)):
+        mapped_box(b, mp, (34, yc, 0), (52, h, 4), "M_Frame")
+    mapped_box(b, mp, (34, 49, 0), (52, 74, 2), "M_Wood")
+    mapped_box(b, mp, (34, 145.5, 0), (3, 99, 3), "M_Frame")
+    for u0, state in zip((8, 35.5), glass):
+        cs = [mp((u0, 96, 0)), mp((u0 + 24.5, 96, 0)), mp((u0 + 24.5, 193, 0)), mp((u0, 193, 0))]
+        if state == "ok":
+            pane(b, cs)
+        elif state == "crack":
+            shatter(b, rnd, cs, False)
+        elif state == "shard":
+            pane(b, [cs[0], cs[1], cs[1].lerp(cs[2], 0.4), cs[0].lerp(cs[2], 0.25), cs[0].lerp(cs[3], 0.55)])
+
+
+def plank_leaf(b, mp):
+    """Ledged and braced plank leaf of the shed (132 x 205), one plank snapped short"""
+    for k in range(8):
+        if k == 6:
+            mapped_box(b, mp, (k * 16.5 + 8.25, 70, 0), (15.5, 140, 2.5), "M_Wood")   # one plank snapped short
+            continue
+        mapped_box(b, mp, (k * 16.5 + 8.25, 102.5, 0), (15.5, 205, 2.5), "M_Wood")
+    for yy in (25, 102, 180):
+        mapped_box(b, mp, (66, yy, -2.8), (120, 12, 3), "M_Wood")
+    for ya, yb in ((25, 102), (102, 180)):
+        A, B = mp((10, ya + 6, -2.8)), mp((122, yb - 6, -2.8))
+        beam(b, A, B, 10, 3, "M_Wood")
+    for yy in (25, 180):
+        mapped_box(b, mp, (14, yy, -4.6), (28, 4, 1), "M_Iron")                       # strap hinges
+
+
+def build_glassdoor(rnd):
+    """Glasshouse door leaf, used for both sides. Origin on the hinge at the bottom, width along +Y, thickness along X"""
+    name = "SM_Greenhouse_DoorGlass"
+    b = Builder(name, ["M_Frame", "M_Wood", "M_Glass"])
+    glass_leaf(b, rnd, frame_map((0, 0, 0), (0, 1, 0), (0, 0, 1)), ("crack", "shard"))
+    o = b.finish(smooth=35)
+    ucx(name, 0, (0, 34, 102.5), (6, 68, 205))
+    return o
+
+
+def build_sheddoor(rnd):
+    """Side door leaf of the potting shed. Same origin and axes as build_glassdoor"""
+    name = "SM_Greenhouse_DoorShed"
+    b = Builder(name, ["M_Wood", "M_Iron"])
+    plank_leaf(b, frame_map((0, 0, 0), (0, 1, 0), (0, 0, 1)))
+    o = b.finish(smooth=35)
+    ucx(name, 0, (0, 66, 102.5), (6, 132, 205))
+    return o
+
+
 def build_main(rnd):
     name = "SM_Greenhouse_Main"
     b = Builder(name, ["M_Brick", "M_Frame", "M_Wood", "M_Iron", "M_Rust", "M_Glass"])
@@ -282,26 +336,13 @@ def build_main(rnd):
     b.box((GX1, 0, DOOR_H + 4), (8, DOOR_W + 20, 8), "M_Frame")
     b.box((GX1, 0, 1), (14, DOOR_W, 2), "M_Frame")          # worn threshold board
 
-    # door leaves (68 x 205): local x across, y up, z thickness
-    def leaf(mp, glass):
-        mapped_box(b, mp, (4, 102.5, 0), (8, 205, 4), "M_Frame")
-        mapped_box(b, mp, (64, 102.5, 0), (8, 205, 4), "M_Frame")
-        for yc, h in ((6, 12), (92, 8), (199, 12)):
-            mapped_box(b, mp, (34, yc, 0), (52, h, 4), "M_Frame")
-        mapped_box(b, mp, (34, 49, 0), (52, 74, 2), "M_Wood")
-        mapped_box(b, mp, (34, 145.5, 0), (3, 99, 3), "M_Frame")
-        for u0, state in zip((8, 35.5), glass):
-            cs = [mp((u0, 96, 0)), mp((u0 + 24.5, 96, 0)), mp((u0 + 24.5, 193, 0)), mp((u0, 193, 0))]
-            if state == "ok":
-                pane(b, cs)
-            elif state == "crack":
-                shatter(b, rnd, cs, False)
-            elif state == "shard":
-                pane(b, [cs[0], cs[1], cs[1].lerp(cs[2], 0.4), cs[0].lerp(cs[2], 0.25), cs[0].lerp(cs[3], 0.55)])
+    # door leaves: separate meshes (build_glassdoor). Drawn into a scrap builder here only so the random breakage of
+    # everything after them stays as it was
+    scrap = Builder(name + "_scrap", ["M_Frame", "M_Wood", "M_Glass"])
     th = math.radians(-108)                                  # left leaf swung out past square
-    leaf(frame_map((GX1 + 4, -DOOR_W / 2 + 1, 2), (-math.sin(th), math.cos(th), 0), (0, 0, 1)), ("crack", "shard"))
+    glass_leaf(scrap, rnd, frame_map((GX1 + 4, -DOOR_W / 2 + 1, 2), (-math.sin(th), math.cos(th), 0), (0, 0, 1)), ("crack", "shard"))
     yaw = math.radians(14)                                   # right leaf off its hinges, flat on the ground
-    leaf(frame_map((GX1 + 60, 80, 2.5), (math.cos(yaw), -math.sin(yaw), 0), (math.sin(yaw), math.cos(yaw), 0)),
+    glass_leaf(scrap, rnd, frame_map((GX1 + 60, 80, 2.5), (math.cos(yaw), -math.sin(yaw), 0), (math.sin(yaw), math.cos(yaw), 0)),
          ("gone", "shard"))
 
     # benches: one flush board on top (item surface), legs on the post lines, slatted lower shelf
@@ -366,8 +407,6 @@ def build_main(rnd):
     ucx(name, i, (XC - 2, -(BENCH_Y[0] + BENCH_Y[1]) / 2, BENCH_H / 2), (L - 35, BENCH_Y[1] - BENCH_Y[0], BENCH_H)); i += 1
     for x0, x1, h in ((GX0 + 15, SAG[0], BENCH_H), (SAG[0], SAG[1], BENCH_H - 30), (SAG[1], GX1 - 20, BENCH_H)):
         ucx(name, i, ((x0 + x1) / 2, (BENCH_Y[0] + BENCH_Y[1]) / 2, h / 2), (x1 - x0, BENCH_Y[1] - BENCH_Y[0], h)); i += 1
-    ucx(name, i, (GX1 + 4 + 34 * -math.sin(th), -DOOR_W / 2 + 34 * math.cos(th), 104), (68, 6, 205),
-        rot=(0, math.degrees(th) + 90, 0)); i += 1
     return o
 
 
@@ -427,20 +466,9 @@ def build_shed(rnd):
     for x in (d0, d1):
         b.box((x + (4 if x == d0 else -4), Y - 4, DOOR_H / 2), (8, 10, DOOR_H), "M_Wood")
     b.box(((d0 + d1) / 2, Y - 4, DOOR_H + 4), (d1 - d0, 10, 8), "M_Wood")
-    th = math.radians(78)
-    mp = frame_map((d1 - 6, Y + 3, 3), (-math.cos(th), math.sin(th), 0), (0, 0, 1))
-    for k in range(8):
-        if k == 6:
-            mapped_box(b, mp, (k * 16.5 + 8.25, 70, 0), (15.5, 140, 2.5), "M_Wood")   # one plank snapped short
-            continue
-        mapped_box(b, mp, (k * 16.5 + 8.25, 102.5, 0), (15.5, 205, 2.5), "M_Wood")
-    for yy in (25, 102, 180):
-        mapped_box(b, mp, (66, yy, -2.8), (120, 12, 3), "M_Wood")
-    for ya, yb in ((25, 102), (102, 180)):
-        A, B = mp((10, ya + 6, -2.8)), mp((122, yb - 6, -2.8))
-        beam(b, A, B, 10, 3, "M_Wood")
-    for yy in (25, 180):
-        mapped_box(b, mp, (14, yy, -4.6), (28, 4, 1), "M_Iron")                       # strap hinges
+    # its leaf is a separate mesh (build_sheddoor)
+    plank_leaf(Builder(name + "_scrap", ["M_Wood", "M_Iron"]), frame_map((d1 - 6, Y + 3, 3), (-1, 0, 0), (0, 0, 1)))
+    print("SHEDDOOR hinge", d1 - 6, Y + 3, 3)
     # window over the workbench: frame, sill, mullions, broken glass
     yw = -Y + T / 2
     b.box(((w0 + w1) / 2, yw - 4, 98), (w1 - w0 + 16, T + 14, 5), "M_Wood")
@@ -480,8 +508,6 @@ def build_shed(rnd):
     o = b.finish(smooth=35)
     for i, (c, d) in enumerate(cols):
         ucx(name, i, c, d)
-    n = len(cols)
-    ucx(name, n, (d1 - 6 - 68 * math.cos(th), Y + 3 + 68 * math.sin(th), 104), (136, 6, 205), rot=(0, 180 - 78, 0))
     return o
 
 
@@ -714,7 +740,8 @@ def build_all():
     ensure_mats()
     out = []
     for fn, seed in ((build_main, 2611), (build_shed, 2612), (build_pots, 2613), (build_coldframe, 2614),
-                     (build_potstack, 2615), (build_wheelbarrow, 2616)):
+                     (build_potstack, 2615), (build_wheelbarrow, 2616), (build_glassdoor, 2617),
+                     (build_sheddoor, 2618)):
         random.seed(seed)
         out.append(fn(random.Random(seed)))
     for o in bpy.data.objects:

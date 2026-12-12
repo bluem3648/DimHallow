@@ -1133,6 +1133,101 @@ protected:
 	/** Stops AI after the round result is finalized. */
 	void UpdateStateIfPlaying();
 
+	/** If false the monster never pounds on a closed door and turns away from it */
+	virtual bool CanBreakDoors() const { return true; }
+
+	/** If true closed doors are left to the subclass, for example while carrying somebody off */
+	virtual bool IgnoresDoors() const { return false; }
+
+public:
+
+	/** Server: returns true if the monster is after somebody and can see the doorway */
+	bool CanWitnessDoor(const FVector& DoorCentre, const AActor* Door) const;
+
+	/** Server: somebody this monster was after shut the door in its face. Sends it to the door */
+	void OnDoorShut(class ADoorActor* Door);
+
+protected:
+
+	/** Time spent pounding on a door before giving up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "s"))
+	float DoorKnockTime = 5.0f;
+
+	/** A monster that saw the door shut gives up if it can't get to it in this time */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "s"))
+	float DoorReachTime = 12.0f;
+
+	/** Time between two blows on a door */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0.1, Units = "s"))
+	float DoorKnockInterval = 0.9f;
+
+	/** A door always holds at least this long, however much noise there is behind it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "s"))
+	float DoorMinHoldTime = 1.5f;
+
+	/** A sound or a player's light this close behind the door gives the people inside away */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorNoticeRadius = 1200.0f;
+
+	/** Time the monster stays away after giving up on a door */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "s"))
+	float DoorGiveUpTime = 12.0f;
+
+	/** How far away from the door the monster wanders after giving up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorGiveUpDistance = 2000.0f;
+
+private:
+
+	/** Server: deals with a closed door in the way. Returns true while it keeps the monster busy, so UpdateState is skipped */
+	bool HandleDoor();
+
+	/** The closed door right in front of the monster on its way, or null */
+	class ADoorActor* FindBlockingDoor() const;
+
+	/** Returns true if somebody behind the door shows a light */
+	bool IsLightBehindDoor() const;
+
+	/** Returns true if the point is on the far side of the door being pounded on, within DoorNoticeRadius */
+	bool IsBehindDoor(const FVector& Point) const;
+
+	/** Listens for noise behind the door while pounding on it */
+	void OnDoorSound(const struct FMonsterSound& Sound);
+
+	/** Begins pounding on KnockedDoor */
+	void StartKnocking();
+
+	/** Stops pounding, without deciding what comes next */
+	void StopKnocking();
+
+	/** Leaves the door alone and wanders off for DoorGiveUpTime */
+	void GiveUpDoor(const ADoorActor* Door);
+
+	/** Door being run to or pounded on */
+	TWeakObjectPtr<class ADoorActor> KnockedDoor;
+
+	/** True once the monster stands at the door and pounds on it */
+	bool bAtDoor = false;
+
+	/** When the monster set off for the door */
+	float DoorSeenTime = 0.0f;
+
+	/** When the pounding began, and when the next blow lands */
+	float KnockStartTime = 0.0f;
+	float NextKnockTime = 0.0f;
+
+	/** Set when somebody behind the door made a noise or showed a light */
+	bool bDoorNoticed = false;
+
+	/** The monster keeps away from DoorLeavePoint until this time */
+	float DoorLeaveUntil = -1.0f;
+	FVector DoorLeavePoint = FVector::ZeroVector;
+
+	/** Subscription to noises while pounding */
+	FDelegateHandle DoorSoundHandle;
+
+protected:
+
 	/** Called on the server when anything other than a monster damages us, such as a gunshot. Subclasses react here */
 	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) {}
 

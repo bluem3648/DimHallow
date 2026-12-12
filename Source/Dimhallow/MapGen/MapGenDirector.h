@@ -316,6 +316,9 @@ protected:
 	/** Server: draws from ItemTable (with EmptyWeight for nothing) for every item area of the placed modules, and lays out StartingItems */
 	void SpawnItems();
 
+	/** The module an item area's seed key belongs to, or null */
+	const struct FMapGenModuleEntry* FindModuleOfKey(const FString& SeedKey) const;
+
 	/** Server: puts MonsterCount monsters on the map, ModuleMonsterCount of them near placed modules, none near the start */
 	void SpawnMonsters();
 

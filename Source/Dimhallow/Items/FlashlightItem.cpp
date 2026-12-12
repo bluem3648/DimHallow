@@ -4,6 +4,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundBase.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 AFlashlightItem::AFlashlightItem()
@@ -33,6 +34,7 @@ AFlashlightItem::AFlashlightItem()
 
 	// 켜져 있는 동안 빛 괴물이 계속 쫓아오게 합니다.
 	LightSource->bIgnoreAfterAttack = false;
+	bMetal = true;
 
 	InteractionText = NSLOCTEXT("Item", "PickupFlashlight", "손전등 줍기");
 	DisplayName = NSLOCTEXT("Item", "Flashlight", "손전등");
@@ -52,8 +54,8 @@ void AFlashlightItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 
 FText AFlashlightItem::GetSlotLabel() const
 {
-	return FText::Format(NSLOCTEXT("Item", "FlashlightLabel", "{0} ({1})"), DisplayName,
-		bOn ? NSLOCTEXT("Item", "On", "켜짐") : NSLOCTEXT("Item", "Off", "꺼짐"));
+	return WithShockLabel(FText::Format(NSLOCTEXT("Item", "FlashlightLabel", "{0} ({1})"), DisplayName,
+		bOn ? NSLOCTEXT("Item", "On", "켜짐") : NSLOCTEXT("Item", "Off", "꺼짐")));
 }
 
 void AFlashlightItem::BeginPlay()
@@ -106,9 +108,23 @@ void AFlashlightItem::OnRep_On()
 	UpdateBeam();
 }
 
+void AFlashlightItem::OnShockChanged()
+{
+	bFlickerDark = false;
+	if (IsAboutToShort())
+		GetWorldTimerManager().SetTimer(FlickerTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			bFlickerDark = FMath::FRand() < 0.45f;
+			UpdateBeam();
+		}), 0.07f, true);
+	else
+		GetWorldTimerManager().ClearTimer(FlickerTimer);
+	UpdateBeam();
+}
+
 void AFlashlightItem::UpdateBeam()
 {
 	// 괴물은 라이트가 보일 때만 인식하므로 가시성만 바꾸면 됩니다.
 	const bool bStowed = Holder && !bEquipped;
-	SpotLight->SetVisibility(bOn && !bStowed);
+	SpotLight->SetVisibility(bOn && !bStowed && !IsShorted() && !bFlickerDark);
 }

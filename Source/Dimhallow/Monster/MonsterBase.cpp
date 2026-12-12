@@ -8,6 +8,8 @@
 #include "Monster/LightSourceComponent.h"
 #include "Monster/LightSourceSubsystem.h"
 #include "Monster/MonsterSafeZone.h"
+#include "Interaction/DoorActor.h"
+#include "Items/ItemBase.h"
 #include "AIController.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -240,6 +242,7 @@ void AMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		MoveAudio->OnAudioFinished.RemoveAll(this);
 	}
 
+	StopKnocking();
 	GetWorld()->GetTimerManager().ClearTimer(PerceptionTimer);
 	GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
 	GetWorld()->GetTimerManager().ClearTimer(ExecuteBiteSoundTimer);
@@ -2327,6 +2330,188 @@ AAIController* AMonsterBase::GetAIController() const
 void AMonsterBase::UpdateStateIfPlaying()
 {
     if (!HasAuthority()) return;
-    if (!ARoundState::IsPlaying(GetWorld())) { CancelAttack(); StopMove(); return; }
+    if (!ARoundState::IsPlaying(GetWorld())) { StopKnocking(); CancelAttack(); StopMove(); return; }
+    if (HandleDoor()) return;
     UpdateState();
+}
+
+bool AMonsterBase::CanWitnessDoor(const FVector& DoorCentre, const AActor* Door) const
+{
+	return IsHunting() && CanSeePoint(DoorCentre, Door, true);
+}
+
+ADoorActor* AMonsterBase::FindBlockingDoor() const
+{
+	const AAIController* AI = GetAIController();
+	const UPathFollowingComponent* Path = AI ? AI->GetPathFollowingComponent() : nullptr;
+	if (!Path || !bHasMoveGoal || Path->GetStatus() != EPathFollowingStatus::Moving) return nullptr;
+	const FVector Start = GetActorLocation();
+	const FVector Ahead = (Path->GetCurrentTargetLocation() - Start).GetSafeNormal2D();
+	const FVector End = Start + Ahead * (GetCapsuleComponent()->GetScaledCapsuleRadius() + 90.0f);
+	for (TActorIterator<ADoorActor> It(GetWorld()); It; ++It)
+	{
+		if (It->IsClosed() && FVector::DistSquared2D(It->GetDoorCentre(), Start) < FMath::Square(600.0f) && It->BlocksSegment(Start, End)) return *It;
+	}
+	return nullptr;
+}
+
+bool AMonsterBase::HandleDoor()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (IgnoresDoors() || bAttacking || ExecuteVictim)
+	{
+		StopKnocking();
+		return false;
+	}
+
+	// 눈앞에 사람이 보이면 문은 잊고 원래 하던 대로 쫓습니다
+	TArray<APawn*> Visible;
+	// 막 닫히는 문틈으로 보이는 사람은 세지 않습니다
+	if ((KnockedDoor.IsValid() && Now - DoorSeenTime > 1.0f) || Now < DoorLeaveUntil) GetVisiblePlayers(Visible);
+	if (Visible.Num() > 0)
+	{
+		StopKnocking();
+		DoorLeaveUntil = -1.0f;
+		return false;
+	}
+
+	if (Now < DoorLeaveUntil)
+	{
+		TickWanderAround(DoorLeavePoint, 800.0f);
+		return true;
+	}
+
+	if (ADoorActor* Door = KnockedDoor.Get())
+	{
+		// 두드리는 사이 누가 열었거나 다른 괴물이 부쉈으면 하던 일을 이어 갑니다
+		if (!Door->IsClosed())
+		{
+			StopKnocking();
+			return false;
+		}
+		if (!bAtDoor)
+		{
+			const FVector Centre = Door->GetDoorCentre();
+			const FVector Normal = Door->GetDoorNormal();
+			const float Reach = GetCapsuleComponent()->GetScaledCapsuleRadius() + 60.0f;
+			const float Side = FVector::DotProduct(GetActorLocation() - Centre, Normal) >= 0.0f ? 1.0f : -1.0f;
+			if (FVector::DistSquared2D(GetActorLocation(), Centre) <= FMath::Square(Reach + 90.0f))
+			{
+				StartKnocking();
+				return true;
+			}
+			FVector Goal = Centre + Normal * Side * Reach;
+			ProjectToNav(Goal);
+			SetState(EMonsterState::Chase);
+			MoveToward(Goal, ChaseSpeed, 30.0f);
+			if (Now - DoorSeenTime > DoorReachTime)
+			{
+				StopKnocking();
+				GiveUpDoor(Door);
+			}
+			return true;
+		}
+		SetActorRotation(FRotator(0.0f, (Door->GetDoorCentre() - GetActorLocation()).Rotation().Yaw, 0.0f));
+		if (!bDoorNoticed) bDoorNoticed = IsLightBehindDoor();
+		if (Now >= NextKnockTime)
+		{
+			NextKnockTime = Now + DoorKnockInterval;
+			if (bDoorNoticed && Now - KnockStartTime >= DoorMinHoldTime)
+			{
+				StopKnocking();
+				Door->BreakOnServer(GetActorLocation());
+				return false;
+			}
+			Door->MulticastKnock();
+		}
+		if (!bDoorNoticed && Now - KnockStartTime >= DoorKnockTime)
+		{
+			StopKnocking();
+			GiveUpDoor(Door);
+		}
+		return true;
+	}
+
+	ADoorActor* Door = FindBlockingDoor();
+	if (!Door) return false;
+	// 쫓던 사람이 문을 닫는 걸 본 괴물만 두드립니다. 나머지는 닫힌 문을 그냥 지나칩니다
+	if (!CanBreakDoors() || !IsHunting() || !Door->WasSeenClosingBy(this))
+	{
+		GiveUpDoor(Door);
+		return true;
+	}
+	KnockedDoor = Door;
+	DoorSeenTime = Now;
+	StartKnocking();
+	return true;
+}
+
+void AMonsterBase::OnDoorShut(ADoorActor* Door)
+{
+	if (!HasAuthority() || !CanBreakDoors() || IgnoresDoors()) return;
+	StopKnocking();
+	DoorLeaveUntil = -1.0f;
+	KnockedDoor = Door;
+	DoorSeenTime = GetWorld()->GetTimeSeconds();
+}
+
+void AMonsterBase::StartKnocking()
+{
+	StopMove();
+	bAtDoor = true;
+	KnockStartTime = GetWorld()->GetTimeSeconds();
+	NextKnockTime = KnockStartTime;
+	bDoorNoticed = false;
+	if (USoundSourceSubsystem* Sounds = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
+		DoorSoundHandle = Sounds->OnSoundReported.AddUObject(this, &AMonsterBase::OnDoorSound);
+	UE_LOG(LogDimhallow, Log, TEXT("[Door][Server] %s pounds on %s"), *GetName(), *GetNameSafe(KnockedDoor.Get()));
+}
+
+bool AMonsterBase::IsBehindDoor(const FVector& Point) const
+{
+	const ADoorActor* Door = KnockedDoor.Get();
+	if (!Door) return false;
+	const FVector Centre = Door->GetDoorCentre();
+	const FVector Normal = Door->GetDoorNormal();
+	return FVector::DistSquared(Point, Centre) <= FMath::Square(DoorNoticeRadius)
+		&& FVector::DotProduct(Point - Centre, Normal) * FVector::DotProduct(GetActorLocation() - Centre, Normal) < 0.0f;
+}
+
+bool AMonsterBase::IsLightBehindDoor() const
+{
+	const ULightSourceSubsystem* Lights = GetWorld()->GetSubsystem<ULightSourceSubsystem>();
+	if (!Lights) return false;
+	for (const TWeakObjectPtr<ULightSourceComponent>& Light : Lights->GetLightSources())
+	{
+		// 건물에 원래 켜져 있는 등은 세지 않습니다. 사람이 가져온 손전등과 조명탄만 봅니다
+		if (Light.IsValid() && Light->IsLightOn() && Cast<AItemBase>(Light->GetOwner()) && IsBehindDoor(Light->GetSourceLocation())) return true;
+	}
+	return false;
+}
+
+void AMonsterBase::OnDoorSound(const FMonsterSound& Sound)
+{
+	if (Sound.Instigator.IsValid() && Sound.Instigator->IsA<AMonsterBase>()) return;
+	if (IsBehindDoor(Sound.Location) && FVector::DistSquared(Sound.Location, GetActorLocation()) <= FMath::Square(Sound.Radius)) bDoorNoticed = true;
+}
+
+void AMonsterBase::StopKnocking()
+{
+	KnockedDoor.Reset();
+	bAtDoor = false;
+	if (!DoorSoundHandle.IsValid()) return;
+	if (USoundSourceSubsystem* Sounds = GetWorld()->GetSubsystem<USoundSourceSubsystem>()) Sounds->OnSoundReported.Remove(DoorSoundHandle);
+	DoorSoundHandle.Reset();
+}
+
+void AMonsterBase::GiveUpDoor(const ADoorActor* Door)
+{
+	SetState(EMonsterState::Wander);
+	StopMove();
+	bWanderMoving = false;
+	NextWanderTime = 0.0f;
+	const FVector Away = (GetActorLocation() - Door->GetDoorCentre()).GetSafeNormal2D();
+	DoorLeavePoint = GetActorLocation() + Away * DoorGiveUpDistance;
+	DoorLeaveUntil = GetWorld()->GetTimeSeconds() + DoorGiveUpTime;
+	UE_LOG(LogDimhallow, Log, TEXT("[Door][Server] %s leaves %s alone"), *GetName(), *Door->GetName());
 }

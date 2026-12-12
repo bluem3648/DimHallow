@@ -90,6 +90,9 @@ public:
 	/** Server, for tests: jumps onto this player's face right away */
 	void LatchForTest(ADimhallowCharacter* Victim) { LatchOnServer(Victim); }
 
+	/** Server: jumps straight onto a player's face from a hiding place, such as a trash pile */
+	void LatchFromHiding(ADimhallowCharacter* Victim) { LatchOnServer(Victim); }
+
 protected:
 
 	/** Crawling speed while it wanders about unseen */

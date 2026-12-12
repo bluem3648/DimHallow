@@ -1,10 +1,15 @@
 #include "Items/ItemBase.h"
+#include "DimhallowCharacter.h"
+#include "Interaction/ElectricArcComponent.h"
 #include "Inventory/InventoryComponent.h"
+#include "Dimhallow.h"
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -37,6 +42,98 @@ AItemBase::AItemBase()
 
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPickup(TEXT("/Game/Audio/Interaction/Item_Pickup.Item_Pickup"));
 	if (DefaultPickup.Succeeded()) PickupSound = DefaultPickup.Object;
+
+	// 아래 셋은 임시 소리입니다. Docs/SOUND_TODO.md에 적어 두었습니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultCrackleSound(TEXT("/Game/Audio/Environment/Radio_Static.Radio_Static"));
+	if (DefaultCrackleSound.Succeeded()) ShockCrackleSound = DefaultCrackleSound.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPop(TEXT("/Game/Audio/Interaction/Generator_BatteryInsert.Generator_BatteryInsert"));
+	if (DefaultPop.Succeeded()) ShockPopSound = DefaultPop.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDead(TEXT("/Game/Audio/Interaction/Flashlight_On.Flashlight_On"));
+	if (DefaultDead.Succeeded()) ShortedUseSound = DefaultDead.Object;
+}
+
+void AItemBase::ShockOnServer(float WarningTime, float ShortedTime)
+{
+	if (!HasAuthority() || !CanBeShocked()) return;
+	UE_LOG(LogDimhallow, Log, TEXT("[Shock][Server] %s of %s crackles"), *GetName(), *GetNameSafe(Holder));
+	SetShock(EItemShock::Warning);
+	GetWorldTimerManager().SetTimer(ShockTimer, FTimerDelegate::CreateWeakLambda(this, [this, ShortedTime]()
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Shock][Server] %s shorted for %.1f s"), *GetName(), ShortedTime);
+		// 쓰던 중이면 끝냅니다. 예: 무전기 송신
+		if (bEquipped) StopUse();
+		SetShock(EItemShock::Shorted);
+		GetWorldTimerManager().SetTimer(ShockTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			UE_LOG(LogDimhallow, Log, TEXT("[Shock][Server] %s works again"), *GetName());
+			SetShock(EItemShock::None);
+		}), FMath::Max(ShortedTime, 0.01f), false);
+	}), FMath::Max(WarningTime, 0.01f), false);
+}
+
+void AItemBase::SetShock(EItemShock NewShock)
+{
+	if (!HasAuthority() || Shock == NewShock) return;
+	Shock = NewShock;
+	// 리슨 서버 방장 화면에는 OnRep이 호출되지 않습니다
+	OnRep_Shock();
+	ForceNetUpdate();
+}
+
+void AItemBase::OnRep_Shock()
+{
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		if (CrackleEffect) { CrackleEffect->DestroyComponent(); CrackleEffect = nullptr; }
+		if (CrackleAudio) { CrackleAudio->Stop(); CrackleAudio = nullptr; }
+		GetWorldTimerManager().ClearTimer(ShortedCrackleTimer);
+
+		const FVector Location = Holder ? Holder->GetPawnViewLocation() : GetActorLocation();
+		USceneComponent* Parent = Holder && Holder->GetRootComponent() ? Holder->GetRootComponent() : ItemMesh.Get();
+		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ItemSoundRadius);
+		if (Shock == EItemShock::Warning)
+		{
+			CrackleEffect = DrawArcs(0.0f);
+			if (ShockCrackleSound) CrackleAudio = UGameplayStatics::SpawnSoundAttached(ShockCrackleSound, Parent, NAME_None, Location, EAttachLocation::KeepWorldPosition,
+				true, 1.0f, 1.4f, 0.0f, Attenuation);
+		}
+		else if (Shock == EItemShock::Shorted)
+		{
+			DrawArcs(0.35f);
+			if (ShockPopSound) UGameplayStatics::SpawnSoundAtLocation(this, ShockPopSound, Location, FRotator::ZeroRotator, 1.0f, 1.6f, 0.0f, Attenuation);
+			GetWorldTimerManager().SetTimer(ShortedCrackleTimer, this, &AItemBase::CrackleWhileShorted, FMath::FRandRange(1.5f, 4.0f), false);
+		}
+	}
+	OnShockChanged();
+}
+
+void AItemBase::CrackleWhileShorted()
+{
+	if (Shock != EItemShock::Shorted) return;
+	DrawArcs(FMath::FRandRange(0.15f, 0.5f));
+	GetWorldTimerManager().SetTimer(ShortedCrackleTimer, this, &AItemBase::CrackleWhileShorted, FMath::FRandRange(1.5f, 4.0f), false);
+}
+
+UElectricArcComponent* AItemBase::DrawArcs(float Duration)
+{
+	// 손에 든 모습은 캐릭터가 그리는 메시이고, 내 화면과 남의 화면에서 서로 다릅니다
+	USceneComponent* Parent = ItemMesh;
+	const ADimhallowCharacter* Character = Cast<ADimhallowCharacter>(Holder);
+	if (Character && bEquipped)
+		Parent = Character->IsViewedInFirstPersonHere() ? Character->GetLocalHeldMesh() : Character->GetThirdPersonHeldMesh();
+	else if (Holder)
+		// 다른 칸에 넣어 둔 아이템은 허리춤에서 지직거립니다
+		return UElectricArcComponent::Spawn(this, Holder->GetRootComponent(), FBox::BuildAABB(FVector(16.0f, 22.0f, -5.0f), FVector(5.0f, 5.0f, 8.0f)), ShockArcWidth, 250.0f, Duration);
+
+	const UStaticMeshComponent* Shown = Cast<UStaticMeshComponent>(Parent);
+	const UStaticMesh* Mesh = Shown ? Shown->GetStaticMesh() : nullptr;
+	return UElectricArcComponent::Spawn(this, Parent, Mesh ? Mesh->GetBoundingBox() : FBox::BuildAABB(FVector::ZeroVector, FVector(6.0f)), ShockArcWidth, 250.0f, Duration);
+}
+
+FText AItemBase::WithShockLabel(const FText& Label) const
+{
+	return IsShorted() ? FText::Format(NSLOCTEXT("Item", "ShortedLabel", "{0} (먹통)"), DisplayName) : Label;
 }
 
 void AItemBase::PlayItemSound(USoundBase* Sound)
@@ -68,6 +165,7 @@ void AItemBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 
 	DOREPLIFETIME(AItemBase, Holder);
 	DOREPLIFETIME(AItemBase, bEquipped);
+	DOREPLIFETIME(AItemBase, Shock);
 }
 
 FText AItemBase::GetInteractionText_Implementation() const
@@ -77,7 +175,7 @@ FText AItemBase::GetInteractionText_Implementation() const
 
 FText AItemBase::GetSlotLabel() const
 {
-	return DisplayName;
+	return WithShockLabel(DisplayName);
 }
 
 void AItemBase::OnPickedUp(APawn* NewHolder)
@@ -102,6 +200,12 @@ void AItemBase::OnDropped(const FVector& Location, const FRotator& Rotation)
 	SetOwner(nullptr);
 	ApplyHeldState();
 	SetActorLocationAndRotation(Location, Rotation);
+	// 지직거릴 때 손에서 놓으면 먹통이 되지 않습니다
+	if (IsAboutToShort())
+	{
+		GetWorldTimerManager().ClearTimer(ShockTimer);
+		SetShock(EItemShock::None);
+	}
 	ForceNetUpdate();
 }
 
@@ -182,7 +286,13 @@ void AItemBase::RequestReload()
 
 void AItemBase::ServerStartUse_Implementation()
 {
-	if (CanHolderUse()) StartUse();
+	if (!CanHolderUse()) return;
+	if (IsShorted())
+	{
+		PlayItemSound(ShortedUseSound);
+		return;
+	}
+	StartUse();
 }
 
 void AItemBase::ServerStopUse_Implementation()
@@ -198,5 +308,5 @@ void AItemBase::CancelUseOnServer()
 
 void AItemBase::ServerReload_Implementation()
 {
-	if (CanHolderUse()) Reload();
+	if (CanHolderUse() && !IsShorted()) Reload();
 }

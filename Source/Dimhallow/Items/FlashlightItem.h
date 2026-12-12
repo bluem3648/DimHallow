@@ -75,6 +75,9 @@ protected:
 	/** Updates the beam when the item is picked up, dropped or switched */
 	virtual void ApplyHeldState() override;
 
+	/** Flickers while about to short out, dark while shorted */
+	virtual void OnShockChanged() override;
+
 	/** Called on clients when the on/off state is replicated */
 	UFUNCTION()
 	void OnRep_On();
@@ -85,4 +88,8 @@ protected:
 	/** Beam position relative to the item mesh as set in the Blueprint, restored when the beam is not placed in a hand */
 	FVector BeamRestLocation = FVector::ZeroVector;
 	bool bHasBeamRest = false;
+
+	/** True in the dark moments of the flicker before the flashlight shorts out */
+	bool bFlickerDark = false;
+	FTimerHandle FlickerTimer;
 };

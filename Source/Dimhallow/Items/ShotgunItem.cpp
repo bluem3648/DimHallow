@@ -26,6 +26,7 @@ AShotgunItem::AShotgunItem()
 {
 	InteractionText = NSLOCTEXT("Item", "PickupShotgun", "샷건 줍기");
 	DisplayName = NSLOCTEXT("Item", "Shotgun", "샷건");
+	bMetal = true;
 	// 오른손으로 나무 손잡이만 쥡니다. 왼손은 다른 아이템을 들 때처럼 둡니다.
 	bHeldWithBothHands = false;
 
@@ -67,8 +68,8 @@ FText AShotgunItem::GetSlotLabel() const
 {
 	// 예비탄은 소유자 인벤토리에 있으며 소유자 화면에만 복제됩니다.
 	const UInventoryComponent* Inventory = Holder ? Holder->FindComponentByClass<UInventoryComponent>() : nullptr;
-	return FText::Format(NSLOCTEXT("Item", "ShotgunLabel", "{0} ({1} / {2})"), DisplayName,
-		FText::AsNumber(LoadedShells), FText::AsNumber(Inventory ? Inventory->GetReserveShells() : 0));
+	return WithShockLabel(FText::Format(NSLOCTEXT("Item", "ShotgunLabel", "{0} ({1} / {2})"), DisplayName,
+		FText::AsNumber(LoadedShells), FText::AsNumber(Inventory ? Inventory->GetReserveShells() : 0)));
 }
 
 void AShotgunItem::StartUse()
@@ -241,6 +242,11 @@ void AShotgunItem::CancelReload()
 	ReloadingShells = 0;
 	EjectedShells = 0;
 	ForceNetUpdate();
+}
+
+void AShotgunItem::OnShockChanged()
+{
+	if (HasAuthority() && IsShorted()) CancelReload();
 }
 
 void AShotgunItem::ApplyHeldState()

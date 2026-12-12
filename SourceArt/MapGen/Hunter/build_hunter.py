@@ -82,7 +82,8 @@ ITEM_SPOTS = [(-560, -524, 110), (-355, -555, 110), (-662, -260, 75), (540, 540,
 
 NAMES = ["SM_Hunter_Workshop", "SM_Hunter_Clutter", "SM_Hunter_Smokehouse", "SM_Hunter_Carcass_A",
          "SM_Hunter_Carcass_B", "SM_Hunter_HideFrame_A", "SM_Hunter_HideFrame_B", "SM_Hunter_Woodpile",
-         "SM_Hunter_ChoppingBlock", "SM_Hunter_ReloadBench", "SM_Hunter_Trunk"]
+         "SM_Hunter_ChoppingBlock", "SM_Hunter_ReloadBench", "SM_Hunter_Trunk",
+         "SM_Hunter_DoorFront", "SM_Hunter_DoorSide", "SM_Hunter_DoorSmoke"]
 COLORS = {"M_Board": ((0.36, 0.34, 0.3), 0.9), "M_Trim": ((0.17, 0.12, 0.08), 0.85),
           "M_Wood": ((0.33, 0.25, 0.16), 0.9), "M_Floor": ((0.3, 0.23, 0.15), 0.85),
           "M_Rust": ((0.32, 0.15, 0.07), 0.85), "M_Iron": ((0.11, 0.11, 0.11), 0.6),
@@ -382,6 +383,16 @@ def door_leaf(b, rnd, mp, W, H, broken=None, mat="M_Board"):
     mapped_box(b, mp, (W - 10, H * 0.5, 2.4), (3, 12, 2.5), "M_Iron")      # latch
 
 
+def build_door(name, W, H, broken=None, mat="M_Board"):
+    """One door leaf as its own mesh (the game opens and closes it, ADoorActor). Origin on the hinge at the bottom,
+    width along +Y, thickness along X"""
+    b = Builder(name, [mat, "M_Trim", "M_Iron"])
+    door_leaf(b, None, frame_map((0, 0, 0), (0, 1, 0), (0, 0, 1)), W, H, broken=broken, mat=mat)
+    o = b.finish(smooth=35)
+    ucx(name, 0, (0, W / 2, H / 2), (6, W, H))
+    return o
+
+
 def window(b, rnd, axis, fixed, s, o, state):
     """Window frame in an opening: casing is in board_wall; here the sash, mullions and glass.
     state: 'broken', 'cracked', 'boarded', 'empty'"""
@@ -519,17 +530,17 @@ def build_workshop(rnd):
     for y in HOOKS_Y:
         b.torus((PX_POST, y, PORCH_BEAM_Z - 2), 2.4, 0.7, "M_Iron", seg=8, ring=4, rot=(90, 0, 0))
         s_hook(b, PX_POST, y, HOOK_Z - 3)
-    # doors
+    # doors: the leaves are separate meshes (build_door). Drawn into a scrap builder here only so the random
+    # wear of everything after them stays as it was
+    scrap = Builder(name + "_scrap", ["M_Board", "M_Trim", "M_Iron"])
     th = math.radians(97)
     u = (math.sin(th), -math.cos(th), 0)
     mp = frame_map((X1 + 5, fd1 - 3, FLOOR + 1), u, (0, 0, 1))
-    door_leaf(b, rnd, mp, fd1 - fd0 - 6, DOOR_H - 3)
-    leaf_ucx(cols, (X1 + 5, fd1 - 3), u, fd1 - fd0 - 6, DOOR_H, FLOOR)
+    door_leaf(scrap, rnd, mp, fd1 - fd0 - 6, DOOR_H - 3)
     th2 = math.radians(72)
     u = (math.cos(th2), math.sin(th2), 0)
     mp = frame_map((sd0 + 3, Y1 + 5, FLOOR + 1), u, (0, 0, 1))
-    door_leaf(b, rnd, mp, sd1 - sd0 - 6, DOOR_H - 3, broken=4)
-    leaf_ucx(cols, (sd0 + 3, Y1 + 5), u, sd1 - sd0 - 6, DOOR_H, FLOOR)
+    door_leaf(scrap, rnd, mp, sd1 - sd0 - 6, DOOR_H - 3, broken=4)
     # skinning table with a hook rail above
     tx, ty, tl, td, th_ = TABLE
     tz = FLOOR + th_
@@ -723,12 +734,13 @@ def build_smokehouse(rnd):
     b.box((10, 0, R2 + 14), (36, 36, 26), "M_Soot")
     b.hull([(10 + sx * 26, sy * 26, R2 + 28) for sx in (-1, 1) for sy in (-1, 1)] + [(10 + sx * 26, 0, R2 + 42)
                                                                                      for sx in (-1, 1)], "M_Soot")
-    # door leaf, swung out past square toward -Y
+    # door leaf: separate mesh, see build_door
+    scrap = Builder(name + "_scrap", ["M_Soot", "M_Trim", "M_Iron"])
     th = math.radians(115)
     u = (-math.sin(th), math.cos(th), 0)
     mp = frame_map((-H - 4, -DW + 3, 2), u, (0, 0, 1))
-    door_leaf(b, rnd, mp, 2 * DW - 6, 184, mat="M_Soot")
-    leaf_ucx(cols, (-H - 4, -DW + 3), u, 2 * DW - 6, 186, 2)
+    door_leaf(scrap, rnd, mp, 2 * DW - 6, 184, mat="M_Soot")
+    print("SMOKEDOOR hinge", -H - 4, -DW + 3, 2)
     # fire pit: stone ring with ash and charred ends
     fx, fy = 40, -40
     for k in range(10):
@@ -1028,7 +1040,10 @@ def build_all():
             (lambda r: build_carcass(r, "SM_Hunter_Carcass_B", True), 3105),
             (lambda r: build_hideframe(r, "SM_Hunter_HideFrame_A", False), 3106),
             (lambda r: build_hideframe(r, "SM_Hunter_HideFrame_B", True), 3107),
-            (build_woodpile, 3108), (build_chopping_block, 3109), (build_reload_bench, 3110), (build_trunk, 3111)]
+            (build_woodpile, 3108), (build_chopping_block, 3109), (build_reload_bench, 3110), (build_trunk, 3111),
+            (lambda r: build_door("SM_Hunter_DoorFront", FRONT_DOOR[1] - FRONT_DOOR[0] - 6, DOOR_H - 3), 3112),
+            (lambda r: build_door("SM_Hunter_DoorSide", SIDE_DOOR[1] - SIDE_DOOR[0] - 6, DOOR_H - 3, broken=4), 3113),
+            (lambda r: build_door("SM_Hunter_DoorSmoke", 86, 184, mat="M_Soot"), 3114)]
     out = []
     for fn, seed in jobs:
         random.seed(seed)

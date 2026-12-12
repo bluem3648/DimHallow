@@ -210,6 +210,13 @@
   - 맵 생성 때 실제로 깔린 발전기 수(배터리가 필요한 것) + `SpareBatteries`(1)개를 일반 아이템 자리에 먼저 놓습니다. 발전기를 늘리면 배터리도 자동으로 늘어납니다(`AMapGenDirector::BatteryItemClass`).
   - 들기 자세는 화면 고정(`bFixedInView`)이고, 두 손이 배터리 아래 양쪽 모서리를 받칩니다. 손가락은 `HandFingerJointCurls`로 하나씩, 왼손 방향은 `SupportHandRotation`으로 정합니다.
 
+### 문 (`ADoorActor`)
+
+- 여닫는 소리는 괴물이 듣지 않는다. 쫓지 않던 괴물은 닫힌 문을 무시하고 돌아선다
+- 쫓던 괴물이 문이 닫히는 것을 봤으면 문까지 달려와 5초(`DoorKnockTime`) 두드린다. 그동안 안에서 소리나 빛이 나면 부수고 들어오고, 조용하고 어두우면 포기하고 떠난다
+- 부서진 문은 그 판 동안 닫을 수 없다. 납치범은 부수지 않고 돌아간다(`CanBreakDoors`)
+- 처리 위치: `AMonsterBase::HandleDoor()`가 `UpdateState()`보다 먼저 돈다. 수치는 `Monster|Door`
+
 ### 괴물이 내는 소리
 
 - 라이트 시커의 빛 발견 포효(`AlertSound`)는 모든 컴퓨터에서 괴물 머리에 붙여 재생하며, 괴물 감지에는 보고하지 않습니다.

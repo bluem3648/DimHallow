@@ -2,12 +2,16 @@
 
 #include "DimhallowCharacter.h"
 #include "Interaction/GeneratorBatteryBox.h"
+#include "Interaction/DoorActor.h"
 #include "Items/BatteryItem.h"
 #include "PlayerMovementComponent.h"
 #include "Match/RoundState.h"
 #include "Engine/DamageEvents.h"
 #include "Interaction/ExitGateActor.h"
+#include "Interaction/ChurchAltarActor.h"
+#include "Interaction/TrashPileActor.h"
 #include "Interaction/WellWinchActor.h"
+#include "Items/RelicItem.h"
 #include "Monster/WellGhost.h"
 #include "Multiplayer/LobbyLiftActor.h"
 #include "Interaction/VendingMachineActor.h"
@@ -829,6 +833,12 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 		bCrankingWinch = false;
 		ServerCrankWinch(nullptr);
 	}
+	// 뒤지던 더미에서 눈을 돌리면 그만둡니다
+	if (bSearchingTrash && !Cast<ATrashPileActor>(FocusedInteractable.Get()))
+	{
+		bSearchingTrash = false;
+		ServerSearchTrash(nullptr);
+	}
 }
 
 void ADimhallowCharacter::UpdateInteractionTarget()
@@ -979,6 +989,13 @@ void ADimhallowCharacter::InteractInput()
 		ServerCrankWinch(Winch);
 		return;
 	}
+	// 쓰레기 더미는 E를 누르고 있는 동안 뒤집니다
+	if (ATrashPileActor* Trash = Cast<ATrashPileActor>(Target))
+	{
+		bSearchingTrash = true;
+		ServerSearchTrash(Trash);
+		return;
+	}
 
 	// 이 로그는 E키를 누른 플레이어 쪽에서 출력합니다.
 	UE_LOG(
@@ -999,6 +1016,12 @@ void ADimhallowCharacter::InteractInput()
 	{
 		bool bActionable = false;
 		Box->GetPromptFor(this, bActionable);
+		if (!bActionable) return;
+	}
+	if (const AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target))
+	{
+		bool bActionable = false;
+		Altar->GetPromptFor(this, bActionable);
 		if (!bActionable) return;
 	}
 	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem()) return;
@@ -1040,6 +1063,13 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		if (!bActionable) return BoxText;
 		return FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), BoxText);
 	}
+	// 제단: 유품을 들고 있을 때만 E가 붙고, 아니면 무엇이 필요한지와 남은 시간을 보여 줍니다
+	if (const AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target))
+	{
+		bool bActionable = false;
+		const FText AltarText = Altar->GetPromptFor(this, bActionable);
+		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), AltarText) : AltarText;
+	}
 	// 배터리를 안고 있는 동안은 다른 것을 주울 수 없습니다
 	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem())
 		return NSLOCTEXT("Interaction", "HandsFull", "배터리를 들고 있어 주울 수 없습니다");
@@ -1075,6 +1105,11 @@ void ADimhallowCharacter::InteractReleased()
 	{
 		bCrankingWinch = false;
 		ServerCrankWinch(nullptr);
+	}
+	if (bSearchingTrash)
+	{
+		bSearchingTrash = false;
+		ServerSearchTrash(nullptr);
 	}
 	if (!bPullingMask) return;
 	bPullingMask = false;
@@ -1126,6 +1161,18 @@ void ADimhallowCharacter::ServerCrankWinch_Implementation(AWellWinchActor* Winch
 	}
 	if (IsOutOfPlay() || !IsValid(Winch)) return;
 	Winch->StartCrankOnServer(this);
+}
+
+void ADimhallowCharacter::ServerSearchTrash_Implementation(ATrashPileActor* Trash)
+{
+	// 손을 떼면 뒤지던 것을 그만둡니다
+	if (!Trash)
+	{
+		for (TActorIterator<ATrashPileActor> It(GetWorld()); It; ++It) It->StopSearchOnServer(this);
+		return;
+	}
+	if (IsOutOfPlay() || !IsValid(Trash)) return;
+	Trash->StartSearchOnServer(this);
 }
 
 void ADimhallowCharacter::StaggerBackOnServer(const FVector& From)
@@ -1201,8 +1248,10 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	AShopBoothActor* Booth = Cast<AShopBoothActor>(Target);
 	AGeneratorBatteryBox* BatteryBox = Cast<AGeneratorBatteryBox>(Target);
 	ALobbyLiftActor* LobbyLift = Cast<ALobbyLiftActor>(Target);
+	ADoorActor* Door = Cast<ADoorActor>(Target);
+	AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target);
 	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop)
-		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift))
+		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar))
 	{
 		UE_LOG(LogDimhallow, Warning,
 			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
@@ -1220,10 +1269,13 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	// 상점 창구도 중심이 벽 속에 있어 아래 검사가 맞지 않습니다. 겨누는 자리를 창구가 직접 찾습니다.
 	if (Booth) return Booth->HandleInteractionRequest(this);
 
+	if (Door) return Door->HandleInteractionRequest(this);
+
 	// 클라이언트가 보내준 좌표를 사용하지 않습니다.
 	// 서버에 있는 캐릭터의 눈 위치와 대상 위치로 검사합니다.
 	const FVector Start = GetPawnViewLocation();
-	const FVector End = Target->GetActorLocation();
+	// 제단은 액터 위치가 바닥이라 몸통 가운데를 봅니다
+	const FVector End = Target->GetActorLocation() + (Altar ? FVector(0, 0, 110) : FVector::ZeroVector);
 
 	FCollisionQueryParams QueryParams;
 
@@ -1267,6 +1319,7 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (BatteryBox) return BatteryBox->GetGenerator() && BatteryBox->GetGenerator()->InstallBattery(this);
 	if (Exit) return Exit->TryEscape(this);
 	if (Shop) return Shop->TryPurchase(this);
+	if (Altar) return Altar->PlaceRelicOnServer(this);
 
 	// 아이템 액터는 제거하지 않고 숨긴 채 인벤토리에 보관합니다.
 	const int32 Slot = Inventory->TryAddItem(Item);
@@ -2826,14 +2879,89 @@ void ADimhallowCharacter::DieOnServer()
 	bDead = true;
 	// 가진 것은 모두 쓰러진 자리 둘레에 떨어뜨려 동료가 주울 수 있게 합니다.
 	Inventory->SetLocked(true);
+	LeaveRelicOnServer();
 	Inventory->DropAllItemsAround();
 	OnRep_Dead();
 	ForceNetUpdate();
 	UE_LOG(LogDimhallow, Log, TEXT("[Downed][Server] Died after %.0f s down: %s"), BleedOutTime, *GetName());
 }
 
+void ADimhallowCharacter::LeaveRelicOnServer()
+{
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ARelicItem* Relic = GetWorld()->SpawnActor<ARelicItem>(ARelicItem::StaticClass(), GetActorTransform(), Params);
+	if (!Relic) return;
+	Relic->SetDeceased(this);
+	// 시체에 묻히지 않게 바로 옆 바닥부터 찾고, 둘레가 다 막혔으면 몸이 있는 바닥에 그냥 둡니다
+	for (const float Radius : { 75.0f, 110.0f, 40.0f, 0.0f })
+		for (int32 Step = 0; Step < 8; ++Step)
+		{
+			const float Angle = FMath::DegreesToRadians(GetActorRotation().Yaw + 60.0f + Step * 45.0f);
+			if (Inventory->GiveItemOnFloor(Relic, FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius)) return;
+		}
+	Relic->OnDropped(GetActorLocation() - FVector(0, 0, GetSimpleCollisionHalfHeight()), FRotator(0, GetActorRotation().Yaw, 0));
+}
+
+bool ADimhallowCharacter::ReturnFromDeathOnServer(const FVector& Floor, float Yaw)
+{
+	if (!HasAuthority() || !ARoundState::IsPlaying(GetWorld()) || !bDead || bEscaped || bDisconnectDropPending || IsActorBeingDestroyed()) return false;
+	UHealthComponent* Health = FindComponentByClass<UHealthComponent>();
+	if (!Health || !Health->Revive(ReviveHealthFraction)) return false;
+	GetWorldTimerManager().ClearTimer(BleedOutTimer);
+	DownedServerTime = -1.0;
+	bDowned = false;
+	bDead = false;
+	Inventory->SetLocked(false);
+	// 몸을 먼저 되돌려야 빈자리 검사가 맞습니다
+	OnRep_Dead();
+	const FRotator Facing(0.0f, Yaw, 0.0f);
+	const FVector Stand = Floor + FVector(0, 0, GetSimpleCollisionHalfHeight() + 3.0f);
+	if (!TeleportTo(Stand, Facing)) TeleportTo(Stand, Facing, false, true);
+	if (AController* PC = GetController()) PC->SetControlRotation(Facing);
+	if (!IsLocallyControlled()) ClientReturnFromDeath(GetActorLocation(), Yaw);
+	OnRep_Downed();
+	ForceNetUpdate();
+	UE_LOG(LogDimhallow, Log, TEXT("[Downed][Server] Returned from death: %s"), *GetName());
+	return true;
+}
+
+void ADimhallowCharacter::ClientReturnFromDeath_Implementation(FVector Location, float Yaw)
+{
+	SetActorLocationAndRotation(Location, FRotator(0.0f, Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+	GetCharacterMovement()->StopMovementImmediately();
+	if (AController* PC = GetController()) PC->SetControlRotation(FRotator(0.0f, Yaw, 0.0f));
+}
+
 void ADimhallowCharacter::OnRep_Dead()
 {
+	if (!bDead)
+	{
+		// 제단에서 되살아났습니다. 늘어진 몸을 다시 캡슐에 붙이고 처음 상태로 되돌립니다.
+		const ADimhallowCharacter* Default = GetClass()->GetDefaultObject<ADimhallowCharacter>();
+		if (USkeletalMeshComponent* Body = GetMesh(); Body && bRagdolled)
+		{
+			Body->SetSimulatePhysics(false);
+			Body->SetAllBodiesSimulatePhysics(false);
+			Body->SetCollisionProfileName(Default->GetMesh()->GetCollisionProfileName());
+			Body->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+			Body->SetRelativeLocationAndRotation(GetBaseTranslationOffset(), GetBaseRotationOffset());
+			Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		}
+		bRagdolled = false;
+		bPlayingCrawl = false;
+		if (GetMesh()) GetMesh()->SetPlayRate(1.f);
+		GetCapsuleComponent()->SetCollisionEnabled(Default->GetCapsuleComponent()->GetCollisionEnabled());
+		bUseControllerRotationYaw = Default->bUseControllerRotationYaw;
+		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		ApplyDebugOrbitVisibility();
+		if (IsLocallyControlled())
+		{
+			SpectateTarget.Reset();
+			RefreshSpectateView();
+		}
+		return;
+	}
 	// 몸은 그 자리에 멈추고, 내 화면은 다른 플레이어 관전으로 넘어갑니다.
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();

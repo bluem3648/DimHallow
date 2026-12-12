@@ -2,6 +2,7 @@
 #include "GeneratorActor.h"
 #include "Match/RoundState.h"
 #include "ExitGateActor.h"
+#include "ChurchAltarActor.h"
 #include "EngineUtils.h"
 #include "DimhallowCharacter.h"
 #include "DimhallowPlayerState.h"
@@ -95,7 +96,12 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 		const ADimhallowCharacter* Target = Character->GetSpectateTarget();
 		const auto* TargetState = Target ? Target->GetPlayerState<ADimhallowPlayerState>() : nullptr;
 		SpectatedNumber = TargetState ? TargetState->GetMapNumber() : 0;
-		if (View == EView::EscapeBand) Line = bDead ? FString::Printf(TEXT("남은 동료를 관전합니다 · 탈출 %d / %d명"), Escaped, Team.Num())
+		// 동료가 내 유품을 제단에 올렸으면 돌아올 때까지 남은 시간을 알려 줍니다.
+		float Returning = -1.f;
+		for (TActorIterator<AChurchAltarActor> It(GetWorld()); bDead && It; ++It)
+			if (It->GetReturning() == Character) Returning = It->GetRemaining();
+		if (Returning >= 0.f) Line = FString::Printf(TEXT("동료가 제단에 유품을 올렸습니다 · %d초 뒤 부활"), FMath::CeilToInt(Returning));
+		else if (View == EView::EscapeBand) Line = bDead ? FString::Printf(TEXT("남은 동료를 관전합니다 · 탈출 %d / %d명"), Escaped, Team.Num())
 			: FString::Printf(TEXT("탈출 %d / %d명"), Escaped, Team.Num());
 		return;
 	}

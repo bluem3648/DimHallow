@@ -140,6 +140,8 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool KillPlayer();
 	// 서버: 기절한 플레이어를 ReviveHealthFraction 체력으로 일으킵니다. 구급상자가 호출합니다.
 	bool ReviveOnServer();
+	/** Server: brings a player who died for good back onto their feet at this spot of floor, with empty hands. Used by the church altar */
+	bool ReturnFromDeathOnServer(const FVector& Floor, float Yaw);
 	// 탈출했거나 죽은 로컬 플레이어의 관전 대상입니다. 기절 시에는 자기 시점을 유지합니다.
 	UFUNCTION(BlueprintPure, Category="Downed") ADimhallowCharacter* GetSpectateTarget() const { return SpectateTarget.Get(); }
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -1207,9 +1209,23 @@ protected:
 	/** True while this machine's player holds E on a well crank */
 	bool bCrankingWinch = false;
 
+	/** Local: true while E is held to search a trash pile */
+	bool bSearchingTrash = false;
+
 	/** Starts (or with nullptr stops) turning a well crank */
 	UFUNCTION(Server, Reliable)
 	void ServerCrankWinch(class AWellWinchActor* Winch);
+
+	/** Starts searching a trash pile, or stops when null */
+	UFUNCTION(Server, Reliable)
+	void ServerSearchTrash(class ATrashPileActor* Trash);
+
+	/** Puts the returned player's own body and view at the spot, so the server's move doesn't snap them */
+	UFUNCTION(Client, Reliable)
+	void ClientReturnFromDeath(FVector Location, float Yaw);
+
+	/** Server: leaves the keepsake the church altar needs where the player died */
+	void LeaveRelicOnServer();
 
 	// Server: 이 함수의 본문은 서버에서 실행합니다.
 	// Reliable: 연결이 유지되는 동안 재전송을 통해 전달을 보장합니다.

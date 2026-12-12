@@ -31,6 +31,8 @@ public:
 
 	//~Begin AMonsterBase interface
 	virtual bool SpectatesWhileHeld() const override { return true; }
+	virtual bool CanBreakDoors() const override { return false; }
+	virtual bool IgnoresDoors() const override { return CarriedPlayer != nullptr; }
 	virtual FVector GetSpectatePivot() const override;
 	/** The carried player is draped over the shoulder, so the base class's limp hang pose is what they wear */
 	virtual bool HangsVictim() const override { return CarriedPlayer != nullptr; }
