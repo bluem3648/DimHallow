@@ -165,7 +165,9 @@ void AChurchAltarActor::OnRep_State()
 void AChurchAltarActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (HasAuthority() && State == EAltarState::Reviving && ServerNow() >= ReturnAt) FinishOnServer();
+	// 기다리는 사람이 게임을 나가면 시간을 다 채우지 않고 바로 다른 유품을 받을 수 있게 엽니다
+	if (HasAuthority() && State == EAltarState::Reviving
+		&& (ServerNow() >= ReturnAt || !IsValid(Returning) || Returning->IsLeaving() || Returning->IsActorBeingDestroyed())) FinishOnServer();
 	if (GetNetMode() == NM_DedicatedServer) return;
 
 	float Light = 0.0f;

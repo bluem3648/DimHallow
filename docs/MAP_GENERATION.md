@@ -1086,6 +1086,8 @@
   - 괴물 쪽 규칙은 [MonsterPart.md](MonsterPart.md)의 "문"
 - **송전탑 `APylonShock`**: `Lv_Pylon_M01`의 `PylonShock`. 반경 23m 안의 사람마다 10~22초에 한 번, 들고 다니는 금속 아이템(`bMetal`: 손전등·샷건·무전기·배터리) 하나가 1.5초 지직거린 뒤 20~30초 먹통이 된다. 지직거릴 때 버리면 무사하다. 바닥에 놓인 아이템은 걸리지 않는다
   - 전기 모양은 `UElectricArcComponent`(재질 `M_ElectricArc`). 각 컴퓨터가 따로 그린다
+  - 탑에서 튀는 전기는 푸른빛(`ArcLightIntensity` 60, `ArcLightRadius` 12m)으로 주변 철골과 땅을 번쩍 비춘다. 26m 밖에서도 탑 모양이 잠깐 드러난다
+  - 전기가 닿는 자리에서 용접하듯 불꽃이 쏟아진다(`USparkShowerComponent`, 한 번에 1~3덩이, 덩이마다 25~40개). 흰 노랑으로 튀어 주황으로 식으며 떨어진다. 수치는 `Pylon|Arcs`의 `SparkShower`. 나이아가라 없이 `M_ElectricArc`에 색만 바꿔 그린다
   - `DA_MapGen_Modules`의 `bAlwaysHasBattery`가 켜진 모듈(송전탑)에는 발전기 배터리 하나가 꼭 놓인다(전체 배터리 수는 그대로)
 - **쓰레기장 `ATrashPileActor`**: `Lv_Junkyard_M01`의 `Search` 폴더에 자리 10곳. 판마다 4~6곳만 무작위로 나타나고 생김새 5종을 섞는다. E를 5초 누르면 한 번 뒤질 수 있다(한 명씩, 손을 떼거나 눈을 돌리면 처음부터)
   - 결과: 아이템 45 / 없음 25 / 깡통 13 / 쥐 12 / 가면 괴물 5 (모두 `Trash|Chance`). 깡통은 반경 50m 괴물에게 들린다. 쥐는 놀라게만 한다. 아이템 종류는 `Items` 표
@@ -1093,7 +1095,7 @@
   - 쥐는 달리는 자세 6개(`SM_Rat_Run0~5`)를 자세별 인스턴스 묶음으로 돌려 그린다. 처음 그릴 때 늦게 나타나지 않게 시작할 때 미리 만들어 둔다
   - 모델은 `SourceArt/MapGen/Junkyard/Search/build_search.py`가 GLB에서 만든다. 재질은 공용 `M_GenProp`(BaseColor·ORM·Normal·Brightness)
 - **교회 제단 `AChurchAltarActor`**: `Lv_Church_L01`의 `ChurchAltar`. 완전히 죽은 사람은 교회가 없는 판에서도 죽은 자리에 유품(`ARelicItem`, "(이름)의 유품", 한 손)을 남긴다. 유품을 들고 제단에서 E를 누르면 30초 뒤 제단 앞에 빈손으로 부활한다(`ReturnFromDeathOnServer`). 자리를 떠도 되고, 교회마다 한 번뿐이다
-  - 죽은 사람이 나가 버린 유품은 올릴 수 없고, 기다리는 중에 나가면 제단이 다시 열린다
+  - 죽은 사람이 나가 버린 유품은 올릴 수 없고, 기다리는 중에 나가면 30초를 다 채우지 않고 곧바로 제단이 다시 열린다(`IsLeaving`)
   - 제단 위에 있던 아이템 영역 01은 신자석 `Pew_02` 위로 옮겼다
 
 ## 6. 조명·안개·포스트 프로세스

@@ -77,7 +77,31 @@ void APylonShock::SparkTower()
 	if (SparkPoints.Num() == 0) return;
 
 	const FVector Location = GetActorTransform().TransformPosition(SparkPoints[FMath::RandRange(0, SparkPoints.Num() - 1)]);
-	UElectricArcComponent::Spawn(this, nullptr, FBox::BuildAABB(Location, FVector(ArcRadius)), ArcWidth, 900.0f, FMath::FRandRange(0.3f, 0.9f));
+	const float Duration = FMath::FRandRange(0.3f, 0.9f);
+	// 어두운 탑을 푸른빛이 번쩍이며 비춰서, 전기가 어디서 튀는지와 탑의 모습이 잠깐씩 드러납니다
+	if (UElectricArcComponent* Arc = UElectricArcComponent::Spawn(this, nullptr, FBox::BuildAABB(Location, FVector(ArcRadius)), ArcWidth, ArcLightRadius, Duration))
+		Arc->SetLightBrightness(ArcLightIntensity);
+	// 줄기가 닿는 자리에서 용접하듯 불꽃이 쏟아집니다. 첫 불꽃은 바로, 나머지는 줄기가 이어지는 동안 흩어서 튑니다
+	{
+		const int32 Bursts = FMath::RandRange(SparkBursts.X, FMath::Max(SparkBursts.X, SparkBursts.Y));
+		for (int32 i = 0; i < Bursts; ++i)
+		{
+			const FVector Spot = Location + FMath::VRand() * ArcRadius * FMath::FRandRange(0.3f, 1.0f);
+			const float Delay = i == 0 ? 0.0f : FMath::FRandRange(0.05f, Duration);
+			TWeakObjectPtr<APylonShock> Self(this);
+			auto Burst = [Self, Spot]()
+			{
+				if (APylonShock* Pylon = Self.Get())
+					USparkShowerComponent::Spawn(Pylon, Spot, Pylon->SparkShower);
+			};
+			if (Delay <= 0.0f) Burst();
+			else
+			{
+				FTimerHandle Handle;
+				GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateLambda(Burst), Delay, false);
+			}
+		}
+	}
 	if (SparkSound)
 	{
 		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());

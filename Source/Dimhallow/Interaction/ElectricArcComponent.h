@@ -26,6 +26,9 @@ public:
 	 */
 	static UElectricArcComponent* Spawn(AActor* Owner, USceneComponent* Parent, const FBox& Box, float Thickness, float LightRadius, float Duration);
 
+	/** Brightest the flickering light gets, for arcs that should light up what is around them */
+	void SetLightBrightness(float Intensity) { LightIntensity = FMath::Max(Intensity, 0.0f); }
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 

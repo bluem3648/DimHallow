@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Interaction/SparkShowerComponent.h"
 #include "PylonShock.generated.h"
 
 class ADimhallowCharacter;
@@ -73,6 +74,22 @@ protected:
 	/** Volume of the crackle on the tower */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs", meta = (ClampMin = 0))
 	float SparkSoundVolume = 0.5f;
+
+	/** Brightest the blue flicker of an arc on the tower gets, enough to show the steel around it in the dark */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs", meta = (ClampMin = 0))
+	float ArcLightIntensity = 60.0f;
+
+	/** How far the flicker of an arc on the tower reaches */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs", meta = (ClampMin = 0, Units = "cm"))
+	float ArcLightRadius = 1200.0f;
+
+	/** Shower of hot sparks thrown off where an arc on the tower strikes, like welding */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs")
+	FSparkShowerSettings SparkShower;
+
+	/** Spark showers during one crackle, at random spots on it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs", meta = (ClampMin = 0))
+	FIntPoint SparkBursts = FIntPoint(1, 3);
 
 private:
 

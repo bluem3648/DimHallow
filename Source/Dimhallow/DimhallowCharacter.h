@@ -124,6 +124,8 @@ public:
 	bool ShouldHoldItemForward() const;
 	// 정상 플레이 제한 상태입니다. 기절 시 느린 이동만 별도로 허용합니다.
 	bool IsOutOfPlay() const;
+	/** True once the player has left the game and the pawn only waits to drop what it carried */
+	bool IsLeaving() const { return bDisconnectDropPending; }
 	bool CanPlay() const;
 	/** Movement remains available while downed, but not after escape, disconnect or round end. */
 	bool CanMoveInCurrentState() const;

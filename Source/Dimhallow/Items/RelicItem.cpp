@@ -52,5 +52,5 @@ void ARelicItem::OnRep_DeceasedName()
 
 bool ARelicItem::CanRevive() const
 {
-	return IsValid(Deceased) && Deceased->IsDead() && !Deceased->HasEscaped();
+	return IsValid(Deceased) && Deceased->IsDead() && !Deceased->HasEscaped() && !Deceased->IsLeaving();
 }
