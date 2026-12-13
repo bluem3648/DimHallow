@@ -260,6 +260,12 @@ void ALightSeekerMonster::UpdateState()
 		SetState(EMonsterState::Chase);
 		SetDebugTarget(GoalLocation);
 
+		// the light is behind a closed door: go and pound on it
+		if (GoKnockOnDoorInto(GoalLocation))
+		{
+			return;
+		}
+
 		const float Speed = bTargetLitUs ? LitChaseSpeed : ChaseSpeed;
 		const bool bArrived = FVector::Dist2D(GetActorLocation(), GoalLocation) <= LightArrivalRadius;
 
@@ -338,6 +344,15 @@ void ALightSeekerMonster::UpdateState()
 	// no light around
 	SetState(EMonsterState::Wander);
 	TickWander();
+}
+
+void ALightSeekerMonster::OnGaveUpDoor()
+{
+	// 문 뒤가 어둡고 조용해서 떠납니다. 그 빛이 다시 보이면 처음부터 새로 찾아옵니다
+	bHasGoal = false;
+	bSearchingPlayer = false;
+	bLingerAfterAttack = false;
+	DropTargetLight();
 }
 
 void ALightSeekerMonster::StartLinger()

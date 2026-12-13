@@ -28,10 +28,10 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 {
 	UClass* CharacterClass = LoadClass<ADimhallowCharacter>(nullptr, TEXT("/Game/FirstPerson/Blueprints/BP_FirstPersonCharacter.BP_FirstPersonCharacter_C"));
 	UClass* FlareClass = LoadClass<AItemBase>(nullptr, TEXT("/Game/Items/BP_Item_Flare.BP_Item_Flare_C"));
-	UClass* SkullClass = LoadClass<AValuableItem>(nullptr, TEXT("/Game/Items/BP_Item_Valuable_Skull.BP_Item_Valuable_Skull_C"));
+	UClass* CoinClass = LoadClass<AValuableItem>(nullptr, TEXT("/Game/Items/BP_Item_Valuable_Coin.BP_Item_Valuable_Coin_C"));
 	UClass* TotemClass = LoadClass<AValuableItem>(nullptr, TEXT("/Game/Items/BP_Item_Valuable_Totem.BP_Item_Valuable_Totem_C"));
 	if (!TestNotNull(TEXT("Character class"), CharacterClass) || !TestNotNull(TEXT("Flare class"), FlareClass)
-		|| !TestNotNull(TEXT("Skull class"), SkullClass) || !TestNotNull(TEXT("Totem class"), TotemClass)) return false;
+		|| !TestNotNull(TEXT("Coin class"), CoinClass) || !TestNotNull(TEXT("Totem class"), TotemClass)) return false;
 	const UWorld::InitializationValues Init = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
 		.RequiresHitProxies(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
@@ -61,22 +61,22 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Button does nothing with an empty plate outside a round"), Shop->TryPressButton(Character));
 
 	AItemBase* Flare = World->SpawnActor<AItemBase>(FlareClass, FVector(0, 3000, 0), FRotator::ZeroRotator, Spawn);
-	AValuableItem* Skull = World->SpawnActor<AValuableItem>(SkullClass, FVector(0, 3200, 0), FRotator::ZeroRotator, Spawn);
+	AValuableItem* Coin = World->SpawnActor<AValuableItem>(CoinClass, FVector(0, 3200, 0), FRotator::ZeroRotator, Spawn);
 	TestEqual(TEXT("Flare goes into the selected slot"), Inventory->TryAddItem(Flare), 0);
-	TestEqual(TEXT("Skull goes into the other slot"), Inventory->TryAddItem(Skull), 1);
+	TestEqual(TEXT("Coin goes into the other slot"), Inventory->TryAddItem(Coin), 1);
 
 	// 팔 수 없는 물건도 승강판에는 올라갑니다. 같이 내려갔다가 그대로 다시 올라옵니다.
 	TestTrue(TEXT("Flare in hand is laid on the plate"), Shop->TryPlace(Character));
 	TestNull(TEXT("Flare's slot is empty"), Inventory->GetSlotItem(0));
 	TestNull(TEXT("Laid down item has no holder"), Flare->GetHolder());
 	Inventory->ServerSelectSlot_Implementation(1);
-	TestTrue(TEXT("Skull in hand is laid on the plate"), Shop->TryPlace(Character));
+	TestTrue(TEXT("Coin in hand is laid on the plate"), Shop->TryPlace(Character));
 	const FVector FlarePlaced = Flare->GetActorLocation();
 
-	const int32 SkullPrice = Skull->GetPrice();
+	const int32 CoinPrice = Coin->GetPrice();
 	// 판매 대금은 이번 판 정산에 들어가므로, 판이 없으면 버튼이 듣지 않습니다.
 	TestFalse(TEXT("Button does nothing outside a round"), Shop->TryPressButton(Character));
-	TestTrue(TEXT("Skull stays on the plate outside a round"), IsValid(Skull));
+	TestTrue(TEXT("Coin stays on the plate outside a round"), IsValid(Coin));
 
 	ARoundState* Round = World->SpawnActor<ARoundState>();
 	TestTrue(TEXT("Button sends the plate down during a round"), Shop->TryPressButton(Character));
@@ -85,9 +85,9 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	RunLift(Shop);
 	TestFalse(TEXT("Plate comes back up"), Shop->IsRunning());
 
-	TestTrue(TEXT("Sold skull is gone"), !IsValid(Skull) || Skull->IsActorBeingDestroyed());
-	TestEqual(TEXT("Skull's price goes to the round's takings"), Round->SoldValue, SkullPrice);
-	TestEqual(TEXT("The price goes into the room money at once"), Bank->GetMoney(), StartMoney + SkullPrice);
+	TestTrue(TEXT("Sold coin is gone"), !IsValid(Coin) || Coin->IsActorBeingDestroyed());
+	TestEqual(TEXT("Coin's price goes to the round's takings"), Round->SoldValue, CoinPrice);
+	TestEqual(TEXT("The price goes into the room money at once"), Bank->GetMoney(), StartMoney + CoinPrice);
 	TestTrue(TEXT("Flare is not bought, it rides back up"), IsValid(Flare) && !Flare->IsActorBeingDestroyed());
 	TestTrue(TEXT("Flare is back where it was laid down"), FVector::Dist(Flare->GetActorLocation(), FlarePlaced) < 1.0f);
 
@@ -100,7 +100,7 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Button sends the plate down again"), Shop->TryPressButton(Character));
 	RunLift(Shop);
 	TestTrue(TEXT("Important item is not bought"), IsValid(Totem) && !Totem->IsActorBeingDestroyed());
-	TestEqual(TEXT("Important item adds nothing to the takings"), Round->SoldValue, SkullPrice);
+	TestEqual(TEXT("Important item adds nothing to the takings"), Round->SoldValue, CoinPrice);
 
 	// 통로는 위쪽 SafeDepth까지만 살아 돌아올 수 있습니다. 탔는지 빠졌는지가 아니라 깊이만 봅니다.
 	const float HalfHeight = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
@@ -128,7 +128,7 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	FShopRules::SettleRound(World, ERoundOutcome::Victory);
 	const UShopSettings* Settings = UShopSettings::Get();
 	TestEqual(TEXT("Room gets the victory reward on top of the takings"), Bank->GetMoney(),
-		StartMoney + SkullPrice + Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped);
+		StartMoney + CoinPrice + Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

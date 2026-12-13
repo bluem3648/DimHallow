@@ -489,6 +489,17 @@ void AMapGenDirector::SpawnAssignments()
 	}
 }
 
+const FMapGenModuleEntry* AMapGenDirector::FindModuleOfKey(const FString& SeedKey) const
+{
+	if (!ModuleSet) return nullptr;
+	// 깔린 모듈의 패키지 이름은 MapGen_Slot##_<모듈 ID>이고, 키는 그 뒤에 /액터 이름이 붙습니다
+	FString Rest;
+	if (!SeedKey.Split(TEXT("MapGen_Slot"), nullptr, &Rest)) return nullptr;
+	FString Id;
+	if (!Rest.Split(TEXT("/"), &Rest, nullptr) || !Rest.Split(TEXT("_"), nullptr, &Id)) return nullptr;
+	return ModuleSet->Modules.FindByPredicate([&Id](const FMapGenModuleEntry& Entry) { return Entry.Id == FName(*Id); });
+}
+
 void AMapGenDirector::SpawnItems()
 {
 	UWorld* World = GetWorld();
@@ -524,8 +535,22 @@ void AMapGenDirector::SpawnItems()
 		if (NeedBattery == 0) NeedBattery = GeneratorCount;
 		const int32 Wanted = NeedBattery + SpareBatteries;
 		int32 Placed = 0;
-		for (int32 i = 0; i < Areas.Num() && Placed < Wanted;)
+		// 배터리가 꼭 있어야 하는 모듈(송전탑)부터 하나씩 놓고, 남은 것을 아무 자리에 놓습니다
+		TSet<const FMapGenModuleEntry*> Supplied;
+		for (int32 i = 0, Pass = 0; Pass < 2 && Placed < Wanted;)
 		{
+			if (i >= Areas.Num())
+			{
+				++Pass;
+				i = 0;
+				continue;
+			}
+			const FMapGenModuleEntry* Module = FindModuleOfKey(Areas[i]->GetSeedKey());
+			if (Pass == 0 && (!Module || !Module->bAlwaysHasBattery || Supplied.Contains(Module)))
+			{
+				++i;
+				continue;
+			}
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			AItemBase* Battery = World->SpawnActor<AItemBase>(BatteryItemClass, Areas[i]->GetActorTransform(), Params);
@@ -533,6 +558,8 @@ void AMapGenDirector::SpawnItems()
 			{
 				SpawnedItems.Add(Battery);
 				++Placed;
+				Supplied.Add(Module);
+				UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: battery in %s"), *Areas[i]->GetSeedKey());
 				Areas.RemoveAt(i);
 				continue;
 			}
@@ -542,10 +569,17 @@ void AMapGenDirector::SpawnItems()
 		UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: left %d/%d batteries"), Placed, Wanted);
 	}
 
+	// 모듈마다 잘 나오는 아이템이 다릅니다. 그 모듈에 따로 적힌 가중치가 없으면 공용 표를 그대로 씁니다
+	auto WeightIn = [](const FMapGenItemEntry& Entry, const FMapGenModuleEntry* Module)
+	{
+		if (!Entry.ItemClass) return 0.0f;
+		const float* Own = Module ? Module->ItemWeights.Find(Entry.ItemClass) : nullptr;
+		return FMath::Max(Own ? *Own : Entry.Weight, 0.0f);
+	};
 	float TotalWeight = 0.0f;
 	for (const FMapGenItemEntry& Entry : ItemTable)
 	{
-		TotalWeight += Entry.ItemClass ? FMath::Max(Entry.Weight, 0.0f) : 0.0f;
+		TotalWeight += WeightIn(Entry, nullptr);
 	}
 	if (Areas.Num() == 0)
 	{
@@ -562,8 +596,11 @@ void AMapGenDirector::SpawnItems()
 	for (AMapGenItemArea* Area : Areas)
 	{
 		const FRandomStream Rng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(Area->GetSeedKey())));
-		float Roll = Rng.FRand() * (TotalWeight + FMath::Max(EmptyWeight, 0.0f));
-		if (Roll >= TotalWeight)
+		const FMapGenModuleEntry* Module = FindModuleOfKey(Area->GetSeedKey());
+		float AreaWeight = 0.0f;
+		for (const FMapGenItemEntry& Entry : ItemTable) AreaWeight += WeightIn(Entry, Module);
+		float Roll = Rng.FRand() * (AreaWeight + FMath::Max(EmptyWeight, 0.0f));
+		if (Roll >= AreaWeight)
 		{
 			continue;
 		}
@@ -576,7 +613,7 @@ void AMapGenDirector::SpawnItems()
 				continue;
 			}
 			ItemClass = Entry.ItemClass;
-			Roll -= FMath::Max(Entry.Weight, 0.0f);
+			Roll -= WeightIn(Entry, Module);
 			if (Roll < 0.0f)
 			{
 				break;

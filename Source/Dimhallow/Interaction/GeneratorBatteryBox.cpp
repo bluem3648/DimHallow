@@ -45,8 +45,9 @@ FText AGeneratorBatteryBox::GetPromptFor(const ADimhallowCharacter* Character, b
 	bOutActionable = false;
 	if (!Generator || Generator->HasBattery()) return FText::GetEmpty();
 	const UInventoryComponent* Inventory = Character ? Character->FindComponentByClass<UInventoryComponent>() : nullptr;
-	if (Inventory && Cast<ABatteryItem>(Inventory->GetEquippedItem()))
+	if (const ABatteryItem* Battery = Inventory ? Cast<ABatteryItem>(Inventory->GetEquippedItem()) : nullptr)
 	{
+		if (Battery->IsShorted()) return NSLOCTEXT("Generator", "BatteryShorted", "배터리가 먹통입니다");
 		bOutActionable = true;
 		return NSLOCTEXT("Generator", "InsertBattery", "배터리 넣기");
 	}

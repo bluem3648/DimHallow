@@ -614,6 +614,8 @@ protected:
 	//~Begin AMonsterBase interface
 	virtual void UpdateState() override;
 
+	/** Forgets the noise that led us to the door, so we don't come straight back to it */
+	virtual void OnGaveUpDoor() override;
 	/** Bends every wrist so a planted palm lies flat on the floor and a lifted hand hangs limp. Runs on every machine */
 	virtual void ApplyChasePose(TArray<FTransform>& Pose) override;
 

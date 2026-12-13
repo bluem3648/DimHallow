@@ -623,6 +623,12 @@ void ASoundSeekerMonster::UpdateState()
 		SetState(EMonsterState::Chase);
 		SetDebugTarget(GoalLocation);
 
+		// a noise behind a closed door: go and pound on it rather than over the roof
+		if (GoKnockOnDoorInto(GoalLocation))
+		{
+			return;
+		}
+
 		// a noise from inside a building is gone after over its roof; a wall in the way is climbed over rather than gone a long way round
 		if (Now >= NextClimbCheckTime)
 		{
@@ -693,6 +699,14 @@ void ASoundSeekerMonster::UpdateState()
 	// nothing to hear
 	SetState(EMonsterState::Wander);
 	TickWander();
+}
+
+void ASoundSeekerMonster::OnGaveUpDoor()
+{
+	// it went quiet behind the door: the next noise brings us back
+	bHasGoal = false;
+	GoalInstigator.Reset();
+	bLingerAfterAttack = false;
 }
 
 void ASoundSeekerMonster::HearSound(const FMonsterSound& Sound)

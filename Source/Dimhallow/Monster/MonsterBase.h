@@ -375,6 +375,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
 	float ExecuteHoldDistance = 125.0f;
 
+	/** Room needed above the standing body to execute. With less, or with the held player's spot blocked, the player is downed with a blow instead */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
+	float ExecuteHeadroom = 30.0f;
+
 	/** How close the grabbed player is pulled in to the body while the head rears up and comes down, so the neck doesn't have to stretch */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0, Units = "cm"))
 	float ExecutePullDistance = 62.0f;
@@ -949,6 +953,15 @@ protected:
 	/** Extra pose on top of everything else while not executing, such as a monster that moves strangely while chasing. Runs on every machine */
 	virtual void ApplyChasePose(TArray<FTransform>& Pose) {}
 
+	/** Every machine: bends the body forward at the waist so the head stays under a doorway or a low ceiling while squeezed */
+	virtual void ApplyDuckPose(TArray<FTransform>& Pose);
+
+	/** Returns true while this machine is playing the attack animation */
+	bool IsPlayingAttack() const { return bPlayingAttack; }
+
+	/** Returns the height the body has to stay under right now, in cm above its feet, or 0 at full size */
+	float GetSqueezeHeight() const { return static_cast<float>(SqueezeSize.Y) * 2.0f; }
+
 	/** Multiplies the move animation's play rate, such as to freeze it for a stutter. 1 leaves it as the speed sets it */
 	virtual float GetMoveAnimationRateScale() const { return 1.0f; }
 
@@ -1132,6 +1145,154 @@ protected:
 	virtual void UpdateState() PURE_VIRTUAL(AMonsterBase::UpdateState, );
 	/** Stops AI after the round result is finalized. */
 	void UpdateStateIfPlaying();
+
+	/** If false the monster never pounds on a closed door and turns away from it */
+	virtual bool CanBreakDoors() const { return true; }
+
+	/** If true closed doors are left to the subclass, for example while carrying somebody off */
+	virtual bool IgnoresDoors() const { return false; }
+
+	/**
+	 *  If true the monster turns the other rules round: it breaks the door in once it has pounded for DoorKnockTime,
+	 *  unless light shines on it meanwhile, which drives it off the door at once
+	 */
+	virtual bool BreaksDoorUnlessLit() const { return false; }
+
+	/** Server: called after the monster gave up on a door, so it forgets the noise or light behind it instead of coming straight back */
+	virtual void OnGaveUpDoor() {}
+
+	/** Server: the closed door into the room where Goal is, seen from the other side, or null */
+	class ADoorActor* FindDoorInto(const FVector& Goal) const;
+
+	/** Server: a noise or a light behind a closed door sends the monster to pound on it. Returns true if it does */
+	bool GoKnockOnDoorInto(const FVector& Goal);
+
+	/** Returns true if the building behind the door is lower inside than the body stands, so the monster neither breaks the door nor goes in */
+	bool IsTooTallFor(const class ADoorActor* Door) const;
+
+	/** Server: returns true if there is room to stand at full height and hold the victim in front for an execution */
+	bool HasRoomToExecute(const APawn* Victim) const;
+
+public:
+
+	/** Server: returns true if the monster is after somebody and can see the doorway */
+	bool CanWitnessDoor(const FVector& DoorCentre, const AActor* Door) const;
+
+	/** Server: somebody this monster was after shut the door in its face. Sends it to the door */
+	void OnDoorShut(class ADoorActor* Door);
+
+protected:
+
+	/** Time spent pounding on a door before giving up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "s"))
+	float DoorKnockTime = 5.0f;
+
+	/** A monster that saw the door shut gives up if it can't get to it in this time */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "s"))
+	float DoorReachTime = 12.0f;
+
+	/** Time between two blows on a door */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0.1, Units = "s"))
+	float DoorKnockInterval = 0.9f;
+
+	/** A door always holds at least this long, however much noise there is behind it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "s"))
+	float DoorMinHoldTime = 1.5f;
+
+	/** A sound or a player's light this close behind the door gives the people inside away */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorNoticeRadius = 1200.0f;
+
+	/** Time the monster stays away after giving up on a door */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "s"))
+	float DoorGiveUpTime = 12.0f;
+
+	/** How far away from the doorway the monster starts squeezing in to fit through it, measured from the body's edge */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorSqueezeDistance = 250.0f;
+
+	/** Room the monster needs above its head inside a building, on top of its height. A lower building is left alone: no breaking in, no going in */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorInsideHeadroom = 20.0f;
+
+	/** Within this distance of a building's door the monster also stoops under a low ceiling, such as a cabin's eaves */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorCeilingCheckDistance = 2000.0f;
+
+	/** Room left between the squeezed body and the door frame on every side */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorSqueezeMargin = 5.0f;
+
+	/** How far away from the door the monster wanders after giving up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, Units = "cm"))
+	float DoorGiveUpDistance = 2000.0f;
+
+private:
+
+	/** Capsule radius and half height while squeezing through a doorway too small for the body, or zero at full size */
+	UPROPERTY(ReplicatedUsing=OnRep_SqueezeSize)
+	FVector2D SqueezeSize = FVector2D::ZeroVector;
+
+	UFUNCTION()
+	void OnRep_SqueezeSize();
+
+	/** Server: squeezes the body in near an open or broken doorway it doesn't fit through, and lets it out again once there is room */
+	void UpdateDoorwaySqueeze();
+
+	/** Every machine: sizes the capsule to SqueezeSize, or back to full size, keeping the feet on the floor */
+	void ApplySqueeze();
+
+	/** How far the head is lowered right now, easing towards what the squeeze asks for */
+	float DuckDrop = 0.0f;
+
+	/** Server: deals with a closed door in the way. Returns true while it keeps the monster busy, so UpdateState is skipped */
+	bool HandleDoor();
+
+	/** The closed door right in front of the monster on its way, or null */
+	class ADoorActor* FindBlockingDoor() const;
+
+	/** Returns true if somebody behind the door shows a light */
+	bool IsLightBehindDoor() const;
+
+	/** Returns true if the point is on the far side of the door being pounded on, within DoorNoticeRadius */
+	bool IsBehindDoor(const FVector& Point) const;
+
+	/** Listens for noise behind the door while pounding on it */
+	void OnDoorSound(const struct FMonsterSound& Sound);
+
+	/** Begins pounding on KnockedDoor */
+	void StartKnocking();
+
+	/** Stops pounding, without deciding what comes next */
+	void StopKnocking();
+
+	/** Leaves the door alone and wanders off for DoorGiveUpTime */
+	void GiveUpDoor(const ADoorActor* Door);
+
+	/** Door being run to or pounded on */
+	TWeakObjectPtr<class ADoorActor> KnockedDoor;
+
+	/** True once the monster stands at the door and pounds on it */
+	bool bAtDoor = false;
+
+	/** When the monster set off for the door */
+	float DoorSeenTime = 0.0f;
+
+	/** When the pounding began, and when the next blow lands */
+	float KnockStartTime = 0.0f;
+	float NextKnockTime = 0.0f;
+
+	/** Set when somebody behind the door made a noise or showed a light */
+	bool bDoorNoticed = false;
+
+	/** The monster keeps away from DoorLeavePoint until this time */
+	float DoorLeaveUntil = -1.0f;
+	FVector DoorLeavePoint = FVector::ZeroVector;
+
+	/** Subscription to noises while pounding */
+	FDelegateHandle DoorSoundHandle;
+
+protected:
 
 	/** Called on the server when anything other than a monster damages us, such as a gunshot. Subclasses react here */
 	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) {}

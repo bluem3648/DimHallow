@@ -692,7 +692,8 @@ bool AGeneratorActor::InstallBattery(ADimhallowCharacter* Character)
 	if (!HasAuthority() || !bRequiresBattery || bBatteryInstalled || !IsValid(Character) || !Character->CanPlay()) return false;
 	UInventoryComponent* Inventory = Character->FindComponentByClass<UInventoryComponent>();
 	ABatteryItem* Battery = Inventory ? Cast<ABatteryItem>(Inventory->GetEquippedItem()) : nullptr;
-	if (!Battery || !Inventory->RemoveItem(Battery)) return false;
+	// 송전탑 전기로 먹통이 된 배터리는 돌아올 때까지 넣을 수 없습니다
+	if (!Battery || Battery->IsShorted() || !Inventory->RemoveItem(Battery)) return false;
 	// 손에서 상자 안으로 바로 옮겨 놓습니다(동작 없음). 들고 있던 배터리는 없어지고 상자 안의 배터리가 보입니다
 	Battery->Destroy();
 	bBatteryInstalled = true;

@@ -5,7 +5,7 @@
 #include "ValuableItem.generated.h"
 
 /**
- *  Base for valuables such as totems and skulls. They can be picked up and dropped like any other item,
+ *  Base for valuables such as totems and coins. They can be picked up and dropped like any other item,
  *  but clicking does nothing. Each valuable is worth a price, paid out when it is carried out of the map.
  *  Make a Blueprint child per valuable and set its name, mesh and price there
  */

@@ -16,6 +16,7 @@ ARadioItem::ARadioItem()
 {
 	InteractionText = NSLOCTEXT("Item", "PickupRadio", "무전기 줍기");
 	DisplayName = NSLOCTEXT("Item", "Radio", "무전기");
+	bMetal = true;
 
 	// 송신하는 동안 잡음이 끊기지 않고 반복됩니다.
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultStatic(TEXT("/Game/Audio/Environment/Radio_Static.Radio_Static"));
@@ -34,9 +35,9 @@ void ARadioItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 
 FText ARadioItem::GetSlotLabel() const
 {
-	return bTransmitting
+	return WithShockLabel(bTransmitting
 		? FText::Format(NSLOCTEXT("Item", "RadioTransmitting", "{0} (송신 중)"), DisplayName)
-		: DisplayName;
+		: DisplayName);
 }
 
 bool ARadioItem::IsPawnTransmitting(const APawn* Pawn)
@@ -58,7 +59,8 @@ bool ARadioItem::DoesPawnCarryRadio(const APawn* Pawn)
 
 	for (TActorIterator<ARadioItem> It(Pawn->GetWorld()); It; ++It)
 	{
-		if (It->GetHolder() == Pawn) return true;
+		// 먹통인 무전기로는 듣지도 못합니다
+		if (It->GetHolder() == Pawn && !It->IsShorted()) return true;
 	}
 
 	return false;

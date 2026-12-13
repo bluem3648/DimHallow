@@ -181,6 +181,9 @@ class DIMHALLOW_API UPlayerOptionsSubsystem : public UGameInstanceSubsystem
 
 public:
 
+	/** Silences every game sound, or gives them their volumes back. Voice chat plays in its own class and is always left alone */
+	void SetGameSoundCut(bool bCut);
+
 	/** Starts applying the saved options */
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
@@ -206,6 +209,9 @@ private:
 
 	/** Sets the volume of the game's sounds, which every sound but the voices plays in */
 	void ApplyVolume();
+
+	/** Game sounds are silenced for the moment, voice chat is not */
+	bool bGameSoundCut = false;
 
 	/** Points the voice chat's microphone capture at the chosen device */
 	void ApplyMicrophoneDevice();

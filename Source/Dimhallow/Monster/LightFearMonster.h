@@ -65,6 +65,9 @@ protected:
 	//~Begin AMonsterBase interface
 	virtual void UpdateState() override;
 	virtual bool IsWanderPointAllowed(const FVector& Point) const override;
+
+	/** Breaks a door shut in its face once it has pounded on it in the dark, and flees if light falls on it meanwhile */
+	virtual bool BreaksDoorUnlessLit() const override { return true; }
 	//~End AMonsterBase interface
 
 	/** Updates the record of which players are in sight and since when */

@@ -9,6 +9,18 @@ class APawn;
 class UAnimSequence;
 class UStaticMeshComponent;
 class UTexture2D;
+class UElectricArcComponent;
+
+/** What stray current is doing to a metal item */
+UENUM(BlueprintType)
+enum class EItemShock : uint8
+{
+	None,
+	/** Crackles. Dropping the item now saves it */
+	Warning,
+	/** Doesn't work until the time is up */
+	Shorted
+};
 
 /**
  *  An item that lies in the world and can be carried in a player's inventory.
@@ -132,6 +144,30 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 0, Units = "cm"))
 	float ItemSoundRadius = 1500.0f;
 
+	/** If true, the item is metal and the fallen pylon's stray current can short it out for a while */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Shock")
+	bool bMetal = false;
+
+	/** Width of the electric arcs crawling over the item */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Shock", meta = (ClampMin = 0, Units = "cm"))
+	float ShockArcWidth = 0.35f;
+
+	/** Crackle while the item is about to short out. Stopped as soon as that is over */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Shock")
+	TObjectPtr<class USoundBase> ShockCrackleSound;
+
+	/** Pop of the item shorting out */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Shock")
+	TObjectPtr<class USoundBase> ShockPopSound;
+
+	/** Dead click of trying to use a shorted item */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Shock")
+	TObjectPtr<class USoundBase> ShortedUseSound;
+
+	/** What stray current is doing to the item */
+	UPROPERTY(ReplicatedUsing = OnRep_Shock)
+	EItemShock Shock = EItemShock::None;
+
 	/** Pawn carrying this item. Null while it lies in the world */
 	UPROPERTY(ReplicatedUsing = OnRep_HeldState)
 	TObjectPtr<APawn> Holder;
@@ -246,6 +282,21 @@ public:
 	/** Server: ends a held use without unequipping, such as when the holder is downed */
 	void CancelUseOnServer();
 
+	/** Server: crackles for WarningTime and then stops working for ShortedTime. Dropping the item during the crackle saves it */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Item|Shock")
+	void ShockOnServer(float WarningTime, float ShortedTime);
+
+	/** Returns true if the item is metal and nothing is wrong with it yet */
+	bool CanBeShocked() const { return bMetal && Shock == EItemShock::None; }
+
+	/** Returns true while the item doesn't work */
+	UFUNCTION(BlueprintPure, Category="Item|Shock")
+	bool IsShorted() const { return Shock == EItemShock::Shorted; }
+
+	/** Returns true while the item crackles before it shorts out */
+	UFUNCTION(BlueprintPure, Category="Item|Shock")
+	bool IsAboutToShort() const { return Shock == EItemShock::Warning; }
+
 	/** Local: asks the server to start using the item (mouse button pressed) */
 	void RequestStartUse();
 
@@ -285,6 +336,12 @@ protected:
 	/** Server: item specific reload */
 	virtual void Reload() {}
 
+	/** Called on every machine when stray current starts or stops affecting the item. Subclasses switch off what no longer works */
+	virtual void OnShockChanged() {}
+
+	/** Adds the shorted state to a slot label */
+	FText WithShockLabel(const FText& Label) const;
+
 	/** Called on every machine when the holder or equipped state changes */
 	UFUNCTION()
 	void OnRep_HeldState();
@@ -297,4 +354,31 @@ protected:
 
 	/** Returns true on the server if the holder may use the item right now */
 	bool CanHolderUse() const;
+
+private:
+
+	/** Server: changes what stray current is doing */
+	void SetShock(EItemShock NewShock);
+
+	/** Draws and sounds the change on this machine */
+	UFUNCTION()
+	void OnRep_Shock();
+
+	/** Now and then a short crackle while the item is shorted */
+	void CrackleWhileShorted();
+
+	/** Lets arcs crawl over the item as it is drawn on this machine, or at the holder's hip if it's stowed in another slot. 0 goes on until stopped */
+	UElectricArcComponent* DrawArcs(float Duration);
+
+	/** Crackle drawn and heard while the item is about to short out */
+	UPROPERTY(Transient)
+	TObjectPtr<UElectricArcComponent> CrackleEffect;
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> CrackleAudio;
+
+	/** Server: ends the warning, then the shorted time */
+	FTimerHandle ShockTimer;
+
+	/** Next short crackle while shorted */
+	FTimerHandle ShortedCrackleTimer;
 };

@@ -597,6 +597,21 @@ void ADimhallowPlayerController::TestWellGhost()
 #endif
 }
 
+void ADimhallowPlayerController::TestWellCrate(float Length)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority() || !GetPawn()) return;
+	AWellWinchActor* Winch = nullptr;
+	float Best = TNumericLimits<float>::Max();
+	for (TActorIterator<AWellWinchActor> It(GetWorld()); It; ++It)
+	{
+		const float Distance = FVector::Dist(It->GetActorLocation(), GetPawn()->GetActorLocation());
+		if (Distance < Best) { Best = Distance; Winch = *It; }
+	}
+	if (Winch) Winch->SetRopeLengthOnServer(Length);
+#endif
+}
+
 void ADimhallowPlayerController::TestBuy(const FString& ItemName, int32 Count)
 {
 #if !UE_BUILD_SHIPPING

@@ -8,6 +8,9 @@
 #include "Monster/LightSourceComponent.h"
 #include "Monster/LightSourceSubsystem.h"
 #include "Monster/MonsterSafeZone.h"
+#include "Interaction/DoorActor.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
+#include "Items/ItemBase.h"
 #include "AIController.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -151,6 +154,7 @@ void AMonsterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AMonsterBase, AlertLocation);
 	DOREPLIFETIME(AMonsterBase, bHasDebugTarget);
 	DOREPLIFETIME(AMonsterBase, DebugTargetLocation);
+	DOREPLIFETIME(AMonsterBase, SqueezeSize);
 }
 
 void AMonsterBase::OnConstruction(const FTransform& Transform)
@@ -240,6 +244,7 @@ void AMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		MoveAudio->OnAudioFinished.RemoveAll(this);
 	}
 
+	StopKnocking();
 	GetWorld()->GetTimerManager().ClearTimer(PerceptionTimer);
 	GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
 	GetWorld()->GetTimerManager().ClearTimer(ExecuteBiteSoundTimer);
@@ -248,6 +253,10 @@ void AMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AMonsterBase::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	// 웅크린 만큼 머리를 낮춥니다. 갑자기 꺾이지 않게 천천히 따라갑니다
+	const float DuckTarget = SqueezeSize.IsZero() ? 0.0f : FMath::Max(0.0f, (BaseCapsuleHalfHeight * BodyScale - static_cast<float>(SqueezeSize.Y)) * 2.0f);
+	DuckDrop = FMath::FInterpTo(DuckDrop, DuckTarget, DeltaTime, 8.0f);
 
 	UpdateMoveAnimation();
 	UpdateMoveSound();
@@ -749,6 +758,10 @@ void AMonsterBase::ApplyFacePose()
 	if (!ExecuteVictim && !bPlayClipsAsMade)
 	{
 		ApplyChasePose(Pose);
+	}
+	if (!ExecuteVictim)
+	{
+		ApplyDuckPose(Pose);
 	}
 	if (ExecuteVictim)
 	{
@@ -1707,6 +1720,16 @@ void AMonsterBase::StartExecution(APawn* Victim)
 		return;
 	}
 
+	// 처형할 자리가 없으면(좁은 방, 낮은 천장, 앞이 막힘) 처형 대신 이 한 번으로 그 자리에서 기절시킵니다
+	if (!HasRoomToExecute(Player))
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Execution][Server] %s has no room to execute %s and downs them with a blow"), *GetName(), *Player->GetName());
+		if (const UHealthComponent* Health = Player->FindComponentByClass<UHealthComponent>())
+			UGameplayStatics::ApplyDamage(Player, FMath::Max(Health->GetCurrentHealth(), 1.0f), GetController(), this, UDamageType::StaticClass());
+		GetWorld()->GetTimerManager().SetTimer(AttackTimer, this, &AMonsterBase::FinishAttack, FMath::Max(AttackCooldown, KINDA_SMALL_NUMBER), false);
+		return;
+	}
+
 	// turn the whole body to where the player is now, not the way the swing started: after rushing past and
 	// turning round, the old direction can point behind us, which bent only the head and hands backwards
 	FVector Facing = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
@@ -1858,15 +1881,16 @@ void AMonsterBase::CheckTouchAttack()
 		AttackDirection = Offset.GetSafeNormal2D();
 		SetActorRotation(FRotator(0.0f, AttackDirection.Rotation().Yaw, 0.0f));
 
-		if (ExecuteAnimation)
+		if (ExecuteAnimation && HasRoomToExecute(Player))
 		{
 			GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
 			SetState(EMonsterState::Attack);
 			bAttacking = true;
 			StartExecution(Player);
 		}
-		else
+		else if (!bAttacking)
 		{
+			// 처형할 자리가 없으면 휘두르는 공격으로 칩니다. 맞으면 그 자리에서 기절합니다
 			StartAttack(Player->GetActorLocation());
 		}
 
@@ -2327,6 +2351,379 @@ AAIController* AMonsterBase::GetAIController() const
 void AMonsterBase::UpdateStateIfPlaying()
 {
     if (!HasAuthority()) return;
-    if (!ARoundState::IsPlaying(GetWorld())) { CancelAttack(); StopMove(); return; }
+    UpdateDoorwaySqueeze();
+    if (!ARoundState::IsPlaying(GetWorld())) { StopKnocking(); CancelAttack(); StopMove(); return; }
+    if (HandleDoor()) return;
     UpdateState();
+}
+
+bool AMonsterBase::CanWitnessDoor(const FVector& DoorCentre, const AActor* Door) const
+{
+	return IsHunting() && CanSeePoint(DoorCentre, Door, true);
+}
+
+ADoorActor* AMonsterBase::FindBlockingDoor() const
+{
+	const AAIController* AI = GetAIController();
+	const UPathFollowingComponent* Path = AI ? AI->GetPathFollowingComponent() : nullptr;
+	if (!Path || !bHasMoveGoal || Path->GetStatus() != EPathFollowingStatus::Moving) return nullptr;
+	const FVector Start = GetActorLocation();
+	const FVector Ahead = (Path->GetCurrentTargetLocation() - Start).GetSafeNormal2D();
+	const FVector End = Start + Ahead * (GetCapsuleComponent()->GetScaledCapsuleRadius() + 90.0f);
+	for (TActorIterator<ADoorActor> It(GetWorld()); It; ++It)
+	{
+		if (FVector::DistSquared2D(It->GetDoorCentre(), Start) >= FMath::Square(600.0f)) continue;
+		// 닫힌 문, 그리고 열려 있어도 몸보다 낮은 건물의 문간은 앞을 막습니다
+		if (It->IsClosed() ? It->BlocksSegment(Start, End) : IsTooTallFor(*It) && It->CrossesDoorway(Start, End)) return *It;
+	}
+	return nullptr;
+}
+
+bool AMonsterBase::IsTooTallFor(const ADoorActor* Door) const
+{
+	const float Clearance = Door ? Door->GetInsideClearance() : 0.0f;
+	return Clearance > 0.0f && BaseCapsuleHalfHeight * BodyScale * 2.0f + DoorInsideHeadroom > Clearance;
+}
+
+bool AMonsterBase::HasRoomToExecute(const APawn* Victim) const
+{
+	// 문간이나 낮은 천장 밑에서 웅크린 채로는 처형하지 않습니다
+	if (!SqueezeSize.IsZero() || !Victim) return false;
+	UWorld* World = GetWorld();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ExecuteRoom), true, this);
+	Params.AddIgnoredActor(Victim);
+
+	// 다 펴고 선 키에 처형 동작으로 머리를 드는 만큼 더해서 위가 비어 있어야 합니다
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Feet = GetActorLocation() - FVector(0.0f, 0.0f, HalfHeight);
+	FHitResult Hit;
+	if (World->LineTraceSingleByObjectType(Hit, Feet + FVector(0.0f, 0.0f, 30.0f), Feet + FVector(0.0f, 0.0f, HalfHeight * 2.0f + ExecuteHeadroom),
+		FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return false;
+
+	// 붙잡은 사람을 놓을 앞자리가 벽이나 물건에 막히지 않아야 합니다
+	const FVector Facing = (Victim->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	if (Facing.IsNearlyZero()) return true;
+	FVector Hold = GetActorLocation() + Facing * ExecuteHoldDistance;
+	Hold.Z = Victim->GetActorLocation().Z;
+	const UCapsuleComponent* VictimBody = Cast<UCapsuleComponent>(Victim->GetRootComponent());
+	const FCollisionShape Shape = VictimBody ? VictimBody->GetCollisionShape() : FCollisionShape::MakeCapsule(34.0f, 88.0f);
+	Params.bTraceComplex = false;
+	// 붙잡은 사람의 높이를 그대로 쓰므로 조금만 오르막이어도 발이 땅에 몇 cm 걸립니다. 땅은 막힌 것으로 보지 않습니다
+	TArray<FOverlapResult> Blocks;
+	World->OverlapMultiByChannel(Blocks, Hold, FQuat::Identity, ECC_Pawn, Shape, Params);
+	for (const FOverlapResult& Block : Blocks)
+		if (Block.bBlockingHit && !(Block.GetComponent() && Block.GetComponent()->IsA<ULandscapeHeightfieldCollisionComponent>())) return false;
+	return !World->LineTraceTestByChannel(GetActorLocation(), Hold, ECC_Visibility, Params);
+}
+
+void AMonsterBase::UpdateDoorwaySqueeze()
+{
+	// 캡슐은 반높이가 반지름보다 작을 수 없어서, 납작한 괴물(가면)은 실제로 쓰이는 크기로 봅니다
+	const FVector2D Full(BaseCapsuleRadius * BodyScale, FMath::Max(BaseCapsuleRadius, BaseCapsuleHalfHeight) * BodyScale);
+	const FVector2D Current = SqueezeSize.IsZero() ? Full : SqueezeSize;
+	const FVector Here = GetActorLocation();
+
+	// 가까이 있는 열리거나 부서진 문 가운데 몸이 안 들어가는 문틀에 맞춥니다. 여럿이면 가장 좁은 쪽에 맞춥니다.
+	// 몸보다 낮은 건물의 문은 들어가지 않으므로 맞추지 않습니다
+	FVector2D Size = Full;
+	bool bNearBuilding = false;
+	for (TActorIterator<ADoorActor> It(GetWorld()); It; ++It)
+	{
+		const float Distance = FVector::Dist2D(It->GetDoorCentre(), Here);
+		if (Distance <= DoorCeilingCheckDistance && It->GetInsideClearance() > 0.0f) bNearBuilding = true;
+		if (It->IsClosed() || Distance > DoorSqueezeDistance + Full.X || IsTooTallFor(*It)) continue;
+		const FVector2D Half = It->GetDoorwayHalfSize() - FVector2D(DoorSqueezeMargin);
+		Size.X = FMath::Min(Size.X, static_cast<float>(Half.X));
+		Size.Y = FMath::Min(Size.Y, static_cast<float>(Half.Y));
+	}
+
+	// 건물 안팎에서는 머리 위 천장에도 맞춥니다(오두막 처마 밑 같은 낮은 곳). 숲의 나뭇가지 밑에서는 보지 않습니다
+	if (bNearBuilding)
+	{
+		const FVector Feet = Here - FVector(0.0f, 0.0f, Current.Y);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(MonsterCeiling), true, this);
+		FHitResult Hit;
+		if (GetWorld()->LineTraceSingleByObjectType(Hit, Feet + FVector(0.0f, 0.0f, 30.0f), Feet + FVector(0.0f, 0.0f, Full.Y * 2.0f + 5.0f),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+			Size.Y = FMath::Min(Size.Y, static_cast<float>((Hit.ImpactPoint.Z - Feet.Z - DoorSqueezeMargin) * 0.5f));
+	}
+
+	// 캡슐은 반높이가 반지름보다 작을 수 없고, 너무 납작해지지도 않게 합니다. 작은 차이로 자꾸 바뀌지 않게 5cm 단위로 맞춥니다
+	// 원래 몸이 그보다 작은 괴물(가면)은 자기 크기를 그대로 둡니다
+	Size.Y = FMath::Max(Size.Y, FMath::Min(30.0f, Full.Y));
+	if (Size.Y < Full.Y) Size.Y = FMath::FloorToFloat(Size.Y / 5.0f) * 5.0f;
+	Size.X = FMath::Min(Size.X, Size.Y);
+	if (Size.Equals(Current, 2.0f)) return;
+
+	// 커질 때는 그만큼 자리가 비어 있어야 합니다. 아직 문틀이나 천장에 걸리면 웅크린 채로 갑니다
+	if (Size.X > Current.X + 1.0f || Size.Y > Current.Y + 1.0f)
+	{
+		const FVector Raised = Here + FVector(0.0f, 0.0f, Size.Y - Current.Y);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(MonsterUnsqueeze), false, this);
+		if (GetWorld()->OverlapBlockingTestByChannel(Raised, FQuat::Identity, GetCapsuleComponent()->GetCollisionObjectType(),
+			FCollisionShape::MakeCapsule(Size.X, Size.Y), Params, GetCapsuleComponent()->GetCollisionResponseToChannels())) return;
+	}
+
+	const bool bWasSqueezed = !SqueezeSize.IsZero();
+	SqueezeSize = Size.Equals(Full, 0.5f) ? FVector2D::ZeroVector : Size;
+	ApplySqueeze();
+	// 발은 그 자리에 두고 몸의 가운데만 내리거나 올립니다. 위치는 서버가 정하고 다른 컴퓨터로 복제됩니다
+	SetActorLocation(Here + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() - Current.Y));
+	if (bWasSqueezed != !SqueezeSize.IsZero())
+		UE_LOG(LogDimhallow, Log, TEXT("[Door][Server] %s %s (radius %.0f, half height %.0f)"), *GetName(),
+			bWasSqueezed ? TEXT("stands up again") : TEXT("squeezes in"), GetCapsuleComponent()->GetUnscaledCapsuleRadius(), GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight());
+}
+
+void AMonsterBase::OnRep_SqueezeSize()
+{
+	ApplySqueeze();
+}
+
+void AMonsterBase::ApplyDuckPose(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const int32 Head = HeadBone.IsNone() ? INDEX_NONE : Body->GetBoneIndex(HeadBone);
+	if (DuckDrop < 1.0f || !Pose.IsValidIndex(Head) || !Body->GetSkeletalMeshAsset()) return;
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+
+	// 머리에서 몸통을 따라 내려가 허리쯤(머리 높이의 절반 아래)에 있는 뼈를 축으로 앞으로 숙입니다
+	const float HeadHeight = Pose[Head].GetLocation().Z;
+	int32 Waist = Skeleton.GetParentIndex(Head);
+	while (Pose.IsValidIndex(Waist) && Pose[Waist].GetLocation().Z > HeadHeight * 0.55f && Skeleton.GetParentIndex(Waist) != INDEX_NONE)
+		Waist = Skeleton.GetParentIndex(Waist);
+	if (!Pose.IsValidIndex(Waist)) return;
+
+	// 몸이 보는 쪽을 앞으로 삼아, 머리가 필요한 만큼 내려가는 가장 작은 각도를 찾습니다. 뼈 자세는 몸 크기를 곱하기 전 값입니다
+	const FVector Forward = Body->GetComponentTransform().InverseTransformVectorNoScale(GetActorForwardVector()).GetSafeNormal2D();
+	const FVector Axis = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
+	if (Axis.IsNearlyZero()) return;
+	const FVector Reach = Pose[Head].GetLocation() - Pose[Waist].GetLocation();
+	const float Drop = DuckDrop / FMath::Max(Body->GetComponentScale().Z, KINDA_SMALL_NUMBER);
+	float Angle = 0.0f;
+	while (Angle < 80.0f && Reach.Z - FQuat(Axis, FMath::DegreesToRadians(Angle)).RotateVector(Reach).Z < Drop) Angle += 2.0f;
+	TurnBone(Skeleton, Pose, Waist, FQuat(Axis, FMath::DegreesToRadians(Angle)));
+}
+
+void AMonsterBase::ApplySqueeze()
+{
+	const FVector2D Size = SqueezeSize.IsZero() ? FVector2D(BaseCapsuleRadius * BodyScale, BaseCapsuleHalfHeight * BodyScale) : SqueezeSize;
+	GetCapsuleComponent()->SetCapsuleSize(Size.X, Size.Y);
+	// 몸은 줄이지 않고 캡슐 바닥에 발을 맞춥니다. 다른 컴퓨터의 움직임 보정도 이 높이를 기준으로 하게 알려 줍니다
+	const FVector MeshLocation(GetMesh()->GetRelativeLocation().X, GetMesh()->GetRelativeLocation().Y, -Size.Y);
+	GetMesh()->SetRelativeLocation(MeshLocation);
+	CacheInitialMeshOffset(MeshLocation, GetMesh()->GetRelativeRotation());
+}
+
+bool AMonsterBase::GoKnockOnDoorInto(const FVector& Goal)
+{
+	ADoorActor* Door = CanBreakDoors() && !IgnoresDoors() ? FindDoorInto(Goal) : nullptr;
+	if (!Door || IsTooTallFor(Door)) return false;
+	UE_LOG(LogDimhallow, Log, TEXT("[Door][Server] %s heads for %s, something is behind it"), *GetName(), *Door->GetName());
+	OnDoorShut(Door);
+	return true;
+}
+
+ADoorActor* AMonsterBase::FindDoorInto(const FVector& Goal) const
+{
+	// 목표 쪽에서 문까지 트여 있고(같은 방) 괴물은 문 반대편에 있는, 닫힌 문 가운데 목표에서 가장 가까운 문입니다.
+	// 길찾기로 보지 않으므로 문틀이 좁아 길이 실내로 이어지지 않는 건물(훈제실)도 찾습니다
+	ADoorActor* Best = nullptr;
+	float BestDistance = DoorNoticeRadius;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(MonsterDoorInto), true, this);
+	const FCollisionObjectQueryParams Static(ECC_WorldStatic);
+	for (TActorIterator<ADoorActor> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsClosed()) continue;
+		const FVector Centre = It->GetDoorCentre();
+		const FVector Normal = It->GetDoorNormal();
+		const float Distance = FVector::Dist(Goal, Centre);
+		const float GoalSide = FVector::DotProduct(Goal - Centre, Normal);
+		if (Distance >= BestDistance || GoalSide * FVector::DotProduct(GetActorLocation() - Centre, Normal) >= 0.0f) continue;
+		FHitResult Hit;
+		if (GetWorld()->LineTraceSingleByObjectType(Hit, Goal, Centre + Normal * FMath::Sign(GoalSide) * 30.0f, Static, Params)) continue;
+		Best = *It;
+		BestDistance = Distance;
+	}
+	return Best;
+}
+bool AMonsterBase::HandleDoor()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (IgnoresDoors() || bAttacking || ExecuteVictim)
+	{
+		StopKnocking();
+		return false;
+	}
+
+	// 눈앞에 사람이 보이면 문은 잊고 원래 하던 대로 쫓습니다
+	TArray<APawn*> Visible;
+	// 막 닫히는 문틈으로 보이는 사람은 세지 않습니다
+	if ((KnockedDoor.IsValid() && Now - DoorSeenTime > 1.0f) || Now < DoorLeaveUntil) GetVisiblePlayers(Visible);
+	if (Visible.Num() > 0)
+	{
+		StopKnocking();
+		DoorLeaveUntil = -1.0f;
+		return false;
+	}
+
+	if (Now < DoorLeaveUntil)
+	{
+		TickWanderAround(DoorLeavePoint, 800.0f);
+		return true;
+	}
+
+	if (ADoorActor* Door = KnockedDoor.Get())
+	{
+		// 두드리는 사이 누가 열었거나 다른 괴물이 부쉈으면 하던 일을 이어 갑니다
+		if (!Door->IsClosed())
+		{
+			StopKnocking();
+			return false;
+		}
+		// 빛을 무서워하는 괴물은 빛을 받는 순간 문을 두고 도망칩니다(도망은 UpdateState가 맡습니다)
+		if (BreaksDoorUnlessLit())
+		{
+			TArray<ULightSourceComponent*> Lights;
+			GetLightsShiningOnMe(Lights);
+			if (Lights.Num() > 0)
+			{
+				UE_LOG(LogDimhallow, Log, TEXT("[Door][Server] %s is driven off %s by light"), *GetName(), *Door->GetName());
+				StopKnocking();
+				return false;
+			}
+		}
+		if (!bAtDoor)
+		{
+			const FVector Centre = Door->GetDoorCentre();
+			const FVector Normal = Door->GetDoorNormal();
+			const float Reach = GetCapsuleComponent()->GetScaledCapsuleRadius() + 60.0f;
+			const float Side = FVector::DotProduct(GetActorLocation() - Centre, Normal) >= 0.0f ? 1.0f : -1.0f;
+			if (FVector::DistSquared2D(GetActorLocation(), Centre) <= FMath::Square(Reach + 90.0f))
+			{
+				StartKnocking();
+				return true;
+			}
+			FVector Goal = Centre + Normal * Side * Reach;
+			ProjectToNav(Goal);
+			SetState(EMonsterState::Chase);
+			MoveToward(Goal, ChaseSpeed, 30.0f);
+			if (Now - DoorSeenTime > DoorReachTime)
+			{
+				StopKnocking();
+				GiveUpDoor(Door);
+			}
+			return true;
+		}
+		SetActorRotation(FRotator(0.0f, (Door->GetDoorCentre() - GetActorLocation()).Rotation().Yaw, 0.0f));
+		// 빛을 무서워하는 괴물은 문 너머의 소리·빛으로 서두르지 않고 다 두드린 뒤 부숩니다
+		if (!bDoorNoticed && !BreaksDoorUnlessLit()) bDoorNoticed = IsLightBehindDoor();
+		if (Now >= NextKnockTime)
+		{
+			NextKnockTime = Now + DoorKnockInterval;
+			if (bDoorNoticed && Now - KnockStartTime >= DoorMinHoldTime)
+			{
+				StopKnocking();
+				Door->BreakOnServer(GetActorLocation());
+				return false;
+			}
+			Door->MulticastKnock();
+		}
+		if (!bDoorNoticed && Now - KnockStartTime >= DoorKnockTime)
+		{
+			StopKnocking();
+			// 빛을 무서워하는 괴물은 어둡고 조용하면 오히려 부수고 들어옵니다
+			if (BreaksDoorUnlessLit())
+			{
+				Door->BreakOnServer(GetActorLocation());
+				return false;
+			}
+			GiveUpDoor(Door);
+		}
+		return true;
+	}
+
+	ADoorActor* Door = FindBlockingDoor();
+	if (!Door) return false;
+	// 사람을 쫓거나 소리·빛을 따라가다 문에 막힌 괴물은 문 닫는 걸 못 봤어도 두드립니다. 그냥 돌아다니던 괴물은 닫힌 문을 지나칩니다
+	if (!CanBreakDoors() || !IsHunting() || IsTooTallFor(Door))
+	{
+		GiveUpDoor(Door);
+		return true;
+	}
+	KnockedDoor = Door;
+	DoorSeenTime = Now;
+	StartKnocking();
+	return true;
+}
+
+void AMonsterBase::OnDoorShut(ADoorActor* Door)
+{
+	if (!HasAuthority() || !CanBreakDoors() || IgnoresDoors() || IsTooTallFor(Door)) return;
+	StopKnocking();
+	DoorLeaveUntil = -1.0f;
+	KnockedDoor = Door;
+	DoorSeenTime = GetWorld()->GetTimeSeconds();
+}
+
+void AMonsterBase::StartKnocking()
+{
+	StopMove();
+	bAtDoor = true;
+	KnockStartTime = GetWorld()->GetTimeSeconds();
+	NextKnockTime = KnockStartTime;
+	bDoorNoticed = false;
+	if (USoundSourceSubsystem* Sounds = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
+		DoorSoundHandle = Sounds->OnSoundReported.AddUObject(this, &AMonsterBase::OnDoorSound);
+	UE_LOG(LogDimhallow, Log, TEXT("[Door][Server] %s pounds on %s"), *GetName(), *GetNameSafe(KnockedDoor.Get()));
+}
+
+bool AMonsterBase::IsBehindDoor(const FVector& Point) const
+{
+	const ADoorActor* Door = KnockedDoor.Get();
+	if (!Door) return false;
+	const FVector Centre = Door->GetDoorCentre();
+	const FVector Normal = Door->GetDoorNormal();
+	return FVector::DistSquared(Point, Centre) <= FMath::Square(DoorNoticeRadius)
+		&& FVector::DotProduct(Point - Centre, Normal) * FVector::DotProduct(GetActorLocation() - Centre, Normal) < 0.0f;
+}
+
+bool AMonsterBase::IsLightBehindDoor() const
+{
+	const ULightSourceSubsystem* Lights = GetWorld()->GetSubsystem<ULightSourceSubsystem>();
+	if (!Lights) return false;
+	for (const TWeakObjectPtr<ULightSourceComponent>& Light : Lights->GetLightSources())
+	{
+		// 건물에 원래 켜져 있는 등은 세지 않습니다. 사람이 가져온 손전등과 조명탄만 봅니다
+		if (Light.IsValid() && Light->IsLightOn() && Cast<AItemBase>(Light->GetOwner()) && IsBehindDoor(Light->GetSourceLocation())) return true;
+	}
+	return false;
+}
+
+void AMonsterBase::OnDoorSound(const FMonsterSound& Sound)
+{
+	if (BreaksDoorUnlessLit()) return;
+	if (Sound.Instigator.IsValid() && Sound.Instigator->IsA<AMonsterBase>()) return;
+	if (IsBehindDoor(Sound.Location) && FVector::DistSquared(Sound.Location, GetActorLocation()) <= FMath::Square(Sound.Radius)) bDoorNoticed = true;
+}
+
+void AMonsterBase::StopKnocking()
+{
+	KnockedDoor.Reset();
+	bAtDoor = false;
+	if (!DoorSoundHandle.IsValid()) return;
+	if (USoundSourceSubsystem* Sounds = GetWorld()->GetSubsystem<USoundSourceSubsystem>()) Sounds->OnSoundReported.Remove(DoorSoundHandle);
+	DoorSoundHandle.Reset();
+}
+
+void AMonsterBase::GiveUpDoor(const ADoorActor* Door)
+{
+	SetState(EMonsterState::Wander);
+	StopMove();
+	bWanderMoving = false;
+	NextWanderTime = 0.0f;
+	const FVector Away = (GetActorLocation() - Door->GetDoorCentre()).GetSafeNormal2D();
+	DoorLeavePoint = GetActorLocation() + Away * DoorGiveUpDistance;
+	DoorLeaveUntil = GetWorld()->GetTimeSeconds() + DoorGiveUpTime;
+	UE_LOG(LogDimhallow, Log, TEXT("[Door][Server] %s leaves %s alone"), *GetName(), *Door->GetName());
+	OnGaveUpDoor();
 }
