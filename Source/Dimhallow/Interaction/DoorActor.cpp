@@ -38,15 +38,16 @@ ADoorActor::ADoorActor()
 	SightBlock->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	SightBlock->SetCanEverAffectNavigation(false);
 
-	// 임시 소리입니다. 교체 목록은 Docs/SOUND_TODO.md
-	static ConstructorHelpers::FObjectFinder<USoundBase> OpenFinder(TEXT("/Game/Audio/Interaction/Door_Open.Door_Open"));
-	static ConstructorHelpers::FObjectFinder<USoundBase> CloseFinder(TEXT("/Game/Audio/Interaction/Generator_LidClose.Generator_LidClose"));
-	static ConstructorHelpers::FObjectFinder<USoundBase> KnockFinder(TEXT("/Game/Audio/Items/Battery_Drop.Battery_Drop"));
-	static ConstructorHelpers::FObjectFinder<USoundBase> BreakFinder(TEXT("/Game/Audio/Interaction/Exit_HatchPress.Exit_HatchPress"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> OpenFinder(TEXT("/Game/Audio/Module/Door_Creak.Door_Creak"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> CloseFinder(TEXT("/Game/Audio/Module/Door_Shut.Door_Shut"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> KnockFinder(TEXT("/Game/Audio/Module/Door_Knock.Door_Knock"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> BreakFinder(TEXT("/Game/Audio/Module/Door_Break.Door_Break"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> BigBreakFinder(TEXT("/Game/Audio/Module/Door_BreakBig.Door_BreakBig"));
 	OpenSound = OpenFinder.Object;
 	CloseSound = CloseFinder.Object;
 	KnockSound = KnockFinder.Object;
 	BreakSound = BreakFinder.Object;
+	BigBreakSound = BigBreakFinder.Object;
 }
 
 void ADoorActor::BeginPlay()
@@ -233,7 +234,10 @@ void ADoorActor::OnRep_State()
 	{
 	case EDoorState::Open: PlayDoorSound(OpenSound, MoveSoundRadius); break;
 	case EDoorState::Closed: PlayDoorSound(CloseSound, MoveSoundRadius); break;
-	case EDoorState::Broken: PlayDoorSound(BreakSound, KnockSoundRadius); break;
+	case EDoorState::Broken:
+		// 교회나 헛간처럼 넓은 문은 더 크게 무너집니다
+		PlayDoorSound(BigBreakSound && GetDoorwayHalfSize().X * 2.0f >= BigDoorWidth ? BigBreakSound : BreakSound, KnockSoundRadius);
+		break;
 	}
 	SetActorTickEnabled(true);
 }

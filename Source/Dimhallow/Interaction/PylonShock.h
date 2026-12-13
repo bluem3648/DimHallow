@@ -63,9 +63,25 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs", meta = (ClampMin = 0, Units = "cm"))
 	float ArcWidth = 5.0f;
 
-	/** Sound of a crackle on the tower. Monsters don't hear it */
+	/** Shortest and longest time one crackle on the tower lasts */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs", meta = (ClampMin = 0.05, Units = "s"))
+	FVector2D ArcDuration = FVector2D(0.3, 0.9);
+
+	/** Sound of a short crackle on the tower. Monsters don't hear it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs")
-	TObjectPtr<USoundBase> SparkSound;
+	TObjectPtr<USoundBase> ShortSparkSound;
+
+	/** Sound of a long crackle on the tower. Monsters don't hear it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs")
+	TObjectPtr<USoundBase> LongSparkSound;
+
+	/** Crackles lasting at least this long use the long sound */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs", meta = (ClampMin = 0, Units = "s"))
+	float LongSparkTime = 0.6f;
+
+	/** How long the sound takes to die once the arc is gone */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs", meta = (ClampMin = 0, Units = "s"))
+	float SparkSoundFadeTime = 0.45f;
 
 	/** How far the crackle on the tower carries */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Pylon|Arcs", meta = (ClampMin = 0, Units = "cm"))

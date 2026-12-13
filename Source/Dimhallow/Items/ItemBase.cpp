@@ -43,12 +43,11 @@ AItemBase::AItemBase()
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPickup(TEXT("/Game/Audio/Interaction/Item_Pickup.Item_Pickup"));
 	if (DefaultPickup.Succeeded()) PickupSound = DefaultPickup.Object;
 
-	// 아래 셋은 임시 소리입니다. Docs/SOUND_TODO.md에 적어 두었습니다
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultCrackleSound(TEXT("/Game/Audio/Environment/Radio_Static.Radio_Static"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultCrackleSound(TEXT("/Game/Audio/Module/Shock_Crackle_Loop.Shock_Crackle_Loop"));
 	if (DefaultCrackleSound.Succeeded()) ShockCrackleSound = DefaultCrackleSound.Object;
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPop(TEXT("/Game/Audio/Interaction/Generator_BatteryInsert.Generator_BatteryInsert"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPop(TEXT("/Game/Audio/Module/Shock_Pop.Shock_Pop"));
 	if (DefaultPop.Succeeded()) ShockPopSound = DefaultPop.Object;
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDead(TEXT("/Game/Audio/Interaction/Flashlight_On.Flashlight_On"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDead(TEXT("/Game/Audio/Module/Shock_DeadClick.Shock_DeadClick"));
 	if (DefaultDead.Succeeded()) ShortedUseSound = DefaultDead.Object;
 }
 
@@ -96,12 +95,12 @@ void AItemBase::OnRep_Shock()
 		{
 			CrackleEffect = DrawArcs(0.0f);
 			if (ShockCrackleSound) CrackleAudio = UGameplayStatics::SpawnSoundAttached(ShockCrackleSound, Parent, NAME_None, Location, EAttachLocation::KeepWorldPosition,
-				true, 1.0f, 1.4f, 0.0f, Attenuation);
+				true, 0.7f, 1.0f, 0.0f, Attenuation);
 		}
 		else if (Shock == EItemShock::Shorted)
 		{
 			DrawArcs(0.35f);
-			if (ShockPopSound) UGameplayStatics::SpawnSoundAtLocation(this, ShockPopSound, Location, FRotator::ZeroRotator, 1.0f, 1.6f, 0.0f, Attenuation);
+			if (ShockPopSound) UGameplayStatics::SpawnSoundAtLocation(this, ShockPopSound, Location, FRotator::ZeroRotator, 1.0f, 1.0f, 0.0f, Attenuation);
 			GetWorldTimerManager().SetTimer(ShortedCrackleTimer, this, &AItemBase::CrackleWhileShorted, FMath::FRandRange(1.5f, 4.0f), false);
 		}
 	}

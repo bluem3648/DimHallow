@@ -141,6 +141,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Door|Sound")
 	TObjectPtr<USoundBase> BreakSound;
 
+	/** Played instead when a big door gives way */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Door|Sound")
+	TObjectPtr<USoundBase> BigBreakSound;
+
+	/** Doorways at least this wide break with the big door's sound */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Door|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float BigDoorWidth = 180.0f;
+
 	/** How far players hear the door being opened and closed */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Door|Sound", meta = (ClampMin = 0, Units = "cm"))
 	float MoveSoundRadius = 1200.0f;

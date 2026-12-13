@@ -177,7 +177,7 @@ protected:
 
 	/** Rats squeaking as they pour out */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Trash|Sound")
-	TObjectPtr<USoundBase> RatSound;
+	TArray<TObjectPtr<USoundBase>> RatSounds;
 
 	/** How far the pile's sounds carry for players */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Trash|Sound", meta = (ClampMin = 0, Units = "cm"))
@@ -276,4 +276,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> RummageAudio;
+
+	/** When the rummaging sound is started again on this machine if the search still goes on */
+	float NextRummage = 0.0f;
 };

@@ -61,13 +61,13 @@ ATrashPileActor::ATrashPileActor()
 	Find(TEXT("/Game/Items/BP_Item_Flashlight"), 0.7f);
 	Find(TEXT("/Game/Items/BP_Item_Radio"), 0.7f);
 
-	// 아래는 모두 임시 소리입니다. Docs/SOUND_TODO.md에 적어 두었습니다
 	auto Sound = [](const TCHAR* Path) { return LoadObject<USoundBase>(nullptr, Path); };
-	RummageSound = Sound(TEXT("/Game/Audio/Items/Medkit_Bandage.Medkit_Bandage"));
-	CollapseSound = Sound(TEXT("/Game/Audio/Interaction/Generator_LidClose.Generator_LidClose"));
-	RatSound = Sound(TEXT("/Game/Audio/Monster/FaceClinger/FC_Near_01.FC_Near_01"));
-	for (int32 i = 1; i <= 6; ++i)
-		if (USoundBase* Clang = Sound(*FString::Printf(TEXT("/Game/Audio/Footstep/FS_Metal_%02d.FS_Metal_%02d"), i, i))) CanSounds.Add(Clang);
+	RummageSound = Sound(TEXT("/Game/Audio/Module/Trash_Rummage.Trash_Rummage"));
+	CollapseSound = Sound(TEXT("/Game/Audio/Module/Trash_Collapse.Trash_Collapse"));
+	for (const TCHAR* Path : { TEXT("/Game/Audio/Module/Trash_Rats_01.Trash_Rats_01"), TEXT("/Game/Audio/Module/Trash_Rats_02.Trash_Rats_02") })
+		if (USoundBase* Squeal = Sound(Path)) RatSounds.Add(Squeal);
+	for (int32 i = 1; i <= 7; ++i)
+		if (USoundBase* Clang = Sound(*FString::Printf(TEXT("/Game/Audio/Module/Trash_Can_%02d.Trash_Can_%02d"), i, i))) CanSounds.Add(Clang);
 }
 
 void ATrashPileActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -336,7 +336,7 @@ void ATrashPileActor::OnRep_Result()
 		return;
 	}
 
-	PlayAt(CollapseSound, 0.8f, 0.8f);
+	PlayAt(CollapseSound, 1.0f, 1.0f);
 	for (UStaticMeshComponent* Piece : Loose)
 	{
 		const FVector Out = (Piece->GetComponentLocation() - GetActorLocation()).GetSafeNormal2D();
@@ -364,7 +364,7 @@ void ATrashPileActor::OnRep_Result()
 void ATrashPileActor::ReleaseRats()
 {
 	if (RatMeshes.Num() == 0) return;
-	PlayAt(RatSound, 1.0f, 2.0f);
+	if (RatSounds.Num() > 0) PlayAt(RatSounds[FMath::RandRange(0, RatSounds.Num() - 1)], 1.0f, FMath::FRandRange(0.95f, 1.05f));
 	RatClock = 0.0f;
 	// 내 화면의 사람 쪽으로 더 많이 쏟아져 나와 발밑을 스쳐 지나갑니다
 	const APawn* Viewer = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
@@ -436,7 +436,13 @@ void ATrashPileActor::Tick(float DeltaSeconds)
 
 	if (Searcher && Result == ETrashResult::None)
 	{
-		if (!RummageAudio || !RummageAudio->IsPlaying()) RummageAudio = PlayAt(RummageSound, 1.0f, 0.85f);
+		// 멀어서 바로 멈춘 소리를 매 순간 다시 틀지 않게, 소리 길이만큼 지난 뒤에만 이어 틉니다
+		const float Now = GetWorld()->GetTimeSeconds();
+		if (RummageSound && (!RummageAudio || Now >= NextRummage))
+		{
+			RummageAudio = PlayAt(RummageSound, 1.0f, 1.0f);
+			NextRummage = Now + FMath::Max(RummageSound->GetDuration(), 0.5f);
+		}
 		// 뒤지는 동안 위에 얹힌 것들이 덜그럭거립니다
 		for (int32 i = 0; i < Loose.Num() && i < LooseRest.Num(); ++i)
 		{
@@ -466,7 +472,7 @@ void ATrashPileActor::Tick(float DeltaSeconds)
 	{
 		--ClangsLeft;
 		NextClang = FMath::FRandRange(0.04f, 0.17f);
-		if (CanSounds.Num() > 0) PlayAt(CanSounds[FMath::RandRange(0, CanSounds.Num() - 1)], 2.0f, FMath::FRandRange(1.3f, 2.0f));
+		if (CanSounds.Num() > 0) PlayAt(CanSounds[FMath::RandRange(0, CanSounds.Num() - 1)], FMath::FRandRange(0.5f, 0.9f), FMath::FRandRange(0.9f, 1.4f));
 	}
 
 	if (SettleLeft > 0.0f && (SettleLeft -= DeltaSeconds) <= 0.0f)

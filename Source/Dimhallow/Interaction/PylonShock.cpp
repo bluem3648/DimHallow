@@ -1,6 +1,7 @@
 #include "Interaction/PylonShock.h"
 #include "Dimhallow.h"
 #include "DimhallowCharacter.h"
+#include "Components/AudioComponent.h"
 #include "EngineUtils.h"
 #include "Interaction/ElectricArcComponent.h"
 #include "Inventory/InventoryComponent.h"
@@ -17,9 +18,10 @@ APylonShock::APylonShock()
 	PrimaryActorTick.bCanEverTick = false;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 
-	// 임시 소리입니다. Docs/SOUND_TODO.md에 적어 두었습니다
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultSound(TEXT("/Game/Audio/Interaction/Generator_BatteryInsert.Generator_BatteryInsert"));
-	if (DefaultSound.Succeeded()) SparkSound = DefaultSound.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> ShortSound(TEXT("/Game/Audio/Module/Pylon_ArcShort.Pylon_ArcShort"));
+	if (ShortSound.Succeeded()) ShortSparkSound = ShortSound.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> LongSound(TEXT("/Game/Audio/Module/Pylon_ArcLong.Pylon_ArcLong"));
+	if (LongSound.Succeeded()) LongSparkSound = LongSound.Object;
 }
 
 void APylonShock::BeginPlay()
@@ -77,7 +79,7 @@ void APylonShock::SparkTower()
 	if (SparkPoints.Num() == 0) return;
 
 	const FVector Location = GetActorTransform().TransformPosition(SparkPoints[FMath::RandRange(0, SparkPoints.Num() - 1)]);
-	const float Duration = FMath::FRandRange(0.3f, 0.9f);
+	const float Duration = FMath::FRandRange(ArcDuration.X, ArcDuration.Y);
 	// 어두운 탑을 푸른빛이 번쩍이며 비춰서, 전기가 어디서 튀는지와 탑의 모습이 잠깐씩 드러납니다
 	if (UElectricArcComponent* Arc = UElectricArcComponent::Spawn(this, nullptr, FBox::BuildAABB(Location, FVector(ArcRadius)), ArcWidth, ArcLightRadius, Duration))
 		Arc->SetLightBrightness(ArcLightIntensity);
@@ -102,10 +104,15 @@ void APylonShock::SparkTower()
 			}
 		}
 	}
-	if (SparkSound)
+	// 긴 전기는 길게 파지지직, 짧은 전기는 짧고 날카롭게 들리고, 줄기가 사라지면 소리도 따라 끊깁니다
+	if (USoundBase* SparkSound = Duration >= LongSparkTime ? LongSparkSound : ShortSparkSound)
 	{
 		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
 		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(SparkSoundRadius);
-		UGameplayStatics::SpawnSoundAtLocation(this, SparkSound, Location, FRotator::ZeroRotator, SparkSoundVolume, FMath::FRandRange(1.5f, 2.0f), 0.0f, Attenuation);
+		if (UAudioComponent* Audio = UGameplayStatics::SpawnSoundAtLocation(this, SparkSound, Location, FRotator::ZeroRotator, SparkSoundVolume, FMath::FRandRange(0.92f, 1.08f), 0.0f, Attenuation))
+		{
+			FTimerHandle Handle;
+			GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(Audio, [Audio, Fade = SparkSoundFadeTime]() { Audio->FadeOut(Fade, 0.0f); }), Duration, false);
+		}
 	}
 }

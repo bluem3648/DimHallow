@@ -50,12 +50,11 @@ AChurchAltarActor::AChurchAltarActor()
 	Glow->SetIntensity(0.0f);
 	Glow->SetVisibility(false);
 
-	// 임시 소리입니다. Docs/SOUND_TODO.md에 적어 두었습니다
-	static ConstructorHelpers::FObjectFinder<USoundBase> Place(TEXT("/Game/Audio/Items/Battery_Drop.Battery_Drop"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Place(TEXT("/Game/Audio/Module/Altar_UrnPlace.Altar_UrnPlace"));
 	if (Place.Succeeded()) PlaceSound = Place.Object;
-	static ConstructorHelpers::FObjectFinder<USoundBase> Beat(TEXT("/Game/Audio/Player/Player_Heartbeat.Player_Heartbeat"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Beat(TEXT("/Game/Audio/Module/Altar_Bell.Altar_Bell"));
 	if (Beat.Succeeded()) BeatSound = Beat.Object;
-	static ConstructorHelpers::FObjectFinder<USoundBase> Return(TEXT("/Game/Audio/Monster/WellGhost/WG_ReturnBreath.WG_ReturnBreath"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Return(TEXT("/Game/Audio/Module/Altar_Return.Altar_Return"));
 	if (Return.Succeeded()) ReturnSound = Return.Object;
 }
 
@@ -151,12 +150,13 @@ void AChurchAltarActor::OnRep_State()
 	RelicMesh->SetVisibility(State == EAltarState::Reviving);
 	if (State == EAltarState::Reviving)
 	{
-		PlayAt(PlaceSound, 0.7f, 1.3f);
+		PlayAt(PlaceSound, 1.0f, 1.0f);
+		bReturnHeard = false;
 		NextBeat = 0.8f;
 	}
 	else if (State == EAltarState::Spent && ShownState == EAltarState::Reviving)
 	{
-		PlayAt(ReturnSound, 1.0f, 1.0f);
+		if (!bReturnHeard) PlayAt(ReturnSound, 1.0f, 1.0f);
 		Flash = 1.0f;
 	}
 	ShownState = State;
@@ -177,7 +177,13 @@ void AChurchAltarActor::Tick(float DeltaSeconds)
 		if ((NextBeat -= DeltaSeconds) <= 0.0f)
 		{
 			NextBeat = FMath::Lerp(1.5f, 0.55f, Done);
-			PlayAt(BeatSound, 0.6f + Done * 0.6f, 0.8f + Done * 0.2f);
+			PlayAt(BeatSound, 0.5f + Done * 0.4f, 1.0f);
+		}
+		// 바람이 빨려 들어오다가 깨어나는 순간에 헉 하고 숨을 쉬도록 조금 먼저 틉니다
+		if (!bReturnHeard && GetRemaining() <= ReturnSoundLead)
+		{
+			bReturnHeard = true;
+			PlayAt(ReturnSound, 1.0f, 1.0f);
 		}
 		// 촛불처럼 일렁이면서 점점 밝아집니다
 		Light = (0.15f + 0.85f * Done * Done) * (0.85f + 0.15f * FMath::PerlinNoise1D(GetWorld()->GetTimeSeconds() * 6.0f));

@@ -98,6 +98,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Altar|Sound")
 	TObjectPtr<USoundBase> ReturnSound;
 
+	/** How long before the return its sound starts, so that the rushing wind ends in the gasp just as the player wakes */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Altar|Sound", meta = (ClampMin = 0, Units = "s"))
+	float ReturnSoundLead = 1.75f;
+
 	/** How far the altar is heard */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Altar|Sound", meta = (ClampMin = 0, Units = "cm"))
 	float SoundRadius = 2500.0f;
@@ -135,6 +139,9 @@ private:
 
 	/** Time until the next beat */
 	float NextBeat = 0.0f;
+
+	/** The return's sound has started on this machine */
+	bool bReturnHeard = false;
 
 	/** Brightness of the flash as the player comes back, fading to 0 */
 	float Flash = 0.0f;
