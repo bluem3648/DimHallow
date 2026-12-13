@@ -6,6 +6,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/GameStateBase.h"
@@ -97,6 +98,23 @@ AWellWinchActor::AWellWinchActor()
 	CrateGlow->SetLightColor(FLinearColor(1.0f, 0.72f, 0.4f));
 	CrateGlow->SetCastShadows(true);
 
+	// 상자에서 나온 빛이 우물을 타고 올라와 입구로 새어 나옵니다. 상자 깊이에 맞춰 UpdateMouthGlow가 조절합니다.
+	// 좁게 위로만 비추므로 그림자는 쓰지 않습니다
+	MouthBeam = CreateDefaultSubobject<USpotLightComponent>(TEXT("MouthBeam"));
+	MouthBeam->SetupAttachment(Root);
+	MouthBeam->SetRelativeRotation(FRotator(90.0f, 0.0f, 0.0f));
+	MouthBeam->SetIntensityUnits(ELightUnits::Candelas);
+	MouthBeam->SetLightColor(FLinearColor(1.0f, 0.72f, 0.4f));
+	MouthBeam->SetCastShadows(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RaysMesh(TEXT("/Game/MapGen/Modules/Well/Glow/SM_Well_GlowShaft.SM_Well_GlowShaft"));
+	MouthRays = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MouthRays"));
+	MouthRays->SetupAttachment(Root);
+	MouthRays->SetStaticMesh(RaysMesh.Object);
+	MouthRays->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	MouthRays->SetCanEverAffectNavigation(false);
+	MouthRays->SetCastShadow(false);
+
 	static ConstructorHelpers::FObjectFinder<USoundBase> Creak(TEXT("/Game/Audio/Interaction/Door_Open.Door_Open"));
 	CreakSound = Creak.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> Wood(TEXT("/Game/Audio/Monster/WellGhost/WG_WoodCreak.WG_WoodCreak"));
@@ -128,6 +146,7 @@ void AWellWinchActor::BeginPlay()
 	CrateLid->SetRelativeLocation(CrateLidHinge);
 	CrateGlow->SetAttenuationRadius(CrateGlowRadius);
 	CrateInsideMaterial = Crate->CreateDynamicMaterialInstance(1);
+	MouthRaysMaterial = MouthRays->CreateDynamicMaterialInstance(0);
 	SetCrateGlow(0.0f);
 	NextSway = FMath::FRandRange(SwayInterval.X, SwayInterval.Y);
 	OnRep_CrateState();
@@ -150,6 +169,39 @@ void AWellWinchActor::SetCrateGlow(float OpenAmount)
 {
 	CrateGlow->SetIntensity(FMath::Lerp(CrateGlowIntensity, CrateOpenGlowIntensity, OpenAmount));
 	if (CrateInsideMaterial) CrateInsideMaterial->SetScalarParameterValue(TEXT("Glow"), FMath::Lerp(CrateInsideGlow, CrateOpenInsideGlow, OpenAmount));
+}
+
+void AWellWinchActor::UpdateMouthGlow(float DeltaSeconds)
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+	// 보물이 우물 안에 매달려 있는 동안만 켜집니다. 귀신이 나오며 상자를 놓치거나 상자가 밖으로 나오면 꺼집니다
+	const float Target = CrateState == EWellCrateState::Hanging ? 1.0f : 0.0f;
+	MouthGlowAlpha = FMath::FInterpConstantTo(MouthGlowAlpha, Target, DeltaSeconds, 1.0f / FMath::Max(MouthGlowFadeTime, 0.05f));
+	const bool bLit = MouthGlowAlpha > 0.0f;
+	if (MouthBeam->IsVisible() != bLit) MouthBeam->SetVisibility(bLit);
+	if (MouthRays->IsVisible() != bLit) MouthRays->SetVisibility(bLit);
+	if (!bLit) return;
+
+	// 상자가 올라올수록 빛줄기가 밝아집니다. 지붕에 닿는 밝기는 깊이와 상관없이 같도록 거리의 제곱을 곱합니다
+	const float Raised = FMath::Clamp(FMath::GetRangePct(MaxRopeLength, MinRopeLength, FMath::Max(DrawnLength, MinRopeLength)), 0.0f, 1.0f);
+	if (MouthRaysMaterial)
+		MouthRaysMaterial->SetScalarParameterValue(TEXT("Strength"), FMath::Lerp(MouthRayStrength, MouthRayNearStrength, Raised) * MouthGlowAlpha);
+
+	if (CrateState != EWellCrateState::Hanging)
+	{
+		// 꺼지는 동안에는 마지막 자리에서 어두워지기만 합니다
+		MouthBeam->SetIntensity(MouthBeamCandela * MouthGlowAlpha);
+		return;
+	}
+	const float Bottom = FMath::Min(HangingRopeTop.Z - FMath::Max(DrawnLength, MinRopeLength), MouthHeight - 60.0f);
+	const float Depth = MouthHeight - Bottom;
+	MouthBeamCandela = MouthBeamBrightness * FMath::Square((Depth + 180.0f) / 100.0f);
+	MouthBeam->SetRelativeLocation(FVector(0.0f, 0.0f, Bottom));
+	const float Cone = FMath::RadiansToDegrees(FMath::Atan(MouthBeamRadius / Depth));
+	MouthBeam->SetOuterConeAngle(Cone);
+	MouthBeam->SetInnerConeAngle(Cone * 0.3f);
+	MouthBeam->SetAttenuationRadius((Depth + 250.0f) * 1.5f);
+	MouthBeam->SetIntensity(MouthBeamCandela * MouthGlowAlpha);
 }
 
 FTransform AWellWinchActor::GetHangingCrateTransform(float Length, const FQuat& Tilt) const
@@ -438,6 +490,8 @@ void AWellWinchActor::Tick(float DeltaSeconds)
 	const float Drawn = DrawnLength < 0.0f ? RopeLength
 		: FMath::FInterpConstantTo(DrawnLength, RopeLength, DeltaSeconds, FMath::Max3(WindSpeed, UnwindSpeed, ReelSpeed) * 1.5f + 1.0f);
 	if (Drawn != DrawnLength || bSwaying || IsValid(LeashGhost) || bNooseShown) ApplyLength(Drawn);
+	UpdateMouthGlow(DeltaSeconds);
+
 	// 줄이 소리보다 일찍 바닥에 닿으면(조금만 감겨 있었으면) 풀리는 소리도 거기서 끊습니다. 끝까지 풀렸으면 멈추는 쿵 소리까지 둡니다
 	if (RopeRunAudio && Drawn >= MaxRopeLength - 1.0f)
 	{

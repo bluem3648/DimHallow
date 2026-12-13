@@ -1063,7 +1063,7 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		if (!bActionable) return BoxText;
 		return FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), BoxText);
 	}
-	// 제단: 유품을 들고 있을 때만 E가 붙고, 아니면 무엇이 필요한지와 남은 시간을 보여 줍니다
+	// 제단: 유골함을 들고 있을 때만 E가 붙고, 아니면 무엇이 필요한지와 남은 시간을 보여 줍니다
 	if (const AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target))
 	{
 		bool bActionable = false;

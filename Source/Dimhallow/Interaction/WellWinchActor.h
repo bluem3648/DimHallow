@@ -12,6 +12,7 @@ class AItemBase;
 class AWellGhost;
 class UBoxComponent;
 class UPointLightComponent;
+class USpotLightComponent;
 class USoundBase;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
@@ -71,6 +72,14 @@ class DIMHALLOW_API AWellWinchActor : public AActor, public IInteractable
 	/** Warm light inside the crate. It casts shadows, so while the lid is shut it only leaks out through the gaps between the boards. Monsters don't see it */
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<UPointLightComponent> CrateGlow;
+
+	/** The crate's light shining up the shaft from where it hangs, out of the well's mouth and onto the roof. Monsters don't see it */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<USpotLightComponent> MouthBeam;
+
+	/** Faint rays of the crate's light hanging in the well's mouth */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<UStaticMeshComponent> MouthRays;
 
 public:
 
@@ -249,6 +258,30 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0))
 	float CrateOpenInsideGlow = 0.25f;
 
+	/** How bright the rays in the well's mouth are while the crate hangs at the bottom. 0 hides them */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0))
+	float MouthRayStrength = 0.02f;
+
+	/** How bright the rays get as the crate comes up to the mouth */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0))
+	float MouthRayNearStrength = 0.05f;
+
+	/** Light that falls on the roof and the rim from the crate below, whatever its depth */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0, Units = "lux"))
+	float MouthBeamBrightness = 1.0f;
+
+	/** Radius the beam has spread to at the well's mouth */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 1, Units = "cm"))
+	float MouthBeamRadius = 75.0f;
+
+	/** Height of the well's rim above this actor */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (Units = "cm"))
+	float MouthHeight = 92.0f;
+
+	/** How long the light takes to die once the ghost comes or the crate is out */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure", meta = (ClampMin = 0.05, Units = "s"))
+	float MouthGlowFadeTime = 0.8f;
+
 	/** Sound of the crate hitting the ground */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Well|Treasure")
 	TObjectPtr<USoundBase> CrateLandSound;
@@ -399,6 +432,19 @@ protected:
 
 	/** Server: puts the crate's items on its floor */
 	void SpawnCrateLoot();
+
+	/** Every machine: lights the well's mouth from the hanging crate, and lets it die once the crate is gone */
+	void UpdateMouthGlow(float DeltaSeconds);
+
+	/** How far the glow in the well's mouth is lit on this machine, 0 to 1 */
+	float MouthGlowAlpha = 1.0f;
+
+	/** Brightness of the beam at the crate's last depth, kept while it dies */
+	float MouthBeamCandela = 0.0f;
+
+	/** Material of the rays, whose Strength follows the crate */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> MouthRaysMaterial;
 
 	/** Sets the light and inside glow: 0 shut, 1 fully open */
 	void SetCrateGlow(float OpenAmount);

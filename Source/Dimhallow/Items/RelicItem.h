@@ -7,7 +7,7 @@
 class ADimhallowCharacter;
 
 /**
- *  Keepsake box a player leaves behind when they die for good. A teammate carries it to the church altar
+ *  Cremation urn a player leaves behind when they die for good. A teammate carries it to the church altar
  *  (AChurchAltarActor) to bring that player back. It is carried in one hand and shows whose it is
  */
 UCLASS()

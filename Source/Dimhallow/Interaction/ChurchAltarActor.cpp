@@ -81,7 +81,7 @@ float AChurchAltarActor::GetRemaining() const
 
 FText AChurchAltarActor::GetInteractionText_Implementation() const
 {
-	return State == EAltarState::Idle ? NSLOCTEXT("Altar", "PlaceRelic", "유품 올려놓기") : FText::GetEmpty();
+	return State == EAltarState::Idle ? NSLOCTEXT("Altar", "PlaceRelic", "유골함 올려놓기") : FText::GetEmpty();
 }
 
 FText AChurchAltarActor::GetPromptFor(const ADimhallowCharacter* Character, bool& bOutActionable) const
@@ -92,8 +92,8 @@ FText AChurchAltarActor::GetPromptFor(const ADimhallowCharacter* Character, bool
 		return FText::Format(NSLOCTEXT("Altar", "Returning", "{0} 부활까지 {1}초"), FText::FromString(ReturningName), FText::AsNumber(FMath::CeilToInt(GetRemaining())));
 	const UInventoryComponent* Inventory = Character ? Character->GetInventory() : nullptr;
 	const ARelicItem* Relic = Inventory ? Cast<ARelicItem>(Inventory->GetEquippedItem()) : nullptr;
-	if (!Relic) return NSLOCTEXT("Altar", "NeedRelic", "죽은 동료의 유품을 손에 들고 올려놓으세요");
-	if (!Relic->CanRevive()) return NSLOCTEXT("Altar", "NoOwner", "돌아올 사람이 없는 유품입니다");
+	if (!Relic) return NSLOCTEXT("Altar", "NeedRelic", "죽은 동료의 유골함을 손에 들고 올려놓으세요");
+	if (!Relic->CanRevive()) return NSLOCTEXT("Altar", "NoOwner", "돌아올 사람이 없는 유골함입니다");
 	bOutActionable = true;
 	return FText::Format(NSLOCTEXT("Altar", "PlaceRelicOf", "{0} 올려놓기"), Relic->GetDisplayName());
 }
@@ -111,7 +111,7 @@ bool AChurchAltarActor::PlaceRelicOnServer(ADimhallowCharacter* Character)
 		Returning = nullptr;
 		return false;
 	}
-	// 손에 든 유품은 사라지고, 제단이 같은 상자를 보여 줍니다
+	// 손에 든 유골함은 사라지고, 제단이 같은 유골함을 보여 줍니다
 	Relic->Destroy();
 	ReturnAt = ServerNow() + ReviveTime;
 	State = EAltarState::Reviving;
@@ -130,7 +130,7 @@ void AChurchAltarActor::FinishOnServer()
 		Floor = Hit.ImpactPoint;
 	// 제단을 등지고 신자석 쪽을 보고 섭니다
 	const bool bBack = IsValid(Returning) && Returning->ReturnFromDeathOnServer(Floor, GetActorRotation().Yaw);
-	// 그 사이에 나가 버렸으면 제단은 다른 유품을 기다립니다
+	// 그 사이에 나가 버렸으면 제단은 다른 유골함을 기다립니다
 	State = bBack ? EAltarState::Spent : EAltarState::Idle;
 	UE_LOG(LogDimhallow, Log, TEXT("[Altar][Server] %s %s"), *ReturningName, bBack ? TEXT("came back") : TEXT("could not come back"));
 	Returning = nullptr;
@@ -165,7 +165,7 @@ void AChurchAltarActor::OnRep_State()
 void AChurchAltarActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	// 기다리는 사람이 게임을 나가면 시간을 다 채우지 않고 바로 다른 유품을 받을 수 있게 엽니다
+	// 기다리는 사람이 게임을 나가면 시간을 다 채우지 않고 바로 다른 유골함을 받을 수 있게 엽니다
 	if (HasAuthority() && State == EAltarState::Reviving
 		&& (ServerNow() >= ReturnAt || !IsValid(Returning) || Returning->IsLeaving() || Returning->IsActorBeingDestroyed())) FinishOnServer();
 	if (GetNetMode() == NM_DedicatedServer) return;

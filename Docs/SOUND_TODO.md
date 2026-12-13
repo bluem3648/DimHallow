@@ -16,6 +16,6 @@
 | 쓰레기 더미 무너짐 | 잡동사니가 와르르 무너지는 소리 | `Interaction/Generator_LidClose` (낮은 음) | `ATrashPileActor` → `CollapseSound` |
 | 깡통 쏟아짐 | 빈 깡통이 바닥에 부딪히는 소리 여러 개 | `Footstep/FS_Metal_01~06` (높은 음) | `ATrashPileActor` → `CanSounds` |
 | 쥐 떼 | 쥐 여러 마리가 찍찍거리며 달아나는 소리 | `Monster/FaceClinger/FC_Near_01` (높은 음) | `ATrashPileActor` → `RatSound` |
-| 제단에 유품 올리기 | 나무 상자를 돌 위에 놓는 소리 | `Items/Battery_Drop` (높은 음) | `AChurchAltarActor` → `PlaceSound` |
+| 제단에 유골함 올리기 | 도자기 항아리를 돌 위에 놓는 소리 | `Items/Battery_Drop` (높은 음) | `AChurchAltarActor` → `PlaceSound` |
 | 부활 기다리는 동안 | 낮은 종소리나 심장 소리(점점 빨라짐) | `Player/Player_Heartbeat` | `AChurchAltarActor` → `BeatSound` |
 | 부활하는 순간 | 숨을 크게 들이쉬며 깨어나는 소리 | `Monster/WellGhost/WG_ReturnBreath` | `AChurchAltarActor` → `ReturnSound` |

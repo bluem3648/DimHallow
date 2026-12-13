@@ -1,9 +1,10 @@
 """Turns the generated GLB models of the junkyard search and the church relic into game meshes: size, polygon count, pivot, textures.
 The rat also gets run poses: the same mesh with its legs, body and tail bent by code.
-blender -b --python build_search.py -- <folder with the m_*.glb files>"""
+blender -b --python build_search.py -- <folder with the m_*.glb files> [mesh names, or all]"""
 import bpy, math, os, sys
 from mathutils import Vector
-SRC = sys.argv[sys.argv.index("--") + 1]
+ARGS = sys.argv[sys.argv.index("--") + 1:]
+SRC, ONLY = ARGS[0], ARGS[1:]
 HERE = os.path.dirname(os.path.abspath(__file__))
 RELIC = os.path.join(HERE, "..", "..", "..", "Items", "Relic")
 # name: (file, longest side in cm, triangles, texture size, pivot at the bottom)
@@ -14,7 +15,7 @@ JOBS = {
     "SM_Trash_Can": ("m_can", 15, 500, 512, False), "SM_Trash_Bag": ("m_bag", 48, 900, 512, False),
     "SM_Trash_Bottle": ("m_bottle", 28, 500, 512, False), "SM_Trash_Toaster": ("m_toaster", 32, 900, 512, False),
     "SM_Trash_Drawer": ("m_drawer", 46, 800, 512, False), "SM_Trash_OilCan": ("m_oilcan", 34, 900, 512, False),
-    "SM_Rat": ("m_rat", 40, 1600, 512, True), "SM_Item_Relic": ("m_relic", 34, 4500, 1024, True),
+    "SM_Rat": ("m_rat", 40, 1600, 512, True), "SM_Item_Relic": ("m_urn", 18, 6000, 1024, True),
 }
 POSES = 6
 
@@ -28,6 +29,7 @@ def export(o, path):
                              apply_unit_scale=True, apply_scale_options="FBX_SCALE_NONE", bake_anim=False, mesh_smooth_type="FACE", use_tspace=False)
 
 for name, (file, size, tris, tex, bottom) in JOBS.items():
+    if ONLY and name not in ONLY: continue
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.unit_settings.scale_length = 0.01
     bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, file + ".glb"))
