@@ -953,6 +953,15 @@ protected:
 	/** Extra pose on top of everything else while not executing, such as a monster that moves strangely while chasing. Runs on every machine */
 	virtual void ApplyChasePose(TArray<FTransform>& Pose) {}
 
+	/** Every machine: bends the body forward at the waist so the head stays under a doorway or a low ceiling while squeezed */
+	virtual void ApplyDuckPose(TArray<FTransform>& Pose);
+
+	/** Returns true while this machine is playing the attack animation */
+	bool IsPlayingAttack() const { return bPlayingAttack; }
+
+	/** Returns the height the body has to stay under right now, in cm above its feet, or 0 at full size */
+	float GetSqueezeHeight() const { return static_cast<float>(SqueezeSize.Y) * 2.0f; }
+
 	/** Multiplies the move animation's play rate, such as to freeze it for a stutter. 1 leaves it as the speed sets it */
 	virtual float GetMoveAnimationRateScale() const { return 1.0f; }
 
@@ -1232,9 +1241,6 @@ private:
 
 	/** Every machine: sizes the capsule to SqueezeSize, or back to full size, keeping the feet on the floor */
 	void ApplySqueeze();
-
-	/** Every machine: bends the body forward at the waist so the head stays under a doorway or a low ceiling while squeezed */
-	void ApplyDuckPose(TArray<FTransform>& Pose);
 
 	/** How far the head is lowered right now, easing towards what the squeeze asks for */
 	float DuckDrop = 0.0f;

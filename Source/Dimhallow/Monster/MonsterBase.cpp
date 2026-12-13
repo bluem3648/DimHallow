@@ -9,6 +9,7 @@
 #include "Monster/LightSourceSubsystem.h"
 #include "Monster/MonsterSafeZone.h"
 #include "Interaction/DoorActor.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
 #include "Items/ItemBase.h"
 #include "AIController.h"
 #include "NavigationSystem.h"
@@ -2407,13 +2408,18 @@ bool AMonsterBase::HasRoomToExecute(const APawn* Victim) const
 	const UCapsuleComponent* VictimBody = Cast<UCapsuleComponent>(Victim->GetRootComponent());
 	const FCollisionShape Shape = VictimBody ? VictimBody->GetCollisionShape() : FCollisionShape::MakeCapsule(34.0f, 88.0f);
 	Params.bTraceComplex = false;
-	return !World->OverlapBlockingTestByChannel(Hold, FQuat::Identity, ECC_Pawn, Shape, Params)
-		&& !World->LineTraceTestByChannel(GetActorLocation(), Hold, ECC_Visibility, Params);
+	// 붙잡은 사람의 높이를 그대로 쓰므로 조금만 오르막이어도 발이 땅에 몇 cm 걸립니다. 땅은 막힌 것으로 보지 않습니다
+	TArray<FOverlapResult> Blocks;
+	World->OverlapMultiByChannel(Blocks, Hold, FQuat::Identity, ECC_Pawn, Shape, Params);
+	for (const FOverlapResult& Block : Blocks)
+		if (Block.bBlockingHit && !(Block.GetComponent() && Block.GetComponent()->IsA<ULandscapeHeightfieldCollisionComponent>())) return false;
+	return !World->LineTraceTestByChannel(GetActorLocation(), Hold, ECC_Visibility, Params);
 }
 
 void AMonsterBase::UpdateDoorwaySqueeze()
 {
-	const FVector2D Full(BaseCapsuleRadius * BodyScale, BaseCapsuleHalfHeight * BodyScale);
+	// 캡슐은 반높이가 반지름보다 작을 수 없어서, 납작한 괴물(가면)은 실제로 쓰이는 크기로 봅니다
+	const FVector2D Full(BaseCapsuleRadius * BodyScale, FMath::Max(BaseCapsuleRadius, BaseCapsuleHalfHeight) * BodyScale);
 	const FVector2D Current = SqueezeSize.IsZero() ? Full : SqueezeSize;
 	const FVector Here = GetActorLocation();
 
@@ -2443,7 +2449,8 @@ void AMonsterBase::UpdateDoorwaySqueeze()
 	}
 
 	// 캡슐은 반높이가 반지름보다 작을 수 없고, 너무 납작해지지도 않게 합니다. 작은 차이로 자꾸 바뀌지 않게 5cm 단위로 맞춥니다
-	Size.Y = FMath::Max(Size.Y, 30.0f);
+	// 원래 몸이 그보다 작은 괴물(가면)은 자기 크기를 그대로 둡니다
+	Size.Y = FMath::Max(Size.Y, FMath::Min(30.0f, Full.Y));
 	if (Size.Y < Full.Y) Size.Y = FMath::FloorToFloat(Size.Y / 5.0f) * 5.0f;
 	Size.X = FMath::Min(Size.X, Size.Y);
 	if (Size.Equals(Current, 2.0f)) return;

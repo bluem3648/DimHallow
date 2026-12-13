@@ -227,12 +227,13 @@
 
 #### 문틀과 실내 높이
 - 문틀보다 큰 괴물은 열리거나 부서진 문 앞(`DoorSqueezeDistance` 250cm)에서 충돌 크기를 문틀에 맞게 줄여(`SqueezeSize`, 복제) 비집고 들어간다. 몸은 줄지 않고 허리를 숙여(`ApplyDuckPose`) 머리를 낮춘다. 지나간 뒤 자리가 비면 원래 크기로 돌아온다
+  - 사슴은 허리 대신 목을 숙여 뿔부터 들어간다(`AShotFearMonster::ApplyDuckPose`). 달리기 동작이 1m 넘게 뛰어오르므로 문간에서는 도약을 낮추고 몸을 수평으로 되돌린 뒤, 뿔이 문틀 아래로 들어올 만큼만 숙인다(`DoorNeckDip`, `DoorHeadDip`, `DoorDipSpeed`). 쫓을 때의 목 꿈틀거림도 그동안 멈춘다
 - 건물 문 근처(`DoorCeilingCheckDistance` 20m)에서는 머리 위 천장에도 맞춰 웅크린다(오두막 처마 밑 등)
 - 실내 높이(`ADoorActor::GetInsideClearance`, 문 안쪽 바닥 여러 곳에서 잰 천장 높이의 가운데값)가 괴물 키 + 20cm(`DoorInsideHeadroom`)보다 낮은 건물은 그 괴물이 문을 부수지도, 열린 문으로 들어가지도 않는다(`IsTooTallFor`)
   - 2026-12-13 잰 값: 헛간 899, 교회 1481, 온실 336·354, 사냥꾼 작업장 본채 310·325, **훈제실 219**, 오두막 319
   - 괴물 키(충돌 크기): 라이트 피어·라이트 시커 242, 사슴 200, 사운드 시커 112. 그래서 훈제실에는 사운드 시커만 들어간다
   - 문틀: 오두막 99×195, 온실 132~138×205, 작업장 본채 104×202, 훈제실 86×184, 교회 221×320, 헛간 440×458
-- 처형할 자리가 없으면(웅크린 상태, 머리 위 `ExecuteHeadroom` 30cm 부족, 붙잡은 사람을 놓을 앞자리가 막힘) 처형 대신 한 번 쳐서 그 자리에서 기절시킨다(`HasRoomToExecute`)
+- 처형할 자리가 없으면(웅크린 상태, 머리 위 `ExecuteHeadroom` 30cm 부족, 붙잡은 사람을 놓을 앞자리가 벽·물건에 막힘. 땅은 막힌 것으로 치지 않아 경사지에서도 처형한다) 처형 대신 한 번 쳐서 그 자리에서 기절시킨다(`HasRoomToExecute`)
 - 처리 위치: `AMonsterBase::HandleDoor()`가 `UpdateState()`보다 먼저 돈다. 수치는 `Monster|Door`, `Monster|Execution`
 
 ### 괴물이 내는 소리
