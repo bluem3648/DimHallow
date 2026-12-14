@@ -1035,7 +1035,7 @@ void AWellGhost::TickServer(float DeltaSeconds)
 		break;
 
 	case EWellGhostPhase::Grab:
-		if (!IsValid(Victim)) { FinishCatch(); break; }
+		if (!IsValid(Victim) || Victim->GetCaptor() != this) { FinishCatch(); break; }
 		// 잡은 자리에 떠서 붙든 사람을 마주 봅니다. 응시하고, 고개를 꺾고, 비명을 지른 뒤 다이빙합니다
 		MoveGhostTo(GrabSpot, FRotator(0.0f, (Victim->GetActorLocation() - GrabSpot).GetSafeNormal2D().Rotation().Yaw, 0.0f));
 		// 응시가 끝나면 고개를 돌리기 시작하며 바로 날아갑니다. 고개 꺾임과 비명은 날아가는 동안 이어집니다
@@ -1099,8 +1099,9 @@ void AWellGhost::TickHunt(float DeltaSeconds)
 		if (It->IsOutOfPlay()) continue;
 		bAnyoneNear |= FVector::Dist2D(It->GetActorLocation(), WellOrigin) <= LeaveRadius;
 		const float Distance = FVector::Dist(It->GetActorLocation(), GetActorLocation());
+		// 다른 괴물에게 잡혀 있는 사람은 잡을 수 없으므로 쫓지 않고, 놓여날 때까지 지켜봅니다
 		const FVector Chest = It->GetActorLocation() + FVector(0.0f, 0.0f, ChaseHeight);
-		if (FVector::Dist(Chest + NeckOffset, Anchor) <= Reach && Distance < Best) { Best = Distance; Target = *It; }
+		if (!It->IsBeingExecuted() && FVector::Dist(Chest + NeckOffset, Anchor) <= Reach && Distance < Best) { Best = Distance; Target = *It; }
 		if (Distance < BestWatched) { BestWatched = Distance; Watched = *It; }
 	}
 
@@ -1157,7 +1158,7 @@ void AWellGhost::TickHunt(float DeltaSeconds)
 
 void AWellGhost::Catch(ADimhallowCharacter* Caught)
 {
-	if (!IsValid(Caught) || Caught->IsOutOfPlay()) return;
+	if (!IsValid(Caught) || Caught->IsOutOfPlay() || Caught->IsBeingExecuted()) return;
 	Victim = Caught;
 	// 조작을 잠그고 시선을 귀신에게 돌립니다(다른 괴물 처형과 같은 방식)
 	Victim->BeginExecutionOnServer(this);
@@ -1169,7 +1170,7 @@ void AWellGhost::Catch(ADimhallowCharacter* Caught)
 
 void AWellGhost::TickDive(float DeltaSeconds)
 {
-	if (!IsValid(Victim)) { FinishCatch(); return; }
+	if (!IsValid(Victim) || Victim->GetCaptor() != this) { FinishCatch(); return; }
 
 	// 우물 위로 넘어간 뒤 곧장 아래로, 사람이 매달릴 깊이까지 머리부터 내려갑니다
 	const FVector Above = FVector(WellOrigin) + FVector(0.0f, 0.0f, DiveRise);

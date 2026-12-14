@@ -1,5 +1,6 @@
 #include "Items/MedkitItem.h"
 #include "DimhallowCharacter.h"
+#include "Interaction/ExitGateActor.h"
 #include "Inventory/InventoryComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -85,6 +86,8 @@ ADimhallowCharacter* AMedkitItem::FindReviveTarget() const
 {
 	const ADimhallowCharacter* Healer = Cast<ADimhallowCharacter>(Holder);
 	if (!Healer || Healer->IsOutOfPlay()) return nullptr;
+	// 탈출 리프트가 출발하면 더는 살릴 수 없습니다
+	if (AExitGateActor::GetDepartTime(GetWorld()) >= 0.0) return nullptr;
 
 	// 클라이언트가 보낸 방향을 쓰지 않고 그 컴퓨터가 아는 소유자의 시점과 조준 방향을 씁니다.
 	const FVector Eye = Healer->GetPawnViewLocation();
@@ -97,7 +100,8 @@ ADimhallowCharacter* AMedkitItem::FindReviveTarget() const
 	for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
 	{
 		ADimhallowCharacter* Other = *It;
-		if (Other == Healer || !Other->IsDowned() || Other->IsActorBeingDestroyed() || !IsInReach(Other)) continue;
+		// 완전히 죽은 사람은 구급상자로 살릴 수 없습니다(교회 제단). 잡히면 헛되이 치료하거나 옆의 기절한 동료를 가립니다.
+		if (Other == Healer || !Other->IsDowned() || Other->IsDead() || Other->IsActorBeingDestroyed() || !IsInReach(Other)) continue;
 		const float Dot = FVector::DotProduct(Aim, (Other->GetActorLocation() - Eye).GetSafeNormal());
 		if (Dot >= BestDot)
 		{
@@ -158,8 +162,8 @@ void AMedkitItem::TickRevive()
 {
 	if (!ReviveTarget) return;
 
-	// 치료하는 쪽이 기절·탈출했거나 메뉴를 열었거나, 대상이 이미 일어났거나 멀어지면 중단합니다.
-	if (!CanHolderUse() || !ReviveTarget->IsDowned() || ReviveTarget->IsActorBeingDestroyed() || !IsInReach(ReviveTarget))
+	// 치료하는 쪽이 기절·탈출했거나 메뉴를 열었거나, 대상이 이미 일어났거나 죽었거나 멀어지거나, 탈출 리프트가 출발하면 중단합니다.
+	if (AExitGateActor::GetDepartTime(GetWorld()) >= 0.0 || !CanHolderUse() || !ReviveTarget->IsDowned() || ReviveTarget->IsDead() || ReviveTarget->IsActorBeingDestroyed() || !IsInReach(ReviveTarget))
 	{
 		CancelRevive();
 		return;

@@ -271,10 +271,14 @@ void UPlayerOptionsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		UPlayerOptions::GetCategorySoundClass(static_cast<EGameSoundCategory>(Index));
 	}
+#if WITH_EDITOR
+	// 패키징한 게임에는 이 알림이 없어서, 대신 Tick에서 새로 불러온 소리를 주기적으로 옮깁니다.
 	PackagesLoadedHandle = FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &ThisClass::HandlePackagesLoaded);
+#endif
 	UPlayerOptions::SortLoadedSounds();
 }
 
+#if WITH_EDITOR
 void UPlayerOptionsSubsystem::HandlePackagesLoaded(const FEndLoadPackageContext& Context)
 {
 	// 패키지 안을 도는 중에는 새 오브젝트를 만들 수 없으므로, 먼저 모은 뒤에 옮깁니다.
@@ -290,11 +294,14 @@ void UPlayerOptionsSubsystem::HandlePackagesLoaded(const FEndLoadPackageContext&
 	}
 	for (USoundBase* Sound : Sounds) UPlayerOptions::SortSound(Sound);
 }
+#endif
 
 void UPlayerOptionsSubsystem::Deinitialize()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+#if WITH_EDITOR
 	FCoreUObjectDelegates::OnEndLoadPackage.Remove(PackagesLoadedHandle);
+#endif
 	UPlayerOptions::RestoreSoundClasses();
 
 	// 플레이를 끝내면 에디터 화면은 원래 밝기로 돌려놓습니다.
@@ -358,6 +365,9 @@ bool UPlayerOptionsSubsystem::Tick(float DeltaTime)
 		return true;
 	}
 
+#if !WITH_EDITOR
+	UPlayerOptions::SortLoadedSounds();
+#endif
 	ApplyVolume();
 
 	// the engine reads the gain every time it records, so setting it is enough

@@ -315,6 +315,9 @@ public:
 	/** If true, the grabbed player's view has already snapped to the monster */
 	bool bExecutionLookSnapped = false;
 
+	/** If true, this machine's controls are blocked because a monster holds us. Blocks stack up, so each is taken and given back once */
+	bool bExecutionBlocksInput = false;
+
 	/** True while the screen is tinted red from being run through, so the tint is cleared once it fades */
 	bool bHurtFlashing = false;
 

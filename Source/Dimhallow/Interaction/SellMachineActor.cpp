@@ -229,7 +229,7 @@ FText ASellMachineActor::GetInteractionText_Implementation() const
 			const AValuableItem* Valuable = Cast<AValuableItem>(Item);
 			if (Valuable && CanBuy(Item)) Value += Valuable->GetPrice();
 		}
-		return FText::Format(NSLOCTEXT("Shop", "SellButtonPrompt", "빨간 버튼을 눌러 {0}개 판매\n클리어 시 생존자 전원 +${1}"),
+		return FText::Format(NSLOCTEXT("Shop", "SellButtonPrompt", "빨간 버튼을 눌러 {0}개 판매\n방 돈 +${1}"),
 			FText::AsNumber(Items.Num()), FText::AsNumber(Value));
 	}
 

@@ -2715,8 +2715,9 @@ void ADimhallowCharacter::EndExecutionOnServer()
 {
 	if (!HasAuthority() || !Executor) return;
 	Executor = nullptr;
-	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-	Inventory->SetLocked(false);
+	// 잡혀 있는 사이 가면 괴물 등 다른 이유로 쓰러지거나 죽었으면, 그때 걸린 잠금과 멈춤을 풀지 않습니다.
+	if (!bDead) GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	if (!bDowned && !bEscaped && !ClingingMask) Inventory->SetLocked(false);
 	OnRep_Executor();
 	ForceNetUpdate();
 }
@@ -2841,10 +2842,12 @@ void ADimhallowCharacter::OnRep_Executor()
 	// 잡힌 플레이어 자신의 화면에서만 조작을 막습니다. 시선은 Tick에서 괴물 머리로 돌립니다.
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
-		if (PC->IsLocalController())
+		// 막은 횟수가 쌓이는 방식이라, 놓였다가 바로 다른 괴물에게 잡힌 것이 한 번에 전해져도 한 번만 막습니다
+		if (PC->IsLocalController() && bExecutionBlocksInput != (Executor != nullptr))
 		{
-			PC->SetIgnoreMoveInput(Executor != nullptr);
-			PC->SetIgnoreLookInput(Executor != nullptr);
+			bExecutionBlocksInput = Executor != nullptr;
+			PC->SetIgnoreMoveInput(bExecutionBlocksInput);
+			PC->SetIgnoreLookInput(bExecutionBlocksInput);
 		}
 	}
 }
@@ -2905,6 +2908,7 @@ void ADimhallowCharacter::LeaveRelicOnServer()
 
 bool ADimhallowCharacter::ReturnFromDeathOnServer(const FVector& Floor, float Yaw)
 {
+	if (AExitGateActor::GetDepartTime(GetWorld()) >= 0.0) return false;
 	if (!HasAuthority() || !ARoundState::IsPlaying(GetWorld()) || !bDead || bEscaped || bDisconnectDropPending || IsActorBeingDestroyed()) return false;
 	UHealthComponent* Health = FindComponentByClass<UHealthComponent>();
 	if (!Health || !Health->Revive(ReviveHealthFraction)) return false;
@@ -2996,6 +3000,8 @@ float ADimhallowCharacter::GetBleedOutRemaining() const
 
 bool ADimhallowCharacter::ReviveOnServer()
 {
+	// 탈출 리프트가 출발하면 아무도 되살아나지 못합니다
+	if (AExitGateActor::GetDepartTime(GetWorld()) >= 0.0) return false;
 	if (!HasAuthority() || !ARoundState::IsPlaying(GetWorld()) || !bDowned || bDead || bDisconnectDropPending || IsActorBeingDestroyed()) return false;
 	UHealthComponent* Health = FindComponentByClass<UHealthComponent>();
 	if (!Health || !Health->Revive(ReviveHealthFraction)) return false;

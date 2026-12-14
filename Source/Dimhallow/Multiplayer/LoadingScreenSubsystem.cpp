@@ -1,11 +1,14 @@
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Multiplayer/SLoadingScreen.h"
+#include "Multiplayer/ViewRehearsalCamera.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Monster/MonsterBase.h"
 #include "Misc/PackageName.h"
 #include "UObject/UObjectGlobals.h"
 #include "DimhallowPlayerController.h"
@@ -26,6 +29,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "UObject/UObjectIterator.h"
 #include "NavigationSystem.h"
+#include "NavMesh/RecastNavMesh.h"
 #include "AudioDevice.h"
 
 namespace
@@ -178,6 +182,7 @@ void ULoadingScreenSubsystem::Hide()
 	bHiding = true;
 	// 시간 초과로 걷힐 때 뒤에서 틀던 이펙트가 남지 않게 합니다.
 	StopRehearsal();
+	SetFastNavigationBuild(GetGameInstance()->GetWorld(), false);
 	if (Progress) Progress->SetTarget(1.0f);
 	HideRequestTime = FPlatformTime::Seconds();
 }
@@ -216,6 +221,9 @@ void ULoadingScreenSubsystem::HandlePostLoadMap(UWorld* World)
 	EffectsSkipped.Reset();
 	StopRehearsal();
 	RehearsalStart = 0.0;
+	ViewRehearsalStart = 0.0;
+	bViewsRehearsed = false;
+	bFastNavigation = false;
 	AddToViewport();
 	bWaitingForWorld = true;
 	WorldLoadedTime = FPlatformTime::Seconds();
@@ -289,8 +297,90 @@ bool ULoadingScreenSubsystem::RehearseEffects(UWorld* World, APlayerController* 
 	return true;
 }
 
+void ULoadingScreenSubsystem::SetFastNavigationBuild(UWorld* World, bool bFast)
+{
+	const int32 Jobs = GetDefault<ULoadingScreenSettings>()->NavigationJobsWhileLoading;
+	if (bFastNavigation == bFast || (bFast && Jobs <= 0)) return;
+	UNavigationSystemV1* Navigation = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	if (!Navigation)
+	{
+		if (!bFast) bFastNavigation = false;
+		return;
+	}
+	// 작업 스레드가 지형을 모으는 중에 게임 스레드도 모으기 시작하면 서로 부딪힙니다. 하던 조각이 끝난 순간에만 바꿉니다.
+	if (bFast && Navigation->GetNumRunningBuildTasks() > 0) return;
+	for (ANavigationData* Data : Navigation->NavDataSet)
+	{
+		ARecastNavMesh* Mesh = Cast<ARecastNavMesh>(Data);
+		if (!Mesh) continue;
+		const ARecastNavMesh* Default = Mesh->GetClass()->GetDefaultObject<ARecastNavMesh>();
+		// 원래부터 여러 개씩 만드는 맵은 그대로 둡니다.
+		if (!Default->bDoFullyAsyncNavDataGathering) continue;
+		Mesh->bDoFullyAsyncNavDataGathering = !bFast;
+		Mesh->SetMaxSimultaneousTileGenerationJobsCount(bFast ? Jobs : Default->GetMaxSimultaneousTileGenerationJobsCount());
+	}
+	bFastNavigation = bFast;
+}
+
+bool ULoadingScreenSubsystem::RehearseViews(UWorld* World, APlayerController* PC)
+{
+	const ULoadingScreenSettings* Settings = GetDefault<ULoadingScreenSettings>();
+	if (bViewsRehearsed) return true;
+	// 화면을 그리지 않는 실행(자동 테스트 등)과 맵 생성이 없는 맵은 넘어갑니다.
+	const AMapGenDirector* MapGen = World ? AMapGenDirector::Find(World) : nullptr;
+	if (!GIsClient || !FApp::CanEverRender() || Settings->MaxViewRehearsalTime <= 0.0f || !MapGen || !PC || !PC->PlayerCameraManager)
+	{
+		bViewsRehearsed = true;
+		return true;
+	}
+	const double Now = FPlatformTime::Seconds();
+	if (ViewRehearsalStart <= 0.0)
+	{
+		ViewRehearsalStart = Now;
+		RehearsalViews.Reset();
+		RehearsalViewFrames = 0;
+		// 모듈 가운데에서 사방을 한 번씩 봅니다. 장면이 통째로 바뀐 첫 프레임에는 벽에 가린 것까지 모두 그려져서 건물 안팎이 함께 준비됩니다.
+		for (const FMapGenSlotAssignment& Slot : MapGen->GetAssignments())
+			for (int32 Side = 0; Side < 4; ++Side)
+				RehearsalViews.Emplace(FRotator(-5.0f, Slot.Transform.Rotator().Yaw + 90.0f * Side, 0.0f), Slot.Transform.GetLocation() + FVector(0.0f, 0.0f, 250.0f));
+		// 괴물은 종류마다 한 마리씩 앞에서 봅니다.
+		TSet<const UClass*> Seen;
+		for (TActorIterator<AMonsterBase> It(World); It; ++It)
+		{
+			if (It->IsHidden() || Seen.Contains(It->GetClass())) continue;
+			Seen.Add(It->GetClass());
+			const FVector Front = It->GetActorForwardVector();
+			RehearsalViews.Emplace((-Front).Rotation(), It->GetActorLocation() + Front * 350.0f);
+		}
+		RehearsalCamera = Cast<UViewRehearsalCamera>(PC->PlayerCameraManager->AddNewCameraModifier(UViewRehearsalCamera::StaticClass()));
+		UE_LOG(LogTemp, Display, TEXT("[Loading] Drawing %d places once behind the screen (%d monster kinds)"), RehearsalViews.Num(), Seen.Num());
+	}
+	else if (++RehearsalViewFrames >= Settings->ViewRehearsalFrames && RehearsalViews.Num() > 0)
+	{
+		RehearsalViewFrames = 0;
+		RehearsalViews.Pop();
+	}
+	if (RehearsalViews.Num() == 0 || !RehearsalCamera || Now - ViewRehearsalStart >= Settings->MaxViewRehearsalTime)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[Loading] Drew the map behind the screen in %.1f s, %d places left out"), Now - ViewRehearsalStart, RehearsalViews.Num());
+		bViewsRehearsed = true;
+		StopRehearsal();
+		return true;
+	}
+	RehearsalCamera->Location = RehearsalViews.Last().GetLocation();
+	RehearsalCamera->Rotation = RehearsalViews.Last().Rotator();
+	PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+	return false;
+}
+
 void ULoadingScreenSubsystem::StopRehearsal()
 {
+	if (RehearsalCamera)
+	{
+		if (APlayerCameraManager* Camera = RehearsalCamera->GetTypedOuter<APlayerCameraManager>()) Camera->RemoveCameraModifier(RehearsalCamera);
+		RehearsalCamera = nullptr;
+	}
+	RehearsalViews.Reset();
 	for (const TWeakObjectPtr<UNiagaraComponent>& Effect : RehearsalEffects)
 		if (Effect.IsValid()) Effect->DestroyComponent();
 	RehearsalEffects.Reset();
@@ -357,6 +447,7 @@ bool ULoadingScreenSubsystem::IsWorldReady(double Waited, float& OutFraction)
 	int64 NavigationRemaining = 0;
 	if (UNavigationSystemV1* Navigation = bStreamed ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr)
 	{
+		if (!bReportedReady) SetFastNavigationBuild(World, true);
 		NavigationRemaining = Navigation->GetNumRemainingBuildTasks() + (Navigation->IsNavigationBuildInProgress() ? 1 : 0);
 		if (NavigationRemaining > 0) NavigationIdleSince = -1.0;
 		else if (NavigationIdleSince < 0.0) NavigationIdleSince = Waited;
@@ -370,11 +461,17 @@ bool ULoadingScreenSubsystem::IsWorldReady(double Waited, float& OutFraction)
 
 	// 컴파일이 끝난 이펙트도 처음 그릴 때는 렌더 쪽 자원을 만드느라 한 프레임 멈춥니다(샷건 첫 발 30ms).
 	// 나머지가 다 준비되면 로딩 화면 뒤 카메라 앞에서 모든 이펙트를 잠깐 한 번씩 틀어 미리 만들어 둡니다.
-	if (bReady) bReady &= RehearseEffects(World, PC);
+	// 둘러보기를 시작한 뒤에는 다시 부르지 않습니다. 이펙트를 치우면서 둘러보기까지 끝내 버립니다.
+	if (bReady && ViewRehearsalStart <= 0.0) bReady &= RehearseEffects(World, PC);
+
+	// 모듈과 괴물도 처음 그릴 때 한 번씩 멈춥니다(30~70ms). 로딩 화면 뒤에서 미리 한 번씩 그려 둡니다.
+	// 둘러보는 동안 새로 생긴 셰이더·텍스처 일감 때문에 중간에 멈추지 않도록, 한 번 시작하면 끝까지 이어 갑니다.
+	if (bReady || (ViewRehearsalStart > 0.0 && !bViewsRehearsed)) bReady &= RehearseViews(World, PC);
 
 	// 여기까지 끝났으면 서버에 알리고, 게임 맵에서는 모든 플레이어를 기다립니다.
 	if (bReady && GamePC && !bReportedReady)
 	{
+		SetFastNavigationBuild(World, false);
 		GamePC->ReportLoadingReady();
 		bReportedReady = true;
 		UE_LOG(LogTemp, Display, TEXT("[Loading] Local player ready after %.1f s (gave up on shaders: %s, textures: %s, navigation: %s)"),

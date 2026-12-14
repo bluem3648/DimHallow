@@ -193,6 +193,9 @@ void AMonsterBase::BeginPlay()
 		// Always work out the full skeleton
 		SwingPoseMesh->SetForcedLOD(1);
 
+		// it only has to move while a swing plays; PlayAttackAnimation wakes it
+		SwingPoseMesh->SetComponentTickEnabled(false);
+
 		// the eyes on the body's own texture glow while hunting, through the material
 		if (bGlowingEyes && GetNetMode() != NM_DedicatedServer)
 		{
@@ -258,12 +261,12 @@ void AMonsterBase::Tick(float DeltaTime)
 	const float DuckTarget = SqueezeSize.IsZero() ? 0.0f : FMath::Max(0.0f, (BaseCapsuleHalfHeight * BodyScale - static_cast<float>(SqueezeSize.Y)) * 2.0f);
 	DuckDrop = FMath::FInterpTo(DuckDrop, DuckTarget, DeltaTime, 8.0f);
 
-	UpdateMoveAnimation();
-	UpdateMoveSound();
-	UpdateFootsteps();
-	UpdateEyes(DeltaTime);
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(MB_MoveAnim); UpdateMoveAnimation(); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(MB_MoveSound); UpdateMoveSound(); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(MB_Footsteps); UpdateFootsteps(); }
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(MB_Eyes); UpdateEyes(DeltaTime); }
 	UpdateExecutionHold();
-	CheckTouchAttack();
+	{ TRACE_CPUPROFILER_EVENT_SCOPE(MB_Touch); CheckTouchAttack(); }
 
 #if ENABLE_DRAW_DEBUG
 	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
@@ -564,6 +567,12 @@ void AMonsterBase::UpdateMoveAnimation()
 	if (!bSwinging)
 	{
 		SwingAlpha = 0.0f;
+
+		// nobody reads the hidden copy until the next swing
+		if (SwingPoseMesh->IsComponentTickEnabled())
+		{
+			SwingPoseMesh->SetComponentTickEnabled(false);
+		}
 	}
 
 	// a full body attack clip drives the whole body, legs and all, for as long as it plays, but a
@@ -740,6 +749,7 @@ FTransform AMonsterBase::GetRestComponentTransform(const FReferenceSkeleton& Ske
 
 void AMonsterBase::ApplyFacePose()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(MB_Pose);
 	// the engine hands these out read-only, but changing them right after the animation finishes still draws this frame
 	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(GetMesh()->GetComponentSpaceTransforms());
 
@@ -2209,6 +2219,11 @@ void AMonsterBase::PlayAttackAnimation()
 	SwingPoseMesh->PlayAnimation(AttackAnimation, false);
 	SwingPoseMesh->SetPosition(Start, false);
 	SwingPoseMesh->SetPlayRate(AttackAnimationRate);
+
+	// the copy sleeps between swings. Take up the first pose now, so the body never blends towards the end of the last swing
+	SwingPoseMesh->SetComponentTickEnabled(true);
+	SwingPoseMesh->TickAnimation(0.0f, false);
+	SwingPoseMesh->RefreshBoneTransforms();
 }
 
 void AMonsterBase::CancelAttack()
@@ -2351,6 +2366,7 @@ AAIController* AMonsterBase::GetAIController() const
 void AMonsterBase::UpdateStateIfPlaying()
 {
     if (!HasAuthority()) return;
+    TRACE_CPUPROFILER_EVENT_SCOPE(MB_Think);
     UpdateDoorwaySqueeze();
     if (!ARoundState::IsPlaying(GetWorld())) { StopKnocking(); CancelAttack(); StopMove(); return; }
     if (HandleDoor()) return;
@@ -2553,6 +2569,12 @@ bool AMonsterBase::HandleDoor()
 	{
 		StopKnocking();
 		return false;
+	}
+	// 도망치는 중에는 두드리던 문도, 떠나던 문도 잊습니다. 그러지 않으면 총을 맞고도 계속 문을 두드립니다
+	if (State == EMonsterState::Flee)
+	{
+		StopKnocking();
+		DoorLeaveUntil = -1.0f;
 	}
 
 	// 눈앞에 사람이 보이면 문은 잊고 원래 하던 대로 쫓습니다

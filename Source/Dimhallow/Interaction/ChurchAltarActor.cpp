@@ -6,6 +6,7 @@
 #include "DimhallowCharacter.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/GameStateBase.h"
+#include "Interaction/ExitGateActor.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/RelicItem.h"
 #include "Kismet/GameplayStatics.h"
@@ -69,6 +70,8 @@ void AChurchAltarActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 
 double AChurchAltarActor::ServerNow() const
 {
+	// 탈출 리프트가 출발한 순간부터 부활 시간이 멈춥니다
+	if (const double Departed = AExitGateActor::GetDepartTime(GetWorld()); Departed >= 0.0) return Departed;
 	const AGameStateBase* GameState = GetWorld()->GetGameState();
 	return GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 }

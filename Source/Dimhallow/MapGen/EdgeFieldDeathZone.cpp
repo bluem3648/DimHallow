@@ -122,8 +122,6 @@ float AEdgeFieldDeathZone::GetEdgeDwellRemaining(const ADimhallowCharacter* Char
 void AEdgeFieldDeathZone::StrikeOnServer(ADimhallowCharacter* Character)
 {
 	if (!Character) return;
-	Struck.Add(Character);
-
 	FActorSpawnParameters Params;
 	Params.Owner = this;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -134,6 +132,7 @@ void AEdgeFieldDeathZone::StrikeOnServer(ADimhallowCharacter* Character)
 
 	if (AVoidHandStrike* Hand = GetWorld()->SpawnActor<AVoidHandStrike>(HandClass, Spot, Facing, Params))
 	{
+		Struck.Add(Character, Hand);
 		Hand->StrikeOnServer(Character, bKillOutright);
 	}
 	else
@@ -187,6 +186,7 @@ void AEdgeFieldDeathZone::Tick(float DeltaSeconds)
 
 	// Drop players who left the game so the maps do not grow over a long round.
 	for (auto It = EdgeDwell.CreateIterator(); It; ++It) { if (!It.Key().IsValid()) It.RemoveCurrent(); }
-	for (auto It = Struck.CreateIterator(); It; ++It) { if (!It->IsValid()) It.RemoveCurrent(); }
+	// A hand that has gone back up frees its player to be struck again: they may have come back to life at the church altar.
+	for (auto It = Struck.CreateIterator(); It; ++It) { if (!It.Key().IsValid() || !It.Value().IsValid()) It.RemoveCurrent(); }
 	for (auto It = Warned.CreateIterator(); It; ++It) { if (!It->IsValid()) It.RemoveCurrent(); }
 }
