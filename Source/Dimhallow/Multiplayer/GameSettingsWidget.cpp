@@ -32,7 +32,6 @@
 #include "GameFramework/GameUserSettings.h"
 #include "Styling/CoreStyle.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Algo/MaxElement.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Containers/Ticker.h"
 #include "DynamicRHI.h"
@@ -101,6 +100,9 @@ namespace
 	/** Set once the player has picked a resolution themselves */
 	const TCHAR* ResolutionChosenKey = TEXT("bResolutionChosen");
 
+	/** Set once the player has picked a window mode themselves */
+	const TCHAR* WindowModeChosenKey = TEXT("bWindowModeChosen");
+
 	/** Set once the player has picked a graphics quality themselves */
 	const TCHAR* QualityChosenKey = TEXT("bQualityChosen");
 
@@ -152,11 +154,13 @@ void UGameSettingsWidget::ApplyStartupScreenSettings()
 
 	bool bChosen = false;
 	GConfig->GetBool(ScreenSettingsSection, ResolutionChosenKey, bChosen, GGameUserSettingsIni);
-	TArray<FIntPoint> Sizes;
-	if (!bChosen && UKismetSystemLibrary::GetSupportedFullscreenResolutions(Sizes) && !Sizes.IsEmpty())
-	{
-		Settings->SetScreenResolution(*Algo::MaxElementBy(Sizes, [](const FIntPoint& Size) { return int64(Size.X) * Size.Y; }));
-	}
+	// 지원하는 가장 큰 해상도는 그래픽 드라이버가 만든 가상 4K일 수 있어, 모니터가 지금 쓰는 해상도로 시작합니다.
+	const FIntPoint Desktop = Settings->GetDesktopResolution();
+	if (!bChosen && Desktop.X > 0 && Desktop.Y > 0) Settings->SetScreenResolution(Desktop);
+	// 창 모드를 직접 고른 적이 없으면 엔진 기본값인 창 전체화면 대신 전체화면으로 시작합니다.
+	bool bModeChosen = false;
+	GConfig->GetBool(ScreenSettingsSection, WindowModeChosenKey, bModeChosen, GGameUserSettingsIni);
+	if (!bModeChosen && Settings->GetFullscreenMode() == EWindowMode::WindowedFullscreen) Settings->SetFullscreenMode(EWindowMode::Fullscreen);
 	// 품질을 직접 고른 적이 없으면 엔진 기본값인 최고 대신 높음으로 시작합니다. 더 낮게 저장된 품질은 그대로 둡니다.
 	bool bQualityChosen = false;
 	GConfig->GetBool(ScreenSettingsSection, QualityChosenKey, bQualityChosen, GGameUserSettingsIni);
@@ -1175,6 +1179,8 @@ void UGameSettingsWidget::HandleWindowModeSelected(FString Item, ESelectInfo::Ty
 	{
 		// 목록 순서가 EWindowMode 값 순서와 같습니다.
 		Settings->SetFullscreenMode(EWindowMode::ConvertIntToWindowMode(WindowModeBox->GetSelectedIndex()));
+		// 직접 고른 뒤로는 시작할 때 전체화면으로 바꾸지 않습니다.
+		GConfig->SetBool(ScreenSettingsSection, WindowModeChosenKey, true, GGameUserSettingsIni);
 		ApplyScreenSettings();
 	}
 }
@@ -1186,7 +1192,7 @@ void UGameSettingsWidget::HandleResolutionSelected(FString Item, ESelectInfo::Ty
 	const int32 Index = ResolutionBox->GetSelectedIndex();
 	if (!Settings || !Resolutions.IsValidIndex(Index)) return;
 	Settings->SetScreenResolution(Resolutions[Index]);
-	// 직접 고른 뒤로는 시작할 때 가장 큰 해상도로 바꾸지 않습니다.
+	// 직접 고른 뒤로는 시작할 때 모니터 해상도로 바꾸지 않습니다.
 	GConfig->SetBool(ScreenSettingsSection, ResolutionChosenKey, true, GGameUserSettingsIni);
 	ApplyScreenSettings();
 }
