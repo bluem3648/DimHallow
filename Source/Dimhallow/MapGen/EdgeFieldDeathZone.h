@@ -111,8 +111,8 @@ protected:
 	/** Seconds each player has spent in the edge field. Server only */
 	TMap<TWeakObjectPtr<class ADimhallowCharacter>, float> EdgeDwell;
 
-	/** Players a hand is already on its way to, so only one comes per player. Server only */
-	TSet<TWeakObjectPtr<class ADimhallowCharacter>> Struck;
+	/** Players a hand is on its way to, and that hand, so only one comes per player at a time. Server only */
+	TMap<TWeakObjectPtr<class ADimhallowCharacter>, TWeakObjectPtr<class AVoidHandStrike>> Struck;
 
 	/** Players already warned on this trip out, so the cry goes up once. Server only */
 	TSet<TWeakObjectPtr<class ADimhallowCharacter>> Warned;

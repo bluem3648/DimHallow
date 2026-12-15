@@ -32,7 +32,6 @@
 #include "GameFramework/GameUserSettings.h"
 #include "Styling/CoreStyle.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Algo/MaxElement.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Containers/Ticker.h"
 #include "DynamicRHI.h"
@@ -100,6 +99,15 @@ namespace
 
 	/** Set once the player has picked a resolution themselves */
 	const TCHAR* ResolutionChosenKey = TEXT("bResolutionChosen");
+
+	/** Set once the player has picked a window mode themselves */
+	const TCHAR* WindowModeChosenKey = TEXT("bWindowModeChosen");
+
+	/** Set once the player has picked a graphics quality themselves */
+	const TCHAR* QualityChosenKey = TEXT("bQualityChosen");
+
+	/** Graphics quality until the player picks one: High. Epic costs far more frames and looks nearly the same in the dark */
+	constexpr int32 DefaultQuality = 2;
 }
 
 FString UGameSettingsWidget::FindKeyUse(const FKey& Key)
@@ -146,11 +154,17 @@ void UGameSettingsWidget::ApplyStartupScreenSettings()
 
 	bool bChosen = false;
 	GConfig->GetBool(ScreenSettingsSection, ResolutionChosenKey, bChosen, GGameUserSettingsIni);
-	TArray<FIntPoint> Sizes;
-	if (!bChosen && UKismetSystemLibrary::GetSupportedFullscreenResolutions(Sizes) && !Sizes.IsEmpty())
-	{
-		Settings->SetScreenResolution(*Algo::MaxElementBy(Sizes, [](const FIntPoint& Size) { return int64(Size.X) * Size.Y; }));
-	}
+	// 지원하는 가장 큰 해상도는 그래픽 드라이버가 만든 가상 4K일 수 있어, 모니터가 지금 쓰는 해상도로 시작합니다.
+	const FIntPoint Desktop = Settings->GetDesktopResolution();
+	if (!bChosen && Desktop.X > 0 && Desktop.Y > 0) Settings->SetScreenResolution(Desktop);
+	// 창 모드를 직접 고른 적이 없으면 엔진 기본값인 창 전체화면 대신 전체화면으로 시작합니다.
+	bool bModeChosen = false;
+	GConfig->GetBool(ScreenSettingsSection, WindowModeChosenKey, bModeChosen, GGameUserSettingsIni);
+	if (!bModeChosen && Settings->GetFullscreenMode() == EWindowMode::WindowedFullscreen) Settings->SetFullscreenMode(EWindowMode::Fullscreen);
+	// 품질을 직접 고른 적이 없으면 엔진 기본값인 최고 대신 높음으로 시작합니다. 더 낮게 저장된 품질은 그대로 둡니다.
+	bool bQualityChosen = false;
+	GConfig->GetBool(ScreenSettingsSection, QualityChosenKey, bQualityChosen, GGameUserSettingsIni);
+	if (!bQualityChosen && Settings->ScalabilityQuality.GetMinQualityLevel() > DefaultQuality) Settings->SetOverallScalabilityLevel(DefaultQuality);
 	// 프레임 제한은 모니터 주사율까지만 둡니다. 처음(무제한)이거나 더 높으면 주사율에 맞춥니다.
 	const int32 MaxRefresh = GetMaxMonitorRefreshRate();
 	if (Settings->GetFrameRateLimit() <= 0.0f || Settings->GetFrameRateLimit() > MaxRefresh) Settings->SetFrameRateLimit(float(MaxRefresh));
@@ -158,9 +172,9 @@ void UGameSettingsWidget::ApplyStartupScreenSettings()
 	Settings->ApplyNonResolutionSettings();
 	// 명령줄의 창 크기(-ResX 등)보다 저장된 설정을 우선합니다.
 	Settings->ApplyResolutionSettings(false); Settings->SaveSettings();
-	UE_LOG(LogDimhallow, Log, TEXT("[Title] Startup screen %dx%d mode %d (picked by player: %d), frame limit %.0f of monitor %d Hz"),
+	UE_LOG(LogDimhallow, Log, TEXT("[Title] Startup screen %dx%d mode %d (picked by player: %d), frame limit %.0f of monitor %d Hz, quality %d (picked by player: %d)"),
 		Settings->GetScreenResolution().X, Settings->GetScreenResolution().Y, static_cast<int32>(Settings->GetFullscreenMode()), bChosen,
-		Settings->GetFrameRateLimit(), MaxRefresh);
+		Settings->GetFrameRateLimit(), MaxRefresh, Settings->GetOverallScalabilityLevel(), bQualityChosen);
 }
 
 TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
@@ -1130,6 +1144,8 @@ void UGameSettingsWidget::HandleQualitySelected(FString Item, ESelectInfo::Type 
 	auto* Settings = UGameUserSettings::GetGameUserSettings();
 	if (!Settings || Index < 0 || Index > 3) return;
 	Settings->SetOverallScalabilityLevel(Index);
+	// 직접 고른 뒤로는 시작할 때 높음으로 바꾸지 않습니다.
+	GConfig->SetBool(ScreenSettingsSection, QualityChosenKey, true, GGameUserSettingsIni);
 	Settings->ApplyNonResolutionSettings(); Settings->SaveSettings();
 	RefreshSettings();
 }
@@ -1163,6 +1179,8 @@ void UGameSettingsWidget::HandleWindowModeSelected(FString Item, ESelectInfo::Ty
 	{
 		// 목록 순서가 EWindowMode 값 순서와 같습니다.
 		Settings->SetFullscreenMode(EWindowMode::ConvertIntToWindowMode(WindowModeBox->GetSelectedIndex()));
+		// 직접 고른 뒤로는 시작할 때 전체화면으로 바꾸지 않습니다.
+		GConfig->SetBool(ScreenSettingsSection, WindowModeChosenKey, true, GGameUserSettingsIni);
 		ApplyScreenSettings();
 	}
 }
@@ -1174,7 +1192,7 @@ void UGameSettingsWidget::HandleResolutionSelected(FString Item, ESelectInfo::Ty
 	const int32 Index = ResolutionBox->GetSelectedIndex();
 	if (!Settings || !Resolutions.IsValidIndex(Index)) return;
 	Settings->SetScreenResolution(Resolutions[Index]);
-	// 직접 고른 뒤로는 시작할 때 가장 큰 해상도로 바꾸지 않습니다.
+	// 직접 고른 뒤로는 시작할 때 모니터 해상도로 바꾸지 않습니다.
 	GConfig->SetBool(ScreenSettingsSection, ResolutionChosenKey, true, GGameUserSettingsIni);
 	ApplyScreenSettings();
 }

@@ -227,6 +227,9 @@ protected:
 	/** Server: stops the reload in progress without loading anything */
 	void CancelReload();
 
+	/** Stops reloading when the gun shorts out */
+	virtual void OnShockChanged() override;
+
 	/** Hides the barrels with the rest of the floor mesh, and stops reloading when put away */
 	virtual void ApplyHeldState() override;
 };

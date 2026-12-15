@@ -1,5 +1,6 @@
 #include "Multiplayer/BackgroundMusicSubsystem.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Multiplayer/PlayerOptions.h"
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -44,6 +45,8 @@ void UBackgroundMusicSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	USoundBase* Sound = Pick.LoadSynchronous();
 	if (!Sound) return;
+	// 방금 불러온 소리는 종류별 볼륨을 따르도록 틀기 전에 옮겨 둡니다.
+	UPlayerOptions::SortSound(Sound);
 
 	// 맵이 끝나면 함께 사라지는 2D 소리로 틀고, 시작할 때 천천히 키웁니다.
 	Music = UGameplayStatics::CreateSound2D(&InWorld, Sound, Settings->Volume, 1.f, 0.f, nullptr, false, false);
@@ -61,6 +64,7 @@ void UBackgroundMusicSubsystem::PlayAmbienceStretch()
 	const float Length = FMath::FRandRange(Settings->AmbienceLength.X, Settings->AmbienceLength.Y);
 	if (Sound)
 	{
+		UPlayerOptions::SortSound(Sound);
 		if (IsValid(Ambience)) Ambience->Stop();
 		// a stretch from somewhere in the recording, faded in and out
 		const float Duration = Sound->GetDuration();

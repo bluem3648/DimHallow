@@ -9,6 +9,7 @@
 #include "Inventory/InventoryComponent.h"
 #include "Items/AmmoItem.h"
 #include "Items/ItemBase.h"
+#include "Items/RelicItem.h"
 #include "Match/RoundState.h"
 #include "Monster/HealthComponent.h"
 #include "Engine/Engine.h"
@@ -111,6 +112,16 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Extra spare shells count as shell items"), Carried.FindRef(Ammo), 3);
 	Inventory->TakeReserveShells(Inventory->GetReserveShells());
 	TestEqual(TEXT("Spare shells under the start count as none"), FShopRules::CountCarriedItems(Character).FindRef(Ammo), 0);
+
+	// 총이 없으면 총알 상자는 한 칸에 합쳐집니다. 합쳐도 산 상자 수가 줄면 안 되고, 유골함은 다음 판으로 넘어가면 안 됩니다.
+	UInventoryComponent* NoGun = Escaper->GetInventory();
+	auto Give = [&](UClass* Class) { AItemBase* Item = World->SpawnActor<AItemBase>(Class, FVector(0, 2600, 0), FRotator::ZeroRotator, Spawn); NoGun->TryAddItem(Item); };
+	Give(Ammo); Give(Ammo); Give(Ammo); Give(ARelicItem::StaticClass());
+	const FItemCounts Stacked = FShopRules::CountCarriedItems(Escaper);
+	TestEqual(TEXT("Stacked shell boxes are all counted"), Stacked.FindRef(Ammo), 3);
+	TestEqual(TEXT("A dead friend's urn never carries over"), Stacked.FindRef(ARelicItem::StaticClass()), 0);
+	for (int32 Index = 0; Index < NoGun->MaxSlots; ++Index)
+		if (AItemBase* Item = NoGun->GetSlotItem(Index)) { NoGun->RemoveItem(Item); Item->Destroy(); }
 
 	// 판 정산은 팀 공용 금고에서 합니다. 전원 사망이면 구매 아이템을 모두 잃고 돈은 그대로입니다.
 	ARoomBank* Bank = ARoomBank::Get(World);

@@ -110,6 +110,8 @@ protected:
 	virtual void UpdateState() override;
 	virtual bool IsLightSourceRelevant(const ULightSourceComponent* LightSource) const override;
 
+	/** Forgets the light that led us to the door, so we don't come straight back to it */
+	virtual void OnGaveUpDoor() override;
 	/** Returns true if we can see the light, or failing that a spot it shines on (its glow spilling out of a shade or a shed) */
 	bool CanSeeLight(const ULightSourceComponent* Light) const;
 	//~End AMonsterBase interface

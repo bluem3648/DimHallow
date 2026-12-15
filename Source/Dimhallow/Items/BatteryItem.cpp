@@ -10,6 +10,7 @@ ABatteryItem::ABatteryItem()
 {
 	InteractionText = NSLOCTEXT("Item", "PickupBattery", "배터리 들기");
 	DisplayName = NSLOCTEXT("Item", "Battery", "배터리");
+	bMetal = true;
 	bHeldWithBothHands = true;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Game/Items/Meshes/SM_Item_Battery.SM_Item_Battery"));

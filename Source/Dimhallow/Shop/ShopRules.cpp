@@ -6,6 +6,7 @@
 #include "Dimhallow.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/AmmoItem.h"
+#include "Items/RelicItem.h"
 #include "Items/ItemBase.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -59,7 +60,14 @@ FItemCounts FShopRules::CountCarriedItems(const ADimhallowCharacter* Character)
 	const UInventoryComponent* Inventory = Character ? Character->GetInventory() : nullptr;
 	if (!Inventory) return Counts;
 	for (int32 Index = 0; Index < Inventory->MaxSlots; ++Index)
-		if (const AItemBase* Item = Inventory->GetSlotItem(Index)) Counts.FindOrAdd(Item->GetClass())++;
+	{
+		const AItemBase* Item = Inventory->GetSlotItem(Index);
+		// 유골함은 이번 판에 죽은 사람의 것이라 다음 판으로 넘기지 않습니다. 넘기면 주인 없는 유골함이 산 물건처럼 놓입니다.
+		if (!Item || Item->IsA<ARelicItem>()) continue;
+		// 총알은 여러 상자가 한 칸에 합쳐지므로 담긴 발수로 몇 상자인지 셉니다. 한 상자가 안 되게 남았어도 한 상자로 칩니다.
+		const AAmmoItem* Ammo = Cast<AAmmoItem>(Item);
+		Counts.FindOrAdd(Item->GetClass()) += Ammo ? FMath::Max(1, Ammo->GetShellCount() / FMath::Max(1, Ammo->GetClass()->GetDefaultObject<AAmmoItem>()->GetShellCount())) : 1;
+	}
 
 	// 샷건을 든 채 주운 총알은 예비탄으로 합쳐지므로, 시작 예비탄을 넘는 만큼을 총알 아이템으로 셉니다.
 	const UClass* AmmoClass = UShopSettings::Get()->AmmoItemClass.LoadSynchronous();

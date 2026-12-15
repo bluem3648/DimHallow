@@ -232,6 +232,12 @@ void AShotFearMonster::Tick(float DeltaTime)
 	const bool bChasing = GetState() == EMonsterState::Chase && !ExecuteVictim;
 	ChaseCreepAlpha = FMath::FInterpTo(ChaseCreepAlpha, bChasing ? 1.0f : 0.0f, DeltaTime, ChaseCreepBlendSpeed);
 
+	// 문간에서는 목을 내립니다. 들이받거나 앞발을 들고 일어서는 동안은 그 동작에 맡깁니다
+	const float SqueezeHeight = GetSqueezeHeight();
+	if (SqueezeHeight > 0.0f) DoorDipHeight = SqueezeHeight;
+	const bool bDipForDoor = DoorNeckDip > 0.0f && SqueezeHeight > 0.0f && !IsPlayingAttack() && !ExecuteVictim && GetRearAlpha() <= 0.0f;
+	DoorDipAlpha = FMath::FInterpTo(DoorDipAlpha, bDipForDoor ? 1.0f : 0.0f, DeltaTime, DoorDipSpeed);
+
 	// 끊기며 돌진: 서버가 속도를 순간순간 바꿉니다. 위치는 원래대로 복제됩니다
 	if (HasAuthority() && bChasing)
 	{
@@ -272,7 +278,9 @@ float AShotFearMonster::GetMoveAnimationRateScale() const
 void AShotFearMonster::ApplyChaseCreepPose(TArray<FTransform>& Pose)
 {
 	USkeletalMeshComponent* Body = GetMesh();
-	if (ChaseCreepAlpha <= KINDA_SMALL_NUMBER || !Body || !Body->GetSkeletalMeshAsset())
+	// 문간에서는 목이 옆벽을 뚫지 않도록 꿈틀거림이 잦아듭니다
+	const float Creep = ChaseCreepAlpha * (1.0f - DoorDipAlpha);
+	if (Creep <= KINDA_SMALL_NUMBER || !Body || !Body->GetSkeletalMeshAsset())
 	{
 		return;
 	}
@@ -321,7 +329,7 @@ void AShotFearMonster::ApplyChaseCreepPose(TArray<FTransform>& Pose)
 			Yaw += ChaseNeckJerkAngle * NeckJerkDirection.X * Sign * Scale * Jerk;
 			Pitch += ChaseNeckJerkAngle * NeckJerkDirection.Y * Sign * Scale * Jerk;
 		}
-		const FQuat Turn = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Yaw * ChaseCreepAlpha)) * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(Pitch * ChaseCreepAlpha));
+		const FQuat Turn = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Yaw * Creep)) * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(Pitch * Creep));
 		const FTransform NeckBefore = Pose[Neck];
 		Pose[Neck].SetRotation((Turn * NeckBefore.GetRotation()).GetNormalized());
 		CarryPoseChildren(Skeleton, Pose, Neck, NeckBefore);
@@ -367,8 +375,95 @@ void AShotFearMonster::ApplyChaseCreepPose(TArray<FTransform>& Pose)
 		Locked = FQuat(Look, FMath::DegreesToRadians(ChaseHeadTiltAngle * HeadTiltSign * Tilt)) * Locked;
 	}
 
-	Pose[Head].SetRotation(FQuat::Slerp(Before.GetRotation(), Locked, ChaseCreepAlpha).GetNormalized());
+	Pose[Head].SetRotation(FQuat::Slerp(Before.GetRotation(), Locked, Creep).GetNormalized());
 	CarryPoseChildren(Skeleton, Pose, Head, Before);
+}
+
+void AShotFearMonster::ApplyDuckPose(TArray<FTransform>& Pose)
+{
+	if (DoorNeckDip <= 0.0f)
+	{
+		Super::ApplyDuckPose(Pose);
+		return;
+	}
+	USkeletalMeshComponent* Body = GetMesh();
+	const int32 Head = Body->GetBoneIndex(HeadBone);
+	if (DoorDipAlpha < 0.01f || !Pose.IsValidIndex(Head) || !Body->GetSkeletalMeshAsset()) return;
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const FTransform HeadRest = GetRestComponentTransform(Skeleton, Head);
+
+	// 달리기 동작은 앞몸을 들고 1m 넘게 뛰어오르므로, 문간에서는 몸을 수평으로 되돌리고 뛰어오른 만큼 내려 땅에 붙어 달리게 합니다.
+	// 발이 땅을 파고들 만큼은 내리지 않습니다
+	if (const int32 Pelvis = Body->GetBoneIndex(TEXT("STAG_-Pelvis")); Pose.IsValidIndex(Pelvis))
+	{
+		const int32 Chest = Body->GetBoneIndex(TEXT("STAG_-Neck"));
+		if (Pose.IsValidIndex(Chest))
+		{
+			auto GetSlope = [](const FVector& Back, const FVector& Front) { return FMath::Atan2(Front.Z - Back.Z, Front.Y - Back.Y); };
+			const float RestSlope = GetSlope(GetRestComponentTransform(Skeleton, Pelvis).GetLocation(), GetRestComponentTransform(Skeleton, Chest).GetLocation());
+			const float Lift = FMath::UnwindRadians(GetSlope(Pose[Pelvis].GetLocation(), Pose[Chest].GetLocation()) - RestSlope);
+			if (Lift > 0.0f) TurnPoseBone(Skeleton, Pose, Pelvis, FQuat(FVector::XAxisVector, -Lift * DoorDipAlpha));
+		}
+		float Leap = static_cast<float>(Pose[Pelvis].GetLocation().Z - GetRestComponentTransform(Skeleton, Pelvis).GetLocation().Z);
+		for (const TCHAR* Name : { TEXT("STAG_-L-Hand"), TEXT("STAG_-R-Hand"), TEXT("STAG_-L-Foot"), TEXT("STAG_-R-Foot") })
+		{
+			const int32 Foot = Body->GetBoneIndex(Name);
+			if (Pose.IsValidIndex(Foot)) Leap = FMath::Min(Leap, static_cast<float>(Pose[Foot].GetLocation().Z));
+		}
+		if (Leap > 0.0f)
+			for (FTransform& Bone : Pose) Bone.AddToTranslation(FVector(0.0f, 0.0f, -Leap * DoorDipAlpha));
+	}
+
+	// 뿔에서 가장 높이 올라오는 점들입니다(기본 자세 기준). 좌우가 같아서 한쪽만 봅니다
+	const FVector AntlerPoints[] = { FVector(37.4f, 19.2f, 237.6f), FVector(25.1f, 54.7f, 218.0f), FVector(0.0f, 71.1f, 195.1f) };
+
+	// 도약하며 뒤로 젖힌 목을 기본 자세로 먼저 되돌립니다. 그래야 숙인 만큼 실제로 내려갑니다
+	for (const FName& Name : HuntNeckBones)
+	{
+		const int32 Neck = Body->GetBoneIndex(Name);
+		if (!Pose.IsValidIndex(Neck)) continue;
+		const FTransform Before = Pose[Neck];
+		Pose[Neck].SetRotation(FQuat::Slerp(Before.GetRotation(), GetRestComponentTransform(Skeleton, Neck).GetRotation(), DoorDipAlpha).GetNormalized());
+		CarryPoseChildren(Skeleton, Pose, Neck, Before);
+	}
+
+	// Amount만큼 숙인 자세. 몸은 +Y를 보므로 X축으로 음수만큼 돌리면 앞쪽이 내려갑니다
+	auto Dip = [&](TArray<FTransform>& Out, float Amount)
+	{
+		const FQuat Bend(FVector::XAxisVector, -FMath::DegreesToRadians(DoorNeckDip * Amount / FMath::Max(HuntNeckBones.Num(), 1)));
+		for (const FName& Name : HuntNeckBones)
+		{
+			const int32 Neck = Body->GetBoneIndex(Name);
+			if (Out.IsValidIndex(Neck)) TurnPoseBone(Skeleton, Out, Neck, Bend);
+		}
+		// 머리는 목을 따라 돌아간 만큼과 상관없이 앞을 보고, 뿔이 앞장서도록 숙입니다
+		const FTransform Before = Out[Head];
+		const FQuat Tipped = FQuat(FVector::XAxisVector, -FMath::DegreesToRadians(DoorHeadDip * Amount)) * HeadRest.GetRotation();
+		Out[Head].SetRotation(FQuat::Slerp(Pose[Head].GetRotation(), Tipped, DoorDipAlpha).GetNormalized());
+		CarryPoseChildren(Skeleton, Out, Head, Before);
+	};
+	auto GetAntlerTop = [&](const TArray<FTransform>& Posed)
+	{
+		float Top = -UE_BIG_NUMBER;
+		for (const FVector& Point : AntlerPoints)
+			Top = FMath::Max(Top, static_cast<float>(Posed[Head].TransformPosition(HeadRest.InverseTransformPosition(Point)).Z));
+		return Top;
+	};
+
+	// 뿔이 문틀 아래로 들어가는 가장 작은 각도를 찾습니다. 끝까지 숙여도 모자라면 끝까지 숙입니다
+	const float Limit = DoorDipHeight / FMath::Max(Body->GetComponentScale().Z, KINDA_SMALL_NUMBER);
+	float Low = 0.0f;
+	float High = 1.0f;
+	for (int32 Step = 0; Step < 6; ++Step)
+	{
+		const float Middle = (Low + High) * 0.5f;
+		TArray<FTransform> Test = Pose;
+		Dip(Test, Middle);
+		(GetAntlerTop(Test) > Limit ? Low : High) = Middle;
+	}
+	TArray<FTransform> Result = Pose;
+	Dip(Result, High * DoorDipAlpha);
+	Pose = MoveTemp(Result);
 }
 
 void AShotFearMonster::ApplyChasePose(TArray<FTransform>& Pose)

@@ -28,6 +28,8 @@ public:
     UFUNCTION(BlueprintPure, Category="Escape") int32 GetDownedPlayers() const { return DownedPlayers; }
     /** Whether this exit sits in a module with a hatch and a lift. Without one (test maps) pressing E at the gate escapes at once */
     bool UsesLift() const { return LiftActor != nullptr; }
+    /** Server time the lift of this world was sent down, or negative while it wasn't. From then on nobody can be revived. Same on every machine */
+    static double GetDepartTime(const UWorld* World);
     /** Whether a character stands on the lift deck */
     bool IsOnLift(const class ADimhallowCharacter* Character) const;
     /** Development only: where a test command puts a player. On the lift facing its button once the lift is all the way up,
@@ -82,8 +84,6 @@ protected:
     double ButtonPressedAt = -1.0;
     float RefreshTimer = 0.0f;
     bool bFadedOut = false;
-    /** Riders the lift is taking down, chosen when the button was pressed */
-    UPROPERTY(Transient) TArray<TObjectPtr<class ADimhallowCharacter>> Riders;
     FTimerHandle DepartTimer;
     /** Finds the hatch and the lift in this module and the lamps' places on the pad */
     void FindLift();
@@ -93,7 +93,7 @@ protected:
     /** Hatch opening 0..1 and lift height above its start, for this moment */
     float GetHatchOpen(double Now) const;
     float GetLiftHeight(double Now) const;
-    /** Server: the riders go down with the lift */
+    /** Server: everyone still standing escapes. They were all aboard when the button was pressed */
     void FinishDeparture();
     /** Living players on the lift and in total */
     void CountRiders(int32& OutAboard, int32& OutAlive) const;

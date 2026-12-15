@@ -129,6 +129,21 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Chase", meta = (Units = "s"))
 	FVector2D ChaseNeckJerkHold = FVector2D(0.15f, 0.45f);
 
+	/**
+	 *  Furthest the neck bends down to bring the antlers under a door frame, shared out along the neck bones. It only bends
+	 *  as far as the frame asks for. 0 tilts the whole body instead, like the other monsters
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, ClampMax = 120, Units = "deg"))
+	float DoorNeckDip = 85.0f;
+
+	/** Furthest the head tips forward along with the neck at a door frame, so the antlers lead the way through */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0, ClampMax = 120, Units = "deg"))
+	float DoorHeadDip = 75.0f;
+
+	/** How fast the neck goes down in front of a door and comes back up after. Higher is snappier */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Door", meta = (ClampMin = 0))
+	float DoorDipSpeed = 12.0f;
+
 	/** How long the head takes to lift the player up on the antlers */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution", meta = (ClampMin = 0.05, Units = "s"))
 	float LiftTime = 0.6f;
@@ -481,6 +496,9 @@ protected:
 	/** While chasing: locks the head on the player and now and then snaps it over onto its side. When shot: rears up on the hind legs */
 	virtual void ApplyChasePose(TArray<FTransform>& Pose) override;
 
+	/** Lowers the neck and points the antlers through a doorway instead of tilting the whole body */
+	virtual void ApplyDuckPose(TArray<FTransform>& Pose) override;
+
 	/** Locks the head on the player and now and then snaps it over onto its side, while chasing */
 	void ApplyChaseCreepPose(TArray<FTransform>& Pose);
 
@@ -527,6 +545,10 @@ protected:
 
 	/** How far the strange chase movement has faded in */
 	float ChaseCreepAlpha = 0.0f;
+
+	/** How far the neck has gone down for a doorway, and the last height it had to stay under, in cm above the feet */
+	float DoorDipAlpha = 0.0f;
+	float DoorDipHeight = 0.0f;
 
 	/** Head tilt timing, local to each machine since it is only for show */
 	float NextHeadTiltTime = 0.0f;
