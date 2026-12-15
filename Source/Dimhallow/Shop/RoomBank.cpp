@@ -3,6 +3,7 @@
 #include "Items/ItemBase.h"
 #include "Match/RoundState.h"
 #include "Shop/ShopSettings.h"
+#include "Multiplayer/MultiplayerMapSettings.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -33,6 +34,10 @@ void URoomLedger::Reset(int32 StartingMoney, const FString& InSaveSlot)
 	Money = SavedMoney = FMath::Max(0, StartingMoney);
 	Purchases.Reset();
 	SavedPurchases.Reset();
+	UnlockedMaps.Reset();
+	SavedUnlockedMaps.Reset();
+	SelectedMap.Reset();
+	SavedSelectedMap.Reset();
 }
 
 bool URoomLedger::Load(const FString& InSaveSlot)
@@ -42,6 +47,8 @@ bool URoomLedger::Load(const FString& InSaveSlot)
 	SaveSlot = InSaveSlot;
 	Money = SavedMoney = Saved->Money;
 	Purchases = SavedPurchases = URoomSaveSubsystem::ReadPurchases(*Saved);
+	UnlockedMaps = SavedUnlockedMaps = Saved->UnlockedMaps;
+	SelectedMap = SavedSelectedMap = Saved->SelectedMap;
 	return true;
 }
 
@@ -49,8 +56,10 @@ void URoomLedger::Commit()
 {
 	SavedMoney = Money;
 	SavedPurchases = Purchases;
+	SavedUnlockedMaps = UnlockedMaps;
+	SavedSelectedMap = SelectedMap;
 	if (SaveSlot.IsEmpty()) return;
-	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases))
+	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap))
 	{
 		UE_LOG(LogDimhallow, Error, TEXT("[Money][Server] Could not save %s"), *SaveSlot);
 		return;
@@ -62,6 +71,8 @@ void URoomLedger::Revert()
 {
 	Money = SavedMoney;
 	Purchases = SavedPurchases;
+	UnlockedMaps = SavedUnlockedMaps;
+	SelectedMap = SavedSelectedMap;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -119,10 +130,13 @@ bool URoomSaveSubsystem::ContinueRoom(int32 SlotIndex)
 	return true;
 }
 
-bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases)
+bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
+	const TArray<FString>& UnlockedMaps, const FString& SelectedMap)
 {
 	auto* Data = Cast<URoomSaveGame>(UGameplayStatics::CreateSaveGameObject(URoomSaveGame::StaticClass()));
 	Data->Money = Money;
+	Data->UnlockedMaps = UnlockedMaps;
+	Data->SelectedMap = SelectedMap;
 	Data->SavedAt = FDateTime::UtcNow();
 	for (const FPurchasedItem& Entry : Purchases)
 	{
@@ -191,6 +205,8 @@ void ARoomBank::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	// 돈과 구매 목록은 팀 공용이라 모두에게 보냅니다.
 	DOREPLIFETIME(ARoomBank, Money);
 	DOREPLIFETIME(ARoomBank, Purchases);
+	DOREPLIFETIME(ARoomBank, UnlockedMaps);
+	DOREPLIFETIME(ARoomBank, SelectedMap);
 }
 
 ARoomBank* ARoomBank::Find(const UObject* WorldContext)
@@ -293,6 +309,42 @@ void ARoomBank::SetPurchases(const TMap<TSubclassOf<AItemBase>, int32>& Counts)
 	CommitIfSafe();
 }
 
+FString ARoomBank::GetSelectedMap() const
+{
+	// 고른 맵이 목록에서 빠졌거나 잠겨 있으면 첫 무료 맵으로 갑니다
+	return IsMapUnlocked(SelectedMap) ? SelectedMap : GetDefault<UMultiplayerMapSettings>()->GetDefaultMapPackage();
+}
+
+bool ARoomBank::IsMapUnlocked(const FString& PackageName) const
+{
+	const FSelectableMapInfo* Info = GetDefault<UMultiplayerMapSettings>()->FindSelectable(PackageName);
+	return Info && (Info->UnlockPrice <= 0 || UnlockedMaps.Contains(PackageName));
+}
+
+bool ARoomBank::TryUnlockMap(const FString& PackageName)
+{
+	const FSelectableMapInfo* Info = GetDefault<UMultiplayerMapSettings>()->FindSelectable(PackageName);
+	if (!HasAuthority() || !Info || IsMapUnlocked(PackageName)) return false;
+	URoomLedger* Room = GetLedger();
+	if (Room->Money < Info->UnlockPrice) return false;
+	Room->Money -= Info->UnlockPrice;
+	Room->UnlockedMaps.AddUnique(PackageName);
+	PullFromLedger();
+	CommitIfSafe();
+	UE_LOG(LogDimhallow, Log, TEXT("[Money][Server] Unlocked map %s for %d"), *PackageName, Info->UnlockPrice);
+	return true;
+}
+
+bool ARoomBank::TrySelectMap(const FString& PackageName)
+{
+	if (!HasAuthority() || !IsMapUnlocked(PackageName)) return false;
+	GetLedger()->SelectedMap = PackageName;
+	PullFromLedger();
+	CommitIfSafe();
+	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Picked map %s"), *PackageName);
+	return true;
+}
+
 void ARoomBank::Commit()
 {
 	if (!HasAuthority()) return;
@@ -313,6 +365,8 @@ void ARoomBank::PullFromLedger()
 	const URoomLedger* Room = GetLedger();
 	Money = Room->Money;
 	Purchases = Room->Purchases;
+	UnlockedMaps = Room->UnlockedMaps;
+	SelectedMap = Room->SelectedMap;
 	ForceNetUpdate();
 	OnBankChanged.Broadcast();
 }

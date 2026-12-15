@@ -2,6 +2,7 @@
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Multiplayer/MultiplayerMapSettings.h"
 #include "Shop/ShopRules.h"
+#include "Shop/RoomBank.h"
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemUtils.h"
 #include "Online/OnlineSessionNames.h"
@@ -464,7 +465,12 @@ void UMultiplayerSessionSubsystem::StartGame()
 {
     // 이 메서드는 로컬 방장만 호출할 수 있습니다. 클라이언트 RPC로 권한을 우회하지 않습니다.
     if (!CanStartGame()) { SetStatus(TEXT("게임 시작은 로비의 방장만 할 수 있습니다.")); return; }
-    if (!FPackageName::DoesPackageExist(GetGameMapPath())) { SetStatus(TEXT("게임 맵을 찾을 수 없습니다.")); return; }
+    // 로비 모니터에서 고른 맵으로 갑니다. 고른 맵이 없거나 사라졌으면 기본 맵으로 갑니다
+    const ARoomBank* Bank = ARoomBank::Find(GetWorld());
+    StartMapPath = Bank ? Bank->GetSelectedMap() : GetDefault<UMultiplayerMapSettings>()->GetDefaultMapPackage();
+    if (!FPackageName::DoesPackageExist(StartMapPath)) StartMapPath = GetGameMapPath();
+    if (!FPackageName::DoesPackageExist(StartMapPath)) { SetStatus(TEXT("게임 맵을 찾을 수 없습니다.")); return; }
+    UE_LOG(LogTemp, Log, TEXT("[Multiplayer] Starting the game on %s"), *StartMapPath);
     bGameStarted = true; // StartSession 응답 대기 중에도 PreLogin에서 새 참가를 거부합니다.
     TravellingPlayers.Reset();
     if (const AGameStateBase* State = GetWorld()->GetGameState())
@@ -494,15 +500,15 @@ void UMultiplayerSessionSubsystem::OnStartSessionComplete(FName Name, bool bSucc
         Settings->bAllowInvites = false;
         Settings->bAllowJoinViaPresence = false;
         Settings->bAllowJoinInProgress = false; // 게임 중에는 Steam 로비 참가를 막습니다.
-        Settings->Set(SETTING_MAPNAME, GetGameMapPath(), EOnlineDataAdvertisementType::ViaOnlineService);
+        Settings->Set(SETTING_MAPNAME, StartMapPath, EOnlineDataAdvertisementType::ViaOnlineService);
         SessionInterface->UpdateSession(Name, *Settings, true);
     }
     BeginOperation(EOperation::Travel, 60);
-    ExpectedMap = FPackageName::GetShortName(GetGameMapPath());
+    ExpectedMap = FPackageName::GetShortName(StartMapPath);
     ExpectedNetMode = NM_ListenServer;
     // ServerTravel은 접속 중인 모든 클라이언트에 같은 목적지를 알립니다.
     // 게임 모드의 seamless 설정으로 연결을 유지한 채 이동하며, 컨트롤러 클래스가 달라 컨트롤러/UI는 새 월드에서 다시 만듭니다.
-    if (!GetWorld()->ServerTravel(GetGameMapPath() + TEXT("?listen"), true))
+    if (!GetWorld()->ServerTravel(StartMapPath + TEXT("?listen"), true))
         BeginCleanup(TEXT("게임 맵으로 이동하지 못했습니다. 타이틀로 돌아갑니다."));
 }
 void UMultiplayerSessionSubsystem::NotifyWorldReady(UWorld* World)

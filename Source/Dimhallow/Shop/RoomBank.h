@@ -44,6 +44,14 @@ public:
 	UPROPERTY()
 	TArray<int32> PurchaseCounts;
 
+	/** Maps the team paid to unlock, as long package names. Free maps are never listed */
+	UPROPERTY()
+	TArray<FString> UnlockedMaps;
+
+	/** Map the host last picked on the lobby's map monitor, as a long package name. Empty picks the first free map */
+	UPROPERTY()
+	FString SelectedMap;
+
 	/** When the room was last saved, in UTC */
 	UPROPERTY()
 	FDateTime SavedAt;
@@ -100,6 +108,14 @@ public:
 	UPROPERTY()
 	TArray<FPurchasedItem> Purchases;
 
+	/** Maps the team has paid to unlock, as long package names */
+	UPROPERTY()
+	TArray<FString> UnlockedMaps;
+
+	/** Map the host picked, as a long package name. Empty picks the first free map */
+	UPROPERTY()
+	FString SelectedMap;
+
 private:
 
 	/** Money at the last commit */
@@ -109,6 +125,14 @@ private:
 	/** Bought items at the last commit */
 	UPROPERTY()
 	TArray<FPurchasedItem> SavedPurchases;
+
+	/** Unlocked maps at the last commit */
+	UPROPERTY()
+	TArray<FString> SavedUnlockedMaps;
+
+	/** Picked map at the last commit */
+	UPROPERTY()
+	FString SavedSelectedMap;
 
 	/** Save slot written by Commit */
 	UPROPERTY()
@@ -152,7 +176,8 @@ public:
 	URoomLedger* GetLedger() const { return Ledger; }
 
 	/** Writes a room save to a slot. Returns false when it could not be written */
-	static bool WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases);
+	static bool WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
+		const TArray<FString>& UnlockedMaps = TArray<FString>(), const FString& SelectedMap = FString());
 
 	/**
 	 *  Reads a room save from a slot. Returns null when the file is missing, broken or of another kind.
@@ -231,6 +256,18 @@ public:
 	/** Server: replaces every bought item, such as after a round */
 	void SetPurchases(const TMap<TSubclassOf<AItemBase>, int32>& Counts);
 
+	/** Map the party travels to next, as a long package name: the host's pick while it is still on the list and unlocked, else the first free map */
+	FString GetSelectedMap() const;
+
+	/** Returns true if the map is on the map list and free or already paid for */
+	bool IsMapUnlocked(const FString& PackageName) const;
+
+	/** Server: pays the map's price from the room money and unlocks it for good. Returns false and takes nothing if it cannot */
+	bool TryUnlockMap(const FString& PackageName);
+
+	/** Server: picks the map the party travels to next. Returns false for a map that is not on the list or still locked */
+	bool TrySelectMap(const FString& PackageName);
+
 	/** Server: writes the current values to the save, such as when a round is settled */
 	void Commit();
 
@@ -246,6 +283,14 @@ protected:
 	/** Items the team bought, one entry per kind */
 	UPROPERTY(ReplicatedUsing = OnRep_Bank)
 	TArray<FPurchasedItem> Purchases;
+
+	/** Maps the team paid to unlock, as long package names */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	TArray<FString> UnlockedMaps;
+
+	/** Map the host picked, as a long package name. Empty picks the first free map */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	FString SelectedMap;
 
 	/** The open room the values come from. The host's game instance keeps it across map changes */
 	UPROPERTY(Transient)

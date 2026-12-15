@@ -14,6 +14,7 @@
 #include "Items/RelicItem.h"
 #include "Monster/WellGhost.h"
 #include "Multiplayer/LobbyLiftActor.h"
+#include "Multiplayer/LobbyMapMonitor.h"
 #include "Interaction/VendingMachineActor.h"
 #include "Interaction/SellMachineActor.h"
 #include "Interaction/ShopBoothActor.h"
@@ -980,6 +981,12 @@ void ADimhallowCharacter::InteractInput()
 	AActor* Target = FocusedInteractable.Get();
 	if (!IsValid(Target))
 	{
+		return;
+	}
+	// 로비 행선지 모니터는 서버에 묻지 않고 이 컴퓨터에서 화면을 들여다봅니다. 고르는 건 방장 컴퓨터(서버)에서만 됩니다
+	if (ALobbyMapMonitor* Monitor = Cast<ALobbyMapMonitor>(Target))
+	{
+		Monitor->BeginLocalUse(this);
 		return;
 	}
 	// 우물 손잡이는 E를 누르고 있는 동안 돌립니다
