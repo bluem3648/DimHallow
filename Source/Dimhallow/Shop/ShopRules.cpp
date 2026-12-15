@@ -90,18 +90,35 @@ FItemCounts FShopRules::GetTeamStartingItems()
 	return Counts;
 }
 
+FItemCounts FShopRules::GetPlayerStartingItems()
+{
+	FItemCounts Counts;
+	for (const FShopItemCount& Entry : UShopSettings::Get()->PlayerStartingItems)
+		if (UClass* Class = Entry.ItemClass.LoadSynchronous())
+			if (Entry.Count > 0) Counts.FindOrAdd(Class) += Entry.Count;
+	return Counts;
+}
+
 FItemCounts FShopRules::GetTeamStartingItems(const UWorld* World)
 {
 	// 생성 맵은 시작 모듈에 실제로 놓은 기본 아이템(맵 생성기의 StartingItems)을 씁니다. 상점 설정 목록과 따로 관리되면
 	// 한쪽에만 있는 아이템(지도 등)을 들고 나갔을 때 산 물건으로 잘못 남기 때문입니다.
+	FItemCounts Counts;
 	if (const AMapGenDirector* Director = AMapGenDirector::Find(World))
 	{
-		FItemCounts Counts;
 		for (const TSubclassOf<AItemBase>& Kind : Director->StartingItems)
 			if (Kind) Counts.FindOrAdd(Kind)++;
-		return Counts;
 	}
-	return GetTeamStartingItems();
+	else Counts = GetTeamStartingItems();
+
+	// 사람마다 받은 기본 아이템(손전등)도 판에 있는 사람 수만큼 기본으로 칩니다. 들고 나가도 산 물건으로 남지 않습니다
+	int32 Players = 0;
+	if (World)
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+			if (It->Get() && It->Get()->PlayerState) ++Players;
+	for (const TPair<TSubclassOf<AItemBase>, int32>& Pair : GetPlayerStartingItems())
+		Counts.FindOrAdd(Pair.Key) += Pair.Value * Players;
+	return Counts;
 }
 
 void FShopRules::SettleAbandonedRound(UWorld* World)

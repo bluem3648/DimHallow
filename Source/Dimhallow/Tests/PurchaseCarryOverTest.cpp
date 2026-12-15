@@ -28,12 +28,16 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	UClass* Ammo = LoadClass<AItemBase>(nullptr, TEXT("/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C"));
 	if (!TestNotNull(TEXT("Item classes"), Shotgun) || !Flashlight || !MusicBox || !Medkit || !Ammo) return false;
 
-	// 기본 세트 설정: 샷건·손전등·오르골 각 1개 (지도는 아직 없음)
-	const FItemCounts Starting = FShopRules::GetTeamStartingItems();
-	TestEqual(TEXT("Team starts with one shotgun"), Starting.FindRef(Shotgun), 1);
-	TestEqual(TEXT("Team starts with one flashlight"), Starting.FindRef(Flashlight), 1);
-	TestEqual(TEXT("Team starts with one music box"), Starting.FindRef(MusicBox), 1);
-	TestEqual(TEXT("Three kinds of starting items"), Starting.Num(), 3);
+	// 기본 지급 설정: 팀 공용 세트는 없고, 사람마다 손전등 1개
+	TestEqual(TEXT("No team starting set"), FShopRules::GetTeamStartingItems().Num(), 0);
+	const FItemCounts PerPlayer = FShopRules::GetPlayerStartingItems();
+	TestTrue(TEXT("Each player starts with one flashlight only"), PerPlayer.Num() == 1 && PerPlayer.FindRef(Flashlight) == 1);
+
+	// 아래 규칙 검사는 기본 세트가 샷건·손전등·오르골 각 1개였을 때를 가정합니다
+	FItemCounts Starting;
+	Starting.Add(Shotgun, 1);
+	Starting.Add(Flashlight, 1);
+	Starting.Add(MusicBox, 1);
 	const UShopSettings* Settings = UShopSettings::Get();
 	TestEqual(TEXT("A new room starts with 500"), Settings->StartingMoney, 500);
 	TestEqual(TEXT("Victory pays 500"), Settings->VictoryRewardBase, 500);

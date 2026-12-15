@@ -120,6 +120,8 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 			const ADimhallowPlayerState* State = Cast<ADimhallowPlayerState>(Player);
 			if (!State) continue;
 			const bool bSelf = State == ViewerState;
+			// 다른 플레이어 위치는 지도에 나오지 않습니다(12/15 회의). 나만 보입니다
+			if (!bSelf) continue;
 			FFieldMapMarker Marker;
 			Marker.Number = State->GetMapNumber();
 			if (bSelf && SelfPawn)

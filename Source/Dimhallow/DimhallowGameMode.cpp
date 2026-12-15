@@ -4,6 +4,9 @@
 #include "Multiplayer/LobbyLiftActor.h"
 #include "DimhallowPlayerState.h"
 #include "Items/ItemBase.h"
+#include "DimhallowCharacter.h"
+#include "Inventory/InventoryComponent.h"
+#include "Shop/ShopSettings.h"
 #include "Match/RoundState.h"
 #include "Shop/ShopRules.h"
 #include "Shop/RoomBank.h"
@@ -108,6 +111,21 @@ void ADimhallowGameMode::GrantRoundItems(AController* Player)
 	auto* State = Player ? Player->GetPlayerState<ADimhallowPlayerState>() : nullptr;
 	if (!Pawn || !State || UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName() || ItemsGranted.Contains(State)) return;
 	ItemsGranted.Add(State);
+
+	// 사람마다 받는 기본 아이템(손전등)은 바로 그 사람 인벤토리에 넣습니다. 칸이 없으면 앞 바닥에 놓습니다
+	if (ADimhallowCharacter* Character = Cast<ADimhallowCharacter>(Player->GetPawn()))
+	{
+		TArray<AItemBase*> Dropped;
+		for (const TSubclassOf<AItemBase>& Kind : FShopRules::ExpandCounts(FShopRules::GetPlayerStartingItems()))
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AItemBase* Item = GetWorld()->SpawnActor<AItemBase>(Kind, Character->GetActorTransform(), Params);
+			if (!Item) continue;
+			if (!Character->GetInventory() || Character->GetInventory()->TryAddItem(Item) == INDEX_NONE) Dropped.Add(Item);
+		}
+		FShopRules::LayOutItemsInFront(GetWorld(), Character->GetActorTransform(), Dropped);
+	}
 
 	// 팀 기본 세트와 팀 구매 아이템은 처음 놓이는 플레이어 때 한 번만 놓습니다.
 	TArray<TSubclassOf<AItemBase>> Spawn;

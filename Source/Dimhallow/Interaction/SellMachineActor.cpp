@@ -167,6 +167,8 @@ void ASellMachineActor::Tick(float DeltaSeconds)
 	}
 
 	// 올려놓은 물건은 승강판과 같이 움직입니다. 살아 있는 사람은 자기 발로 판 위에 실려 갑니다.
+	// 가는 도중 판 위에 떨어진 것(통로에서 죽은 사람의 아이템 등)도 그때부터 같이 실어 갑니다.
+	if (PlateDrop > 0.0f) GatherNewRiders();
 	CarryRiders(Moved);
 
 	// 통로는 위쪽 SafeDepth까지만 타고 내려갔다 돌아올 수 있습니다. 그 아래로 간 사람은 탔든 빠졌든 죽습니다.
@@ -350,6 +352,18 @@ void ASellMachineActor::CarryRiders(float DeltaDrop)
 		}
 		if (FMath::IsNearlyZero(DeltaDrop)) continue;
 		Item->AddActorWorldOffset(Offset);
+	}
+}
+
+void ASellMachineActor::GatherNewRiders()
+{
+	TArray<AItemBase*> Items;
+	FindItemsOnPlate(Items);
+	for (AItemBase* Item : Items)
+	{
+		if (Riders.Contains(Item)) continue;
+		Riders.Add(Item);
+		UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Sell lift picked up %s on the way"), *GetNameSafe(Item));
 	}
 }
 

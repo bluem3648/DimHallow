@@ -119,6 +119,15 @@ public:
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();
+
+	/** Opens or closes the field map with M on a generated map. Everyone has it; it takes no inventory slot */
+	void ToggleFieldMap();
+
+	/** Closes the field map if it is open */
+	void CloseFieldMap();
+
+	/** Field map on this player's screen while open */
+	UPROPERTY(Transient) TObjectPtr<class UFieldMapWidget> FieldMap;
 	UFUNCTION(Server, Reliable) void ServerSetMenuOpen(bool bOpen);
 
 	/** Opens or closes the Esc menu (resume, settings, leave). Esc closes the Tab menu instead while it is open */

@@ -85,6 +85,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Starting Items")
 	TArray<FShopItemCount> TeamStartingItems;
 
+	/**
+	 *  Items each player gets straight into their own inventory once at the start of every round, such as a flashlight each.
+	 *  Laid in front of the player when the inventory is full. Carrying these out does not add them to anyone's bought items
+	 */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Starting Items")
+	TArray<FShopItemCount> PlayerStartingItems;
+
 	/** Shell item kind. Spare shells left over the starting amount on escape are kept as this item */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Starting Items")
 	TSoftClassPtr<AItemBase> AmmoItemClass;

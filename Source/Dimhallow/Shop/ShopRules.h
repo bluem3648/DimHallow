@@ -48,7 +48,13 @@ struct DIMHALLOW_API FShopRules
 	/** Returns the team's starting items from the shop settings, loading the item classes */
 	static FItemCounts GetTeamStartingItems();
 
-	/** The team's starting items in this world: what the map generator laid out in the start module, or GetTeamStartingItems() on maps without one */
+	/** Returns the items each player gets at the start of a round, from the shop settings, loading the item classes */
+	static FItemCounts GetPlayerStartingItems();
+
+	/**
+	 *  Every starting item handed out in this world: what the map generator laid out in the start module (or GetTeamStartingItems()
+	 *  on maps without one), plus each player's own starting items for every player in the round
+	 */
 	static FItemCounts GetTeamStartingItems(const UWorld* World);
 
 	/**

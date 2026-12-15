@@ -131,8 +131,14 @@ public:
 	bool CanMoveInCurrentState() const;
 	/** Speed cap used by server and autonomous movement prediction. */
 	float GetDownedMoveSpeed() const { return DownedMoveSpeed; }
-	/** Speed cap while the player holds the field map up to read it, or a negative value while not reading */
+	/** Speed cap while the player has the field map (M) open, or a negative value while not reading */
 	float GetMapReadingMoveSpeed() const;
+
+	/** Local: opens or closes the field map for movement. Set here at once for prediction and sent to the server */
+	void SetReadingMap(bool bReading);
+
+	/** Returns true while the player has the field map (M) open */
+	bool IsReadingMap() const { return bReadingMap; }
 	/** Speed cap while the player carries the battery in both arms, or a negative value while not */
 	float GetCarryMoveSpeed() const;
 	/** Rejects jumping in movement simulation as well as at the input boundary. */
@@ -400,6 +406,13 @@ protected:
 	/** Set by the server when a downed player is not revived within BleedOutTime. Stays downed as well, so everything that counts
 	 *  downed players still does; a dead player cannot move or be revived and watches the others instead */
 	UPROPERTY(ReplicatedUsing=OnRep_Dead) bool bDead = false;
+	/** Whether the player has the field map (M) open, which slows them to a walk. Replicated so movement prediction agrees */
+	UPROPERTY(Replicated) bool bReadingMap = false;
+	/** Fastest the player walks while the field map is open; running is not possible */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Field Map", meta = (ClampMin = 0, Units = "cm/s"))
+	float MapReadingMoveSpeed = 150.0f;
+	/** Server: the owner opened or closed the field map */
+	UFUNCTION(Server, Reliable) void ServerSetReadingMap(bool bReading);
 	/** Server time the player went down, for the countdown every machine shows; negative while standing */
 	UPROPERTY(Replicated) double DownedServerTime = -1.0;
 	/** How long a downed player can wait for a medkit before dying. 0 never dies */

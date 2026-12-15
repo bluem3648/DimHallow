@@ -178,6 +178,12 @@ protected:
 	/** Server: moves what rides the plate by the same amount the plate moved */
 	void CarryRiders(float DeltaDrop);
 
+	/**
+	 *  Server: adds whatever has come to lie on the plate since it left, such as the things a player drops when they die on the way down,
+	 *  so it rides with the plate instead of being left hanging in the shaft
+	 */
+	void GatherNewRiders();
+
 	/** Server: at the bottom, kills whoever rode down and then buys what it buys. The rest stays on for the way up */
 	void SettleBottom();
 

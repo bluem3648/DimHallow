@@ -75,7 +75,7 @@
 | Forest_S / M / L | S / M / L | Normal | 3 / 2 / 1 | `Modules/Forest/Lv_Forest_{S01,M01,L01}` (가중치 1.5 / 1.0 / 1.0) |
 | Start | M | Start | - | `Modules/Start/Lv_Start_M01` (시작 지점 리프트, 아래 "시작 모듈" 참고) |
 | Clearing_S / M / L | S / M / L | Normal | 2 / 2 / 1 | `Modules/Clearing/Lv_Clearing_{S01,M01,L01}` (가중치 1.0 / 0.7 / 0.7) |
-| Shelter | **M** | **Shelter** | `ShelterCount` 3 | `Modules/Shelter/Lv_Shelter_L01` (땅에 묻힌 벙커, 상점·안전 구역, 아래 "쉘터 모듈" 참고). 2026-11-25 병합에서 `DA_MapGen_Modules`의 항목이 빠졌고, 2026-11-26에 다시 등록했다 |
+| Shelter | **M** | **Shelter** | `ShelterCount` 1 (2026-12-16, 원래 3) | `Modules/Shelter/Lv_Shelter_L01` (땅에 묻힌 벙커, 상점·안전 구역, 아래 "쉘터 모듈" 참고). 2026-11-25 병합에서 `DA_MapGen_Modules`의 항목이 빠졌고, 2026-11-26에 다시 등록했다 |
 | Pylon | M | Normal | 1 | `Modules/Pylon/Lv_Pylon_M01` (쓰러진 송전탑, 가중치 1.0. 폴더 이름표가 코드에 없어서 `MapLabel`을 "송전탑"으로 넣음) |
 | Greenhouse | S | Normal | 1 | `Modules/Greenhouse/Lv_Greenhouse_S01` (버려진 유리온실 + 분갈이 헛간, 가중치 1.0, `MapLabel` "온실") |
 | Hunter | S | Normal | 1 | `Modules/Hunter/Lv_Hunter_S01` (버려진 사냥꾼 작업장 + 훈제실, 가중치 1.0, `MapLabel` "사냥꾼 작업장") |
@@ -86,7 +86,7 @@
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
   2. 필수 모듈: 탈출구 `ExitCount`(1)개 → 시작 모듈 `StartCount`(1)개 → 발전기 `GeneratorCount`(3)개 순서로 `bCanHostRequired` 슬롯 중 등급이 맞는 곳에 무작위로 넣는다. 자리가 모자라면 경고 로그를 남긴다.
      - 시작 모듈은 탈출구에서 `StartMinExitDistance`(400m) 이상 떨어진 슬롯 중에서 고른다. 그런 슬롯이 없으면 가장 먼 슬롯을 쓴다. 메인 맵 배치에서는 M 필수 슬롯 4곳 중 3곳이 항상 조건을 만족한다.
-     - 쉘터는 발전기를 모두 놓은 **뒤에** 한 개씩 들어간다(`ShelterCount` 3, 2026-11-26). **서로 떨어지는 것이 규칙이고, 발전기와 가까운 것은 그 안에서의 기준이다**:
+     - 쉘터는 발전기를 모두 놓은 **뒤에** 한 개씩 들어간다(`ShelterCount` 1, 2026-12-16 회의 결정으로 3에서 줄임). **서로 떨어지는 것이 규칙이고, 발전기와 가까운 것은 그 안에서의 기준이다**:
        - **서로 멀리**(규칙): 이미 선 쉘터에서 `ShelterMinSelfDistance`(250m) 이상 떨어진 빈 슬롯만 후보로 쓴다. 그만큼 떨어진 자리가 하나도 없으면 남은 자리 중 가장 먼 곳을 쓰고 경고를 남긴다. 첫 쉘터는 모든 빈 슬롯이 후보다.
        - **발전기 곁**(기준): 그 후보 가운데 가장 가까운 발전기까지의 거리가 제일 짧은 자리를 고른다. 거리가 `ShelterMaxGeneratorDistance`(300m)를 넘으면 경고만 남긴다 — 자리가 모자라 두 규칙을 같이 지킬 수 없다는 뜻이고, 배치는 그대로 진행한다.
        - 등급이 맞는 필수 슬롯이 모자라면 놓은 개수만큼만 들어가고 경고가 남는다.

@@ -41,6 +41,10 @@
 #include "DimhallowPlayerState.h"
 #include "Interaction/GeneratorActor.h"
 #include "Items/BatteryItem.h"
+#include "Map/FieldMapWidget.h"
+#include "MapGen/MapGenDirector.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Interaction/ExitGateActor.h"
 #include "Monster/MonsterBase.h"
 #include "Kismet/GameplayStatics.h"
@@ -205,11 +209,37 @@ void ADimhallowPlayerController::BeginPlay()
 	}
 }
 
+void ADimhallowPlayerController::ToggleFieldMap()
+{
+	if (!IsLocalController()) return;
+	if (FieldMap && FieldMap->IsInViewport())
+	{
+		CloseFieldMap();
+		return;
+	}
+	// 지도는 생성 맵에서만 펼칩니다. 로비나 시험 맵에는 그릴 것이 없습니다
+	if (!AMapGenDirector::Find(GetWorld())) return;
+	if (!FieldMap) FieldMap = CreateWidget<UFieldMapWidget>(this, UFieldMapWidget::StaticClass());
+	if (!FieldMap) return;
+	// 화면 입력은 막지 않아서 보는 동안에도 천천히 걸을 수 있습니다
+	FieldMap->SetVisibility(ESlateVisibility::HitTestInvisible);
+	FieldMap->AddToPlayerScreen(40);
+	if (USoundBase* Unfold = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Items/Map_Open.Map_Open"))) UGameplayStatics::PlaySound2D(this, Unfold);
+	if (ADimhallowCharacter* Reader = Cast<ADimhallowCharacter>(GetPawn())) Reader->SetReadingMap(true);
+}
+
+void ADimhallowPlayerController::CloseFieldMap()
+{
+	if (FieldMap) FieldMap->RemoveFromParent();
+	if (ADimhallowCharacter* Reader = Cast<ADimhallowCharacter>(GetPawn())) Reader->SetReadingMap(false);
+}
+
 void ADimhallowPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ThisClass::ToggleMultiplayerMenu);
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ThisClass::HandleEscapePressed);
+	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ThisClass::ToggleFieldMap);
 
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
@@ -479,7 +509,7 @@ void ADimhallowPlayerController::ServerTestGiveItem_Implementation(const FString
 	UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
 	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
 	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn);
-	// 블루프린트 없이 코드로만 있는 아이템(예: Map → AMapItem)도 줄 수 있게 합니다.
+	// 블루프린트 없이 코드로만 있는 아이템(예: BatteryItem)도 줄 수 있게 합니다.
 	if (!ItemClass) ItemClass = LoadClass<AItemBase>(nullptr, *FString::Printf(TEXT("/Script/Dimhallow.%sItem"), *ItemName), nullptr, LOAD_Quiet | LOAD_NoWarn);
 	if (!Inventory || !ItemClass)
 	{

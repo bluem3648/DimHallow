@@ -40,7 +40,6 @@
 #include "InputCoreTypes.h"
 #include "Items/ItemBase.h"
 #include "Items/ShotgunItem.h"
-#include "Items/MapItem.h"
 #include "Items/FlashlightItem.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimTypes.h"
@@ -1457,6 +1456,7 @@ void ADimhallowCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADimhallowCharacter, bEscaped);
 	DOREPLIFETIME(ADimhallowCharacter, bDowned);
+	DOREPLIFETIME(ADimhallowCharacter, bReadingMap);
 	DOREPLIFETIME(ADimhallowCharacter, bDead);
 	DOREPLIFETIME(ADimhallowCharacter, DownedServerTime);
 	DOREPLIFETIME(ADimhallowCharacter, Executor);
@@ -3120,9 +3120,20 @@ float ADimhallowCharacter::GetCarryMoveSpeed() const
 
 float ADimhallowCharacter::GetMapReadingMoveSpeed() const
 {
-	// 지도를 펼쳐 보는 동안은 천천히 걷기만 됩니다. 펼친 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
-	const AMapItem* Map = Cast<AMapItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
-	return Map && Map->IsOpen() ? Map->GetReadingMoveSpeed() : -1.0f;
+	// 지도(M)를 펼쳐 보는 동안은 천천히 걷기만 됩니다. 펼친 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
+	return bReadingMap && !bDowned ? MapReadingMoveSpeed : -1.0f;
+}
+
+void ADimhallowCharacter::SetReadingMap(bool bReading)
+{
+	if (bReadingMap == bReading) return;
+	bReadingMap = bReading;
+	if (!HasAuthority()) ServerSetReadingMap(bReading);
+}
+
+void ADimhallowCharacter::ServerSetReadingMap_Implementation(bool bReading)
+{
+	bReadingMap = bReading;
 }
 
 void ADimhallowCharacter::UpdateDownedAnimation()

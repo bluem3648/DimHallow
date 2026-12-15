@@ -96,9 +96,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
 	float StartMinExitDistance = 40000.0f;
 
-	/** Number of shelters to place. They go in after the generators, one at a time, each kept away from the others */
+	/** Number of shelters to place. They go in after the generators, one at a time, each kept away from the others. One per map since the 12/15 meeting */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
-	int32 ShelterCount = 3;
+	int32 ShelterCount = 1;
 
 	/**
 	 *  How far apart shelters must stand. Only slots this far from the shelters already placed are considered; if the
