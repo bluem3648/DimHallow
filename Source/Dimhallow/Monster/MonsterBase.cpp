@@ -1731,7 +1731,8 @@ void AMonsterBase::StartExecution(APawn* Victim)
 	}
 
 	// 처형할 자리가 없으면(좁은 방, 낮은 천장, 앞이 막힘) 처형 대신 이 한 번으로 그 자리에서 기절시킵니다
-	if (!HasRoomToExecute(Player))
+	FVector Stand = GetActorLocation();
+	if (!HasRoomToExecute(Player, &Stand))
 	{
 		UE_LOG(LogDimhallow, Log, TEXT("[Execution][Server] %s has no room to execute %s and downs them with a blow"), *GetName(), *Player->GetName());
 		if (const UHealthComponent* Health = Player->FindComponentByClass<UHealthComponent>())
@@ -1742,6 +1743,8 @@ void AMonsterBase::StartExecution(APawn* Victim)
 
 	// turn the whole body to where the player is now, not the way the swing started: after rushing past and
 	// turning round, the old direction can point behind us, which bent only the head and hands backwards
+	// 앞자리가 나무 등에 막혀 반 걸음 물러서야 처형할 수 있으면 물러섭니다. 붙잡힌 사람은 지금 자리에 그대로 둡니다
+	if (!Stand.Equals(GetActorLocation(), 1.0f)) SetActorLocation(Stand, false, nullptr, ETeleportType::TeleportPhysics);
 	FVector Facing = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 
 	if (Facing.IsNearlyZero())
@@ -2401,35 +2404,55 @@ bool AMonsterBase::IsTooTallFor(const ADoorActor* Door) const
 	return Clearance > 0.0f && BaseCapsuleHalfHeight * BodyScale * 2.0f + DoorInsideHeadroom > Clearance;
 }
 
-bool AMonsterBase::HasRoomToExecute(const APawn* Victim) const
+bool AMonsterBase::HasRoomToExecute(const APawn* Victim, FVector* OutStand) const
 {
 	// 문간이나 낮은 천장 밑에서 웅크린 채로는 처형하지 않습니다
 	if (!SqueezeSize.IsZero() || !Victim) return false;
 	UWorld* World = GetWorld();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ExecuteRoom), true, this);
 	Params.AddIgnoredActor(Victim);
-
-	// 다 펴고 선 키에 처형 동작으로 머리를 드는 만큼 더해서 위가 비어 있어야 합니다
 	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const FVector Feet = GetActorLocation() - FVector(0.0f, 0.0f, HalfHeight);
-	FHitResult Hit;
-	if (World->LineTraceSingleByObjectType(Hit, Feet + FVector(0.0f, 0.0f, 30.0f), Feet + FVector(0.0f, 0.0f, HalfHeight * 2.0f + ExecuteHeadroom),
-		FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return false;
-
-	// 붙잡은 사람을 놓을 앞자리가 벽이나 물건에 막히지 않아야 합니다
-	const FVector Facing = (Victim->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-	if (Facing.IsNearlyZero()) return true;
-	FVector Hold = GetActorLocation() + Facing * ExecuteHoldDistance;
-	Hold.Z = Victim->GetActorLocation().Z;
 	const UCapsuleComponent* VictimBody = Cast<UCapsuleComponent>(Victim->GetRootComponent());
-	const FCollisionShape Shape = VictimBody ? VictimBody->GetCollisionShape() : FCollisionShape::MakeCapsule(34.0f, 88.0f);
-	Params.bTraceComplex = false;
-	// 붙잡은 사람의 높이를 그대로 쓰므로 조금만 오르막이어도 발이 땅에 몇 cm 걸립니다. 땅은 막힌 것으로 보지 않습니다
-	TArray<FOverlapResult> Blocks;
-	World->OverlapMultiByChannel(Blocks, Hold, FQuat::Identity, ECC_Pawn, Shape, Params);
-	for (const FOverlapResult& Block : Blocks)
-		if (Block.bBlockingHit && !(Block.GetComponent() && Block.GetComponent()->IsA<ULandscapeHeightfieldCollisionComponent>())) return false;
-	return !World->LineTraceTestByChannel(GetActorLocation(), Hold, ECC_Visibility, Params);
+	const FCollisionShape VictimShape = VictimBody ? VictimBody->GetCollisionShape() : FCollisionShape::MakeCapsule(34.0f, 88.0f);
+
+	// 땅은 막힌 것으로 보지 않습니다. 조금만 오르막이어도 발이 땅에 몇 cm 걸리기 때문입니다
+	auto IsBlocked = [&](const FVector& At, const FCollisionShape& Shape)
+	{
+		FCollisionQueryParams Simple = Params;
+		Simple.bTraceComplex = false;
+		TArray<FOverlapResult> Blocks;
+		World->OverlapMultiByChannel(Blocks, At, FQuat::Identity, ECC_Pawn, Shape, Simple);
+		for (const FOverlapResult& Block : Blocks)
+			if (Block.bBlockingHit && !(Block.GetComponent() && Block.GetComponent()->IsA<ULandscapeHeightfieldCollisionComponent>())) return true;
+		return false;
+	};
+
+	// 선 자리에서 다 펴고 선 키에 처형 동작으로 머리를 드는 만큼 위가 비어 있고, 붙잡은 사람을 놓을 앞자리가 막히지 않아야 합니다
+	auto CanExecuteFrom = [&](const FVector& Stand)
+	{
+		const FVector Feet = Stand - FVector(0.0f, 0.0f, HalfHeight);
+		FHitResult Hit;
+		if (World->LineTraceSingleByObjectType(Hit, Feet + FVector(0.0f, 0.0f, 30.0f), Feet + FVector(0.0f, 0.0f, HalfHeight * 2.0f + ExecuteHeadroom),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return false;
+		const FVector Facing = (Victim->GetActorLocation() - Stand).GetSafeNormal2D();
+		if (Facing.IsNearlyZero()) return true;
+		FVector Hold = Stand + Facing * ExecuteHoldDistance;
+		Hold.Z = Victim->GetActorLocation().Z;
+		return !IsBlocked(Hold, VictimShape) && !World->LineTraceTestByChannel(Stand, Hold, ECC_Visibility, Params);
+	};
+
+	if (OutStand) *OutStand = GetActorLocation();
+	if (CanExecuteFrom(GetActorLocation())) return true;
+
+	// 앞자리가 막혀도 붙잡힌 사람이 선 자리는 비어 있으니, 그 자리가 앞자리가 되게 반 걸음 물러설 수 있으면 그렇게 합니다
+	const FVector Facing = (Victim->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	if (!OutStand || Facing.IsNearlyZero()) return false;
+	FVector Stand = Victim->GetActorLocation() - Facing * ExecuteHoldDistance;
+	Stand.Z = GetActorLocation().Z;
+	if (FVector::Dist2D(Stand, GetActorLocation()) > ExecuteHoldDistance || IsBlocked(Stand, GetCapsuleComponent()->GetCollisionShape())
+		|| World->LineTraceTestByChannel(GetActorLocation(), Stand, ECC_Visibility, Params) || !CanExecuteFrom(Stand)) return false;
+	*OutStand = Stand;
+	return true;
 }
 
 void AMonsterBase::UpdateDoorwaySqueeze()

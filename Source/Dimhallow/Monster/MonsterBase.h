@@ -1170,8 +1170,11 @@ protected:
 	/** Returns true if the building behind the door is lower inside than the body stands, so the monster neither breaks the door nor goes in */
 	bool IsTooTallFor(const class ADoorActor* Door) const;
 
-	/** Server: returns true if there is room to stand at full height and hold the victim in front for an execution */
-	bool HasRoomToExecute(const APawn* Victim) const;
+	/**
+	 *  Server: returns true if there is room to stand at full height and hold the victim in front for an execution.
+	 *  If the spot in front is blocked but the victim's own spot is free, the room can be made by stepping back; OutStand gets where to stand
+	 */
+	bool HasRoomToExecute(const APawn* Victim, FVector* OutStand = nullptr) const;
 
 public:
 
