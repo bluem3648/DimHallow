@@ -196,6 +196,14 @@ float AExitGateActor::GetLiftHeight(double Now) const
     return FMath::Clamp(Height, 0.0f, LiftTravel);
 }
 
+double AExitGateActor::GetDepartTime(const UWorld* World)
+{
+    if (World)
+        for (TActorIterator<AExitGateActor> It(World); It; ++It)
+            if (It->DepartTime >= 0.0) return It->DepartTime;
+    return -1.0;
+}
+
 bool AExitGateActor::IsOnLift(const ADimhallowCharacter* Character) const
 {
     if (!LiftActor || !IsValid(Character)) return false;
@@ -277,7 +285,7 @@ void AExitGateActor::UpdateLift()
     {
         const APlayerController* PC = GetWorld()->GetFirstPlayerController();
         const ADimhallowCharacter* Me = PC ? Cast<ADimhallowCharacter>(PC->GetPawn()) : nullptr;
-        if (Me && IsOnLift(Me) && PC->PlayerCameraManager)
+        if (Me && Me->CanPlay() && PC->PlayerCameraManager)
         {
             PC->PlayerCameraManager->StartCameraFade(0.0f, 1.0f, DepartFadeTime, FLinearColor::Black, false, true);
             bFadedOut = true;
@@ -380,9 +388,10 @@ void AExitGateActor::UpdateLiftSounds(double Now, double Since)
 void AExitGateActor::FinishDeparture()
 {
     if (!HasAuthority()) return;
-    // 화면이 까매질 때까지 리프트에 남아 있던 사람이 탈출합니다.
-    for (ADimhallowCharacter* Rider : Riders)
-        if (IsValid(Rider) && Rider->CanPlay() && IsOnLift(Rider)) Rider->EscapeOnServer();
+    // 버튼을 누른 순간 살아 있는 사람은 전부 타 있었고 그 뒤로는 아무도 되살아나지 못하므로, 지금 서 있는 사람은 모두 탈출합니다.
+    // 내려가는 사이에 리프트 밖으로 뛰어내린 사람도 함께 내보내야 혼자 남아 판이 안 끝나는 일이 없습니다.
+    for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+        if (It->CanPlay() && !It->IsActorBeingDestroyed()) It->EscapeOnServer();
     RefreshObjectives();
     ForceNetUpdate();
 }
@@ -509,12 +518,9 @@ bool AExitGateActor::TryEscape(ADimhallowCharacter* Character)
             ForceNetUpdate();
             return false;
         }
-        Riders.Reset();
-        for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
-            if (It->CanPlay() && IsOnLift(*It)) Riders.Add(*It);
         DepartTime = Now;
         GetWorldTimerManager().SetTimer(DepartTimer, this, &AExitGateActor::FinishDeparture, DepartFadeTime + 0.3f, false);
-        UE_LOG(LogDimhallow, Log, TEXT("[Escape][Server] Lift departs with %d riders"), Riders.Num());
+        UE_LOG(LogDimhallow, Log, TEXT("[Escape][Server] Lift departs with %d riders"), Aboard);
         ForceNetUpdate();
         return true;
     }

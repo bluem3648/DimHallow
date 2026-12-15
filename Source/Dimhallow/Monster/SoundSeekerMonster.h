@@ -614,6 +614,8 @@ protected:
 	//~Begin AMonsterBase interface
 	virtual void UpdateState() override;
 
+	/** Forgets the noise that led us to the door, so we don't come straight back to it */
+	virtual void OnGaveUpDoor() override;
 	/** Bends every wrist so a planted palm lies flat on the floor and a lifted hand hangs limp. Runs on every machine */
 	virtual void ApplyChasePose(TArray<FTransform>& Pose) override;
 
@@ -622,6 +624,9 @@ protected:
 
 	/** Not while the body is up on the surface, away from the capsule */
 	virtual bool CanTouchAttack() const override { return Perch == ESoundSeekerPerch::None; }
+
+	/** Up on a trunk, wall or roof it has no business with doors: walking to one would drag the capsule away from under the body */
+	virtual bool IgnoresDoors() const override { return Perch != ESoundSeekerPerch::None; }
 
 	/** Wraps the arms round the caught player one by one, pulls them against the flesh, then a hand covers their eyes */
 	virtual void ApplyExecutionPose(TArray<FTransform>& Pose) override;

@@ -7,6 +7,8 @@
 #include "MapGenAnchorSlot.h"
 #include "MapGenModuleSet.generated.h"
 
+class AItemBase;
+
 /** What a module is used for when assigning slots */
 UENUM(BlueprintType)
 enum class EMapGenModuleRole : uint8
@@ -58,6 +60,17 @@ struct FMapGenModuleEntry
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module")
 	FText MapLabel;
+
+	/**
+	 *  Weights used in this module's item areas instead of the ones in the director's ItemTable, for an area known for an item
+	 *  (shells at the hunter's workshop). Items left out keep their ItemTable weight
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module")
+	TMap<TSubclassOf<AItemBase>, float> ItemWeights;
+
+	/** If true, one of the generator batteries is always left in this module */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module")
+	bool bAlwaysHasBattery = false;
 };
 
 /**

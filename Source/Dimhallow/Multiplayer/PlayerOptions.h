@@ -229,11 +229,13 @@ private:
 	UFUNCTION()
 	void HandleSpeakerSwapped(const FSwapAudioOutputResult& Result);
 
-	/** Sorts the sounds in packages that just finished loading, before anything can play them */
+#if WITH_EDITOR
+	/** Sorts the sounds in packages that just finished loading, before anything can play them. The engine only tells builds with the editor */
 	void HandlePackagesLoaded(const FEndLoadPackageContext& Context);
 
 	/** Handle for HandlePackagesLoaded */
 	FDelegateHandle PackagesLoadedHandle;
+#endif
 
 	/** Handle for the regular check */
 	FTSTicker::FDelegateHandle TickHandle;

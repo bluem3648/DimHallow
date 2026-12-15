@@ -22,7 +22,20 @@ ARoundState::ARoundState()
 }
 ARoundState* ARoundState::Find(const UWorld* World)
 {
-    if (World) for (TActorIterator<ARoundState> It(World); It; ++It) return *It;
+    if (!World) return nullptr;
+    // 괴물과 캐릭터가 매 프레임 물어보므로, 한 번 찾은 것은 기억해 두고 다시 훑지 않습니다. 에디터에서는 월드가 여럿일 수 있어 월드마다 기억합니다.
+    static TArray<TWeakObjectPtr<ARoundState>> Known;
+    for (int32 Index = Known.Num() - 1; Index >= 0; --Index)
+    {
+        ARoundState* Round = Known[Index].Get();
+        if (!Round || Round->IsActorBeingDestroyed()) Known.RemoveAtSwap(Index);
+        else if (Round->GetWorld() == World) return Round;
+    }
+    for (TActorIterator<ARoundState> It(World); It; ++It)
+    {
+        Known.Add(*It);
+        return *It;
+    }
     return nullptr;
 }
 void ARoundState::AddSoldValue(int32 Amount)

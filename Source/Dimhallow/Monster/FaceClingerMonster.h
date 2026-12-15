@@ -90,6 +90,9 @@ public:
 	/** Server, for tests: jumps onto this player's face right away */
 	void LatchForTest(ADimhallowCharacter* Victim) { LatchOnServer(Victim); }
 
+	/** Server: jumps straight onto a player's face from a hiding place, such as a trash pile */
+	void LatchFromHiding(ADimhallowCharacter* Victim) { LatchOnServer(Victim); }
+
 protected:
 
 	/** Crawling speed while it wanders about unseen */
@@ -461,6 +464,9 @@ protected:
 	virtual void Tick(float DeltaTime) override;
 	virtual void UpdateState() override;
 	virtual bool CanTouchAttack() const override { return false; }
+
+	/** Never pounds on a closed door. Somebody behind one is given up */
+	virtual bool CanBreakDoors() const override { return false; }
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	//~End AMonsterBase interface
 

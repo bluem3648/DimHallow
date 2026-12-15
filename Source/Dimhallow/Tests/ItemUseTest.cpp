@@ -2,6 +2,8 @@
 #include "Misc/AutomationTest.h"
 #include "DimhallowCharacter.h"
 #include "Inventory/InventoryComponent.h"
+#include "Items/MedkitItem.h"
+#include "Items/RadioItem.h"
 #include "Items/FlashlightItem.h"
 #include "Items/ShotgunItem.h"
 #include "Items/MusicBoxItem.h"
@@ -177,6 +179,32 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Dropped valuable lies in the world"), !Totem->GetHolder() && Totem->GetItemMesh()->IsVisible());
 		Inventory->ServerSelectSlot_Implementation(0);
 	}
+
+	// 송전탑 전기: 지직거릴 때 버리면 멀쩡하고, 먹통이 되면 쓸 수 없습니다. 쇠가 아닌 물건은 영향을 받지 않습니다
+	ARadioItem* ShockRadio = World->SpawnActor<ARadioItem>(FVector(0, 1400, 0), FRotator::ZeroRotator, Spawn);
+	TestEqual(TEXT("Radio for the shock test goes to slot 2"), Inventory->TryAddItem(ShockRadio), 1);
+	Inventory->ServerSelectSlot_Implementation(1);
+	ShockRadio->ShockOnServer(1.5f, 20.0f);
+	TestTrue(TEXT("Shocked item crackles first"), ShockRadio->IsAboutToShort() && !ShockRadio->IsShorted());
+	Inventory->Slots[1] = nullptr;
+	ShockRadio->OnDropped(FVector(0, 1400, 0));
+	TestTrue(TEXT("Dropping a crackling item saves it"), !ShockRadio->IsAboutToShort() && !ShockRadio->IsShorted());
+	TestEqual(TEXT("Saved radio is picked up again"), Inventory->TryAddItem(ShockRadio), 1);
+	Inventory->ServerSelectSlot_Implementation(0);
+	Inventory->ServerSelectSlot_Implementation(1);
+	AItemBase* ShockItem = ShockRadio;
+	ShockItem->Shock = EItemShock::Shorted;
+	ShockItem->ServerStartUse_Implementation();
+	TestFalse(TEXT("Shorted radio doesn't transmit"), ShockRadio->IsTransmitting());
+	TestFalse(TEXT("Shorted radio doesn't receive"), ARadioItem::DoesPawnCarryRadio(Character));
+	TestFalse(TEXT("Shorted item can't be shocked again"), ShockItem->CanBeShocked());
+	ShockItem->Shock = EItemShock::None;
+	ShockItem->ServerStartUse_Implementation();
+	TestTrue(TEXT("Radio works again afterwards"), ShockRadio->IsTransmitting());
+	TestFalse(TEXT("Medkit is not metal"), GetDefault<AMedkitItem>()->CanBeShocked());
+	Inventory->Slots[1] = nullptr;
+	ShockRadio->OnDropped(FVector(0, 1400, 0));
+	Inventory->ServerSelectSlot_Implementation(0);
 
 	// 탈출·이탈로 잠긴 인벤토리는 사용을 막습니다.
 	Inventory->SetLocked(true);

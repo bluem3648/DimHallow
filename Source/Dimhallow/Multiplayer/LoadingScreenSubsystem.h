@@ -72,11 +72,29 @@ public:
 	float NavigationSettleTime = 0.5f;
 
 	/**
+	 *  Navmesh tiles built at the same time while the screen covers the game. During play they are built one at a time to keep the frame rate,
+	 *  which takes most of a minute for a whole map. 0 keeps building one at a time
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0))
+	int32 NavigationJobsWhileLoading = 12;
+
+	/**
 	 *  How long every loaded effect plays once in front of the camera, hidden behind the screen, before it is removed.
 	 *  This builds what the renderer needs the first time an effect is drawn, so the first shot doesn't stall. 0 turns it off
 	 */
 	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
 	float EffectRehearsalTime = 0.3f;
+
+	/**
+	 *  Longest time spent drawing every module and monster kind of the map once behind the screen.
+	 *  The graphics card prepares each of them the first time it is drawn, which otherwise stalls the game when a player first walks up to them. 0 turns it off
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
+	float MaxViewRehearsalTime = 6.0f;
+
+	/** Frames each picture is held while drawing the map behind the screen. The first draws the surfaces, the next ones the lighting and details that follow */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 1))
+	int32 ViewRehearsalFrames = 3;
 
 	/** Longest wait for every player to finish loading the game map. The server also stops waiting after this long. */
 	UPROPERTY(Config, EditAnywhere, Category="Loading|Ready", meta = (ClampMin = 0, Units = "s"))
@@ -138,7 +156,13 @@ private:
 	int32 WarmUpEffects();
 	/** Plays every compiled effect once in front of the camera behind the screen; true once that has run long enough. */
 	bool RehearseEffects(UWorld* World, APlayerController* PC);
-	/** Removes the effects played behind the screen. */
+	/** Looks at every module and monster kind of the map once behind the screen; true once all have been drawn. */
+	bool RehearseViews(UWorld* World, APlayerController* PC);
+
+	/** Builds many navmesh tiles at once while the screen hides the frame rate, or goes back to one at a time for play. */
+	void SetFastNavigationBuild(UWorld* World, bool bFast);
+
+	/** Removes the effects played behind the screen and gives the camera back. */
 	void StopRehearsal();
 	/** Waits for the world to be ready, then runs the fade out; also enforces the safety timeout. */
 	bool Tick(float DeltaTime);
@@ -183,6 +207,25 @@ private:
 	TSet<TWeakObjectPtr<class UNiagaraSystem>> EffectsSkipped;
 	/** Effects playing behind the screen. */
 	TArray<TWeakObjectPtr<class UNiagaraComponent>> RehearsalEffects;
+	/** True while navmesh tiles are built many at a time. */
+	bool bFastNavigation = false;
+
+	/** Places still to be looked at behind the screen, last one first. */
+	TArray<FTransform> RehearsalViews;
+
+	/** Frames the current place has been shown. */
+	int32 RehearsalViewFrames = 0;
+
+	/** When the look around behind the screen started, 0 if not yet on this load. */
+	double ViewRehearsalStart = 0.0;
+
+	/** Set once the look around is over, so it runs once for each load. */
+	bool bViewsRehearsed = false;
+
+	/** Moves the picture while looking around behind the screen. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UViewRehearsalCamera> RehearsalCamera;
+
 	/** When the effects started playing behind the screen, 0 if not yet on this load. */
 	double RehearsalStart = 0.0;
 

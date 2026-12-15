@@ -559,7 +559,9 @@ void AFaceClingerMonster::UpdateState()
 	};
 	TArray<APawn*> Visible;
 	GetVisiblePlayers(Visible);
-	if (!Usable(Target) || (!Visible.Contains(Target) && FVector::Dist(GetActorLocation(), Target->GetActorLocation()) > SightRange))
+	// someone who slipped behind a closed door out of sight is let go; it never pounds on doors, it just wanders off
+	if (!Usable(Target) || (!Visible.Contains(Target) && (FVector::Dist(GetActorLocation(), Target->GetActorLocation()) > SightRange
+		|| FindDoorInto(Target->GetActorLocation()))))
 	{
 		Target = nullptr;
 		float Best = TNumericLimits<float>::Max();
