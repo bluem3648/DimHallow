@@ -27,6 +27,8 @@
 
 AKidnapperMonster::AKidnapperMonster()
 {
+	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
+	CorpseValue = 350;
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/Kidnapper/SK_Kidnapper.SK_Kidnapper"));
 
 	if (BodyMesh.Succeeded())

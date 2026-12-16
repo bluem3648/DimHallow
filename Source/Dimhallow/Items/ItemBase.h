@@ -69,6 +69,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -30, ClampMax = 90, Units = "deg"))
 	float HandFingerCurl = 35.0f;
 
+	/** Extra move of the item in the hand on the full body (third person) only, in item space. The full body's hand is shaped differently from the first-person arms */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector ThirdPersonGripShift = FVector::ZeroVector;
+
 	/** Bend of each finger on its own instead of HandFingerCurl, in the order index, middle, ring, pinky: X the knuckle, Y the middle joint, Z the tip joint. Needs all four entries */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
 	TArray<FVector> HandFingerJointCurls;
@@ -237,6 +241,7 @@ public:
 
 	/** Returns how far the holder's fingers close around the item */
 	float GetHandFingerCurl() const { return HandFingerCurl; }
+	const FVector& GetThirdPersonGripShift() const { return ThirdPersonGripShift; }
 	const TArray<FVector>& GetHandFingerJointCurls() const { return HandFingerJointCurls; }
 
 	/** Returns how far the holder's thumb bends over the item */
@@ -279,6 +284,9 @@ public:
 
 	/** Returns how far the holder's hand moves for this item */
 	FVector GetHandShift() const { return HandShift; }
+
+	/** Hand motion while this item is being used, on every machine: Shift moves the hand and Tilt turns it, along the look direction. False while the hand stays put */
+	virtual bool GetUseHandMotion(FVector& OutShift, FRotator& OutTilt) const { return false; }
 
 	/** Returns the pawn carrying this item, or null */
 	APawn* GetHolder() const { return Holder; }

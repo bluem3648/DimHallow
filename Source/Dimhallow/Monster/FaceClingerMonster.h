@@ -130,6 +130,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 1, Units = "s"))
 	float ClingDownTime = 30.0f;
 
+	/** Shortest a face can hold out, however little health it has left when the mask lands */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0.5, Units = "s"))
+	float MinClingDownTime = 3.0f;
+
 	/** How long a teammate holds E to pull it off */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0.1, Units = "s"))
 	float PullTime = 5.0f;
@@ -642,6 +646,12 @@ protected:
 
 	/** Server: world time it went onto the current face */
 	float ClingStartTime = 0.0f;
+
+	/** Full-health time of the current cling (ClingDownTime or ClingDownTimeOnPuller): the face loses all its health over this long */
+	float ClingFullDownTime = 30.0f;
+
+	/** Server: sets how long the victim holds out from their health: the full time at full health, less the more they have lost */
+	void StartClingClock(ADimhallowCharacter* Victim, float FullDownTime);
 
 	/** Local world time the mask landed on the current face, for the leap */
 	float LatchLocalTime = -100.0f;

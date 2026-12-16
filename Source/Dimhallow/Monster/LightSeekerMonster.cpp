@@ -14,6 +14,8 @@
 
 ALightSeekerMonster::ALightSeekerMonster()
 {
+	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
+	CorpseValue = 200;
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/LightSeeker/SK_LightSeeker.SK_LightSeeker"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnimation(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Run2.A_LightSeeker_Run2"));
 

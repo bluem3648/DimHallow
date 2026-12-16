@@ -20,6 +20,8 @@
 
 ASoundSeekerMonster::ASoundSeekerMonster()
 {
+	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
+	CorpseValue = 300;
 	// the body hangs off a pivot, so it can be lifted onto a trunk or wall while the capsule waits on the ground below
 	PerchPivot = CreateDefaultSubobject<USceneComponent>(TEXT("PerchPivot"));
 	PerchPivot->SetupAttachment(GetCapsuleComponent());

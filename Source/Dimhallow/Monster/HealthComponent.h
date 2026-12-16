@@ -90,4 +90,7 @@ public:
 
 	/** Server: gives back up to Amount health. Returns false if the owner is down or already at full health */
 	bool Heal(float Amount);
+
+	/** Server: takes Amount health away bit by bit without ever going below Floor, so it never knocks the owner down by itself. Returns how much was taken */
+	float Drain(float Amount, float Floor);
 };

@@ -68,6 +68,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "FearComponent.h"
 #include "Interaction/UpgradeStationActor.h"
+#include "Interaction/CorpseLiftActor.h"
 
 ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -893,6 +894,11 @@ void ADimhallowCharacter::UpdateInteractionTarget()
             {
                 NewTarget = HitActor;
             }
+            // 살아 있는 괴물이나 팔 수 없는 시체는 대상이 아닙니다
+            if (const AMonsterBase* Monster = Cast<AMonsterBase>(NewTarget); Monster && !Monster->CanBeSoldAsCorpse())
+            {
+                NewTarget = nullptr;
+            }
         }
     }
 
@@ -1277,6 +1283,10 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target);
 	AExitKeySlot* KeySlot = Cast<AExitKeySlot>(Target);
 	AUpgradeStationActor* UpgradeStation = Cast<AUpgradeStationActor>(Target);
+	// 죽은 괴물의 몸은 끌거나 놓거나 거듭니다. 거리는 몸이 직접 검사합니다(배우 위치는 죽은 자리라 몸과 떨어져 있을 수 있습니다)
+	if (AMonsterBase* Corpse = Cast<AMonsterBase>(Target)) return Corpse->HandleDragRequest(this);
+	// 시체 리프트도 판이 넓어 중심까지 선을 긋지 않고 리프트가 거리를 직접 검사합니다
+	if (ACorpseLiftActor* CorpseLift = Cast<ACorpseLiftActor>(Target)) return CorpseLift->HandleInteractionRequest(this);
 	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop)
 		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar) && !IsValid(KeySlot) && !IsValid(UpgradeStation))
 	{
@@ -1481,6 +1491,7 @@ void ADimhallowCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADimhallowCharacter, bEscaped);
 	DOREPLIFETIME(ADimhallowCharacter, bDowned);
+	DOREPLIFETIME(ADimhallowCharacter, DraggingCorpse);
 	DOREPLIFETIME(ADimhallowCharacter, bReadingMap);
 	DOREPLIFETIME(ADimhallowCharacter, bDead);
 	DOREPLIFETIME(ADimhallowCharacter, DownedServerTime);
@@ -2071,6 +2082,17 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		Right.HandRotation = FRotator(RecoilPitch * Recoil, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
 		Right.HandOffset += FVector(-RecoilKickBack, 0.0f, RecoilKickBack * 0.3f) * Recoil;
 	}
+	// 아이템을 쓰는 동안의 손 동작: 진정제는 입에 털어 넣고, 붕대는 빙글빙글 감습니다
+	if (const AItemBase* InUse = Inventory ? Inventory->GetEquippedItem() : nullptr)
+	{
+		FVector UseShift = FVector::ZeroVector;
+		FRotator UseTilt = FRotator::ZeroRotator;
+		if (InUse->GetUseHandMotion(UseShift, UseTilt))
+		{
+			Right.HandRotation = UseTilt.Quaternion() * Right.HandRotation;
+			Right.HandOffset += UseShift;
+		}
+	}
 	// 1인칭 팔은 화면에 맞춰 작게 그려지므로, 같은 손 자리를 3인칭 몸에 쓰면 팔이 앞으로 쭉 뻗습니다. 3인칭은 몸 가까이 낮게 둡니다.
 	const bool bThirdPerson = PoseMesh == GetMesh();
 	auto ToThirdPerson = [this](const FVector& FromEyes) { return FromEyes * ThirdPersonHoldScale + ThirdPersonHoldShift; };
@@ -2463,7 +2485,16 @@ void ADimhallowCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshCompo
 		return;
 	}
 	const FQuat ItemRotation = Grip * ItemOffset.GetRotation() * (Defaults ? Defaults->GetHandGripRotation().Quaternion() : FQuat::Identity);
-	const FVector GripPoint = Defaults ? ItemRotation.RotateVector(Defaults->GetHandGripPoint()) : FVector::ZeroVector;
+	FVector GripInItem = Defaults ? Defaults->GetHandGripPoint() : FVector::ZeroVector;
+	// 3인칭 몸의 손은 1인칭 팔과 모양이 달라서, 아이템마다 3인칭에서만 조금 옮깁니다
+	if (HeldMeshComponent == ThirdPersonHeldMesh && Defaults)
+	{
+		GripInItem -= Defaults->GetThirdPersonGripShift();
+#if !UE_BUILD_SHIPPING
+		GripInItem -= DebugThirdPersonGripShift;
+#endif
+	}
+	const FVector GripPoint = ItemRotation.RotateVector(GripInItem);
 	HeldMeshComponent->SetRelativeLocationAndRotation(
 		Grip.RotateVector(PalmTurn.RotateVector(GripOffset) * HoldPoseAlpha + ItemOffset.GetLocation()) - GripPoint, ItemRotation);
 }
@@ -3146,6 +3177,13 @@ float ADimhallowCharacter::GetCarryMoveSpeed() const
 	// 배터리를 두 팔로 안고 있으면 걷기만 됩니다. 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
 	const ABatteryItem* Battery = Cast<ABatteryItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
 	return Battery && !bDowned ? Battery->GetCarryMoveSpeed() : -1.0f;
+}
+
+float ADimhallowCharacter::GetCorpseDragMoveSpeed() const
+{
+	// 시체를 끄는 사람과 거드는 사람 모두 시체가 정한 빠르기로만 걷습니다. 거드는 사람이 많을수록 빨라집니다
+	const AMonsterBase* Corpse = DraggingCorpse.Get();
+	return Corpse && !bDowned ? Corpse->GetDragMoveSpeed() : -1.0f;
 }
 
 float ADimhallowCharacter::GetItemUseMoveSpeed() const

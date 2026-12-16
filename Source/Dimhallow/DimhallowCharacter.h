@@ -144,6 +144,15 @@ public:
 
 	/** Fastest this player may move while using the item in hand (bandage, medkit). Negative when not slowed */
 	float GetItemUseMoveSpeed() const;
+
+	/** Speed cap while dragging or helping drag a monster's body, or a negative value while not */
+	float GetCorpseDragMoveSpeed() const;
+
+	/** Server: remembers which body this player is dragging or helping drag. Set by the body itself */
+	void SetDraggingCorpse(class AMonsterBase* Corpse) { DraggingCorpse = Corpse; }
+
+	/** Returns the body this player is dragging or helping drag, if any */
+	class AMonsterBase* GetDraggingCorpse() const { return DraggingCorpse.Get(); }
 	/** Rejects jumping in movement simulation as well as at the input boundary. */
 	virtual bool CanJumpInternal_Implementation() const override;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
@@ -209,6 +218,13 @@ public:
 
 	/** The face clinger on this player's face, on every machine, or nullptr */
 	AActor* GetClingingMask() const { return ClingingMask; }
+
+private:
+	/** Body this player is dragging or helping drag, on every machine so movement prediction uses the same speed */
+	UPROPERTY(Replicated)
+	TObjectPtr<class AMonsterBase> DraggingCorpse;
+
+public:
 
 	/** True while this machine shows this character's own third-person body rather than its first-person view: the orbit test camera, or spectating someone else */
 	bool IsShowingOwnBody() const;
@@ -809,6 +825,11 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
 	FTransform ThirdPersonHeldItemOffset = FTransform::Identity;
+
+public:
+	/** Development only: extra third-person grip shift added to every item, to try values without rebuilding (TestGripShift) */
+	FVector DebugThirdPersonGripShift = FVector::ZeroVector;
+protected:
 
 	// 1인칭 팔의 오른손 본/소켓에 장착합니다. 없으면 카메라 오른쪽 아래에 표시합니다.
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
