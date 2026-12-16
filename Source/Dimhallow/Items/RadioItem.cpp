@@ -36,8 +36,8 @@ void ARadioItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 FText ARadioItem::GetSlotLabel() const
 {
 	return WithShockLabel(bTransmitting
-		? FText::Format(NSLOCTEXT("Item", "RadioTransmitting", "{0} (송신 중)"), DisplayName)
-		: DisplayName);
+		? FText::Format(NSLOCTEXT("Item", "RadioTransmitting", "{0} (송신 중)"), GetLeveledName())
+		: GetLeveledName());
 }
 
 bool ARadioItem::IsPawnTransmitting(const APawn* Pawn)
@@ -132,7 +132,7 @@ void ARadioItem::PlayTransmitSound()
 	{
 		if (!TransmitLoopAudio)
 		{
-			TransmitLoopAudio = UGameplayStatics::CreateSound2D(this, TransmitLoopSound, TransmitLoopVolume, 1.0f, 0.0f, nullptr, false, false);
+			TransmitLoopAudio = UGameplayStatics::CreateSound2D(this, TransmitLoopSound, TransmitLoopVolume * ForUpgrade(UpgradeStaticScale), 1.0f, 0.0f, nullptr, false, false);
 			if (!TransmitLoopAudio) return;
 			TransmitLoopAudio->OnAudioFinished.AddDynamic(this, &ARadioItem::OnTransmitLoopFinished);
 		}

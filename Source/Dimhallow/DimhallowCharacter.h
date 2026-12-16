@@ -141,6 +141,9 @@ public:
 	bool IsReadingMap() const { return bReadingMap; }
 	/** Speed cap while the player carries the battery in both arms, or a negative value while not */
 	float GetCarryMoveSpeed() const;
+
+	/** Fastest this player may move while using the item in hand (bandage, medkit). Negative when not slowed */
+	float GetItemUseMoveSpeed() const;
 	/** Rejects jumping in movement simulation as well as at the input boundary. */
 	virtual bool CanJumpInternal_Implementation() const override;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
@@ -381,6 +384,9 @@ public:
 	bool IsInventorySlotSelected(int32 SlotIndex) const;
 
 	UInventoryComponent* GetInventory() const { return Inventory; }
+
+	/** Returns the hidden sanity */
+	class UFearComponent* GetFear() const { return Fear; }
 
 	/** The copy of the held item's mesh in the first person view, which only this player sees. Items that change their look while held,
 	 *  such as the map, put their material on it */
@@ -719,6 +725,10 @@ protected:
 	// 캐릭터는 입력 연결과 손에 든 아이템 외형만 담당합니다.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
 	TObjectPtr<UInventoryComponent> Inventory;
+
+	/** Hidden sanity: drops at frightening sights and in the dark, comes back in light, by music and from a sedative */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fear")
+	TObjectPtr<class UFearComponent> Fear;
 
 	/** Builds the navmesh around the player while the game runs, so monsters can be placed and move near players. Tile radii are set on the component */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Navigation")

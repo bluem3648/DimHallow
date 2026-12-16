@@ -44,7 +44,15 @@ public:
 
 	/** Volume of the loop sound, kept low so the voice coming through stays clear */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Radio", meta = (ClampMin = 0, ClampMax = 1))
-	float TransmitLoopVolume = 0.38f;
+	float TransmitLoopVolume = 0.55f;
+
+	/** How far monsters hear the holder's own voice while they transmit, at upgrade levels 1, 2 and 3 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Upgrade")
+	TArray<float> UpgradeTransmitNoiseScale = { 1.0f, 0.6f, 0.3f };
+
+	/** Static heard through this radio at upgrade levels 1, 2 and 3, as a multiple of TransmitLoopVolume */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Upgrade")
+	TArray<float> UpgradeStaticScale = { 1.0f, 0.6f, 0.3f };
 
 protected:
 
@@ -72,6 +80,13 @@ public:
 
 	/** Returns true if the holder is transmitting on this radio */
 	bool IsTransmitting() const { return bTransmitting; }
+
+	/** How far monsters hear the holder's voice while transmitting, as a multiple of the usual distance */
+	float GetTransmitNoiseScale() const { return ForUpgrade(UpgradeTransmitNoiseScale); }
+
+	/** Upgrades this kind of item can take at the station: levels 1 to 3 */
+	virtual int32 GetMaxUpgradeLevel() const override { return 3; }
+
 
 	/** Returns true if the pawn is transmitting on a radio. Works on every machine */
 	static bool IsPawnTransmitting(const APawn* Pawn);

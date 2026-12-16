@@ -7,8 +7,10 @@
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "DimhallowCharacter.h"
 #include "Inventory/InventoryComponent.h"
+#include "Shop/ShopRules.h"
 #include "Items/KeycardItem.h"
 #include "Voice/VoiceChatComponent.h"
+#include "FearComponent.h"
 #include "Items/ItemBase.h"
 #include "Shop/RoomBank.h"
 #include "Interaction/VendingMachineActor.h"
@@ -584,6 +586,19 @@ void ADimhallowPlayerController::TestUseItem()
 #endif
 }
 
+void ADimhallowPlayerController::TestHoldUse(float Seconds)
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
+	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
+	AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr;
+	if (!Item) return;
+	Item->RequestStartUse();
+	FTimerHandle Release;
+	GetWorldTimerManager().SetTimer(Release, FTimerDelegate::CreateWeakLambda(Item, [Item]() { Item->RequestStopUse(); }), FMath::Max(Seconds, 0.01f), false);
+#endif
+}
+
 void ADimhallowPlayerController::TestEscapeMenu()
 {
 #if !UE_BUILD_SHIPPING
@@ -667,6 +682,90 @@ void ADimhallowPlayerController::ServerTestBuy_Implementation(const FString& Ite
 #endif
 }
 
+void ADimhallowPlayerController::TestLoadoutRoundTrip()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestLoadoutRoundTrip();
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestLoadoutRoundTrip_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	auto* Holder = Cast<ADimhallowCharacter>(GetPawn());
+	ARoomBank* Bank = ARoomBank::Get(this);
+	if (!Holder || !Holder->GetInventory() || !Bank) return;
+	TSet<TWeakObjectPtr<APlayerState>> Me = { PlayerState.Get() };
+	FShopRules::RecordLoadouts(GetWorld(), Me, false);
+	UInventoryComponent* Inventory = Holder->GetInventory();
+	for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
+		if (AItemBase* Item = Inventory->GetSlotItem(Slot)) { Inventory->RemoveItem(Item); Item->Destroy(); }
+	const FPlayerLoadout* Loadout = Bank->GetLedger()->FindLoadout(FShopRules::GetPlayerKey(PlayerState));
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Loadout of %s: %d items"), *FShopRules::GetPlayerKey(PlayerState), Loadout ? Loadout->Items.Num() : -1);
+	if (Loadout) FShopRules::RestoreLoadout(Holder, Loadout->Items);
+#endif
+}
+
+void ADimhallowPlayerController::TestDepart()
+{
+#if !UE_BUILD_SHIPPING
+	if (auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>(); Sessions && Sessions->CanStartGame()) Sessions->StartGame();
+	else UE_LOG(LogDimhallow, Warning, TEXT("[Test] TestDepart: cannot start a game here"));
+#endif
+}
+
+void ADimhallowPlayerController::TestGiveUp()
+{
+#if !UE_BUILD_SHIPPING
+	auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestGiveUp: %d"), Sessions && Sessions->ReturnPartyToLobby());
+#endif
+}
+
+void ADimhallowPlayerController::TestUpgradeHeld()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestUpgradeHeld();
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestUpgradeHeld_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	const auto* Holder = Cast<ADimhallowCharacter>(GetPawn());
+	if (AItemBase* Item = Holder && Holder->GetInventory() ? Holder->GetInventory()->GetEquippedItem() : nullptr) Item->SetUpgradeLevel(Item->GetUpgradeLevel() + 1);
+#endif
+}
+
+void ADimhallowPlayerController::TestLeaveKeep()
+{
+#if !UE_BUILD_SHIPPING
+	auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestLeaveKeep: %d"), Sessions && Sessions->ReturnPartyToLobby(true));
+#endif
+}
+
+void ADimhallowPlayerController::TestLogItems()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestLogItems();
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestLogItems_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	const auto* Holder = Cast<ADimhallowCharacter>(GetPawn());
+	FString Items;
+	if (const UInventoryComponent* Inventory = Holder ? Holder->GetInventory() : nullptr)
+		for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
+			if (const AItemBase* Item = Inventory->GetSlotItem(Slot)) Items += FString::Printf(TEXT("%s(lv%d) "), *Item->GetClass()->GetName(), Item->GetUpgradeLevel());
+	const ARoomBank* Bank = ARoomBank::Get(this);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Items of %s on %s: %s/ money %d, lost in a row %d"), *FShopRules::GetPlayerKey(PlayerState),
+		*UGameplayStatics::GetCurrentLevelName(this), *Items, Bank ? Bank->GetMoney() : -1, Bank ? Bank->GetFailStreak() : -1);
+#endif
+}
+
 void ADimhallowPlayerController::TestGiveMoney(int32 Amount)
 {
 #if !UE_BUILD_SHIPPING
@@ -696,6 +795,39 @@ void ADimhallowPlayerController::ServerTestQuota_Implementation(int32 Amount)
 {
 #if !UE_BUILD_SHIPPING
 	if (ARoundState* Round = ARoundState::Find(GetWorld())) Round->AddQuotaProgress(Amount);
+#endif
+}
+
+void ADimhallowPlayerController::TestFear(float Value)
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Value]() { ServerTestFear(Value); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestFear_Implementation(float Value)
+{
+#if !UE_BUILD_SHIPPING
+	if (const ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn()); Own && Own->GetFear() && Value >= 0.0f)
+		Own->GetFear()->ChangeSanity(Value - Own->GetFear()->GetSanity(), TEXT("test"));
+	for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+	{
+		if (const UFearComponent* Fear = It->GetFear())
+			UE_LOG(LogDimhallow, Log, TEXT("[Test] Fear %s sanity %.1f lit %d music %d"), *It->GetName(), Fear->GetSanity(), Fear->WasLit(), Fear->WasNearMusic());
+	}
+#endif
+}
+
+void ADimhallowPlayerController::TestGrabbed(float Seconds)
+{
+#if !UE_BUILD_SHIPPING
+	ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn());
+	if (!Own || !HasAuthority()) return;
+	AActor* Monster = nullptr;
+	for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It) { Monster = *It; break; }
+	Own->BeginExecutionOnServer(Monster ? Monster : static_cast<AActor*>(Own));
+	FTimerHandle Release;
+	GetWorldTimerManager().SetTimer(Release, FTimerDelegate::CreateWeakLambda(Own, [Own]() { Own->EndExecutionOnServer(); }), FMath::Max(Seconds, 0.01f), false);
 #endif
 }
 

@@ -42,6 +42,11 @@ struct FRoundSummary
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 QuotaProgress = 0;
 	/** Quota of the next round: higher after a clear, the same after a loss */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 NextQuota = 0;
+	/** Rounds lost in a row after this one, and how many end the room */
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 FailStreak = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 MaxFailStreak = 0;
+	/** Whether this loss ended the room, so it started over from the beginning */
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") bool bRoomWiped = false;
 	/** Room money after the round was settled. */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 RoomMoney = 0;
 };

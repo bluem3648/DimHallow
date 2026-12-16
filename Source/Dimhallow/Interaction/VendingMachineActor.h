@@ -231,6 +231,9 @@ protected:
 	/** Returns the sold item's default object, or null when no item is set */
 	const AItemBase* GetItemDefaults() const;
 
+	/** Returns true in the lobby, where bought items go straight into the buyer's inventory */
+	bool IsInLobby() const;
+
 	/** Copies the sold item's mesh into the window, scaled to fit */
 	void RefreshDisplay();
 

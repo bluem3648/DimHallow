@@ -104,6 +104,7 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	auto* PC2 = World->SpawnActor<APlayerController>();
 	auto* State2 = World->SpawnActor<ADimhallowPlayerState>();
 	PC2->PlayerState = State2; PC2->Possess(Escaper); World->AddController(PC2);
+	State->SetPlayerName(TEXT("Stayer")); State2->SetPlayerName(TEXT("Escaper"));
 	UInventoryComponent* Inventory = Character->GetInventory();
 
 	Inventory->TryAddItem(World->SpawnActor<AItemBase>(Medkit, FVector(0, 2000, 0), FRotator::ZeroRotator, Spawn));
@@ -141,20 +142,45 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	Escaper->GetInventory()->TryAddItem(World->SpawnActor<AItemBase>(Medkit, FVector(0, 2400, 0), FRotator::ZeroRotator, Spawn));
 	Escaper->EscapeOnServer();
 	FShopRules::SettleRound(World, ERoundOutcome::Victory);
-	TestEqual(TEXT("Team keeps the medkit carried out"), Bank->GetPurchaseCount(Medkit), 1);
-	TestEqual(TEXT("Items left behind are lost"), Bank->GetPurchaseCount(Shotgun), 0);
+	// 아이템은 사람마다 들고 다닙니다. 탈출한 사람은 들고 나온 것을 그대로 갖고, 못 나온 사람은 잃습니다
+	URoomLedger* Ledger = Bank->GetLedger();
+	const FPlayerLoadout* EscaperItems = Ledger->FindLoadout(FShopRules::GetPlayerKey(State2));
+	const FPlayerLoadout* LeftItems = Ledger->FindLoadout(FShopRules::GetPlayerKey(State));
+	TestTrue(TEXT("The escaped player keeps the medkit carried out"), EscaperItems && EscaperItems->Items.ContainsByPredicate(
+		[&Medkit](const FSavedItem& Item) { return Item.ItemClass == Medkit->GetPathName(); }));
+	TestTrue(TEXT("Items of a player who did not escape are lost"), LeftItems && LeftItems->Items.IsEmpty());
+	TestEqual(TEXT("The team list of bought items is no longer used"), Bank->GetPurchases().Num(), 0);
 	const int32 AfterVictory = StartMoney + Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped;
 	TestEqual(TEXT("Room gets the base reward and one share for the escaped player"), Bank->GetMoney(), AfterVictory);
 
-	// 판 도중 로비 복귀: 판 사이에 저장된 상태로 그대로 돌아갑니다.
+	// 판 도중 포기: 전원 사망과 똑같이 정산합니다. 판 중에 쓰고 번 돈은 그대로, 들고 있던 아이템은 모두 잃습니다
 	ARoundState* Round = World->SpawnActor<ARoundState>();
 	TestTrue(TEXT("Room money is spent during the round"), Bank->TrySpend(100));
-	Bank->AddPurchase(Flashlight, 2);
 	Bank->AddMoney(40);
 	FShopRules::SettleAbandonedRound(World);
-	TestEqual(TEXT("Leaving mid-round gives back the money as saved before it"), Bank->GetMoney(), AfterVictory);
-	TestEqual(TEXT("Leaving mid-round drops what was bought during it"), Bank->GetPurchaseCount(Flashlight), 0);
-	TestEqual(TEXT("Leaving mid-round keeps what was bought before it"), Bank->GetPurchaseCount(Medkit), 1);
+	TestEqual(TEXT("Giving up keeps the money as it is, with no reward"), Bank->GetMoney(), AfterVictory - 60);
+	EscaperItems = Ledger->FindLoadout(FShopRules::GetPlayerKey(State2));
+	// 진 판은 모두 잃고 처음처럼 기본 아이템(손전등)만 다시 받습니다
+	TestTrue(TEXT("Giving up loses the items carried and gives the starting items again"), EscaperItems
+		&& EscaperItems->Items.Num() == FShopRules::GetStartingLoadout().Num()
+		&& !EscaperItems->Items.ContainsByPredicate([&Medkit](const FSavedItem& Item) { return Item.ItemClass == Medkit->GetPathName(); }));
+	TestTrue(TEXT("The starting items are a flashlight"), FShopRules::GetStartingLoadout().ContainsByPredicate(
+		[](const FSavedItem& Item) { return Item.ItemClass.Contains(TEXT("Flashlight")); }));
+	Round->Outcome = ERoundOutcome::Playing;
+	Bank->AddMoney(60);
+
+	// 연속 실패: 포기가 1번째 실패였습니다. 2번째까지는 방이 그대로이고, 3번째에 방이 처음으로 돌아갑니다
+	TestEqual(TEXT("Giving up counts as a lost round"), Bank->GetFailStreak(), 1);
+	Bank->GetLedger()->UnlockedMaps.Add(TEXT("/Game/Test/SomeMap"));
+	FShopRules::SettleRound(World, ERoundOutcome::Defeat);
+	TestEqual(TEXT("Second loss in a row is counted"), Bank->GetFailStreak(), 2);
+	TestTrue(TEXT("Room is kept after two losses"), Bank->GetLedger()->UnlockedMaps.Num() > 0);
+	FShopRules::SettleRound(World, ERoundOutcome::Defeat);
+	TestEqual(TEXT("Third loss starts the room over with the starting money"), Bank->GetMoney(), Settings->StartingMoney);
+	TestEqual(TEXT("Started over room has no unlocked maps"), Bank->GetLedger()->UnlockedMaps.Num(), 0);
+	TestEqual(TEXT("Started over room has no streak"), Bank->GetFailStreak(), 0);
+	Bank->AddMoney(AfterVictory - Settings->StartingMoney);
+	Bank->Commit();
 
 	// 이미 결과가 난 판은 다시 되돌리지 않습니다.
 	Round->Outcome = ERoundOutcome::Victory;

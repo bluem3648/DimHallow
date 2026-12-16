@@ -24,6 +24,40 @@ struct FPurchasedItem
 	int32 Count = 0;
 };
 
+/** One item a player keeps between rounds */
+USTRUCT()
+struct FSavedItem
+{
+	GENERATED_BODY()
+
+	/** Item class path */
+	UPROPERTY()
+	FString ItemClass;
+
+	/** Upgrade level */
+	UPROPERTY()
+	int32 Level = 1;
+
+	/** Shells in it, for ammo boxes. 0 for anything else */
+	UPROPERTY()
+	int32 Shells = 0;
+};
+
+/** Items one player keeps between rounds and in the room save */
+USTRUCT()
+struct FPlayerLoadout
+{
+	GENERATED_BODY()
+
+	/** Who it belongs to: the online id, or the player name when there is none */
+	UPROPERTY()
+	FString PlayerKey;
+
+	/** The items, in inventory order */
+	UPROPERTY()
+	TArray<FSavedItem> Items;
+};
+
 /** Save file of one room: the team's money and bought items. Kept on the host's computer only */
 UCLASS()
 class DIMHALLOW_API URoomSaveGame : public USaveGame
@@ -56,9 +90,17 @@ public:
 	UPROPERTY()
 	int32 ClearedRounds = 0;
 
+	/** Rounds lost in a row since the last clear */
+	UPROPERTY()
+	int32 FailStreak = 0;
+
 	/** When the room was last saved, in UTC */
 	UPROPERTY()
 	FDateTime SavedAt;
+
+	/** Items each player kept */
+	UPROPERTY()
+	TArray<FPlayerLoadout> Loadouts;
 };
 
 /** What the title screen shows for one save slot */
@@ -124,7 +166,29 @@ public:
 	UPROPERTY()
 	int32 ClearedRounds = 0;
 
+	/** Rounds lost in a row since the last clear */
+	UPROPERTY()
+	int32 FailStreak = 0;
+
+	/** Items each player keeps right now */
+	UPROPERTY()
+	TArray<FPlayerLoadout> Loadouts;
+
+	/** Returns the items a player keeps, or null if none are recorded */
+	const FPlayerLoadout* FindLoadout(const FString& PlayerKey) const { return Loadouts.FindByPredicate([&PlayerKey](const FPlayerLoadout& L) { return L.PlayerKey == PlayerKey; }); }
+
+	/** Records the items a player keeps, replacing what was there */
+	void SetLoadout(const FString& PlayerKey, const TArray<FSavedItem>& Items);
+
+	/** Returns true if the live loadouts differ from the last commit */
+	bool AreLoadoutsChanged() const;
+
 private:
+
+	/** Player items at the last commit */
+	UPROPERTY()
+	TArray<FPlayerLoadout> SavedLoadouts;
+
 
 	/** Money at the last commit */
 	UPROPERTY()
@@ -145,6 +209,10 @@ private:
 	/** Cleared rounds at the last commit */
 	UPROPERTY()
 	int32 SavedClearedRounds = 0;
+
+	/** Rounds lost in a row at the last commit */
+	UPROPERTY()
+	int32 SavedFailStreak = 0;
 
 	/** Save slot written by Commit */
 	UPROPERTY()
@@ -189,7 +257,8 @@ public:
 
 	/** Writes a room save to a slot. Returns false when it could not be written */
 	static bool WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
-		const TArray<FString>& UnlockedMaps = TArray<FString>(), const FString& SelectedMap = FString(), int32 ClearedRounds = 0);
+		const TArray<FString>& UnlockedMaps = TArray<FString>(), const FString& SelectedMap = FString(), int32 ClearedRounds = 0,
+		const TArray<FPlayerLoadout>& Loadouts = TArray<FPlayerLoadout>(), int32 FailStreak = 0);
 
 	/**
 	 *  Reads a room save from a slot. Returns null when the file is missing, broken or of another kind.
@@ -239,7 +308,11 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** Money the team has */
+	UFUNCTION(BlueprintPure, Category="Shop")
 	int32 GetMoney() const { return Money; }
+
+	/** Server: returns the open room, taking it from the game instance or making an unsaved one */
+	URoomLedger* GetLedger();
 
 	/** Returns true if the team has at least this much money */
 	bool CanAfford(int32 Amount) const { return Amount >= 0 && Money >= Amount; }
@@ -286,6 +359,13 @@ public:
 	/** Server: counts one more cleared round, raising the next quota. Saved with the round's settlement */
 	void AddClearedRound();
 
+	/** Server: counts one more lost round. When the team has lost UShopSettings::MaxFailStreak in a row the room starts over
+	 *  as a new one: starting money, no items, no unlocked maps, first quota. Returns true when it started over */
+	bool AddFailedRound();
+
+	/** Rounds lost in a row since the last clear */
+	int32 GetFailStreak() const;
+
 	/** Server: writes the current values to the save, such as when a round is settled */
 	void Commit();
 
@@ -317,9 +397,6 @@ protected:
 	/** The open room the values come from. The host's game instance keeps it across map changes */
 	UPROPERTY(Transient)
 	TObjectPtr<URoomLedger> Ledger;
-
-	/** Server: returns the open room, taking it from the game instance or making an unsaved one */
-	URoomLedger* GetLedger();
 
 	/** Server: copies the open room into the replicated values and tells listeners */
 	void PullFromLedger();

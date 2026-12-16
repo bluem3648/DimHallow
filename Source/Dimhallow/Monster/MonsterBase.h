@@ -1322,6 +1322,9 @@ protected:
 
 public:
 
+	/** Returns true if a player who sees this monster right now gets frightened (UFearComponent). Dead ones and invisible ones don't frighten */
+	virtual bool IsFrighteningToSee() const { return !bDead && !IsHidden(); }
+
 	/** Returns true if gunshots do something to this monster: every living monster loses health to them */
 	virtual bool ReactsToShots() const { return !bDead; }
 

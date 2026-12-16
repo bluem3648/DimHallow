@@ -84,4 +84,10 @@ public:
 
 	/** Server: restores depleted health to a fraction of MaxHealth. Returns false if the owner wasn't dead */
 	bool Revive(float HealthFraction);
+
+	/** Returns the health the owner starts with */
+	float GetMaxHealth() const { return MaxHealth; }
+
+	/** Server: gives back up to Amount health. Returns false if the owner is down or already at full health */
+	bool Heal(float Amount);
 };

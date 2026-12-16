@@ -130,6 +130,29 @@ UElectricArcComponent* AItemBase::DrawArcs(float Duration)
 	return UElectricArcComponent::Spawn(this, Parent, Mesh ? Mesh->GetBoundingBox() : FBox::BuildAABB(FVector::ZeroVector, FVector(6.0f)), ShockArcWidth, 250.0f, Duration);
 }
 
+void AItemBase::SetUpgradeLevel(int32 NewLevel)
+{
+	if (!HasAuthority()) return;
+	UpgradeLevel = FMath::Clamp(NewLevel, 1, GetMaxUpgradeLevel());
+	OnUpgradeChanged();
+	ForceNetUpdate();
+}
+
+void AItemBase::OnRep_UpgradeLevel()
+{
+	OnUpgradeChanged();
+}
+
+float AItemBase::ForUpgrade(const TArray<float>& PerLevel) const
+{
+	return PerLevel.Num() > 0 ? PerLevel[FMath::Clamp(UpgradeLevel - 1, 0, PerLevel.Num() - 1)] : 1.0f;
+}
+
+FText AItemBase::GetLeveledName() const
+{
+	return UpgradeLevel > 1 ? FText::Format(NSLOCTEXT("Item", "LeveledName", "{0} +{1}"), DisplayName, FText::AsNumber(UpgradeLevel - 1)) : DisplayName;
+}
+
 FText AItemBase::WithShockLabel(const FText& Label) const
 {
 	return IsShorted() ? FText::Format(NSLOCTEXT("Item", "ShortedLabel", "{0} (먹통)"), DisplayName) : Label;
@@ -153,6 +176,8 @@ void AItemBase::MulticastPlayItemSound_Implementation(USoundBase* Sound)
 void AItemBase::BeginPlay()
 {
 	Super::BeginPlay();
+	// 강화 단계에 따른 수치를 처음 한 번 맞춥니다
+	OnUpgradeChanged();
 	// 블루프린트에서 붙인 부품(샷건 총열 등)까지 바닥 데칼 무늬를 받지 않게 합니다
 	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
 	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
@@ -165,6 +190,7 @@ void AItemBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(AItemBase, Holder);
 	DOREPLIFETIME(AItemBase, bEquipped);
 	DOREPLIFETIME(AItemBase, Shock);
+	DOREPLIFETIME(AItemBase, UpgradeLevel);
 }
 
 FText AItemBase::GetInteractionText_Implementation() const
@@ -174,7 +200,7 @@ FText AItemBase::GetInteractionText_Implementation() const
 
 FText AItemBase::GetSlotLabel() const
 {
-	return WithShockLabel(DisplayName);
+	return WithShockLabel(GetLeveledName());
 }
 
 void AItemBase::OnPickedUp(APawn* NewHolder)

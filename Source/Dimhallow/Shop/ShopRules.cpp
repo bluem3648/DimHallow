@@ -18,6 +18,8 @@
 #include "Interaction/GeneratorActor.h"
 #include "EngineUtils.h"
 #include "MapGen/MapGenDirector.h"
+#include "Items/BatteryItem.h"
+#include "GameFramework/PlayerState.h"
 
 TArray<FItemCounts> FShopRules::ComputeNextPurchases(ERoundOutcome Outcome, const TArray<FRoundCarry>& Players, const FItemCounts& TeamStartingItems)
 {
@@ -144,8 +146,8 @@ void FShopRules::SettleAbandonedRound(UWorld* World)
 	const ARoundState* Round = ARoundState::Find(World);
 	if (!Round || Round->Outcome != ERoundOutcome::Playing) return;
 
-	// 판 도중에 로비로 돌아가면 그 판은 없던 일이 됩니다. 돈과 구매 아이템이 판 시작 전 저장된 상태로 돌아갑니다.
-	if (ARoomBank* Bank = ARoomBank::Get(World)) Bank->Revert();
+	// 판 도중에 방장이 포기하고 로비로 돌아가면 전원 사망과 똑같이 정산합니다. 모두 들고 있던 아이템을 잃고 보상이 없습니다
+	SettleRound(World, ERoundOutcome::Defeat);
 }
 
 void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
@@ -173,22 +175,28 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 		Controllers.Add(Cast<ADimhallowPlayerController>(It->Get()));
 	}
 
-	// 구매 아이템은 팀 공용입니다. 탈출한 사람들이 들고 나온 것을 모두 합쳐 팀 기본 세트만큼 빼고 다음 판으로 넘깁니다.
-	FItemCounts Kept;
-	for (const FItemCounts& Counts : ComputeNextPurchases(Outcome, Players, GetTeamStartingItems(World)))
-		for (const TPair<TSubclassOf<AItemBase>, int32>& Pair : Counts) Kept.FindOrAdd(Pair.Key) += Pair.Value;
+	// 아이템은 사람마다 들고 다닙니다. 이긴 판에서 탈출한 사람은 들고 나온 것을 그대로 갖고, 못 나온 사람은 모두 잃습니다.
+	// 진 판(전멸·포기)은 모두 잃고, 대신 처음처럼 기본 아이템(손전등)을 다시 받습니다
+	TSet<TWeakObjectPtr<APlayerState>> Everyone;
+	for (ADimhallowPlayerState* State : States) Everyone.Add(State);
+	if (Outcome == ERoundOutcome::Victory) RecordLoadouts(World, Everyone, true);
+	else if (ARoomBank* Room = ARoomBank::Get(World))
+		for (ADimhallowPlayerState* State : States) Room->GetLedger()->SetLoadout(GetPlayerKey(State), GetStartingLoadout());
 
 	// 판매 리프트에 판 돈은 그때그때 방 돈에 들어갔습니다. 이기면 기본 보상에 살아 나온 사람 수만큼 더해 방 돈에 넣습니다.
 	const UShopSettings* Settings = UShopSettings::Get();
 	const ARoundState* Round = ARoundState::Find(World);
 	const int32 Reward = Outcome == ERoundOutcome::Victory ? Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped * Escaped : 0;
 	ARoomBank* Bank = ARoomBank::Get(World);
+	bool bRoomWiped = false;
 	if (Bank)
 	{
-		Bank->SetPurchases(Kept);
+		Bank->SetPurchases(FItemCounts());
 		Bank->AddMoney(Reward);
 		// 탈출했다는 것은 할당량을 채워 키카드를 꽂았다는 뜻입니다. 다음 판 할당량이 오릅니다. 지면 그대로입니다.
 		if (Outcome == ERoundOutcome::Victory) Bank->AddClearedRound();
+		// 지면(전원 사망·포기) 연속 실패가 쌓이고, 정해진 횟수가 되면 방이 처음으로 돌아갑니다
+		else bRoomWiped = Bank->AddFailedRound();
 		// 판이 정상적으로 끝났을 때만 저장합니다. 판 도중의 변화는 여기서 처음 파일에 남습니다.
 		Bank->Commit();
 	}
@@ -204,6 +212,9 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	Summary.QuotaProgress = Round ? Round->QuotaProgress : 0;
 	Summary.NextQuota = Bank ? GetQuota(Bank->GetClearedRounds()) : 0;
 	Summary.RoomMoney = Bank ? Bank->GetMoney() : 0;
+	Summary.FailStreak = Bank ? Bank->GetFailStreak() : 0;
+	Summary.MaxFailStreak = Settings->MaxFailStreak;
+	Summary.bRoomWiped = bRoomWiped;
 	if (Round) Summary.DurationSeconds = FMath::Max(0, FMath::RoundToInt32(World->GetTimeSeconds() - Round->RoundStartTime));
 	for (TActorIterator<AGeneratorActor> It(World); It; ++It)
 	{
@@ -225,8 +236,8 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 			PC->ClientReceiveRoundSummary(Mine);
 		}
 	}
-	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Round settled: escaped %d/%d, reward %d, kinds kept %d, room money %d"),
-		Escaped, States.Num(), Reward, Kept.Num(), Summary.RoomMoney);
+	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Round settled: escaped %d/%d, reward %d, room money %d"),
+		Escaped, States.Num(), Reward, Summary.RoomMoney);
 }
 
 TArray<AItemBase*> FShopRules::SpawnItemsInFront(UWorld* World, const FTransform& Start, const TArray<TSubclassOf<AItemBase>>& Items)
@@ -306,4 +317,86 @@ TArray<TSubclassOf<AItemBase>> FShopRules::ExpandCounts(const FItemCounts& Count
 	for (const TPair<TSubclassOf<AItemBase>, int32>& Pair : Counts)
 		for (int32 Index = 0; Index < Pair.Value; ++Index) Items.Add(Pair.Key);
 	return Items;
+}
+
+TArray<FSavedItem> FShopRules::GetStartingLoadout()
+{
+	TArray<FSavedItem> Items;
+	for (const TSubclassOf<AItemBase>& Kind : ExpandCounts(GetPlayerStartingItems()))
+		if (Kind) Items.AddDefaulted_GetRef().ItemClass = Kind->GetPathName();
+	return Items;
+}
+
+FString FShopRules::GetPlayerKey(const APlayerState* State)
+{
+	if (!State) return FString();
+	return State->GetUniqueId().IsValid() ? State->GetUniqueId().ToString() : State->GetPlayerName();
+}
+
+TArray<FSavedItem> FShopRules::CaptureLoadout(const ADimhallowCharacter* Character)
+{
+	TArray<FSavedItem> Items;
+	const UInventoryComponent* Inventory = Character ? Character->GetInventory() : nullptr;
+	if (!Inventory) return Items;
+	for (int32 Index = 0; Index < Inventory->MaxSlots; ++Index)
+	{
+		const AItemBase* Item = Inventory->GetSlotItem(Index);
+		// 유골함·키카드·발전기 배터리는 그 판에만 쓰는 것이라 남기지 않습니다
+		if (!Item || Item->IsA<ARelicItem>() || Item->IsA<AKeycardItem>() || Item->IsA<ABatteryItem>()) continue;
+		FSavedItem& Saved = Items.AddDefaulted_GetRef();
+		Saved.ItemClass = Item->GetClass()->GetPathName();
+		Saved.Level = Item->GetUpgradeLevel();
+		if (const AAmmoItem* Ammo = Cast<AAmmoItem>(Item)) Saved.Shells = Ammo->GetShellCount();
+	}
+	// 샷건 예비탄은 판마다 기본만큼 다시 받으므로, 그보다 많은 만큼만 총알 상자로 남깁니다
+	const int32 ExtraShells = Inventory->GetReserveShells() - Inventory->GetStartingReserveShells();
+	const UClass* AmmoClass = UShopSettings::Get()->AmmoItemClass.LoadSynchronous();
+	if (AmmoClass && ExtraShells > 0)
+	{
+		FSavedItem& Saved = Items.AddDefaulted_GetRef();
+		Saved.ItemClass = AmmoClass->GetPathName();
+		Saved.Shells = ExtraShells;
+	}
+	return Items;
+}
+
+void FShopRules::RestoreLoadout(ADimhallowCharacter* Character, const TArray<FSavedItem>& Items)
+{
+	UWorld* World = Character ? Character->GetWorld() : nullptr;
+	if (!World || World->GetNetMode() == NM_Client) return;
+	TArray<AItemBase*> Dropped;
+	for (const FSavedItem& Saved : Items)
+	{
+		UClass* Class = FSoftClassPath(Saved.ItemClass).TryLoadClass<AItemBase>();
+		if (!Class) continue;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AItemBase* Item = World->SpawnActor<AItemBase>(Class, Character->GetActorTransform(), Params);
+		if (!Item) continue;
+		Item->SetUpgradeLevel(Saved.Level);
+		if (AAmmoItem* Ammo = Cast<AAmmoItem>(Item); Ammo && Saved.Shells > 0) Ammo->SetShellCount(Saved.Shells);
+		if (!Character->GetInventory() || Character->GetInventory()->TryAddItem(Item) == INDEX_NONE) Dropped.Add(Item);
+	}
+	LayOutItemsInFront(World, Character->GetActorTransform(), Dropped);
+	UE_LOG(LogDimhallow, Log, TEXT("[Loadout][Server] Gave %s back %d kept items"), *GetNameSafe(Character->GetPlayerState()), Items.Num());
+}
+
+void FShopRules::RecordLoadouts(UWorld* World, const TSet<TWeakObjectPtr<APlayerState>>& Players, bool bEscapedOnly)
+{
+	if (!World || World->GetNetMode() == NM_Client) return;
+	ARoomBank* Bank = ARoomBank::Get(World);
+	URoomLedger* Ledger = Bank ? Bank->GetLedger() : nullptr;
+	if (!Ledger) return;
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* PC = It->Get();
+		APlayerState* State = PC ? PC->PlayerState.Get() : nullptr;
+		// 아직 아이템을 돌려받지 않은 사람은 기록하지 않습니다. 빈손으로 덮어쓰면 남긴 아이템을 잃습니다
+		if (!State || !Players.Contains(State)) continue;
+		const auto* Character = Cast<ADimhallowCharacter>(PC->GetPawn());
+		// 로비에서 잠깐 캐릭터가 없을 때(출발 직전 등)는 기록을 건드리지 않습니다. 빈손으로 덮어쓰면 아이템을 잃습니다
+		if (!bEscapedOnly && !Character) continue;
+		const bool bKeeps = Character && (!bEscapedOnly || Character->HasEscaped());
+		Ledger->SetLoadout(GetPlayerKey(State), bKeeps ? CaptureLoadout(Character) : TArray<FSavedItem>());
+	}
 }

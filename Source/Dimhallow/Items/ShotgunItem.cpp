@@ -68,7 +68,7 @@ FText AShotgunItem::GetSlotLabel() const
 {
 	// 예비탄은 소유자 인벤토리에 있으며 소유자 화면에만 복제됩니다.
 	const UInventoryComponent* Inventory = Holder ? Holder->FindComponentByClass<UInventoryComponent>() : nullptr;
-	return WithShockLabel(FText::Format(NSLOCTEXT("Item", "ShotgunLabel", "{0} ({1} / {2})"), DisplayName,
+	return WithShockLabel(FText::Format(NSLOCTEXT("Item", "ShotgunLabel", "{0} ({1} / {2})"), GetLeveledName(),
 		FText::AsNumber(LoadedShells), FText::AsNumber(Inventory ? Inventory->GetReserveShells() : 0)));
 }
 
@@ -101,7 +101,7 @@ void AShotgunItem::StartUse()
 	// 쏜 플레이어의 컨트롤러를 넘겨야 총 피격 괴물이 그 반대쪽으로 도망갑니다.
 	for (const TPair<AActor*, FShotgunPelletHits>& Pair : Hits)
 	{
-		UGameplayStatics::ApplyPointDamage(Pair.Key, Damage * Pair.Value.Count, Direction, Pair.Value.FirstHit,
+		UGameplayStatics::ApplyPointDamage(Pair.Key, Damage * ForUpgrade(UpgradeDamageScale) * Pair.Value.Count, Direction, Pair.Value.FirstHit,
 			Holder->GetController(), this, UDamageType::StaticClass());
 		UE_LOG(LogDimhallow, Log, TEXT("[Shotgun][Server] %s hit %s with %d / %d pellets"),
 			*GetNameSafe(Holder), *GetNameSafe(Pair.Key), Pair.Value.Count, PelletCount);

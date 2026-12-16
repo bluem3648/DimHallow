@@ -4,6 +4,8 @@
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Camera/CameraActor.h"
+#include "Shop/RoomBank.h"
+#include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
@@ -48,4 +50,16 @@ void ATitlePlayerController::EndPlay(const EEndPlayReason::Type Reason)
 	if (TitleWidget) TitleWidget->RemoveFromParent();
 	TitleWidget = nullptr;
 	Super::EndPlay(Reason);
+}
+
+void ATitlePlayerController::TestHostRoom(int32 SlotIndex, bool bContinue)
+{
+#if !UE_BUILD_SHIPPING
+	URoomSaveSubsystem* Saves = GetGameInstance()->GetSubsystem<URoomSaveSubsystem>();
+	UMultiplayerSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
+	if (!Saves || !Sessions) return;
+	if (bContinue) { if (!Saves->ContinueRoom(SlotIndex)) return; }
+	else Saves->StartNewRoom(SlotIndex);
+	Sessions->CreateRoom();
+#endif
 }

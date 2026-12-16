@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DimhallowGameMode.h"
+#include "Dimhallow.h"
 #include "Multiplayer/LobbyLiftActor.h"
 #include "DimhallowPlayerState.h"
 #include "Items/ItemBase.h"
@@ -99,6 +100,12 @@ void ADimhallowGameMode::HandleSeamlessTravelPlayer(AController*& C)
 void ADimhallowGameMode::RestartPlayer(AController* NewPlayer)
 {
 	Super::RestartPlayer(NewPlayer);
+	// 로비에서는 남겨 둔 아이템만 돌려줍니다
+	if (UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName())
+	{
+		GiveBackLoadout(NewPlayer);
+		return;
+	}
 	// 생성 맵에서는 디렉터가 시작 모듈로 옮긴 뒤에 놓습니다. 여기서 놓으면 옮기기 전 자리에 남습니다
 	if (TActorIterator<AMapGenDirector>(GetWorld())) return;
 	GrantRoundItems(NewPlayer);
@@ -110,22 +117,10 @@ void ADimhallowGameMode::GrantRoundItems(AController* Player)
 	const APawn* Pawn = Player ? Player->GetPawn() : nullptr;
 	auto* State = Player ? Player->GetPlayerState<ADimhallowPlayerState>() : nullptr;
 	if (!Pawn || !State || UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName() || ItemsGranted.Contains(State)) return;
-	ItemsGranted.Add(State);
+	// 지난번에 들고 있던 아이템을 먼저 돌려줍니다
+	GiveBackLoadout(Player);
 
-	// 사람마다 받는 기본 아이템(손전등)은 바로 그 사람 인벤토리에 넣습니다. 칸이 없으면 앞 바닥에 놓습니다
-	if (ADimhallowCharacter* Character = Cast<ADimhallowCharacter>(Player->GetPawn()))
-	{
-		TArray<AItemBase*> Dropped;
-		for (const TSubclassOf<AItemBase>& Kind : FShopRules::ExpandCounts(FShopRules::GetPlayerStartingItems()))
-		{
-			FActorSpawnParameters Params;
-			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			AItemBase* Item = GetWorld()->SpawnActor<AItemBase>(Kind, Character->GetActorTransform(), Params);
-			if (!Item) continue;
-			if (!Character->GetInventory() || Character->GetInventory()->TryAddItem(Item) == INDEX_NONE) Dropped.Add(Item);
-		}
-		FShopRules::LayOutItemsInFront(GetWorld(), Character->GetActorTransform(), Dropped);
-	}
+	// 기본 아이템(손전등)은 방에 처음 들어왔을 때와 전멸한 뒤에만 받습니다(GiveBackLoadout). 판마다 주지 않습니다
 
 	// 팀 기본 세트와 팀 구매 아이템은 처음 놓이는 플레이어 때 한 번만 놓습니다.
 	TArray<TSubclassOf<AItemBase>> Spawn;
@@ -224,6 +219,41 @@ AMapGenItemArea* ADimhallowGameMode::TakeBoughtItemTable(const FString& OwnerNam
 	return Next;
 }
 
+void ADimhallowGameMode::GiveBackLoadout(AController* Player)
+{
+	APlayerState* State = Player ? Player->PlayerState.Get() : nullptr;
+	auto* Character = Player ? Cast<ADimhallowCharacter>(Player->GetPawn()) : nullptr;
+	if (!State || !Character || ItemsGranted.Contains(State)) return;
+	ItemsGranted.Add(State);
+	ARoomBank* Bank = ARoomBank::Get(this);
+	if (!Bank) return;
+	// 방에 처음 들어온 사람은 기본 아이템(손전등)을 받습니다. 그 뒤로는 남긴 아이템만 돌려받고, 잃어버리면 상점에서 사야 합니다
+	const FString Key = FShopRules::GetPlayerKey(State);
+	if (!Bank->GetLedger()->FindLoadout(Key)) Bank->GetLedger()->SetLoadout(Key, FShopRules::GetStartingLoadout());
+	FShopRules::RestoreLoadout(Character, Bank->GetLedger()->FindLoadout(Key)->Items);
+}
+
+void ADimhallowGameMode::RecordLobbyLoadouts()
+{
+	// 로비는 안전한 시점이라 아이템이 바뀌면 바로 방에 저장합니다
+	FShopRules::RecordLoadouts(GetWorld(), ItemsGranted, false);
+	ARoomBank* Bank = ARoomBank::Get(this);
+	if (Bank && Bank->GetLedger()->AreLoadoutsChanged()) Bank->Commit();
+}
+
+void ADimhallowGameMode::Logout(AController* Exiting)
+{
+	if (UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName()) RecordLobbyLoadouts();
+	// 판 도중에 나간 사람은 포기한 것이라 죽은 것과 같습니다. 들고 있던 아이템을 잃습니다
+	else if (ARoundState::IsPlaying(GetWorld()) && ARoundState::Find(GetWorld()) && Exiting && ItemsGranted.Contains(Exiting->PlayerState))
+		if (ARoomBank* Bank = ARoomBank::Get(this))
+		{
+			Bank->GetLedger()->SetLoadout(FShopRules::GetPlayerKey(Exiting->PlayerState), {});
+			UE_LOG(LogDimhallow, Log, TEXT("[Loadout][Server] %s gave up mid-round and lost their items"), *GetNameSafe(Exiting->PlayerState));
+		}
+	Super::Logout(Exiting);
+}
+
 void ADimhallowGameMode::StartPlay()
 {
     Super::StartPlay();
@@ -237,4 +267,6 @@ void ADimhallowGameMode::StartPlay()
     // 로비에서는 리프트 방의 리프트로 게임을 시작합니다.
     if (bLobby && !TActorIterator<ALobbyLiftActor>(GetWorld()))
         GetWorld()->SpawnActor<ALobbyLiftActor>();
+    // 로비에서 산 것·강화한 것·버린 것을 계속 방에 기록합니다
+    if (bLobby) GetWorldTimerManager().SetTimer(LobbyRecordTimer, this, &ADimhallowGameMode::RecordLobbyLoadouts, LobbyRecordInterval, true);
 }

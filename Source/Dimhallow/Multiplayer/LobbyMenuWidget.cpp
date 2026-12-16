@@ -230,7 +230,7 @@ void ULobbyMenuWidget::RefreshMenu()
     // 게임 중 방장은 방을 없애지 않고 모두를 방(로비)으로 데려갑니다.
     const bool bReturnToRoom = bInRoom && Sessions->IsHost() && !Sessions->IsLobbyWorld();
     LeaveRoomButton->SetIsEnabled(bIdle);
-    LeaveRoomText->SetText(bReturnToTitle ? ReturnToTitleLabel : bReturnToRoom ? ReturnToRoomLabel : (Sessions->IsHost() ? HostLeaveLabel : GuestLeaveLabel));
+    LeaveRoomText->SetText(bReturnToTitle ? ReturnToTitleLabel : bReturnToRoom ? ReturnToRoomLabel : (Sessions->IsHost() ? HostLeaveLabel : Sessions->IsLobbyWorld() ? GuestLeaveLabel : GuestGiveUpLabel));
     EmptyRoomsText->SetVisibility(ESlateVisibility::Collapsed);
 
     if (LastSearchRevision != Sessions->GetSearchRevision())

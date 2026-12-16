@@ -30,6 +30,10 @@ UShopSettings::UShopSettings()
 	Stock(TEXT("/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C"), 75, 1.0f);
 	Stock(TEXT("/Game/Items/BP_Item_Medkit.BP_Item_Medkit_C"), 120, 1.5f);
 	Stock(TEXT("/Game/Items/BP_Item_Medkit.BP_Item_Medkit_C"), 210, 1.0f);
+	Stock(TEXT("/Script/Dimhallow.BandageItem"), 50, 1.5f);
+	Stock(TEXT("/Script/Dimhallow.BandageItem"), 90, 1.0f);
+	Stock(TEXT("/Script/Dimhallow.SedativeItem"), 70, 1.5f);
+	Stock(TEXT("/Script/Dimhallow.SedativeItem"), 130, 1.0f);
 	Stock(TEXT("/Game/Items/BP_Item_Flare.BP_Item_Flare_C"), 60, 1.5f);
 	Stock(TEXT("/Game/Items/BP_Item_Flare.BP_Item_Flare_C"), 110, 1.0f);
 	Stock(TEXT("/Game/Items/BP_Item_Flashlight.BP_Item_Flashlight_C"), 150, 1.0f);

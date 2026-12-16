@@ -13,6 +13,9 @@ public:
 	ATitlePlayerController();
 	/** Development only: opens the settings popup, for checking the layout. */
 	UFUNCTION(Exec) void TestOpenSettings();
+
+	/** Development only: opens a room in a save slot (0 to 2), continuing it when bContinue, as the title's slot buttons do */
+	UFUNCTION(Exec) void TestHostRoom(int32 SlotIndex, bool bContinue);
 protected:
 	/** Selects the title camera, creates the menu and tells the session subsystem the title has loaded. */
 	virtual void BeginPlay() override;

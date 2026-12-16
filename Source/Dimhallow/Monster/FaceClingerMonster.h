@@ -33,6 +33,9 @@ public:
 
 	AFaceClingerMonster();
 
+	/** Only frightens once the mask can be seen: it is invisible while it crawls about */
+	virtual bool IsFrighteningToSee() const override;
+
 	/** Server: a teammate starts pulling the mask off its victim */
 	void StartPullOnServer(ADimhallowCharacter* Helper);
 
@@ -361,6 +364,10 @@ protected:
 	/** On the victim's screen: share of the execution after which the red fades to black */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute", meta = (ClampMin = 0, ClampMax = 1))
 	float ExecuteBlackShare = 0.7f;
+
+	/** Whether blood squirts from under the mask during the execution. Off to keep the age rating down; the red on the victim's screen stays */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood")
+	bool bBloodSpurts = false;
 
 	/** Time between spurts of blood from under the mask, picked at random between the two */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling|Execute|Blood", meta = (Units = "s"))

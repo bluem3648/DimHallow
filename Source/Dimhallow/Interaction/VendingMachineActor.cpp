@@ -15,6 +15,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Sound/SoundBase.h"
 
 AVendingMachineActor::AVendingMachineActor()
@@ -197,7 +198,8 @@ bool AVendingMachineActor::TryPurchase(ADimhallowCharacter* Buyer)
 	}
 
 	// 쉘터 자판기는 판이 진행 중일 때 쓰므로 다음 판으로 미루지 않고 그 자리에서 바닥에 내려놓습니다.
-	if (bDeliverNow)
+	// 로비 자판기는 산 사람 인벤토리에 바로 넣습니다. 들고 있던 아이템은 판에도 그대로 들고 갑니다
+	if (bDeliverNow || IsInLobby())
 	{
 		if (!DeliverItem(Buyer))
 		{
@@ -228,6 +230,7 @@ AItemBase* AVendingMachineActor::DeliverItem(ADimhallowCharacter* Buyer)
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AItemBase* Item = World->SpawnActor<AItemBase>(ItemClass, Buyer->GetActorTransform(), Spawn);
 	if (!Item) return nullptr;
+	if (IsInLobby() && Inventory->TryAddItem(Item) != INDEX_NONE) return Item;
 
 	// 자판기 쪽 바닥에 먼저 놓아 보고, 그 자리가 막혀 있으면 발밑에 놓습니다. 둘 다 안 되면 구매를 되돌립니다.
 	const FVector Toward = (GetActorLocation() - Buyer->GetActorLocation()).GetSafeNormal2D() * DeliverDistance;
@@ -246,6 +249,11 @@ void AVendingMachineActor::MulticastPurchaseEffect_Implementation(APawn* Buyer)
 	if (GetNetMode() == NM_DedicatedServer) return;
 	PurchaseFlashStart = GetWorld()->GetTimeSeconds();
 	if (PurchaseSound) UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation(), PurchaseSoundVolume);
+}
+
+bool AVendingMachineActor::IsInLobby() const
+{
+	return UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName();
 }
 
 const AItemBase* AVendingMachineActor::GetItemDefaults() const

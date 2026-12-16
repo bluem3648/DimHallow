@@ -56,6 +56,11 @@ TSharedRef<SWidget> UEscapeMenuWidget::RebuildWidget()
 	LeaveButton = MakeMenuButton(Column, ToTitleLabel, Leave);
 	LeaveText = Leave;
 	LeaveButton->OnClicked.AddDynamic(this, &ThisClass::HandleLeave);
+#if !UE_BUILD_SHIPPING
+	// [개발용 - 나중에 삭제] 예전처럼 판을 없던 일로 되돌리고 대기실로 갑니다(돈·아이템 유지, 실패로 안 셈)
+	DevLeaveKeepButton = MakeMenuButton(Column, NSLOCTEXT("EscapeMenu", "DevLeaveKeep", "(개발용) 유지하고 대기실로"), Unused);
+	DevLeaveKeepButton->OnClicked.AddDynamic(this, &ThisClass::HandleDevLeaveKeep);
+#endif
 
 	WidgetTree->RootWidget = Dim;
 	return Super::RebuildWidget();
@@ -110,8 +115,21 @@ void UEscapeMenuWidget::RefreshMenu()
 	const bool bInRoom = Sessions && Sessions->IsInRoom();
 	const bool bLobby = !Sessions || Sessions->IsLobbyWorld();
 	const bool bHost = Sessions && Sessions->IsHost();
-	LeaveText->SetText(!bInRoom ? ToTitleLabel : bHost ? (bLobby ? HostCloseRoomLabel : HostReturnLabel) : GuestLeaveLabel);
+	LeaveText->SetText(!bInRoom ? ToTitleLabel : bHost ? (bLobby ? HostCloseRoomLabel : HostReturnLabel) : (bLobby ? GuestLeaveLabel : GuestGiveUpLabel));
 	LeaveButton->SetIsEnabled(!Sessions || !Sessions->IsBusy());
+	if (DevLeaveKeepButton)
+	{
+		DevLeaveKeepButton->SetVisibility(bInRoom && bHost && !bLobby ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		DevLeaveKeepButton->SetIsEnabled(Sessions && !Sessions->IsBusy());
+	}
+}
+
+void UEscapeMenuWidget::HandleDevLeaveKeep()
+{
+	auto* PC = Cast<ADimhallowPlayerController>(GetOwningPlayer());
+	if (!Sessions || Sessions->IsBusy() || !Sessions->IsHost() || Sessions->IsLobbyWorld()) return;
+	if (Sessions->ReturnPartyToLobby(true) && PC) PC->ToggleEscapeMenu();
+	RefreshMenu();
 }
 
 void UEscapeMenuWidget::HandleResume()

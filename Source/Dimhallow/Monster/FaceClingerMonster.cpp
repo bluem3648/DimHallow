@@ -354,7 +354,7 @@ void AFaceClingerMonster::UpdateBlood(float DeltaTime)
 	const float SinceStart = Execute >= 0.0f ? Execute * ExecuteTime : -1.0f;
 
 	// spurts from the moment the mask rams in, until it lets go: every so often a few thick jets gush out for a moment
-	if (SinceStart >= ExecuteRamTime * 0.6f && Now >= NextSpurtTime && ClingVictim)
+	if (bBloodSpurts && SinceStart >= ExecuteRamTime * 0.6f && Now >= NextSpurtTime && ClingVictim)
 	{
 		NextSpurtTime = Now + FMath::FRandRange(BloodSpurtInterval.X, BloodSpurtInterval.Y);
 		SpurtUntil = Now + BloodSpurtLength;
@@ -471,6 +471,11 @@ FTransform AFaceClingerMonster::GetHeldTransform() const
 bool AFaceClingerMonster::IsHopping() const
 {
 	return HopStartServerTime >= 0.0 && ServerNow() - HopStartServerTime < HopTime;
+}
+
+bool AFaceClingerMonster::IsFrighteningToSee() const
+{
+	return Super::IsFrighteningToSee() && MaskMesh && MaskMesh->IsVisible();
 }
 
 void AFaceClingerMonster::PlaceMaskOffFace()

@@ -98,4 +98,20 @@ struct DIMHALLOW_API FShopRules
 
 	/** Expands item counts into one entry per item, such as for SpawnItemsInFront */
 	static TArray<TSubclassOf<AItemBase>> ExpandCounts(const FItemCounts& Counts);
+
+	/** Returns the key the room save keeps a player's items under: the online id, or the player name when there is none */
+	static FString GetPlayerKey(const class APlayerState* State);
+
+	/** Returns the items a player keeps between rounds: everything in their slots but this round's urns, keycards and batteries,
+	 *  with spare shells over the starting amount as a box of shells */
+	static TArray<struct FSavedItem> CaptureLoadout(const ADimhallowCharacter* Character);
+
+	/** Items a player starts the room with, and gets again after the team is wiped out: the player starting items (a flashlight) */
+	static TArray<struct FSavedItem> GetStartingLoadout();
+
+	/** Server: gives a player their kept items back, into their inventory, laying out in front of them what doesn't fit */
+	static void RestoreLoadout(ADimhallowCharacter* Character, const TArray<struct FSavedItem>& Items);
+
+	/** Server: records what every listed player holds in the open room. With bEscapedOnly, players who did not escape keep nothing */
+	static void RecordLoadouts(UWorld* World, const TSet<TWeakObjectPtr<class APlayerState>>& Players, bool bEscapedOnly);
 };

@@ -1,8 +1,10 @@
 #include "MultiplayerSessionSubsystem.h"
+#include "DimhallowGameMode.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "Multiplayer/MultiplayerMapSettings.h"
 #include "Shop/ShopRules.h"
 #include "Shop/RoomBank.h"
+#include "Match/RoundState.h"
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemUtils.h"
 #include "Online/OnlineSessionNames.h"
@@ -508,6 +510,8 @@ void UMultiplayerSessionSubsystem::OnStartSessionComplete(FName Name, bool bSucc
     ExpectedNetMode = NM_ListenServer;
     // ServerTravel은 접속 중인 모든 클라이언트에 같은 목적지를 알립니다.
     // 게임 모드의 seamless 설정으로 연결을 유지한 채 이동하며, 컨트롤러 클래스가 달라 컨트롤러/UI는 새 월드에서 다시 만듭니다.
+    // 떠나기 직전에 로비에서 들고 있던 아이템을 방에 기록합니다
+    if (ADimhallowGameMode* GameMode = GetWorld()->GetAuthGameMode<ADimhallowGameMode>()) GameMode->RecordLobbyLoadouts();
     if (!GetWorld()->ServerTravel(StartMapPath + TEXT("?listen"), true))
         BeginCleanup(TEXT("게임 맵으로 이동하지 못했습니다. 타이틀로 돌아갑니다."));
 }
@@ -615,13 +619,15 @@ bool UMultiplayerSessionSubsystem::IsServerFullError(const FString& Error)
     return Error.Contains(TEXT("Server full"));
 }
 
-bool UMultiplayerSessionSubsystem::ReturnPartyToLobby()
+bool UMultiplayerSessionSubsystem::ReturnPartyToLobby(bool bRevertRound)
 {
     UWorld* World = GetWorld();
     if (!World || World->GetNetMode() == NM_Client || IsLobbyWorld() || IsBusy()) return false;
     if (!FPackageName::DoesPackageExist(LobbyMap)) { BeginCleanup(TEXT("로비 맵이 없습니다.")); return true; }
-    // 판이 끝나기 전에 돌아가면 기절·사망한 사람의 산 아이템은 여기서 잃습니다(끝난 판은 이미 정산됨).
-    FShopRules::SettleAbandonedRound(World);
+    // 판이 끝나기 전에 돌아가면 포기한 것이라 전원 사망과 똑같이 정산합니다(끝난 판은 이미 정산됨).
+    // 개발용: 판 시작 전 상태로 되돌리고 돌아갑니다(돈·아이템 모두 원래대로, 실패로 세지 않음)
+    if (bRevertRound && ARoundState::IsPlaying(World) && ARoundState::Find(World)) { if (ARoomBank* Bank = ARoomBank::Get(World)) Bank->Revert(); }
+    else FShopRules::SettleAbandonedRound(World);
     BeginOperation(EOperation::End);
     SetStatus(TEXT("결과를 정리하고 함께 로비로 돌아갑니다…"));
     if (!IsInRoom() || !SessionInterface.IsValid()) { OnEndSessionComplete(NAME_GameSession, true); return true; }

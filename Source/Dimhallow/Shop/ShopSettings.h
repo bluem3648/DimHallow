@@ -78,6 +78,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
 	int32 VictoryRewardPerEscaped = 300;
 
+	/** Rounds lost in a row (everyone down, or given up) that end the room: it starts over from the beginning. 0 never ends it */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
+	int32 MaxFailStreak = 3;
+
 	/** Quota of the first round: the takings the team must send down the sell lift before the escape keycard comes up */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
 	int32 FirstQuota = 300;

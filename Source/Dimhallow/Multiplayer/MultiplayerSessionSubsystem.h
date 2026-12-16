@@ -57,7 +57,7 @@ public:
     bool IsAwaitingPlayers() const { return TravellingPlayers.Num() > 0; }
     // 게임 시작 후 아직 게임 맵에 도착하지 않은 인원 (로딩 화면 진행률용)
     int32 GetAwaitingPlayerCount() const { return TravellingPlayers.Num(); }
-    bool ReturnPartyToLobby();
+    bool ReturnPartyToLobby(bool bRevertRound = false);
     const FString& GetStatus() const { return Status; }
     const TArray<FMultiplayerRoomInfo>& GetRooms() const { return Rooms; }
     int32 GetSearchRevision() const { return SearchRevision; }

@@ -66,6 +66,8 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "FearComponent.h"
+#include "Interaction/UpgradeStationActor.h"
 
 ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -74,6 +76,8 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 	bAlwaysRelevant = true;
 	// 슬롯 변경은 서버의 인벤토리 컴포넌트만 수행합니다.
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
+	// 숨겨진 공포 수치. 서버에서 보고 듣는 것에 따라 오르내립니다
+	Fear = CreateDefaultSubobject<UFearComponent>(TEXT("Fear"));
 	// 플레이어 주변 40m는 실행 중에 내비메시를 만들어, 괴물이 근처에 나타나고 다가올 수 있게 합니다
 	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
 	NavInvoker->SetGenerationRadii(4000.0f, 6000.0f);
@@ -1272,8 +1276,9 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	ADoorActor* Door = Cast<ADoorActor>(Target);
 	AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target);
 	AExitKeySlot* KeySlot = Cast<AExitKeySlot>(Target);
+	AUpgradeStationActor* UpgradeStation = Cast<AUpgradeStationActor>(Target);
 	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop)
-		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar) && !IsValid(KeySlot))
+		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar) && !IsValid(KeySlot) && !IsValid(UpgradeStation))
 	{
 		UE_LOG(LogDimhallow, Warning,
 			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
@@ -1292,6 +1297,9 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (Booth) return Booth->HandleInteractionRequest(this);
 
 	if (Door) return Door->HandleInteractionRequest(this);
+
+	// 강화 기계는 손에 든 아이템을 강화합니다. 거리는 기계가 직접 검사합니다
+	if (UpgradeStation) return UpgradeStation->HandleInteractionRequest(this);
 
 	// 클라이언트가 보내준 좌표를 사용하지 않습니다.
 	// 서버에 있는 캐릭터의 눈 위치와 대상 위치로 검사합니다.
@@ -2736,6 +2744,8 @@ void ADimhallowCharacter::BeginExecutionOnServer(AActor* Monster)
 	OnRep_Executor();
 	ForceNetUpdate();
 	UE_LOG(LogDimhallow, Log, TEXT("[Execution][Server] %s grabbed by %s"), *GetName(), *GetNameSafe(Monster));
+	// 보고 있던 동료들은 공포 수치가 깎입니다
+	UFearComponent::NotifyExecution(this);
 }
 
 void ADimhallowCharacter::EndExecutionOnServer()
@@ -3136,6 +3146,13 @@ float ADimhallowCharacter::GetCarryMoveSpeed() const
 	// 배터리를 두 팔로 안고 있으면 걷기만 됩니다. 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
 	const ABatteryItem* Battery = Cast<ABatteryItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
 	return Battery && !bDowned ? Battery->GetCarryMoveSpeed() : -1.0f;
+}
+
+float ADimhallowCharacter::GetItemUseMoveSpeed() const
+{
+	// 붕대를 감거나 구급상자로 치료하는 동안은 천천히 걷기만 됩니다. 사용 상태는 아이템이 모든 컴퓨터에 복제합니다
+	const AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr;
+	return Item && !bDowned ? Item->GetUseMoveSpeed() : -1.0f;
 }
 
 float ADimhallowCharacter::GetMapReadingMoveSpeed() const

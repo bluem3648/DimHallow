@@ -1,4 +1,6 @@
 #include "Monster/HealthComponent.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Kismet/GameplayStatics.h"
 #include "DimhallowCharacter.h"
 #include "Monster/MonsterBase.h"
 #include "GameFramework/Controller.h"
@@ -42,6 +44,8 @@ void UHealthComponent::OnOwnerTakeAnyDamage(AActor* DamagedActor, float Damage, 
 
 	const auto* Player = Cast<ADimhallowCharacter>(GetOwner());
 	if (Player && !Player->CanPlay()) return;
+	// 로비에서는 아이템을 들고 다녀도 서로 다치지 않습니다
+	if (Player && UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName()) return;
 	// 기획: 플레이어 체력 100. 동료 총 등은 맞은 만큼 깎이고 0이면 기절, 괴물에게 맞으면 지금처럼 한 번에 기절합니다
 	const bool bFatal = bAnyHitIsFatal || Cast<AMonsterBase>(DamageCauser) || Cast<AMonsterBase>(InstigatedBy ? InstigatedBy->GetPawn() : nullptr);
 	CurrentHealth = bFatal ? 0.0f : FMath::Max(CurrentHealth - Damage, 0.0f);
@@ -52,6 +56,14 @@ void UHealthComponent::OnOwnerTakeAnyDamage(AActor* DamagedActor, float Damage, 
 	{
 		OnDeath.Broadcast();
 	}
+}
+
+bool UHealthComponent::Heal(float Amount)
+{
+	if (!GetOwner()->HasAuthority() || IsDead() || Amount <= 0.0f || CurrentHealth >= MaxHealth) return false;
+	CurrentHealth = FMath::Min(CurrentHealth + Amount, MaxHealth);
+	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
+	return true;
 }
 
 void UHealthComponent::OnRep_CurrentHealth(float OldHealth)

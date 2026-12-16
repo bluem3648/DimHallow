@@ -40,6 +40,31 @@ void URoomLedger::Reset(int32 StartingMoney, const FString& InSaveSlot)
 	SelectedMap.Reset();
 	SavedSelectedMap.Reset();
 	ClearedRounds = SavedClearedRounds = 0;
+	FailStreak = SavedFailStreak = 0;
+	Loadouts.Reset();
+	SavedLoadouts.Reset();
+}
+
+void URoomLedger::SetLoadout(const FString& PlayerKey, const TArray<FSavedItem>& Items)
+{
+	if (PlayerKey.IsEmpty()) return;
+	FPlayerLoadout* Found = Loadouts.FindByPredicate([&PlayerKey](const FPlayerLoadout& L) { return L.PlayerKey == PlayerKey; });
+	if (!Found) { Found = &Loadouts.AddDefaulted_GetRef(); Found->PlayerKey = PlayerKey; }
+	Found->Items = Items;
+}
+
+bool URoomLedger::AreLoadoutsChanged() const
+{
+	if (Loadouts.Num() != SavedLoadouts.Num()) return true;
+	for (int32 i = 0; i < Loadouts.Num(); ++i)
+	{
+		const FPlayerLoadout& A = Loadouts[i];
+		const FPlayerLoadout& B = SavedLoadouts[i];
+		if (A.PlayerKey != B.PlayerKey || A.Items.Num() != B.Items.Num()) return true;
+		for (int32 j = 0; j < A.Items.Num(); ++j)
+			if (A.Items[j].ItemClass != B.Items[j].ItemClass || A.Items[j].Level != B.Items[j].Level || A.Items[j].Shells != B.Items[j].Shells) return true;
+	}
+	return false;
 }
 
 bool URoomLedger::Load(const FString& InSaveSlot)
@@ -52,6 +77,8 @@ bool URoomLedger::Load(const FString& InSaveSlot)
 	UnlockedMaps = SavedUnlockedMaps = Saved->UnlockedMaps;
 	SelectedMap = SavedSelectedMap = Saved->SelectedMap;
 	ClearedRounds = SavedClearedRounds = FMath::Max(0, Saved->ClearedRounds);
+	FailStreak = SavedFailStreak = FMath::Max(0, Saved->FailStreak);
+	Loadouts = SavedLoadouts = Saved->Loadouts;
 	return true;
 }
 
@@ -62,8 +89,10 @@ void URoomLedger::Commit()
 	SavedUnlockedMaps = UnlockedMaps;
 	SavedSelectedMap = SelectedMap;
 	SavedClearedRounds = ClearedRounds;
+	SavedFailStreak = FailStreak;
+	SavedLoadouts = Loadouts;
 	if (SaveSlot.IsEmpty()) return;
-	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedRounds))
+	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedRounds, Loadouts, FailStreak))
 	{
 		UE_LOG(LogDimhallow, Error, TEXT("[Money][Server] Could not save %s"), *SaveSlot);
 		return;
@@ -78,6 +107,8 @@ void URoomLedger::Revert()
 	UnlockedMaps = SavedUnlockedMaps;
 	SelectedMap = SavedSelectedMap;
 	ClearedRounds = SavedClearedRounds;
+	FailStreak = SavedFailStreak;
+	Loadouts = SavedLoadouts;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -114,6 +145,7 @@ FRoomSlotInfo URoomSaveSubsystem::ReadSlotInfo(int32 SlotIndex)
 	Info.Money = Saved->Money;
 	Info.SavedAt = Saved->SavedAt;
 	for (const FPurchasedItem& Entry : ReadPurchases(*Saved)) Info.ItemCount += Entry.Count;
+	for (const FPlayerLoadout& Loadout : Saved->Loadouts) Info.ItemCount += Loadout.Items.Num();
 	return Info;
 }
 
@@ -136,13 +168,15 @@ bool URoomSaveSubsystem::ContinueRoom(int32 SlotIndex)
 }
 
 bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
-	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedRounds)
+	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedRounds, const TArray<FPlayerLoadout>& Loadouts, int32 FailStreak)
 {
 	auto* Data = Cast<URoomSaveGame>(UGameplayStatics::CreateSaveGameObject(URoomSaveGame::StaticClass()));
 	Data->Money = Money;
 	Data->UnlockedMaps = UnlockedMaps;
 	Data->SelectedMap = SelectedMap;
 	Data->ClearedRounds = ClearedRounds;
+	Data->Loadouts = Loadouts;
+	Data->FailStreak = FailStreak;
 	Data->SavedAt = FDateTime::UtcNow();
 	for (const FPurchasedItem& Entry : Purchases)
 	{
@@ -356,8 +390,29 @@ void ARoomBank::AddClearedRound()
 {
 	if (!HasAuthority()) return;
 	++GetLedger()->ClearedRounds;
+	GetLedger()->FailStreak = 0;
 	PullFromLedger();
 	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round cleared: %d cleared, next quota %d"), ClearedRounds, FShopRules::GetQuota(ClearedRounds));
+}
+
+bool ARoomBank::AddFailedRound()
+{
+	if (!HasAuthority()) return false;
+	URoomLedger* Room = GetLedger();
+	++Room->FailStreak;
+	const int32 Max = UShopSettings::Get()->MaxFailStreak;
+	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round lost: %d in a row of %d"), Room->FailStreak, Max);
+	if (Max <= 0 || Room->FailStreak < Max) { PullFromLedger(); return false; }
+	// 연속으로 할당량을 못 채우면 완전 패배입니다. 같은 슬롯에서 새 방처럼 처음부터 다시 시작합니다
+	Room->Reset(UShopSettings::Get()->StartingMoney, Room->GetSaveSlot());
+	PullFromLedger();
+	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] %d rounds lost in a row: the room starts over"), Max);
+	return true;
+}
+
+int32 ARoomBank::GetFailStreak() const
+{
+	return Ledger ? Ledger->FailStreak : 0;
 }
 
 void ARoomBank::Commit()

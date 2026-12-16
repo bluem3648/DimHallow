@@ -1,4 +1,6 @@
 #include "Interaction/TrashPileActor.h"
+#include "Items/SedativeItem.h"
+#include "Items/BandageItem.h"
 #include "Components/AudioComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -58,6 +60,15 @@ ATrashPileActor::ATrashPileActor()
 	Find(TEXT("/Game/Items/BP_Item_Ammo"), 2.0f);
 	Find(TEXT("/Game/Items/BP_Item_Flare"), 2.0f);
 	Find(TEXT("/Game/Items/BP_Item_Medkit"), 1.0f);
+	// 진정제는 블루프린트 없이 C++ 클래스를 그대로 씁니다
+	{
+		FMapGenItemEntry& Entry = Items.AddDefaulted_GetRef();
+		Entry.ItemClass = ASedativeItem::StaticClass();
+		Entry.Weight = 1.2f;
+		FMapGenItemEntry& Roll = Items.AddDefaulted_GetRef();
+		Roll.ItemClass = ABandageItem::StaticClass();
+		Roll.Weight = 1.5f;
+	}
 	Find(TEXT("/Game/Items/BP_Item_Flashlight"), 0.7f);
 	Find(TEXT("/Game/Items/BP_Item_Radio"), 0.7f);
 

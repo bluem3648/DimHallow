@@ -54,6 +54,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shotgun", meta = (ClampMin = 0))
 	float Damage = 10.0f;
 
+	/** Damage at upgrade levels 1, 2 and 3, as a multiple of Damage */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Upgrade")
+	TArray<float> UpgradeDamageScale = { 1.0f, 1.3f, 1.6f };
+
 	/** Pellets fired per shot. One flies straight at the crosshair, the rest form a ring around it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shotgun", meta = (ClampMin = 1))
 	int32 PelletCount = 8;
@@ -176,6 +180,10 @@ public:
 
 	/** Adds loaded and spare shells to the slot label */
 	virtual FText GetSlotLabel() const override;
+
+	/** Upgrades this kind of item can take at the station: levels 1 to 3 */
+	virtual int32 GetMaxUpgradeLevel() const override { return 3; }
+
 
 	/** Returns the barrels */
 	virtual const UStaticMeshComponent* GetMovingPart() const override { return BarrelMesh; }

@@ -66,14 +66,14 @@ void AMedkitItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 FText AMedkitItem::GetSlotLabel() const
 {
 	return ReviveTarget
-		? FText::Format(NSLOCTEXT("Item", "MedkitReviving", "{0} (치료 중)"), DisplayName)
-		: DisplayName;
+		? FText::Format(NSLOCTEXT("Item", "MedkitReviving", "{0} (치료 중)"), GetLeveledName())
+		: GetLeveledName();
 }
 
 float AMedkitItem::GetReviveProgress() const
 {
 	if (!ReviveTarget) return 0.0f;
-	return FMath::Clamp(float((GetServerTime() - ReviveStartTime) / ReviveDuration), 0.0f, 1.0f);
+	return FMath::Clamp(float((GetServerTime() - ReviveStartTime) / GetReviveDuration()), 0.0f, 1.0f);
 }
 
 double AMedkitItem::GetServerTime() const
@@ -169,7 +169,7 @@ void AMedkitItem::TickRevive()
 		return;
 	}
 
-	if (GetServerTime() - ReviveStartTime >= ReviveDuration) FinishRevive();
+	if (GetServerTime() - ReviveStartTime >= GetReviveDuration()) FinishRevive();
 }
 
 void AMedkitItem::CancelRevive()

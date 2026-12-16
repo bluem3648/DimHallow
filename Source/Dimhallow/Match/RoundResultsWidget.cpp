@@ -158,6 +158,12 @@ void URoundResultsWidget::SetSummary(const FRoundSummary& Summary)
 			Summary.QuotaProgress >= Summary.Quota ? SilentFog::Ember : SilentFog::Ivory);
 		AddRow(RecordList, TEXT("다음 판 할당량"), FormatMoney(Summary.NextQuota, false), SilentFog::Ivory);
 	}
+	// 연속 실패: 정해진 횟수가 되면 방이 처음으로 돌아갑니다
+	if (Summary.bRoomWiped)
+		AddRow(RecordList, TEXT("완전 패배"), FString::Printf(TEXT("%d판 연속 실패 · 방이 처음으로 돌아갑니다"), Summary.MaxFailStreak), SilentFog::RedInk);
+	else if (!Summary.bVictory && Summary.MaxFailStreak > 0)
+		AddRow(RecordList, TEXT("연속 실패"), FString::Printf(TEXT("%d / %d"), Summary.FailStreak, Summary.MaxFailStreak),
+			Summary.FailStreak + 1 >= Summary.MaxFailStreak ? SilentFog::RedInk : SilentFog::Ivory);
 }
 
 void URoundResultsWidget::NativeConstruct()

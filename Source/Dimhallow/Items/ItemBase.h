@@ -205,6 +205,22 @@ public:
 	/** Returns a part that moves on its own, such as the shotgun's barrels, drawn next to the floor mesh in the holder's hands. Null if there is none */
 	virtual const UStaticMeshComponent* GetMovingPart() const { return nullptr; }
 
+	/** Highest upgrade level this kind of item can reach at the upgrade station. 1 means it can't be upgraded */
+	virtual int32 GetMaxUpgradeLevel() const { return 1; }
+
+	/** Returns the upgrade level, 1 when never upgraded */
+	UFUNCTION(BlueprintPure, Category="Item|Upgrade")
+	int32 GetUpgradeLevel() const { return UpgradeLevel; }
+
+	/** Returns true if this item can go up one more level */
+	bool CanUpgrade() const { return UpgradeLevel < GetMaxUpgradeLevel(); }
+
+	/** Server: sets the upgrade level, clamped to what the item allows. Used by the station and when restoring saved items */
+	void SetUpgradeLevel(int32 NewLevel);
+
+	/** Fastest the holder may move while using this item, such as while wrapping a bandage. Negative when it doesn't slow them. Must only depend on replicated state */
+	virtual float GetUseMoveSpeed() const { return -1.0f; }
+
 	/** Returns a second part that moves on its own, such as the music box's drum next to its crank. Null if there is none */
 	virtual const UStaticMeshComponent* GetSecondMovingPart() const { return nullptr; }
 
@@ -341,6 +357,23 @@ protected:
 
 	/** Adds the shorted state to a slot label */
 	FText WithShockLabel(const FText& Label) const;
+
+	/** Upgrade level, 1 when never upgraded. Kept by this one item only */
+	UPROPERTY(ReplicatedUsing = OnRep_UpgradeLevel)
+	int32 UpgradeLevel = 1;
+
+	/** Applies the upgrade on every machine */
+	UFUNCTION()
+	void OnRep_UpgradeLevel();
+
+	/** Called on every machine when the upgrade level changes and at BeginPlay. Subclasses scale their numbers here */
+	virtual void OnUpgradeChanged() {}
+
+	/** Returns the entry of PerLevel for the current level (index 0 is level 1), the last entry past its end, or 1 when empty */
+	float ForUpgrade(const TArray<float>& PerLevel) const;
+
+	/** Returns the display name with the upgrade level, such as "손전등 +1", for items that have been upgraded */
+	FText GetLeveledName() const;
 
 	/** Called on every machine when the holder or equipped state changes */
 	UFUNCTION()

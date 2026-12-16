@@ -69,6 +69,22 @@ protected:
 	/** Matches the beam to the initial state */
 	virtual void BeginPlay() override;
 
+	/** Reach of the beam at upgrade levels 1, 2 and 3, as a multiple of the light's own attenuation radius */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Upgrade")
+	TArray<float> UpgradeRangeScale = { 1.0f, 1.35f, 1.7f };
+
+	/** Attenuation radius before any upgrade */
+	float BaseBeamRadius = -1.0f;
+
+	/** Lengthens the beam */
+	virtual void OnUpgradeChanged() override;
+
+public:
+	/** Upgrades this kind of item can take at the station: levels 1 to 3 */
+	virtual int32 GetMaxUpgradeLevel() const override { return 3; }
+
+protected:
+
 	/** Toggles the flashlight */
 	virtual void StartUse() override;
 

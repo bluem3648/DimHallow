@@ -1,6 +1,7 @@
 #include "Voice/VoiceChatComponent.h"
 #include "Voice/VoiceTalker.h"
 #include "Items/RadioItem.h"
+#include "Inventory/InventoryComponent.h"
 #include "Monster/HealthComponent.h"
 #include "DimhallowCharacter.h"
 #include "Monster/SoundSourceSubsystem.h"
@@ -346,7 +347,12 @@ void UVoiceChatComponent::ReportNoise()
 
 	if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
 	{
-		Subsystem->ReportSound(GetOwner()->GetActorLocation(), GetNoiseRadiusForLevel(Level), GetOwner(), EMonsterSoundKind::Voice);
+		// 강화한 무전기로 송신하는 동안은 괴물에게 목소리가 덜 들립니다
+		float Scale = 1.0f;
+		const ADimhallowCharacter* Speaker = Cast<ADimhallowCharacter>(GetOwner());
+		const ARadioItem* Radio = Speaker && Speaker->GetInventory() ? Cast<ARadioItem>(Speaker->GetInventory()->GetEquippedItem()) : nullptr;
+		if (Radio && Radio->IsTransmitting()) Scale = Radio->GetTransmitNoiseScale();
+		Subsystem->ReportSound(GetOwner()->GetActorLocation(), GetNoiseRadiusForLevel(Level) * Scale, GetOwner(), EMonsterSoundKind::Voice);
 	}
 
 	// 일정 데시벨을 넘게 크게 소리치면 근처 사슴이 놀라 도망갑니다

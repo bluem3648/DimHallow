@@ -86,7 +86,27 @@ protected:
 	/** Destroys the flare once it burns out */
 	FTimerHandle BurnOutTimer;
 
+	/** Burn time at upgrade levels 1, 2 and 3, as a multiple of BurnDuration */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Upgrade")
+	TArray<float> UpgradeBurnScale = { 1.0f, 1.4f, 1.8f };
+
+	/** Light reach at upgrade levels 1, 2 and 3, as a multiple of the light's own attenuation radius */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Upgrade")
+	TArray<float> UpgradeRangeScale = { 1.0f, 1.3f, 1.6f };
+
+	/** Attenuation radius before any upgrade */
+	float BaseLightRadius = -1.0f;
+
+	/** Widens the light */
+	virtual void OnUpgradeChanged() override;
+
 public:
+
+	/** Upgrades this kind of item can take at the station: levels 1 to 3 */
+	virtual int32 GetMaxUpgradeLevel() const override { return 3; }
+
+	/** Seconds it burns after the upgrade */
+	float GetBurnDuration() const { return BurnDuration * ForUpgrade(UpgradeBurnScale); }
 
 	/** Constructor */
 	AFlareItem();
