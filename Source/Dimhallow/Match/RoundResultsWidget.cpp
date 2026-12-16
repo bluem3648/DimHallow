@@ -144,7 +144,7 @@ void URoundResultsWidget::SetSummary(const FRoundSummary& Summary)
 		AddRow(MoneyList, TEXT("승리 보상"), FormatMoney(Summary.VictoryReward, true), SilentFog::Ember);
 	else
 		AddRow(MoneyList, TEXT("전멸해 승리 보상 없음"), FormatMoney(0, true), SilentFog::Muted);
-	AddRow(MoneyList, TEXT("판매 수익"), FormatMoney(Summary.SaleReward, true), Summary.SaleReward > 0 ? SilentFog::Ember : SilentFog::Muted);
+	AddRow(MoneyList, TEXT("할당량 초과 판매"), FormatMoney(Summary.SaleReward, true), Summary.SaleReward > 0 ? SilentFog::Ember : SilentFog::Muted);
 	AddRow(MoneyList, TEXT("방 잔액"), FormatMoney(Summary.RoomMoney, false), SilentFog::Ivory, true);
 
 	// 기록: 진행 시간, 켠 발전기, 판 물건
@@ -152,6 +152,12 @@ void URoundResultsWidget::SetSummary(const FRoundSummary& Summary)
 	AddRow(RecordList, TEXT("진행 시간"), FString::Printf(TEXT("%d:%02d"), Summary.DurationSeconds / 60, Summary.DurationSeconds % 60), SilentFog::Ivory);
 	AddRow(RecordList, TEXT("켠 발전기"), FString::Printf(TEXT("%d / %d"), Summary.GeneratorsPowered, Summary.GeneratorsTotal), SilentFog::Ivory);
 	AddRow(RecordList, TEXT("판매한 물건"), FString::Printf(TEXT("%d개 (%s)"), Summary.ItemsSold, *FormatMoney(Summary.SoldValue, false)), SilentFog::Ivory);
+	if (Summary.Quota > 0)
+	{
+		AddRow(RecordList, TEXT("할당량"), FString::Printf(TEXT("%s / %s"), *FormatMoney(Summary.QuotaProgress, false), *FormatMoney(Summary.Quota, false)),
+			Summary.QuotaProgress >= Summary.Quota ? SilentFog::Ember : SilentFog::Ivory);
+		AddRow(RecordList, TEXT("다음 판 할당량"), FormatMoney(Summary.NextQuota, false), SilentFog::Ivory);
+	}
 }
 
 void URoundResultsWidget::NativeConstruct()

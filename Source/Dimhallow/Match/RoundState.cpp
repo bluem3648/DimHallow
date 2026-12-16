@@ -6,6 +6,10 @@
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "DimhallowPlayerController.h"
 #include "Shop/ShopRules.h"
+#include "Shop/RoomBank.h"
+#include "Interaction/SellMachineActor.h"
+#include "Items/KeycardItem.h"
+#include "Dimhallow.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
@@ -37,6 +41,66 @@ ARoundState* ARoundState::Find(const UWorld* World)
         return *It;
     }
     return nullptr;
+}
+void ARoundState::BeginPlay()
+{
+    Super::BeginPlay();
+    if (!HasAuthority()) return;
+    // 이번 판 할당량은 이 방이 지금까지 클리어한 판 수로 정합니다
+    const ARoomBank* Bank = ARoomBank::Get(this);
+    Quota = FShopRules::GetQuota(Bank ? Bank->GetClearedRounds() : 0);
+    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round quota: %d (cleared %d)"), Quota, Bank ? Bank->GetClearedRounds() : 0);
+}
+void ARoundState::AddQuotaProgress(int32 Amount)
+{
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing || Amount <= 0) return;
+    const bool bWasMet = IsQuotaMet();
+    const int32 Surplus = FShopRules::SplitTakings(Amount, Quota, QuotaProgress);
+    if (Surplus > 0)
+        if (ARoomBank* Bank = ARoomBank::Get(this))
+        {
+            Bank->AddMoney(Surplus);
+            SurplusPaid += Surplus;
+        }
+    ForceNetUpdate();
+    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] +%d: quota %d/%d, surplus to the room %d"), Amount, QuotaProgress, Quota, Surplus);
+    if (!bWasMet && IsQuotaMet()) DeliverKeycard();
+}
+void ARoundState::SetKeycardState(EKeycardState State)
+{
+    if (!HasAuthority() || KeycardState == State) return;
+    KeycardState = State;
+    ForceNetUpdate();
+    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Keycard: %s"), *UEnum::GetValueAsString(State));
+}
+void ARoundState::DeliverKeycard()
+{
+    if (KeycardState != EKeycardState::Waiting) return;
+    SetKeycardState(EKeycardState::Coming);
+    // 쉘터의 판매 리프트가 혼자 내려갔다가 키카드를 싣고 올라옵니다
+    for (TActorIterator<ASellMachineActor> It(GetWorld()); It; ++It)
+    {
+        It->RequestKeycard();
+        return;
+    }
+    // 판매 리프트가 없는 맵(시험 맵): 살아 있는 첫 사람 발밑에 둡니다
+    for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+    {
+        if (It->IsOutOfPlay()) continue;
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        if (AKeycardItem* Card = GetWorld()->SpawnActor<AKeycardItem>(AKeycardItem::StaticClass(), It->GetActorTransform(), Params))
+            FShopRules::LayOutItemsInFront(GetWorld(), It->GetActorTransform(), { Card });
+        SetKeycardState(EKeycardState::Delivered);
+        return;
+    }
+}
+float ARoundState::GetElapsedSeconds() const
+{
+    if (RoundStartServerTime < 0.0) return 0.0f;
+    const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+    const double Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    return float(FMath::Max(0.0, Now - RoundStartServerTime));
 }
 void ARoundState::AddSoldValue(int32 Amount)
 {
@@ -75,6 +139,10 @@ void ARoundState::UpdatePlayersLoaded()
     if (!bAllReady && !bTimedOut) return;
     bAllPlayersLoaded = true;
     RoundStartTime = GetWorld()->GetTimeSeconds();
+    {
+        const AGameStateBase* GameState = GetWorld()->GetGameState();
+        RoundStartServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : RoundStartTime;
+    }
     LoadedPlayers = ExpectedPlayers;
     ForceNetUpdate();
     UE_LOG(LogTemp, Display, TEXT("[Loading][Server] All players loaded after %.1f s%s"), StartupSeconds, bAllReady ? TEXT("") : TEXT(" (gave up waiting)"));
@@ -155,4 +223,9 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, ExpectedPlayers);
     DOREPLIFETIME(ARoundState, SoldValue);
     DOREPLIFETIME(ARoundState, SoldCount);
+    DOREPLIFETIME(ARoundState, RoundStartServerTime);
+    DOREPLIFETIME(ARoundState, Quota);
+    DOREPLIFETIME(ARoundState, QuotaProgress);
+    DOREPLIFETIME(ARoundState, SurplusPaid);
+    DOREPLIFETIME(ARoundState, KeycardState);
 }

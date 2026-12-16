@@ -56,6 +56,18 @@ public:
 	/** Development only: adds money to the room, or takes it away with a negative amount */
 	UFUNCTION(Exec) void TestGiveMoney(int32 Amount);
 	UFUNCTION(Server, Reliable) void ServerTestGiveMoney(int32 Amount);
+	/** Development only: counts money towards the round's quota as if it had been sold, which sends up the keycard once it is filled */
+	UFUNCTION(Exec) void TestQuota(int32 Amount);
+	UFUNCTION(Server, Reliable) void ServerTestQuota(int32 Amount);
+	/** Development only: picks an inventory slot (0-based) as the number keys do */
+	UFUNCTION(Exec) void TestSelectSlot(int32 SlotIndex);
+
+	/** Development only: puts the escape keycard into the exit's control box */
+	UFUNCTION(Exec) void TestInsertKeycard();
+	UFUNCTION(Server, Reliable) void ServerTestInsertKeycard();
+	/** Development only: brings the next time-limit monster near a random player now */
+	UFUNCTION(Exec) void TestOvertimeMonster();
+	UFUNCTION(Server, Reliable) void ServerTestOvertimeMonster();
 	/** Development only: powers up every generator on the map. */
 	UFUNCTION(Exec) void TestPowerGenerators();
 	UFUNCTION(Server, Reliable) void ServerTestPowerGenerators();

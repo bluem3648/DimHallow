@@ -29,6 +29,9 @@
 #include "Monster/KidnapperMonster.h"
 #include "Components/CapsuleComponent.h"
 #include "LandscapeProxy.h"
+#include "Match/RoundState.h"
+#include "DimhallowCharacter.h"
+#include "TimerManager.h"
 #include "Misc/Paths.h"
 
 namespace MapGen
@@ -804,6 +807,11 @@ void AMapGenDirector::SpawnMonsters()
 		}
 	}
 
+	// 시간 제한: 오래 끌면 플레이어 주변에 괴물이 하나씩 늘어납니다
+	OvertimeSpawned = 0;
+	if (OvertimeStart > 0.0f && OvertimeMaxMonsters > 0)
+		GetWorldTimerManager().SetTimer(OvertimeTimer, this, &AMapGenDirector::UpdateOvertime, 2.0f, true);
+
 	FString Summary;
 	for (const TPair<FName, int32>& Pair : KindCounts) Summary += FString::Printf(TEXT(" %s x%d"), *Pair.Key.ToString(), Pair.Value);
 	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: placed %d of %d monsters (%d near modules):%s"), Placed.Num(), MonsterCount,
@@ -960,4 +968,76 @@ FName AMapGenDirector::GetModuleKind(const FMapGenSlotAssignment& Assignment) co
 	// 레벨이 들어 있는 폴더 이름(/Game/MapGen/Modules/Cabin/...)이 모듈 종류입니다.
 	const FString Path = ModuleSet->Modules[Assignment.ModuleIndex].Level.ToSoftObjectPath().GetLongPackageName();
 	return FName(*FPaths::GetPathLeaf(FPaths::GetPath(Path)));
+}
+
+void AMapGenDirector::UpdateOvertime()
+{
+	const ARoundState* Round = ARoundState::Find(GetWorld());
+	if (!HasAuthority() || !Round || Round->Outcome != ERoundOutcome::Playing || Round->RoundStartServerTime < 0.0) return;
+	if (OvertimeSpawned >= OvertimeMaxMonsters)
+	{
+		GetWorldTimerManager().ClearTimer(OvertimeTimer);
+		return;
+	}
+	// 시간 제한이 지난 순간 한 마리, 그 뒤로 OvertimeSpawnInterval마다 한 마리
+	if (Round->GetElapsedSeconds() < OvertimeStart + OvertimeSpawned * OvertimeSpawnInterval) return;
+	// 자리를 못 찾으면 다음 검사(2초 뒤)에 다시 해 봅니다
+	SpawnOvertimeMonster();
+}
+
+bool AMapGenDirector::SpawnOvertimeMonster()
+{
+	UWorld* World = GetWorld();
+	const TArray<TSubclassOf<AMonsterBase>> Kinds = MonsterClasses.FilterByPredicate([](const TSubclassOf<AMonsterBase>& Kind) { return Kind != nullptr; });
+	if (!HasAuthority() || !World || Kinds.Num() == 0) return false;
+	TArray<ADimhallowCharacter*> Players;
+	for (TActorIterator<ADimhallowCharacter> It(World); It; ++It)
+		if (!It->IsOutOfPlay()) Players.Add(*It);
+	if (Players.Num() == 0) return false;
+
+	const ADimhallowCharacter* Target = Players[FMath::RandRange(0, Players.Num() - 1)];
+	const TSubclassOf<AMonsterBase> Kind = Kinds[FMath::RandRange(0, Kinds.Num() - 1)];
+	const UCapsuleComponent* Capsule = Kind->GetDefaultObject<AMonsterBase>()->GetCapsuleComponent();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight(), Radius = Capsule->GetScaledCapsuleRadius();
+	for (int32 Try = 0; Try < 40; ++Try)
+	{
+		const float Angle = FMath::FRandRange(0.0f, 2.0f * PI);
+		const FVector Candidate = Target->GetActorLocation() + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * FMath::FRandRange(OvertimeSpawnDistance.X, OvertimeSpawnDistance.Y);
+		// 다른 사람 코앞에 나타나지 않게 합니다
+		if (Players.ContainsByPredicate([&](const ADimhallowCharacter* Other) { return FVector::Dist2D(Other->GetActorLocation(), Candidate) < OvertimeSpawnDistance.X; })) continue;
+		FVector Location;
+		if (!FindMonsterGround(Candidate, Radius, HalfHeight, Location)) continue;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+		const FRotator Facing(0.0f, (Target->GetActorLocation() - Location).Rotation().Yaw, 0.0f);
+		if (!World->SpawnActor<AMonsterBase>(Kind, Location, Facing, Params)) continue;
+		++OvertimeSpawned;
+		UE_LOG(LogDimhallow, Log, TEXT("[Overtime][Server] Monster %d/%d: %s, %.0f m from %s"), OvertimeSpawned, OvertimeMaxMonsters,
+			*Kind->GetName(), FVector::Dist2D(Location, Target->GetActorLocation()) / 100.0f, *Target->GetName());
+		return true;
+	}
+	return false;
+}
+
+bool AMapGenDirector::FindMonsterGround(const FVector& Candidate, float Radius, float HalfHeight, FVector& OutLocation) const
+{
+	// 처음 괴물을 놓을 때와 같은 기준: 평평한 지형(랜드스케이프) 위, 몸이 들어가고 둘레가 트인 곳
+	const UWorld* World = GetWorld();
+	FHitResult Ground;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(OvertimeMonsterGround), false, this);
+	const FVector Top(Candidate.X, Candidate.Y, 100000.0f);
+	if (!World->LineTraceSingleByChannel(Ground, Top, FVector(Candidate.X, Candidate.Y, -100000.0f), ECC_Visibility, Query) || Ground.ImpactNormal.Z < 0.8f) return false;
+	if (!Cast<ALandscapeProxy>(Ground.GetActor())) return false;
+	const FVector Location = Ground.ImpactPoint + FVector(0.0f, 0.0f, HalfHeight + 5.0f);
+	if (World->OverlapBlockingTestByChannel(Location, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight), Query)) return false;
+	int32 Open = 0;
+	for (int32 Dir = 0; Dir < 8; ++Dir)
+	{
+		const FVector Out = FVector(1.0f, 0.0f, 0.0f).RotateAngleAxis(Dir * 45.0f, FVector::UpVector) * MonsterClearance;
+		FHitResult Block;
+		if (!World->SweepSingleByChannel(Block, Location, Location + Out, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight * 0.8f), Query)) ++Open;
+	}
+	if (Open < 6) return false;
+	OutLocation = Location;
+	return true;
 }

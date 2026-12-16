@@ -3,6 +3,7 @@
 #include "Items/ItemBase.h"
 #include "Match/RoundState.h"
 #include "Shop/ShopSettings.h"
+#include "Shop/ShopRules.h"
 #include "Multiplayer/MultiplayerMapSettings.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -38,6 +39,7 @@ void URoomLedger::Reset(int32 StartingMoney, const FString& InSaveSlot)
 	SavedUnlockedMaps.Reset();
 	SelectedMap.Reset();
 	SavedSelectedMap.Reset();
+	ClearedRounds = SavedClearedRounds = 0;
 }
 
 bool URoomLedger::Load(const FString& InSaveSlot)
@@ -49,6 +51,7 @@ bool URoomLedger::Load(const FString& InSaveSlot)
 	Purchases = SavedPurchases = URoomSaveSubsystem::ReadPurchases(*Saved);
 	UnlockedMaps = SavedUnlockedMaps = Saved->UnlockedMaps;
 	SelectedMap = SavedSelectedMap = Saved->SelectedMap;
+	ClearedRounds = SavedClearedRounds = FMath::Max(0, Saved->ClearedRounds);
 	return true;
 }
 
@@ -58,8 +61,9 @@ void URoomLedger::Commit()
 	SavedPurchases = Purchases;
 	SavedUnlockedMaps = UnlockedMaps;
 	SavedSelectedMap = SelectedMap;
+	SavedClearedRounds = ClearedRounds;
 	if (SaveSlot.IsEmpty()) return;
-	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap))
+	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedRounds))
 	{
 		UE_LOG(LogDimhallow, Error, TEXT("[Money][Server] Could not save %s"), *SaveSlot);
 		return;
@@ -73,6 +77,7 @@ void URoomLedger::Revert()
 	Purchases = SavedPurchases;
 	UnlockedMaps = SavedUnlockedMaps;
 	SelectedMap = SavedSelectedMap;
+	ClearedRounds = SavedClearedRounds;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -131,12 +136,13 @@ bool URoomSaveSubsystem::ContinueRoom(int32 SlotIndex)
 }
 
 bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
-	const TArray<FString>& UnlockedMaps, const FString& SelectedMap)
+	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedRounds)
 {
 	auto* Data = Cast<URoomSaveGame>(UGameplayStatics::CreateSaveGameObject(URoomSaveGame::StaticClass()));
 	Data->Money = Money;
 	Data->UnlockedMaps = UnlockedMaps;
 	Data->SelectedMap = SelectedMap;
+	Data->ClearedRounds = ClearedRounds;
 	Data->SavedAt = FDateTime::UtcNow();
 	for (const FPurchasedItem& Entry : Purchases)
 	{
@@ -207,6 +213,7 @@ void ARoomBank::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(ARoomBank, Purchases);
 	DOREPLIFETIME(ARoomBank, UnlockedMaps);
 	DOREPLIFETIME(ARoomBank, SelectedMap);
+	DOREPLIFETIME(ARoomBank, ClearedRounds);
 }
 
 ARoomBank* ARoomBank::Find(const UObject* WorldContext)
@@ -345,6 +352,14 @@ bool ARoomBank::TrySelectMap(const FString& PackageName)
 	return true;
 }
 
+void ARoomBank::AddClearedRound()
+{
+	if (!HasAuthority()) return;
+	++GetLedger()->ClearedRounds;
+	PullFromLedger();
+	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round cleared: %d cleared, next quota %d"), ClearedRounds, FShopRules::GetQuota(ClearedRounds));
+}
+
 void ARoomBank::Commit()
 {
 	if (!HasAuthority()) return;
@@ -367,6 +382,7 @@ void ARoomBank::PullFromLedger()
 	Purchases = Room->Purchases;
 	UnlockedMaps = Room->UnlockedMaps;
 	SelectedMap = Room->SelectedMap;
+	ClearedRounds = Room->ClearedRounds;
 	ForceNetUpdate();
 	OnBankChanged.Broadcast();
 }

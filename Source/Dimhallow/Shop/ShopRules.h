@@ -51,6 +51,15 @@ struct DIMHALLOW_API FShopRules
 	/** Returns the items each player gets at the start of a round, from the shop settings, loading the item classes */
 	static FItemCounts GetPlayerStartingItems();
 
+	/** Returns the round's quota after the room has cleared ClearedRounds rounds: FirstQuota, plus QuotaIncrease for each clear */
+	static int32 GetQuota(int32 ClearedRounds);
+
+	/**
+	 *  Splits money handed to the sell lift between the quota and the room: what still fits under the quota counts towards it,
+	 *  the rest is surplus for the room money. Returns the surplus and adds the counted part to InOutProgress
+	 */
+	static int32 SplitTakings(int32 Amount, int32 Quota, int32& InOutProgress);
+
 	/**
 	 *  Every starting item handed out in this world: what the map generator laid out in the start module (or GetTeamStartingItems()
 	 *  on maps without one), plus each player's own starting items for every player in the round

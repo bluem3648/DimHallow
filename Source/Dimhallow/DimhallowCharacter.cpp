@@ -2,6 +2,7 @@
 
 #include "DimhallowCharacter.h"
 #include "Interaction/GeneratorBatteryBox.h"
+#include "Interaction/ExitKeySlot.h"
 #include "Interaction/DoorActor.h"
 #include "Items/BatteryItem.h"
 #include "PlayerMovementComponent.h"
@@ -1030,6 +1031,13 @@ void ADimhallowCharacter::InteractInput()
 		Altar->GetPromptFor(this, bActionable);
 		if (!bActionable) return;
 	}
+	// 키카드 없이 카드 슬롯을 누르면 아무 일도 없습니다
+	if (const AExitKeySlot* Slot = Cast<AExitKeySlot>(Target))
+	{
+		bool bActionable = false;
+		Slot->GetPromptFor(this, bActionable);
+		if (!bActionable) return;
+	}
 	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem()) return;
 
 	// 호출은 내 캐릭터에서 하지만, 함수 본문은 서버에서 실행됩니다.
@@ -1068,6 +1076,13 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		const FText BoxText = Box->GetPromptFor(this, bActionable);
 		if (!bActionable) return BoxText;
 		return FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), BoxText);
+	}
+	// 탈출구 카드 슬롯: 키카드를 들고 있으면 "E: 키카드 꽂기", 아니면 키 없이 "탈출구 키카드가 필요합니다"
+	if (const AExitKeySlot* Slot = Cast<AExitKeySlot>(Target))
+	{
+		bool bActionable = false;
+		const FText SlotText = Slot->GetPromptFor(this, bActionable);
+		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), SlotText) : SlotText;
 	}
 	// 제단: 유골함을 들고 있을 때만 E가 붙고, 아니면 무엇이 필요한지와 남은 시간을 보여 줍니다
 	if (const AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target))
@@ -1256,8 +1271,9 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	ALobbyLiftActor* LobbyLift = Cast<ALobbyLiftActor>(Target);
 	ADoorActor* Door = Cast<ADoorActor>(Target);
 	AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target);
+	AExitKeySlot* KeySlot = Cast<AExitKeySlot>(Target);
 	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop)
-		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar))
+		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar) && !IsValid(KeySlot))
 	{
 		UE_LOG(LogDimhallow, Warning,
 			TEXT("[Interaction][Server] Rejected: unsupported interactable"));
@@ -1323,6 +1339,7 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	// 발전기는 인벤토리에 넣지 않습니다. 같은 검사 뒤 서버 발전기 처리로 분기합니다.
 	if (Generator) return Generator->HandleInteractionRequest(this);
 	if (BatteryBox) return BatteryBox->GetGenerator() && BatteryBox->GetGenerator()->InstallBattery(this);
+	if (KeySlot) return KeySlot->GetExit() && KeySlot->GetExit()->InsertKeycard(this);
 	if (Exit) return Exit->TryEscape(this);
 	if (Shop) return Shop->TryPurchase(this);
 	if (Altar) return Altar->PlaceRelicOnServer(this);

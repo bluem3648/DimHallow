@@ -87,7 +87,9 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("Sold coin is gone"), !IsValid(Coin) || Coin->IsActorBeingDestroyed());
 	TestEqual(TEXT("Coin's price goes to the round's takings"), Round->SoldValue, CoinPrice);
-	TestEqual(TEXT("The price goes into the room money at once"), Bank->GetMoney(), StartMoney + CoinPrice);
+	// 판 값은 먼저 할당량을 채웁니다. 할당량을 넘긴 만큼만 방 돈에 들어갑니다
+	TestEqual(TEXT("The price fills the quota first"), Round->QuotaProgress, FMath::Min(CoinPrice, Round->Quota));
+	TestEqual(TEXT("Only the part past the quota goes into the room money"), Bank->GetMoney(), StartMoney + FMath::Max(0, CoinPrice - Round->Quota));
 	TestTrue(TEXT("Flare is not bought, it rides back up"), IsValid(Flare) && !Flare->IsActorBeingDestroyed());
 	TestTrue(TEXT("Flare is back where it was laid down"), FVector::Dist(Flare->GetActorLocation(), FlarePlaced) < 1.0f);
 

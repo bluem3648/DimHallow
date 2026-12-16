@@ -25,6 +25,10 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/GameStateBase.h"
 #include "TimerManager.h"
+#include "Interaction/ExitKeySlot.h"
+#include "Items/KeycardItem.h"
+#include "Inventory/InventoryComponent.h"
+#include "Match/RoundState.h"
 
 AExitGateActor::AExitGateActor()
 {
@@ -65,6 +69,8 @@ AExitGateActor::AExitGateActor()
     if (DefaultLiftMove.Succeeded()) LiftMoveSound = DefaultLiftMove.Object;
     static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftArrive(TEXT("/Game/Audio/Interaction/Lift_Arrive.Lift_Arrive"));
     if (DefaultLiftArrive.Succeeded()) LiftArriveSound = DefaultLiftArrive.Object;
+    static ConstructorHelpers::FObjectFinder<USoundBase> DefaultKeycard(TEXT("/Game/Audio/Interaction/Generator_BatteryInsert.Generator_BatteryInsert"));
+    if (DefaultKeycard.Succeeded()) KeycardSound = DefaultKeycard.Object;
     OnRep_Objectives();
 }
 
@@ -73,6 +79,69 @@ void AExitGateActor::BeginPlay()
     Super::BeginPlay();
     FindLift();
     if (GetNetMode() != NM_DedicatedServer) PlaceIndicatorLamps();
+    if (HasAuthority()) SpawnKeySlot();
+}
+
+const AStaticMeshActor* AExitGateActor::FindControlBox() const
+{
+    if (const ULevel* Level = GetLevel())
+        for (AActor* Actor : Level->Actors)
+            if (const AStaticMeshActor* Mesh = Cast<AStaticMeshActor>(Actor))
+                if (const UStaticMesh* Asset = Mesh->GetStaticMeshComponent()->GetStaticMesh(); Asset && Asset->GetName() == TEXT("SM_Exit_ControlBox")) return Mesh;
+    return nullptr;
+}
+
+void AExitGateActor::SpawnKeySlot()
+{
+    // 제어함 앞면, 발전기 표시등 아래에 카드 슬롯을 붙입니다. 제어함이 없는 시험 맵의 출구는 키카드 없이 열립니다
+    const AStaticMeshActor* Box = FindControlBox();
+    if (!Box || KeySlot) return;
+    FActorSpawnParameters Spawn;
+    Spawn.Owner = this;
+    Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    const FTransform Where = FTransform(KeySlotOffset) * Box->GetActorTransform();
+    KeySlot = GetWorld()->SpawnActor<AExitKeySlot>(AExitKeySlot::StaticClass(), Where, Spawn);
+    if (!KeySlot) return;
+    KeySlot->Setup(this);
+    bRequiresKeycard = true;
+    RefreshObjectives();
+}
+
+bool AExitGateActor::InsertKeycard(ADimhallowCharacter* Character)
+{
+    if (!HasAuthority() || !bRequiresKeycard || bKeycardIn || !IsValid(Character) || !Character->CanPlay()) return false;
+    UInventoryComponent* Inventory = Character->GetInventory();
+    AKeycardItem* Card = Inventory ? Cast<AKeycardItem>(Inventory->GetEquippedItem()) : nullptr;
+    if (!Card || !Inventory->RemoveItem(Card)) return false;
+    // 손에서 슬롯으로 바로 옮깁니다. 들고 있던 카드는 없어지고 슬롯에 꽂힌 카드가 보입니다
+    Card->Destroy();
+    DebugInsertKeycard();
+    UE_LOG(LogDimhallow, Log, TEXT("[Escape][Server] Keycard in: %s"), *Character->GetName());
+    return true;
+}
+
+void AExitGateActor::SetRequiresKeycard(bool bRequires)
+{
+    if (!HasAuthority()) return;
+    bRequiresKeycard = bRequires;
+    RefreshObjectives();
+}
+
+void AExitGateActor::DebugInsertKeycard()
+{
+    if (!HasAuthority() || bKeycardIn) return;
+    bKeycardIn = true;
+    if (KeySlot) KeySlot->SetCardIn();
+    if (ARoundState* Round = ARoundState::Find(GetWorld())) Round->SetKeycardState(EKeycardState::Inserted);
+    MulticastPlayKeycardSound();
+    RefreshObjectives();
+    ForceNetUpdate();
+}
+
+void AExitGateActor::MulticastPlayKeycardSound_Implementation()
+{
+    if (KeycardSound && GetNetMode() != NM_DedicatedServer)
+        UGameplayStatics::PlaySoundAtLocation(this, KeycardSound, KeySlot ? KeySlot->GetActorLocation() : GetActorLocation());
 }
 
 void AExitGateActor::FindLift()
@@ -470,7 +539,8 @@ void AExitGateActor::RefreshObjectives()
     RequiredCount = Required;
     // 발전기가 없는 맵이 실수로 즉시 클리어되는 것을 방지합니다.
     const bool bWasUnlocked = bUnlocked;
-    bUnlocked = Required > 0 && Powered == Required;
+    // 발전기를 모두 켜고, 키카드가 필요한 출구면 키카드까지 꽂아야 열립니다
+    bUnlocked = Required > 0 && Powered == Required && (!bRequiresKeycard || bKeycardIn);
     if (bUnlocked && !bWasUnlocked)
         UE_LOG(LogDimhallow, Log, TEXT("[Escape][Server] Exit unlocked: %d/%d"), Powered, Required);
     const bool bWasEveryoneEscaped = IsEveryoneEscaped();
@@ -554,7 +624,8 @@ FText AExitGateActor::GetInteractionText_Implementation() const
     if (LiftActor)
     {
         // 리프트 버튼의 안내: 아직 안 올라왔으면 기다리라고, 전원이 안 탔으면 몇 명 탔는지 알려 줍니다.
-        if (!bUnlocked) return FText::FromString(FString::Printf(TEXT("발전기를 모두 켜야 합니다 (%d/%d)"), PoweredCount, RequiredCount));
+        if (!bUnlocked && PoweredCount < RequiredCount) return FText::FromString(FString::Printf(TEXT("발전기를 모두 켜야 합니다 (%d/%d)"), PoweredCount, RequiredCount));
+        if (!bUnlocked) return FText::FromString(TEXT("제어함에 탈출구 키카드를 꽂아야 합니다"));
         if (DepartTime >= 0.0) return FText::GetEmpty();
         if (GetLiftHeight(GetServerTime()) < LiftTravel - 1.0f) return FText::FromString(TEXT("리프트가 올라오는 중"));
         int32 Aboard = 0, Alive = 0;
@@ -569,7 +640,9 @@ void AExitGateActor::OnRep_Objectives()
     // 엔진 기본 폰트로도 보이도록 월드 표지판은 영문, HUD 안내는 한국어입니다.
     // 리프트가 있는 탈출구는 리프트 위 버튼으로 떠나므로 그렇게 안내합니다.
     const TCHAR* OpenText = LiftActor ? TEXT("EXIT - OPEN\nRIDE THE LIFT") : TEXT("EXIT - OPEN\n[E] ESCAPE");
-    Sign->SetText(FText::FromString(bUnlocked ? FString(OpenText) : FString::Printf(TEXT("EXIT - LOCKED\nGENERATORS %d / %d"), PoweredCount, RequiredCount)));
+    FString LockedText = FString::Printf(TEXT("EXIT - LOCKED\nGENERATORS %d / %d"), PoweredCount, RequiredCount);
+    if (bRequiresKeycard) LockedText += bKeycardIn ? TEXT("\nKEYCARD OK") : TEXT("\nKEYCARD NEEDED");
+    Sign->SetText(FText::FromString(bUnlocked ? FString(OpenText) : LockedText));
     Sign->SetTextRenderColor(bUnlocked ? FColor::Green : FColor::Red);
     RefreshIndicatorLamps();
     // 시작 전에 받은 상태(나중에 들어온 플레이어)는 소리 없이 기록만 합니다.
@@ -593,4 +666,6 @@ void AExitGateActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
     DOREPLIFETIME(AExitGateActor, DownedPlayers);
     DOREPLIFETIME(AExitGateActor, OpenStartTime);
     DOREPLIFETIME(AExitGateActor, DepartTime);
+    DOREPLIFETIME(AExitGateActor, bRequiresKeycard);
+    DOREPLIFETIME(AExitGateActor, bKeycardIn);
 }

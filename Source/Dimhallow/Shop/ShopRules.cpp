@@ -7,6 +7,7 @@
 #include "Inventory/InventoryComponent.h"
 #include "Items/AmmoItem.h"
 #include "Items/RelicItem.h"
+#include "Items/KeycardItem.h"
 #include "Items/ItemBase.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -63,7 +64,8 @@ FItemCounts FShopRules::CountCarriedItems(const ADimhallowCharacter* Character)
 	{
 		const AItemBase* Item = Inventory->GetSlotItem(Index);
 		// 유골함은 이번 판에 죽은 사람의 것이라 다음 판으로 넘기지 않습니다. 넘기면 주인 없는 유골함이 산 물건처럼 놓입니다.
-		if (!Item || Item->IsA<ARelicItem>()) continue;
+		// 키카드도 이번 판에만 쓰는 것이라 넘기지 않습니다.
+		if (!Item || Item->IsA<ARelicItem>() || Item->IsA<AKeycardItem>()) continue;
 		// 총알은 여러 상자가 한 칸에 합쳐지므로 담긴 발수로 몇 상자인지 셉니다. 한 상자가 안 되게 남았어도 한 상자로 칩니다.
 		const AAmmoItem* Ammo = Cast<AAmmoItem>(Item);
 		Counts.FindOrAdd(Item->GetClass()) += Ammo ? FMath::Max(1, Ammo->GetShellCount() / FMath::Max(1, Ammo->GetClass()->GetDefaultObject<AAmmoItem>()->GetShellCount())) : 1;
@@ -88,6 +90,21 @@ FItemCounts FShopRules::GetTeamStartingItems()
 		if (UClass* Class = Entry.ItemClass.LoadSynchronous())
 			if (Entry.Count > 0) Counts.FindOrAdd(Class) += Entry.Count;
 	return Counts;
+}
+
+int32 FShopRules::GetQuota(int32 ClearedRounds)
+{
+	const UShopSettings* Settings = UShopSettings::Get();
+	return FMath::Max(0, Settings->FirstQuota + Settings->QuotaIncrease * FMath::Max(0, ClearedRounds));
+}
+
+int32 FShopRules::SplitTakings(int32 Amount, int32 Quota, int32& InOutProgress)
+{
+	if (Amount <= 0) return 0;
+	// 할당량까지는 할당량에 채우고, 넘친 만큼만 방 돈이 됩니다(할당량 50에 100을 팔면 50이 방 돈)
+	const int32 Counted = FMath::Clamp(Quota - InOutProgress, 0, Amount);
+	InOutProgress += Counted;
+	return Amount - Counted;
 }
 
 FItemCounts FShopRules::GetPlayerStartingItems()
@@ -170,6 +187,8 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	{
 		Bank->SetPurchases(Kept);
 		Bank->AddMoney(Reward);
+		// 탈출했다는 것은 할당량을 채워 키카드를 꽂았다는 뜻입니다. 다음 판 할당량이 오릅니다. 지면 그대로입니다.
+		if (Outcome == ERoundOutcome::Victory) Bank->AddClearedRound();
 		// 판이 정상적으로 끝났을 때만 저장합니다. 판 도중의 변화는 여기서 처음 파일에 남습니다.
 		Bank->Commit();
 	}
@@ -180,7 +199,10 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	Summary.SoldValue = Round ? Round->SoldValue : 0;
 	Summary.ItemsSold = Round ? Round->SoldCount : 0;
 	Summary.VictoryReward = Reward;
-	Summary.SaleReward = Summary.SoldValue;
+	Summary.SaleReward = Round ? Round->SurplusPaid : 0;
+	Summary.Quota = Round ? Round->Quota : 0;
+	Summary.QuotaProgress = Round ? Round->QuotaProgress : 0;
+	Summary.NextQuota = Bank ? GetQuota(Bank->GetClearedRounds()) : 0;
 	Summary.RoomMoney = Bank ? Bank->GetMoney() : 0;
 	if (Round) Summary.DurationSeconds = FMath::Max(0, FMath::RoundToInt32(World->GetTimeSeconds() - Round->RoundStartTime));
 	for (TActorIterator<AGeneratorActor> It(World); It; ++It)

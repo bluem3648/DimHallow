@@ -7,6 +7,7 @@
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "DimhallowCharacter.h"
 #include "Inventory/InventoryComponent.h"
+#include "Items/KeycardItem.h"
 #include "Items/ItemBase.h"
 #include "Shop/RoomBank.h"
 #include "Interaction/VendingMachineActor.h"
@@ -680,6 +681,61 @@ void ADimhallowPlayerController::ServerTestGiveMoney_Implementation(int32 Amount
 	if (Amount >= 0) Bank->AddMoney(Amount);
 	else Bank->TrySpend(FMath::Min(-Amount, Bank->GetMoney()));
 	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestGiveMoney: %d / Room money: %d"), Amount, Bank->GetMoney());
+#endif
+}
+
+void ADimhallowPlayerController::TestQuota(int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestQuota(Amount);
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestQuota_Implementation(int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	if (ARoundState* Round = ARoundState::Find(GetWorld())) Round->AddQuotaProgress(Amount);
+#endif
+}
+
+void ADimhallowPlayerController::TestSelectSlot(int32 SlotIndex)
+{
+#if !UE_BUILD_SHIPPING
+	// 다음 틱에 고릅니다. 에디터 파이썬에서 보낸 명령 안에서는 서버 RPC가 로컬에서 실행되기 때문입니다
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, SlotIndex]()
+	{
+		if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn()))
+			if (UInventoryComponent* Inventory = PlayerPawn->GetInventory()) Inventory->RequestSelectSlot(SlotIndex);
+	}));
+#endif
+}
+
+void ADimhallowPlayerController::TestInsertKeycard()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestInsertKeycard();
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestInsertKeycard_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	for (TActorIterator<AExitGateActor> It(GetWorld()); It; ++It) It->DebugInsertKeycard();
+#endif
+}
+
+void ADimhallowPlayerController::TestOvertimeMonster()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestOvertimeMonster();
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestOvertimeMonster_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (AMapGenDirector* Director = AMapGenDirector::Find(GetWorld()))
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] TestOvertimeMonster: %d"), Director->SpawnOvertimeMonster());
 #endif
 }
 

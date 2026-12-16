@@ -207,7 +207,41 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 1))
 	int32 MonsterSpawnCandidates = 16;
 
+	/** The round's time limit: seconds after everyone has loaded before more monsters start coming near the players. 0 turns it off */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Overtime", meta = (ClampMin = 0, Units = "s"))
+	float OvertimeStart = 900.0f;
+
+	/** Once past the time limit, one more monster comes near a random player this often */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Overtime", meta = (ClampMin = 5, Units = "s"))
+	float OvertimeSpawnInterval = 90.0f;
+
+	/** Most monsters the time limit adds in one round */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Overtime", meta = (ClampMin = 0))
+	int32 OvertimeMaxMonsters = 10;
+
+	/** How far from the chosen player an added monster appears: out of sight in the dark, close enough to find them */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Overtime", meta = (Units = "cm"))
+	FVector2D OvertimeSpawnDistance = FVector2D(5000.0f, 8000.0f);
+
+	/** Monsters the time limit has added so far this round */
+	int32 GetOvertimeSpawned() const { return OvertimeSpawned; }
+
+	/** Server: adds one monster near a random player right away, as the time limit does. Returns false if no spot was found */
+	bool SpawnOvertimeMonster();
+
 protected:
+
+	/** Monsters the time limit has added so far */
+	int32 OvertimeSpawned = 0;
+
+	/** Checks the time limit every few seconds on the server */
+	FTimerHandle OvertimeTimer;
+
+	/** Server: adds the next monster once its time has come */
+	void UpdateOvertime();
+
+	/** Server: true if a monster of this size can stand at the spot (flat landscape, room around it). The ground point goes in OutLocation */
+	bool FindMonsterGround(const FVector& Candidate, float Radius, float HalfHeight, FVector& OutLocation) const;
 
 	/** Seed of the current layout. Replicated so clients build the same map */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, ReplicatedUsing = OnRep_ActiveSeed, Category="MapGen")

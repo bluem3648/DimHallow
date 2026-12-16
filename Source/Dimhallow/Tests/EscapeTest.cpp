@@ -46,6 +46,12 @@ bool FEscapeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Only one powered"), Exit->GetPoweredCount(), 1);
     TestFalse(TEXT("Partial completion remains locked"), Exit->IsUnlocked());
     Second->SetProgress(1.f);
+    // 제어함이 있는 탈출구는 발전기를 다 켜도 키카드를 꽂아야 열립니다
+    Exit->SetRequiresKeycard(true);
+    TestFalse(TEXT("Generators alone leave a keycard exit locked"), Exit->IsUnlocked());
+    Exit->DebugInsertKeycard();
+    TestTrue(TEXT("Keycard and generators unlock the exit"), Exit->IsUnlocked() && Exit->IsKeycardIn());
+    Exit->SetRequiresKeycard(false);
     Exit->RefreshObjectives();
     TestTrue(TEXT("All generators unlock exit"), Exit->IsUnlocked());
     TestFalse(TEXT("Distant player cannot escape"), Other->ProcessInteractionRequest(Exit));

@@ -78,6 +78,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
 	int32 VictoryRewardPerEscaped = 300;
 
+	/** Quota of the first round: the takings the team must send down the sell lift before the escape keycard comes up */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
+	int32 FirstQuota = 300;
+
+	/** How much the quota grows after each cleared round. A lost round keeps the same quota */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
+	int32 QuotaIncrease = 150;
+
 	/**
 	 *  Items the whole team gets once at the start of every round, laid on the floor in front of the start.
 	 *  Carrying these out does not add them to anyone's bought items

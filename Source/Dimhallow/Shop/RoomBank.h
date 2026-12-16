@@ -52,6 +52,10 @@ public:
 	UPROPERTY()
 	FString SelectedMap;
 
+	/** Rounds the team has cleared. Each clear raises the next round's quota */
+	UPROPERTY()
+	int32 ClearedRounds = 0;
+
 	/** When the room was last saved, in UTC */
 	UPROPERTY()
 	FDateTime SavedAt;
@@ -116,6 +120,10 @@ public:
 	UPROPERTY()
 	FString SelectedMap;
 
+	/** Rounds the team has cleared */
+	UPROPERTY()
+	int32 ClearedRounds = 0;
+
 private:
 
 	/** Money at the last commit */
@@ -133,6 +141,10 @@ private:
 	/** Picked map at the last commit */
 	UPROPERTY()
 	FString SavedSelectedMap;
+
+	/** Cleared rounds at the last commit */
+	UPROPERTY()
+	int32 SavedClearedRounds = 0;
 
 	/** Save slot written by Commit */
 	UPROPERTY()
@@ -177,7 +189,7 @@ public:
 
 	/** Writes a room save to a slot. Returns false when it could not be written */
 	static bool WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
-		const TArray<FString>& UnlockedMaps = TArray<FString>(), const FString& SelectedMap = FString());
+		const TArray<FString>& UnlockedMaps = TArray<FString>(), const FString& SelectedMap = FString(), int32 ClearedRounds = 0);
 
 	/**
 	 *  Reads a room save from a slot. Returns null when the file is missing, broken or of another kind.
@@ -268,6 +280,12 @@ public:
 	/** Server: picks the map the party travels to next. Returns false for a map that is not on the list or still locked */
 	bool TrySelectMap(const FString& PackageName);
 
+	/** Rounds the team has cleared, which sets the quota */
+	int32 GetClearedRounds() const { return ClearedRounds; }
+
+	/** Server: counts one more cleared round, raising the next quota. Saved with the round's settlement */
+	void AddClearedRound();
+
 	/** Server: writes the current values to the save, such as when a round is settled */
 	void Commit();
 
@@ -291,6 +309,10 @@ protected:
 	/** Map the host picked, as a long package name. Empty picks the first free map */
 	UPROPERTY(ReplicatedUsing = OnRep_Bank)
 	FString SelectedMap;
+
+	/** Rounds the team has cleared */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	int32 ClearedRounds = 0;
 
 	/** The open room the values come from. The host's game instance keeps it across map changes */
 	UPROPERTY(Transient)

@@ -1,6 +1,8 @@
 ﻿#include "Interaction/SellMachineActor.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ValuableItem.h"
+#include "Items/KeycardItem.h"
+#include "Interaction/QuotaMonitor.h"
 #include "DimhallowCharacter.h"
 #include "Match/RoundState.h"
 #include "Shop/RoomBank.h"
@@ -65,6 +67,10 @@ ASellMachineActor::ASellMachineActor()
 	// 올라올 때마다 11초 가까이 울렸습니다.
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReject(TEXT("/Game/Audio/Weapon/DryFire.DryFire"));
 	if (DefaultReject.Succeeded()) RejectSound = DefaultReject.Object;
+	// 할당량을 채워 판이 혼자 출발할 때 나는 짧은 신호음
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultKeycard(TEXT("/Game/Audio/Interaction/Generator_CheckSuccess.Generator_CheckSuccess"));
+	if (DefaultKeycard.Succeeded()) KeycardSound = DefaultKeycard.Object;
+	QuotaMonitorClass = AQuotaMonitor::StaticClass();
 
 	// 바닥에 박히는 틀과 그 아래 통로, 네 귀퉁이의 가이드 레일, 옆에 선 조작대입니다. 앞면이 이미 +X라 돌리지 않습니다.
 	Frame = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Frame"));
@@ -98,11 +104,22 @@ void ASellMachineActor::BeginPlay()
 	// 캐릭터 움직임은 서버와 그 캐릭터를 조종하는 컴퓨터가 같이 계산하므로 양쪽에서 똑같이 검사합니다.
 	if (Terrain.Num() > 0)
 		GetWorldTimerManager().SetTimer(ShaftTimer, this, &ASellMachineActor::UpdateShaftRiders, ShaftCheckInterval, true);
+
+	// 할당량 모니터는 화면에만 보이는 것이라 컴퓨터마다 따로 세웁니다. 판이 진행되는 맵(라운드 상태가 있는 곳)에서만 둡니다
+	if (GetNetMode() != NM_DedicatedServer && QuotaMonitorClass && ARoundState::Find(GetWorld()))
+	{
+		FActorSpawnParameters Spawn;
+		Spawn.Owner = this;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FTransform Where(FRotator(0.0f, QuotaMonitorYaw, 0.0f), QuotaMonitorOffset);
+		QuotaMonitor = GetWorld()->SpawnActor<AQuotaMonitor>(QuotaMonitorClass, Where * GetActorTransform(), Spawn);
+	}
 }
 
 void ASellMachineActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UGroundCutSubsystem* Ground = UGroundCutSubsystem::Get(this)) Ground->RemoveCuts(this);
+	if (QuotaMonitor) QuotaMonitor->Destroy();
 	GetWorldTimerManager().ClearTimer(ShaftTimer);
 	for (const TWeakObjectPtr<UPrimitiveComponent>& Body : ShaftRiders) SetIgnoreTerrain(Body.Get(), false);
 	ShaftRiders.Reset();
@@ -165,6 +182,7 @@ void ASellMachineActor::Tick(float DeltaSeconds)
 		if (!bDown && PlateDrop <= 0.0f) SetActorTickEnabled(false);
 		return;
 	}
+	// 키카드를 기다리는 동안은 틱을 켜 둡니다. 판이 다 올라오면 혼자 다시 내려갑니다(아래)
 
 	// 올려놓은 물건은 승강판과 같이 움직입니다. 살아 있는 사람은 자기 발로 판 위에 실려 갑니다.
 	// 가는 도중 판 위에 떨어진 것(통로에서 죽은 사람의 아이템 등)도 그때부터 같이 실어 갑니다.
@@ -195,8 +213,31 @@ void ASellMachineActor::Tick(float DeltaSeconds)
 	if (PlateDrop <= 0.0f)
 	{
 		Riders.Reset();
+		// 키카드가 다 올라왔습니다. 이제 누구든 집어 갈 수 있습니다
+		if (IsValid(KeycardRider))
+		{
+			KeycardRider = nullptr;
+			if (ARoundState* Round = ARoundState::Find(GetWorld())) Round->SetKeycardState(EKeycardState::Delivered);
+		}
+		// 할당량이 찼는데 판이 아직 키카드를 가지러 가지 않았으면 바로 다시 내려갑니다
+		if (bKeycardPending && ARoundState::IsPlaying(GetWorld()))
+		{
+			MulticastPlaySound(KeycardSound ? KeycardSound.Get() : LiftSound.Get());
+			StartRun();
+			UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Sell lift goes down on its own for the keycard"));
+			return;
+		}
 		SetActorTickEnabled(false);
 	}
+}
+
+void ASellMachineActor::RequestKeycard()
+{
+	if (!HasAuthority()) return;
+	bKeycardPending = true;
+	// 판이 위에 있으면 지금 출발하고, 오가는 중이면 Tick이 이어서 처리합니다(내려가는 중이면 바닥에서, 올라오는 중이면 다 올라와서 다시)
+	SetActorTickEnabled(true);
+	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Keycard requested from the sell lift (running %d)"), IsRunning());
 }
 
 float ASellMachineActor::MovePlate(float DeltaSeconds)
@@ -231,8 +272,17 @@ FText ASellMachineActor::GetInteractionText_Implementation() const
 			const AValuableItem* Valuable = Cast<AValuableItem>(Item);
 			if (Valuable && CanBuy(Item)) Value += Valuable->GetPrice();
 		}
-		return FText::Format(NSLOCTEXT("Shop", "SellButtonPrompt", "빨간 버튼을 눌러 {0}개 판매\n방 돈 +${1}"),
-			FText::AsNumber(Items.Num()), FText::AsNumber(Value));
+		// 판 값은 할당량을 먼저 채우고 넘친 만큼만 방 돈이 됩니다
+		const ARoundState* Round = ARoundState::Find(GetWorld());
+		const int32 ToQuota = Round ? FMath::Clamp(Round->Quota - Round->QuotaProgress, 0, Value) : 0;
+		if (ToQuota <= 0)
+			return FText::Format(NSLOCTEXT("Shop", "SellButtonPrompt", "빨간 버튼을 눌러 {0}개 판매\n방 돈 +${1}"),
+				FText::AsNumber(Items.Num()), FText::AsNumber(Value));
+		if (ToQuota >= Value)
+			return FText::Format(NSLOCTEXT("Shop", "SellButtonQuotaPrompt", "빨간 버튼을 눌러 {0}개 판매\n할당량 +${1}"),
+				FText::AsNumber(Items.Num()), FText::AsNumber(Value));
+		return FText::Format(NSLOCTEXT("Shop", "SellButtonSplitPrompt", "빨간 버튼을 눌러 {0}개 판매\n할당량 +${1}, 방 돈 +${2}"),
+			FText::AsNumber(Items.Num()), FText::AsNumber(ToQuota), FText::AsNumber(Value - ToQuota));
 	}
 
 	if (IsRunning()) return NSLOCTEXT("Shop", "SellLiftWait", "승강판이 올라오기를 기다리세요");
@@ -317,15 +367,20 @@ bool ASellMachineActor::TryPressButton(ADimhallowCharacter* Player)
 		return false;
 	}
 
+	StartRun();
+	MulticastPlaySound(LiftSound);
+	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Sell lift button pressed by: %s"), *GetNameSafe(Player));
+	return true;
+}
+
+void ASellMachineActor::StartRun()
+{
 	bDown = true;
 	bSettled = false;
 	HoldTime = 0.0f;
 	TakeRiders();
 	SetActorTickEnabled(true);
-	MulticastPlaySound(LiftSound);
 	ForceNetUpdate();
-	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Sell lift button pressed by: %s"), *GetNameSafe(Player));
-	return true;
 }
 
 void ASellMachineActor::TakeRiders()
@@ -408,6 +463,27 @@ void ASellMachineActor::SettleBottom()
 		bKept = true;
 	}
 	if (bKept) MulticastPlaySound(RejectSound);
+
+	// 할당량을 채웠으면 바닥에서 키카드를 실어 올려 보냅니다
+	if (bKeycardPending)
+	{
+		const FRotator Rotation(0.0f, GetActorRotation().Yaw + 180.0f, 0.0f);
+		FActorSpawnParameters Spawn;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AKeycardItem* Card = World->SpawnActor<AKeycardItem>(AKeycardItem::StaticClass(), GetActorLocation(), Rotation, Spawn))
+		{
+			const UStaticMeshComponent* Mesh = Card->GetItemMesh();
+			const FBoxSphereBounds Bounds = Mesh && Mesh->GetStaticMesh() ? Mesh->GetStaticMesh()->GetBounds() : FBoxSphereBounds(FVector::ZeroVector, FVector(6.0f, 4.0f, 0.2f), 7.0f);
+			FVector CardCentre;
+			if (!FindFreeSpot(Card, Bounds.BoxExtent, Rotation, CardCentre, PlateDrop))
+				CardCentre = GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, PlateTop - PlateDrop + Bounds.BoxExtent.Z + 0.5f));
+			Card->OnDropped(CardCentre - Rotation.RotateVector(Bounds.Origin), Rotation);
+			Riders.Add(Card);
+			KeycardRider = Card;
+			bKeycardPending = false;
+			UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] The keycard rides the sell lift up"));
+		}
+	}
 	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Sell lift settled up: %d item(s) come back up"), Riders.Num());
 }
 
@@ -455,10 +531,10 @@ bool ASellMachineActor::Buy(AItemBase* Item)
 	const int32 Price = Valuable->GetPrice();
 	const FString ItemName = GetNameSafe(Item->GetClass());
 	Item->Destroy();
-	// 판 값은 바로 방 돈에 들어갑니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
+	// 판 값은 먼저 이번 판 할당량을 채우고, 넘친 만큼만 방 돈에 들어갑니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
 	ARoomBank* Bank = ARoomBank::Get(this);
-	if (Bank) Bank->AddMoney(Price);
 	Round->AddSoldValue(Price);
+	Round->AddQuotaProgress(Price);
 	MulticastPlaySound(SellSound);
 	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Bought at the bottom: %s / Price: %d / Round takings: %d / Room money: %d"),
 		*ItemName, Price, Round->SoldValue, Bank ? Bank->GetMoney() : 0);
@@ -506,7 +582,7 @@ void ASellMachineActor::FindItemsOnPlate(TArray<AItemBase*>& OutItems) const
 	}
 }
 
-bool ASellMachineActor::FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre) const
+bool ASellMachineActor::FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre, float Drop) const
 {
 	UWorld* World = GetWorld();
 	if (!World) return false;
@@ -522,7 +598,7 @@ bool ASellMachineActor::FindFreeSpot(const AItemBase* Item, const FVector& Exten
 
 	for (const FVector2D& Spot : Spots)
 	{
-		const FVector Centre = GetActorTransform().TransformPosition(FVector(Spot.X, Spot.Y, PlateTop + Extent.Z + 0.5f));
+		const FVector Centre = GetActorTransform().TransformPosition(FVector(Spot.X, Spot.Y, PlateTop - Drop + Extent.Z + 0.5f));
 		if (World->OverlapBlockingTestByChannel(Centre, Quat, ECC_Visibility, FCollisionShape::MakeBox(Extent), Params)) continue;
 		OutCentre = Centre;
 		return true;
