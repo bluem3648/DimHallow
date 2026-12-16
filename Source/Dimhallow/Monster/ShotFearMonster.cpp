@@ -19,6 +19,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundAttenuation.h"
 #include "Monster/SoundSourceSubsystem.h"
+#include "Dimhallow.h"
+#include "EngineUtils.h"
 
 AShotFearMonster::AShotFearMonster()
 {
@@ -115,6 +117,8 @@ AShotFearMonster::AShotFearMonster()
 	if (AttackAnim.Succeeded()) ExecuteAnimation = AttackAnim.Object;
 	ExecuteAnimationRate = 1.0f;
 	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DeathAnim(TEXT("/Game/Monster/ShotFear/Anim/A_ShotFear_Death.A_ShotFear_Death"));
+	if (DeathAnim.Succeeded()) DeathAnimation = DeathAnim.Object;
 
 	// the antlers come down lowest a third of a second in; the front half swings them while the hind legs keep running
 	AttackAnimationHitTime = 0.33f;
@@ -213,6 +217,8 @@ void AShotFearMonster::BeginPlay()
 void AShotFearMonster::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	// 죽은 몸은 쓰러진 채로 아무것도 하지 않습니다
+	if (IsDead()) return;
 
 	// the haze shows only while hunting, fading in and out with the eyes. Hidden the rest of the time so it costs nothing
 	if (AuraMaterial)
@@ -762,26 +768,25 @@ void AShotFearMonster::UpdateState()
 	TickWander();
 }
 
-void AShotFearMonster::OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser)
+void AShotFearMonster::ScareByShout(UWorld* World, const AActor* Shouter)
 {
-	// drop everything and run, even in the middle of an attack
-	if (IsAttacking())
+	if (!World || !Shouter) return;
+	for (TActorIterator<AShotFearMonster> It(World); It; ++It)
 	{
-		CancelAttack();
+		AShotFearMonster* Deer = *It;
+		if (!Deer->HasAuthority() || Deer->IsDead() || Deer->ShoutHearRadius <= 0.0f) continue;
+		if (FVector::DistSquared(Deer->GetActorLocation(), Shouter->GetActorLocation()) > FMath::Square(Deer->ShoutHearRadius)) continue;
+		// 이미 도망치는 중이면 그대로 둡니다. 계속 소리 질러도 같은 자리에서 다시 일어서지 않습니다
+		if (Deer->GetState() == EMonsterState::Flee) continue;
+		UE_LOG(LogDimhallow, Log, TEXT("[ShotFear][Server] %s flees from %s's shout"), *Deer->GetName(), *GetNameSafe(Shouter));
+		if (Deer->IsAttacking()) Deer->CancelAttack();
+		Deer->StartFright(Shouter->GetActorLocation());
 	}
+}
 
-	// run from whoever hit us. Failing that, from whatever hit us
-	const APawn* Attacker = EventInstigator ? EventInstigator->GetPawn() : nullptr;
-
-	if (Attacker)
-	{
-		FleeOrigin = Attacker->GetActorLocation();
-	}
-	else
-	{
-		FleeOrigin = DamageCauser ? DamageCauser->GetActorLocation() : GetActorLocation();
-	}
-
+void AShotFearMonster::StartFright(const FVector& From)
+{
+	FleeOrigin = From;
 	FleeStartTime = GetWorld()->GetTimeSeconds();
 
 	// forget who we were after. They start over if we see them again

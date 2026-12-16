@@ -595,6 +595,9 @@ protected:
 	/** Server: comes off the face. With bRunOff it runs away and rests; without, it is about to jump onto someone else */
 	void ReleaseOnServer(bool bRunOff);
 
+	/** Lets go of the face it clings to when it dies */
+	virtual void OnDied() override { if (ClingVictim) ReleaseOnServer(false); }
+
 	/** Server: the cling and the pull, checked every frame */
 	void TickClingOnServer();
 

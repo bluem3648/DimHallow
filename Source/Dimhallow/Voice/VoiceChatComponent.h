@@ -65,6 +65,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0, ClampMax = 1))
 	float ShoutLevel = 0.35f;
 
+	/**
+	 *  Loudness of the microphone, in decibels below full scale (0 dB is the loudest it can record), at which the player
+	 *  counts as shouting: deer within their ShoutHearRadius run away. Normal speech sits around -20 dB
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMax = 0))
+	float ShoutDecibels = -9.0f;
+
 	/** Time interval between noises reported to monsters while the player keeps talking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0.05, Units = "s"))
 	float NoiseInterval = 0.5f;
@@ -226,6 +233,13 @@ protected:
 
 	/** Server: remembers the loudest level heard since the last noise reported to monsters */
 	void AddVoiceLevel(float Level);
+
+public:
+
+	/** Server, development only: hears the microphone at Level (0..1) right away, as if the player just spoke that loud */
+	void DebugHearVoice(float Level) { AddVoiceLevel(Level); ReportNoise(); }
+
+protected:
 
 	/** Monster hearing radius for a microphone level, or NoiseRadius when the level isn't known */
 	float GetNoiseRadiusForLevel(float Level) const;

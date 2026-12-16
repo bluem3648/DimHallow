@@ -8,6 +8,7 @@
 #include "DimhallowCharacter.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/KeycardItem.h"
+#include "Voice/VoiceChatComponent.h"
 #include "Items/ItemBase.h"
 #include "Shop/RoomBank.h"
 #include "Interaction/VendingMachineActor.h"
@@ -695,6 +696,23 @@ void ADimhallowPlayerController::ServerTestQuota_Implementation(int32 Amount)
 {
 #if !UE_BUILD_SHIPPING
 	if (ARoundState* Round = ARoundState::Find(GetWorld())) Round->AddQuotaProgress(Amount);
+#endif
+}
+
+void ADimhallowPlayerController::TestVoiceDecibels(float Decibels)
+{
+#if !UE_BUILD_SHIPPING
+	// 다음 틱에 보냅니다. 에디터 파이썬에서 보낸 명령 안에서는 서버 RPC가 로컬에서 실행되기 때문입니다
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Decibels]() { ServerTestVoiceDecibels(Decibels); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestVoiceDecibels_Implementation(float Decibels)
+{
+#if !UE_BUILD_SHIPPING
+	UVoiceChatComponent* Voice = GetPawn() ? GetPawn()->FindComponentByClass<UVoiceChatComponent>() : nullptr;
+	if (Voice) Voice->DebugHearVoice(FMath::Pow(10.0f, Decibels / 20.0f));
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestVoiceDecibels %.1f dB (voice %s)"), Decibels, Voice ? TEXT("found") : TEXT("missing"));
 #endif
 }
 

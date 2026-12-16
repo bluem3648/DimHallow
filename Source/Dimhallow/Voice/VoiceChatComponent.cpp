@@ -4,6 +4,7 @@
 #include "Monster/HealthComponent.h"
 #include "DimhallowCharacter.h"
 #include "Monster/SoundSourceSubsystem.h"
+#include "Monster/ShotFearMonster.h"
 #include "Multiplayer/PlayerOptions.h"
 #include "Components/AudioComponent.h"
 #include "Engine/LocalPlayer.h"
@@ -346,6 +347,12 @@ void UVoiceChatComponent::ReportNoise()
 	if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
 	{
 		Subsystem->ReportSound(GetOwner()->GetActorLocation(), GetNoiseRadiusForLevel(Level), GetOwner(), EMonsterSoundKind::Voice);
+	}
+
+	// 일정 데시벨을 넘게 크게 소리치면 근처 사슴이 놀라 도망갑니다
+	if (Level > 0.0f && 20.0f * FMath::LogX(10.0f, Level) >= ShoutDecibels)
+	{
+		AShotFearMonster::ScareByShout(GetWorld(), GetOwner());
 	}
 }
 

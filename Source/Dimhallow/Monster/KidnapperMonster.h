@@ -418,6 +418,9 @@ protected:
 	/** Server: sets the player down in front of it and lets them go */
 	void StopCarry();
 
+	/** Sets down whoever it carries when it dies */
+	virtual void OnDied() override { if (CarriedPlayer) StopCarry(); }
+
 	/** How long to keep chasing a player we can no longer see */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "s"))
 	float LoseSightTime = 3.0f;

@@ -437,12 +437,23 @@ protected:
 
 	//~Begin AMonsterBase interface
 	virtual void UpdateState() override;
-	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) override;
+
+	/** Server: rears up (or flinches) and runs away from From. Only a shout frightens it; damage just stuns it like any monster */
+	void StartFright(const FVector& From);
 
 public:
 
-	/** Gunshots send this monster fleeing */
-	virtual bool ReactsToShots() const override { return true; }
+	/** Server: every deer within its ShoutHearRadius of a player who shouted into the microphone runs away from them */
+	static void ScareByShout(UWorld* World, const AActor* Shouter);
+
+	/** How far away a deer hears a player's shout (voice chat louder than UVoiceChatComponent::ShoutDecibels) and runs */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm"))
+	float ShoutHearRadius = 3000.0f;
+
+public:
+
+	/** Gunshots hurt this monster but do not scare it off */
+	virtual bool ReactsToShots() const override { return !IsDead(); }
 
 	/** Gore, lift, shake, fling, then lie there a moment */
 	virtual float GetExecuteDuration() const override { return GetLandTime() + LandHoldTime; }

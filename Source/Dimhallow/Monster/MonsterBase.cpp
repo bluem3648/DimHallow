@@ -155,6 +155,8 @@ void AMonsterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AMonsterBase, bHasDebugTarget);
 	DOREPLIFETIME(AMonsterBase, DebugTargetLocation);
 	DOREPLIFETIME(AMonsterBase, SqueezeSize);
+	DOREPLIFETIME(AMonsterBase, HitPoints);
+	DOREPLIFETIME(AMonsterBase, bDead);
 }
 
 void AMonsterBase::OnConstruction(const FTransform& Transform)
@@ -174,6 +176,7 @@ void AMonsterBase::OnConstruction(const FTransform& Transform)
 void AMonsterBase::BeginPlay()
 {
 	Super::BeginPlay();
+	if (HasAuthority()) HitPoints = MaxHealth;
 	// 바닥 데칼이 바닥 가까이 있는 몸(기절해 쓰러진 사슴, 바닥에 붙은 가면 등)에 바닥 무늬로 찍히지 않게 합니다
 	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
 	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
@@ -256,6 +259,20 @@ void AMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AMonsterBase::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	// 죽은 몸은 움직임·소리·공격을 모두 멈추고, 넘어지는 중이면 옆으로 눕히기만 합니다
+	if (bDead)
+	{
+		if (TipOverStartTime >= 0.0f)
+		{
+			const float Alpha = FMath::Clamp((GetWorld()->GetTimeSeconds() - TipOverStartTime) / TipOverTime, 0.0f, 1.0f);
+			const float Fall = Alpha * Alpha;
+			// 몸의 앞뒤 축(액터 X)을 중심으로 옆으로 넘어갑니다
+			GetMesh()->SetRelativeRotation(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(90.0f * Fall)) * TipOverFromRotation);
+			if (Alpha >= 1.0f) TipOverStartTime = -1.0f;
+		}
+		return;
+	}
 
 	// 웅크린 만큼 머리를 낮춥니다. 갑자기 꺾이지 않게 천천히 따라갑니다
 	const float DuckTarget = SqueezeSize.IsZero() ? 0.0f : FMath::Max(0.0f, (BaseCapsuleHalfHeight * BodyScale - static_cast<float>(SqueezeSize.Y)) * 2.0f);
@@ -344,13 +361,83 @@ float AMonsterBase::TakeDamage(float Damage, const FDamageEvent& DamageEvent, AC
 {
 	const float ActualDamage = Super::TakeDamage(Damage, DamageEvent, EventInstigator, DamageCauser);
 
-	// monsters never hurt each other
-	if (HasAuthority() && Damage > 0.0f && !Cast<AMonsterBase>(DamageCauser))
+	// monsters never hurt each other, and the dead feel nothing
+	if (!HasAuthority() || bDead || Damage <= 0.0f || Cast<AMonsterBase>(DamageCauser))
 	{
-		OnHit(Damage, EventInstigator, DamageCauser);
+		return ActualDamage;
 	}
 
+	HitPoints = FMath::Max(HitPoints - Damage, 0.0f);
+	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s took %.0f damage: %.0f / %.0f"), *GetName(), Damage, HitPoints, MaxHealth);
+	if (HitPoints <= 0.0f)
+	{
+		Die();
+		return ActualDamage;
+	}
+
+	// 맞으면 잠깐 멈칫하며 쏜 사람 반대쪽으로 밀려납니다(쫓아내지는 않습니다)
+	StunEndTime = GetWorld()->GetTimeSeconds() + ShotStunDuration;
+	if (!ExecuteVictim)
+	{
+		CancelAttack();
+		StopMove();
+	}
+	const AActor* Shooter = EventInstigator && EventInstigator->GetPawn() ? EventInstigator->GetPawn() : DamageCauser;
+	if (Shooter && ShotKnockbackSpeed > 0.0f && !ExecuteVictim)
+	{
+		const FVector Away = (GetActorLocation() - Shooter->GetActorLocation()).GetSafeNormal2D();
+		LaunchCharacter(Away * ShotKnockbackSpeed + FVector(0.0f, 0.0f, ShotKnockbackSpeed * 0.2f), true, false);
+	}
+	StartHitReact();
+	OnHit(Damage, EventInstigator, DamageCauser);
 	return ActualDamage;
+}
+
+void AMonsterBase::Die()
+{
+	if (!HasAuthority() || bDead) return;
+	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s died"), *GetName());
+	HitPoints = 0.0f;
+	// 붙잡고 있던 사람은 놓아줍니다. 처형 도중이었으면 그 사람은 이미 쓰러진 채로 남습니다
+	if (ExecuteVictim) ReleaseExecution();
+	OnDied();
+	CancelAttack();
+	StopMove();
+	GetWorld()->GetTimerManager().ClearTimer(PerceptionTimer);
+	bDead = true;
+	OnRep_Dead();
+	ForceNetUpdate();
+}
+
+void AMonsterBase::OnRep_Dead()
+{
+	if (!bDead) return;
+	// 쓰러진 몸은 길을 막지 않고 바닥에만 남습니다
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	if (MoveAudio) MoveAudio->Stop();
+	if (GetNetMode() == NM_DedicatedServer) return;
+	USkeletalMeshComponent* Body = GetMesh();
+	if (DeathAnimation && HasAnimatedBody())
+	{
+		Body->PlayAnimation(DeathAnimation, false);
+		return;
+	}
+	if (HasAnimatedBody() && Body->GetPhysicsAsset())
+	{
+		// 힘이 빠져 그 자리에 무너집니다
+		Body->SetCollisionProfileName(TEXT("Ragdoll"));
+		Body->SetAllBodiesSimulatePhysics(true);
+		Body->SetSimulatePhysics(true);
+		Body->WakeAllRigidBodies();
+		return;
+	}
+	// 죽는 동작도 물리 뼈대도 없는 몸은 굳은 채 옆으로 넘어갑니다
+	if (HasAnimatedBody()) Body->Stop();
+	TipOverFromRotation = Body->GetRelativeRotation().Quaternion();
+	TipOverStartTime = GetWorld()->GetTimeSeconds();
 }
 
 void AMonsterBase::SetState(EMonsterState NewState)
@@ -2368,8 +2455,10 @@ AAIController* AMonsterBase::GetAIController() const
 
 void AMonsterBase::UpdateStateIfPlaying()
 {
-    if (!HasAuthority()) return;
+    if (!HasAuthority() || bDead) return;
     TRACE_CPUPROFILER_EVENT_SCOPE(MB_Think);
+    // 맞아서 멈칫하는 동안은 아무것도 하지 않습니다
+    if (IsStunned()) { StopMove(); return; }
     UpdateDoorwaySqueeze();
     if (!ARoundState::IsPlaying(GetWorld())) { StopKnocking(); CancelAttack(); StopMove(); return; }
     if (HandleDoor()) return;

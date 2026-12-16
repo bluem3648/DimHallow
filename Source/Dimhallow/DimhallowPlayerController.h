@@ -61,6 +61,9 @@ public:
 	UFUNCTION(Server, Reliable) void ServerTestQuota(int32 Amount);
 	/** Development only: picks an inventory slot (0-based) as the number keys do */
 	UFUNCTION(Exec) void TestSelectSlot(int32 SlotIndex);
+	/** Development only: the server hears this player's microphone at Decibels (0 is the loudest), as if they spoke that loud */
+	UFUNCTION(Exec) void TestVoiceDecibels(float Decibels);
+	UFUNCTION(Server, Reliable) void ServerTestVoiceDecibels(float Decibels);
 
 	/** Development only: puts the escape keycard into the exit's control box */
 	UFUNCTION(Exec) void TestInsertKeycard();

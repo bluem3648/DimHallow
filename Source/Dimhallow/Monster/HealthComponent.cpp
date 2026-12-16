@@ -1,5 +1,7 @@
 #include "Monster/HealthComponent.h"
 #include "DimhallowCharacter.h"
+#include "Monster/MonsterBase.h"
+#include "GameFramework/Controller.h"
 #include "GameFramework/Actor.h"
 #include "Net/UnrealNetwork.h"
 
@@ -40,8 +42,9 @@ void UHealthComponent::OnOwnerTakeAnyDamage(AActor* DamagedActor, float Damage, 
 
 	const auto* Player = Cast<ADimhallowCharacter>(GetOwner());
 	if (Player && !Player->CanPlay()) return;
-	// 기획: 체력 없이 한 번 맞으면 바로 기절합니다.
-	CurrentHealth = bAnyHitIsFatal ? 0.0f : FMath::Max(CurrentHealth - Damage, 0.0f);
+	// 기획: 플레이어 체력 100. 동료 총 등은 맞은 만큼 깎이고 0이면 기절, 괴물에게 맞으면 지금처럼 한 번에 기절합니다
+	const bool bFatal = bAnyHitIsFatal || Cast<AMonsterBase>(DamageCauser) || Cast<AMonsterBase>(InstigatedBy ? InstigatedBy->GetPawn() : nullptr);
+	CurrentHealth = bFatal ? 0.0f : FMath::Max(CurrentHealth - Damage, 0.0f);
 
 	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
 

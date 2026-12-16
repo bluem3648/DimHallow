@@ -277,6 +277,8 @@ UAnimSequence* AKidnapperMonster::GetPostureAnimation(float& OutPlayRate) const
 void AKidnapperMonster::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	// 죽은 몸은 쓰러진 채로 아무것도 하지 않습니다
+	if (IsDead()) return;
 
 	// the carried player rides on the shoulder. This runs on every machine, not just the server:
 	// it is worked out from replicated state, and the owning client would otherwise turn its own

@@ -83,6 +83,26 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0))
 	float AttackDamage = 25.0f;
 
+	/** Health the monster starts with. Shotgun pellets wear it down and it collapses dead at zero */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 1))
+	float MaxHealth = 300.0f;
+
+	/** How long a hit that doesn't kill stops the monster in its tracks */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "s"))
+	float ShotStunDuration = 0.6f;
+
+	/** How hard a hit pushes the monster away from the shooter */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "CentimetersPerSecond"))
+	float ShotKnockbackSpeed = 350.0f;
+
+	/** Played once when the monster dies, holding its last frame. Without one the body goes limp if it has a physics asset, or tips over */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health")
+	TObjectPtr<UAnimSequence> DeathAnimation;
+
+	/** How long a body without a death animation or physics asset takes to tip over */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0.05, Units = "s"))
+	float TipOverTime = 0.7f;
+
 	/** How close a target needs to be before we start an attack on it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0, Units = "cm"))
 	float AttackStartRange = 250.0f;
@@ -1123,7 +1143,7 @@ public:
 	/** Replicated properties */
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	/** Passes hits on to OnHit. Monsters have no health, so the damage amount is never applied */
+	/** Wears health down, stuns and pushes the monster back, then passes the hit on to OnHit. Kills it at zero health */
 	virtual float TakeDamage(float Damage, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	/** Returns the current behavior state */
@@ -1302,8 +1322,50 @@ protected:
 
 public:
 
-	/** Returns true if gunshots do something to this monster. Most monsters shrug them off */
-	virtual bool ReactsToShots() const { return false; }
+	/** Returns true if gunshots do something to this monster: every living monster loses health to them */
+	virtual bool ReactsToShots() const { return !bDead; }
+
+	/** Returns true once the monster has died. It lies where it fell */
+	UFUNCTION(BlueprintPure, Category="Monster|Health")
+	bool IsDead() const { return bDead; }
+
+	/** Returns the health left */
+	UFUNCTION(BlueprintPure, Category="Monster|Health")
+	float GetHealth() const { return HitPoints; }
+
+	/** Server: kills the monster outright */
+	void Die();
+
+protected:
+
+	/** Called on the server once the monster has died, so a monster holding or carrying a player can let go */
+	virtual void OnDied() {}
+
+	/** Health left. Set to MaxHealth when play begins */
+	UPROPERTY(Replicated, VisibleInstanceOnly, Category="Monster|Health")
+	float HitPoints = 300.0f;
+
+	/** Set once the monster has died */
+	UPROPERTY(ReplicatedUsing = OnRep_Dead)
+	bool bDead = false;
+
+	/** Server time a stun from a hit wears off */
+	float StunEndTime = -1.0f;
+
+	/** World time the body started tipping over on this machine, or negative */
+	float TipOverStartTime = -1.0f;
+
+	/** The body's turn before it started tipping over */
+	FQuat TipOverFromRotation = FQuat::Identity;
+
+	/** Lays the body down on every machine */
+	UFUNCTION()
+	void OnRep_Dead();
+
+	/** Returns true while a hit keeps the monster still */
+	bool IsStunned() const { return GetWorld()->GetTimeSeconds() < StunEndTime; }
+
+public:
 
 protected:
 

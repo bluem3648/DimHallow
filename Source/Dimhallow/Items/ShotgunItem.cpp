@@ -152,8 +152,9 @@ TMap<AActor*, FShotgunPelletHits> AShotgunItem::TracePellets(const FVector& Star
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ShotgunShot), false, Holder);
 	QueryParams.AddIgnoredActor(this);
-	// 아군 사격은 없습니다. 산탄은 동료를 지나쳐 뒤에 있는 괴물에 맞습니다.
-	for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It) QueryParams.AddIgnoredActor(*It);
+	// 동료도 맞습니다(팀킬). 맞은 산탄 수만큼 체력이 깎이고 0이면 기절합니다. 이미 쓰러진 사람은 지나쳐 뒤를 맞힙니다
+	for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+		if (!It->CanPlay()) QueryParams.AddIgnoredActor(*It);
 
 	if (OutEnds) OutEnds->Reset();
 	if (OutNormals) OutNormals->Reset();

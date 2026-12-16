@@ -2077,6 +2077,8 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		else Right.HandOffset = ToThirdPerson(Right.HandOffset);
 		Right.ElbowHint = ToThirdPerson(Right.ElbowHint);
 	}
+	// 1인칭 팔은 아이템을 드는 동안 어깨까지 머리에 붙여, 달리거나 점프해도 팔이 들썩이지 않게 합니다
+	Right.bLockShoulder = !bThirdPerson;
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Right, HoldPoseAlpha);
 	// 한 손으로 드는 샷건은 장전할 때만 왼손이 나와 탄을 넣고 돌아갑니다. 총열은 저절로 열리고, 오른손 반동으로 닫힙니다.
 	const float ReloadLeftAlpha = bReloading && TwoHandAlpha <= 0.0f ? ReloadLeftHandIn(ReloadProgress) : 0.0f;
@@ -2141,6 +2143,7 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		if (!bOnItem) Left.HandOffset = ToThirdPerson(Left.HandOffset);
 		Left.ElbowHint = ToThirdPerson(Left.ElbowHint);
 	}
+	Left.bLockShoulder = !bThirdPerson;
 	PlayerBodyPose::ApplyArm(PoseMesh, Look, Left, FMath::Max(TwoHandAlpha, ReloadLeftAlpha));
 }
 

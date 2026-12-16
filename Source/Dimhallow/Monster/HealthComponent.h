@@ -10,7 +10,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FHealthRestoredDelegate);
 
 /**
  *  Whether the owner is still standing. Listens to damage applied to its owner.
- *  Players have no health to wear down: any hit empties it at once (downed), as designed
+ *  Players lose health by the damage they take (a teammate's shotgun, for one) and go down at zero.
+ *  A monster's hit still empties it at once: monsters execute in one blow, as designed
  */
 UCLASS(ClassGroup=(Monster), meta=(BlueprintSpawnableComponent))
 class DIMHALLOW_API UHealthComponent : public UActorComponent
@@ -26,9 +27,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Health", meta = (ClampMin = 0))
 	float MaxHealth = 100.0f;
 
-	/** Any hit, however small, empties health at once. Turn off to wear health down by the damage amount instead */
+	/** Any hit, however small, empties health at once. Off wears health down by the damage amount instead; a monster's hit is always fatal */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Health")
-	bool bAnyHitIsFatal = true;
+	bool bAnyHitIsFatal = false;
 
 protected:
 

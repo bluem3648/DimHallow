@@ -777,6 +777,8 @@ void ASoundSeekerMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 void ASoundSeekerMonster::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	// 죽은 몸은 쓰러진 채로 아무것도 하지 않습니다
+	if (IsDead()) return;
 
 	UpdateGrabSounds();
 	UpdateIdleAndLandSounds();
