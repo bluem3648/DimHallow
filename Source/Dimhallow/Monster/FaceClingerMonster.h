@@ -128,7 +128,7 @@ protected:
 
 	/** How long it stays on a face before the player goes down */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 1, Units = "s"))
-	float ClingDownTime = 30.0f;
+	float ClingDownTime = 45.0f;
 
 	/** Shortest a face can hold out, however little health it has left when the mask lands */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0.5, Units = "s"))
@@ -207,7 +207,7 @@ protected:
 
 	/** How long it stays on the face of a teammate it jumped onto from their hands before they go down. Shorter than the first time */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 1, Units = "s"))
-	float ClingDownTimeOnPuller = 15.0f;
+	float ClingDownTimeOnPuller = 30.0f;
 
 	/** Chance that, pulled off, it jumps onto the teammate who pulled it instead */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Cling", meta = (ClampMin = 0, ClampMax = 1))
@@ -522,7 +522,7 @@ protected:
 
 	/** How long the current face has before going down: ClingDownTime, or ClingDownTimeOnPuller after jumping from the hands. On every machine */
 	UPROPERTY(Replicated)
-	float CurrentClingDownTime = 30.0f;
+	float CurrentClingDownTime = 45.0f;
 
 	/** Server world time it went onto the current face, on every machine */
 	UPROPERTY(Replicated)
