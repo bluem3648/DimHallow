@@ -95,6 +95,12 @@ private:
 	/** Where each rider started, relative to the plate, for bodies without physics. Server only */
 	TArray<float> RiderStartZ;
 
+	/** Players who stood on the plate when it set off. They go down with it and die at the bottom. Server only */
+	TArray<TObjectPtr<class ADimhallowCharacter>> PlayerRiders;
+
+	/** Where each riding player started. Server only */
+	TArray<float> PlayerRiderStartZ;
+
 	UFUNCTION()
 	void OnRep_Run();
 

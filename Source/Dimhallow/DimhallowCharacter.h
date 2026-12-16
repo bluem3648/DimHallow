@@ -182,6 +182,9 @@ public:
 	/** Server: a monster grabs this player. Input is locked and the view turns to the monster's head until EndExecutionOnServer */
 	void BeginExecutionOnServer(AActor* Monster);
 
+	/** Server: holds the player still so something else (the corpse lift) can carry them */
+	void HoldForRideOnServer();
+
 	/** Server: the monster lets go. The caller then downs the player */
 	void EndExecutionOnServer();
 

@@ -2944,6 +2944,14 @@ void ADimhallowCharacter::DownOnServer()
 	UE_LOG(LogDimhallow, Log, TEXT("[Downed][Server] Downed: %s"), *GetName());
 }
 
+void ADimhallowCharacter::HoldForRideOnServer()
+{
+	if (!HasAuthority() || IsOutOfPlay()) return;
+	// 처형처럼 서버가 몸을 옮기므로 스스로는 움직이지 못합니다
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+}
+
 void ADimhallowCharacter::DieOnServer()
 {
 	if (!HasAuthority() || !bDowned || bDead || bEscaped) return;

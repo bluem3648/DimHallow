@@ -5,6 +5,7 @@
 #include "RagdollAssetTools.generated.h"
 
 class UPhysicsAsset;
+class USkeletalMesh;
 
 /**
  *  Editor helpers for the physics assets that make dead monsters go limp, callable from editor Python
@@ -33,4 +34,17 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Monster|Editor")
 	static int32 ClampBodyThickness(UPhysicsAsset* PhysicsAsset, float MaxRadius);
+
+	/** One line per bone of the mesh: name, parent, and where it sits on the mesh in centimetres with its scale */
+	UFUNCTION(BlueprintCallable, Category="Monster|Editor")
+	static TArray<FString> DescribeBones(USkeletalMesh* Mesh);
+
+	/**
+	 *  Rebuilds the mesh's physics asset by hand: one capsule per bone in Bones, running from that bone to the matching bone in EndBones
+	 *  (None: a ball of that radius), RadiiCm thick, measured in real centimetres so meshes whose bones carry a big scale still get
+	 *  sensible bodies. Each body hangs from the nearest listed ancestor by a joint that swings SwingLimit and twists TwistLimit degrees.
+	 *  Returns how many bodies were made. Marks the asset dirty; save it afterwards. Editor only
+	 */
+	UFUNCTION(BlueprintCallable, Category="Monster|Editor")
+	static int32 BuildRagdoll(USkeletalMesh* Mesh, const TArray<FName>& Bones, const TArray<FName>& EndBones, const TArray<float>& RadiiCm, float SwingLimit = 40.0f, float TwistLimit = 25.0f);
 };

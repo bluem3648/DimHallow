@@ -1437,6 +1437,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0))
 	float DragBodyFollow = 3.0f;
 
+	/** Upward speed given to the grabbed part when it is stuck against a step, so it is lifted over the edge */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
+	float DragClimbSpeed = 160.0f;
+
 	/** Fastest the grabbed part is pulled */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
 	float DragMaxPullSpeed = 450.0f;
@@ -1464,6 +1468,40 @@ protected:
 	/** Whether the body has been sold */
 	UPROPERTY(Replicated)
 	bool bCorpseSold = false;
+
+	/** Bodies whose bones carry a scale above this fall through terrain when limp, so they get an invisible floor under them */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Health", meta = (ClampMin = 1))
+	float RagdollFloorMinBoneScale = 10.0f;
+
+	/** Half the width of that invisible floor */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Health", meta = (ClampMin = 50, Units = "cm"))
+	float RagdollFloorHalfSize = 220.0f;
+
+	/** Invisible floor kept under a limp body that would otherwise sink through terrain. Made when the body goes limp */
+	UPROPERTY(Transient)
+	TObjectPtr<class UBoxComponent> CorpseFloor;
+
+	/** Moves the invisible floor to the ground under the body */
+	void UpdateCorpseFloor();
+
+public:
+	/** Takes away the invisible floor so the body can ride something down, like the corpse lift */
+	void RemoveCorpseFloor();
+
+protected:
+
+	/** Visible stand-in for a limp body whose bones carry a big scale: the engine maps physics back onto those bones wrongly, so this copy is posed from the physics parts instead */
+	UPROPERTY(Transient)
+	TObjectPtr<class UPoseableMeshComponent> CorpsePose;
+
+	/** World scale of the bones the stand-in is posed with */
+	FVector CorpsePoseScale = FVector::OneVector;
+
+	/** Poses the stand-in from where the physics parts are */
+	void UpdateCorpsePose();
+
+	/** Returns where a part of the body is: its physics part while limp, else the bone */
+	FVector GetPartLocation(FName Bone) const;
 
 	/** Pulls the body along behind its dragger, or back to where the server has it. Runs on every machine */
 	void TickCorpse(float DeltaTime);

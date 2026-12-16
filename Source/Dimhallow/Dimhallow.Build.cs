@@ -68,6 +68,7 @@ public class Dimhallow : ModuleRules
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd"); // 자동 테스트가 게임 맵을 에디터에서 플레이(PIE)해 보기
+			PrivateDependencyModuleNames.Add("PhysicsUtilities"); // 괴물 시체용 물리 몸을 손으로 만들기(RagdollAssetTools)
 		}
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)

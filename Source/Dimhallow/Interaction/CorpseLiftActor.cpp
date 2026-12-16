@@ -44,8 +44,8 @@ ACorpseLiftActor::ACorpseLiftActor()
 	if (PlateMesh.Succeeded()) Plate->SetStaticMesh(PlateMesh.Object);
 	Plate->SetMobility(EComponentMobility::Movable);
 	Plate->SetCollisionProfileName(TEXT("BlockAll"));
-	// 내려가는 몸은 땅(WorldStatic)을 무시하고 판에만 얹히므로 판은 움직이는 물체로 둡니다
-	Plate->SetCollisionObjectType(ECC_WorldDynamic);
+	// 맵에 깔린 바닥 판(WorldDynamic)과 구별되는 종류로 둡니다. 내려가는 시체는 땅과 바닥 판은 무시하고 이 판에만 얹힙니다
+	Plate->SetCollisionObjectType(ECC_Vehicle);
 
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLift(TEXT("/Game/Audio/Interaction/Door_Open.Door_Open"));
 	if (DefaultLift.Succeeded()) LiftSound = DefaultLift.Object;
@@ -139,6 +139,21 @@ bool ACorpseLiftActor::HandleInteractionRequest(ADimhallowCharacter* Player)
 		Riders.Add(Corpse);
 		RiderStartZ.Add(Corpse->GetActorLocation().Z);
 	}
+	// 판 위에 서 있던 사람도 같이 내려갑니다. 바닥에 닿으면 죽습니다
+	PlayerRiders.Reset();
+	PlayerRiderStartZ.Reset();
+	const float Half = GetHalf();
+	for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+	{
+		ADimhallowCharacter* Rider = *It;
+		if (Rider->IsOutOfPlay()) continue;
+		const FVector Feet = GetActorTransform().InverseTransformPositionNoScale(Rider->GetActorLocation() - FVector(0.0f, 0.0f, Rider->GetSimpleCollisionHalfHeight()));
+		if (FMath::Abs(Feet.X) > Half || FMath::Abs(Feet.Y) > Half || Feet.Z < -40.0f || Feet.Z > 60.0f) continue;
+		Rider->HoldForRideOnServer();
+		PlayerRiders.Add(Rider);
+		PlayerRiderStartZ.Add(Rider->GetActorLocation().Z);
+		UE_LOG(LogDimhallow, Log, TEXT("[CorpseLift][Server] %s rides down with the bodies"), *Rider->GetName());
+	}
 	bSold = false;
 	RunStartTime = GetServerTime();
 	LetRidersSink();
@@ -159,10 +174,14 @@ void ACorpseLiftActor::LetRidersSink()
 	for (AMonsterBase* Corpse : Riders)
 	{
 		if (!IsValid(Corpse)) continue;
-		// 지형은 그리지만 안 보일 뿐 충돌은 남아 있습니다. 땅을 무시하고 판(움직이는 물체)에만 얹힙니다
+		// 땅에 빠지지 않게 깔아 둔 보이지 않는 바닥을 치워야 판과 함께 내려갑니다
+		Corpse->RemoveCorpseFloor();
+		// 지형은 그리지만 안 보일 뿐 충돌은 남아 있고, 맵 전체에 바닥 판도 깔려 있습니다. 둘 다 무시하고 리프트 판에만 얹힙니다
 		if (USkeletalMeshComponent* Body = Corpse->GetMesh())
 		{
 			Body->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+			Body->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
+			Body->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Block);
 			Body->WakeAllRigidBodies();
 		}
 		Corpse->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
@@ -182,6 +201,8 @@ void ACorpseLiftActor::Tick(float DeltaSeconds)
 		for (int32 Index = 0; Index < Riders.Num(); ++Index)
 		{
 			AMonsterBase* Corpse = Riders[Index];
+			// 판 위에 가만히 놓인 몸은 물리가 잠들어 판이 내려가도 공중에 떠 있습니다. 내려가는 내내 깨웁니다
+			if (IsValid(Corpse) && Corpse->GetMesh()->IsSimulatingPhysics()) Corpse->GetMesh()->WakeAllRigidBodies();
 			if (IsValid(Corpse) && !Corpse->GetMesh()->IsSimulatingPhysics() && RiderStartZ.IsValidIndex(Index))
 			{
 				FVector Where = Corpse->GetActorLocation();
@@ -189,10 +210,26 @@ void ACorpseLiftActor::Tick(float DeltaSeconds)
 				Corpse->SetActorLocation(Where);
 			}
 		}
+		for (int32 Index = 0; Index < PlayerRiders.Num(); ++Index)
+		{
+			ADimhallowCharacter* Rider = PlayerRiders[Index];
+			if (!IsValid(Rider) || !PlayerRiderStartZ.IsValidIndex(Index)) continue;
+			FVector Where = Rider->GetActorLocation();
+			Where.Z = PlayerRiderStartZ[Index] - Drop;
+			Rider->SetActorLocation(Where);
+		}
 		const float T = Now - RunStartTime;
 		if (!bSold && T >= TravelTime)
 		{
 			bSold = true;
+			for (ADimhallowCharacter* Rider : PlayerRiders)
+			{
+				// 아이템 판매 리프트와 같이, 끝까지 타고 내려간 사람은 구조할 틈 없이 죽습니다
+				if (!IsValid(Rider) || !Rider->KillPlayer()) continue;
+				UE_LOG(LogDimhallow, Log, TEXT("[CorpseLift][Server] %s was carried down and died"), *Rider->GetName());
+			}
+			PlayerRiders.Reset();
+			PlayerRiderStartZ.Reset();
 			ARoundState* Round = ARoundState::Find(GetWorld());
 			int32 Total = 0;
 			for (AMonsterBase* Corpse : Riders)

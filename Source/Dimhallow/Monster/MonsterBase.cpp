@@ -27,6 +27,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/BoxComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Engine.h"
 #include "Net/UnrealNetwork.h"
@@ -466,15 +468,61 @@ bool AMonsterBase::StartRagdoll()
 	if (Body->IsSimulatingPhysics()) return true;
 	// 힘이 빠져 그 자리에 무너집니다. 캡슐이 남아 있으면 그 안에서 시작한 물리 몸이 밀려 하늘로 튀므로 캡슐 충돌을 끕니다
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// 지금 자세의 뼈 위치를 먼저 적어 둡니다. 뼈대에 큰 배율이 걸린 몸은 물리 몸이 엉뚱한 자리(발밑)에서 시작하므로 켠 뒤에 이 자리로 옮깁니다
+	TArray<FTransform> PoseNow;
+	PoseNow.SetNum(Body->GetNumBones());
+	for (int32 Index = 0; Index < PoseNow.Num(); ++Index) PoseNow[Index] = Body->GetBoneTransform(Index);
 	Body->SetCollisionProfileName(TEXT("Ragdoll"));
 	// Ragdoll 프로필은 시야선을 무시해서 E로 조준할 수 없습니다. 팔 수 있는 시체는 시야선을 막습니다
 	if (CorpseValue > 0) Body->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	Body->SetAllBodiesSimulatePhysics(true);
 	Body->SetSimulatePhysics(true);
+	for (FBodyInstance* Bone : Body->Bodies)
+	{
+		if (!Bone || !PoseNow.IsValidIndex(Bone->InstanceBoneIndex)) continue;
+		FTransform Where = PoseNow[Bone->InstanceBoneIndex];
+		Where.RemoveScaling();
+		Bone->SetBodyTransform(Where, ETeleportType::TeleportPhysics);
+		Bone->SetLinearVelocity(FVector::ZeroVector, false);
+	}
 	// 땅이나 자기 몸에 겹친 채 시작한 뼈가 한꺼번에 밀려나며 공중으로 튀지 않게 빠져나오는 속도를 낮춥니다
 	for (FBodyInstance* Bone : Body->Bodies)
 		if (Bone) Bone->SetMaxDepenetrationVelocity(RagdollMaxDepenetrationSpeed);
 	RagdollStartTime = GetWorld()->GetTimeSeconds();
+	// 뼈대에 큰 배율이 걸린 몸(산타·빛 괴물은 145배)은 물리 몸이 지형 높이맵을 뚫고 빠집니다. 상자에는 잘 멈추므로 시체 밑에 보이지 않는 판을 깔아 따라다니게 합니다
+	if (Body->Bodies.Num() > 0 && Body->Bodies[0] && Body->Bodies[0]->Scale3D.GetMax() > RagdollFloorMinBoneScale && !CorpseFloor)
+	{
+		CorpseFloor = NewObject<UBoxComponent>(this, TEXT("CorpseFloor"));
+		CorpseFloor->SetUsingAbsoluteLocation(true);
+		CorpseFloor->SetUsingAbsoluteRotation(true);
+		CorpseFloor->SetBoxExtent(FVector(RagdollFloorHalfSize, RagdollFloorHalfSize, 10.0f));
+		CorpseFloor->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		CorpseFloor->SetCollisionObjectType(ECC_WorldStatic);
+		CorpseFloor->SetCollisionResponseToAllChannels(ECR_Ignore);
+		CorpseFloor->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+		CorpseFloor->SetCanEverAffectNavigation(false);
+		CorpseFloor->SetHiddenInGame(true);
+		CorpseFloor->RegisterComponent();
+		UpdateCorpseFloor();
+
+		// 이런 몸은 물리 결과를 뼈대에 옮길 때 배율을 잘못 계산해 몸이 발밑 한 점으로 쪼그라들어 보입니다.
+		// 원래 몸은 숨겨 물리만 돌리고, 같은 모델로 만든 보이는 몸의 뼈를 매 프레임 물리 조각 자리에 직접 맞춥니다
+		CorpsePose = NewObject<UPoseableMeshComponent>(this, TEXT("CorpsePose"));
+		CorpsePose->SetSkinnedAssetAndUpdate(Body->GetSkeletalMeshAsset());
+		for (int32 Slot = 0; Slot < Body->GetNumMaterials(); ++Slot) CorpsePose->SetMaterial(Slot, Body->GetMaterial(Slot));
+		CorpsePose->SetUsingAbsoluteLocation(true);
+		CorpsePose->SetUsingAbsoluteRotation(true);
+		CorpsePose->SetUsingAbsoluteScale(true);
+		CorpsePose->SetWorldTransform(Body->GetComponentTransform());
+		CorpsePose->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		CorpsePose->SetupAttachment(GetRootComponent());
+		CorpsePose->RegisterComponent();
+		CorpsePoseScale = PoseNow.IsValidIndex(Body->Bodies[0]->InstanceBoneIndex) ? PoseNow[Body->Bodies[0]->InstanceBoneIndex].GetScale3D() : FVector::OneVector;
+		// 죽는 순간 자세(손가락 등 물리 조각이 없는 뼈 포함)로 시작합니다
+		for (int32 Index = 0; Index < PoseNow.Num(); ++Index)
+			CorpsePose->SetBoneTransformByName(Body->GetBoneName(Index), PoseNow[Index], EBoneSpaces::WorldSpace);
+		Body->SetVisibility(false, false);
+	}
 	Body->WakeAllRigidBodies();
 	return true;
 }
@@ -2903,6 +2951,46 @@ void AMonsterBase::GiveUpDoor(const ADoorActor* Door)
 
 // ---- 시체 끌기 ----
 
+void AMonsterBase::UpdateCorpsePose()
+{
+	if (!CorpsePose) return;
+	// 부모 조각부터 차례로 맞춥니다. 물리 조각이 없는 뼈(손가락, 중간 척추)는 부모를 따라 죽는 순간 모양 그대로 움직입니다
+	const USkeletalMeshComponent* Body = GetMesh();
+	for (const FBodyInstance* Part : Body->Bodies)
+	{
+		if (!Part) continue;
+		FTransform Where = Part->GetUnrealWorldTransform();
+		Where.SetScale3D(CorpsePoseScale);
+		CorpsePose->SetBoneTransformByName(Body->GetBoneName(Part->InstanceBoneIndex), Where, EBoneSpaces::WorldSpace);
+	}
+}
+
+FVector AMonsterBase::GetPartLocation(FName Bone) const
+{
+	// 물리 조각이 있으면 그 자리를 씁니다. 뼈대 배율이 큰 몸은 뼈 위치가 실제 몸과 어긋납니다
+	if (const FBodyInstance* Part = GetMesh()->GetBodyInstance(Bone)) if (GetMesh()->IsSimulatingPhysics()) return Part->GetUnrealWorldTransform().GetLocation();
+	return GetMesh()->GetBoneLocation(Bone);
+}
+
+void AMonsterBase::RemoveCorpseFloor()
+{
+	if (!CorpseFloor) return;
+	CorpseFloor->DestroyComponent();
+	CorpseFloor = nullptr;
+}
+
+void AMonsterBase::UpdateCorpseFloor()
+{
+	if (!CorpseFloor) return;
+	// 시체 가운데 바로 밑 땅 높이에 판 윗면을 맞춥니다. 끌려가는 동안에도 따라갑니다
+	const FVector Over = GetCorpseLocation();
+	FHitResult Ground;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CorpseFloor), false, this);
+	FCollisionObjectQueryParams Objects(ECC_WorldStatic);
+	if (GetWorld()->LineTraceSingleByObjectType(Ground, Over + FVector(0.0f, 0.0f, 150.0f), Over - FVector(0.0f, 0.0f, 400.0f), Objects, Params))
+		CorpseFloor->SetWorldLocation(Ground.ImpactPoint - FVector(0.0f, 0.0f, 10.0f));
+}
+
 FName AMonsterBase::GetCorpseBone() const
 {
 	if (!DragBone.IsNone()) return DragBone;
@@ -2915,7 +3003,7 @@ FName AMonsterBase::GetCorpseBone() const
 FVector AMonsterBase::GetCorpseLocation() const
 {
 	const FName Bone = GetCorpseBone();
-	return GetMesh()->IsSimulatingPhysics() && !Bone.IsNone() ? GetMesh()->GetBoneLocation(Bone) : GetActorLocation();
+	return GetMesh()->IsSimulatingPhysics() && !Bone.IsNone() ? GetPartLocation(Bone) : GetActorLocation();
 }
 
 float AMonsterBase::GetDistanceToCorpse(const FVector& Point) const
@@ -2924,7 +3012,7 @@ float AMonsterBase::GetDistanceToCorpse(const FVector& Point) const
 	if (!Body->IsSimulatingPhysics()) return FVector::Dist(Point, GetActorLocation());
 	float Best = TNumericLimits<float>::Max();
 	for (const FBodyInstance* Bone : Body->Bodies)
-		if (Bone) Best = FMath::Min(Best, FVector::Dist(Point, Body->GetBoneLocation(Body->GetBoneName(Bone->InstanceBoneIndex))));
+		if (Bone) Best = FMath::Min(Best, FVector::Dist(Point, Bone->GetUnrealWorldTransform().GetLocation()));
 	return Best;
 }
 
@@ -2989,7 +3077,7 @@ bool AMonsterBase::HandleDragRequest(ADimhallowCharacter* Player)
 		{
 			if (!Bone) continue;
 			const FName Name = GetMesh()->GetBoneName(Bone->InstanceBoneIndex);
-			const float Dist = FVector::DistSquared(GetMesh()->GetBoneLocation(Name), Player->GetActorLocation());
+			const float Dist = FVector::DistSquared(GetPartLocation(Name), Player->GetActorLocation());
 			if (Dist < Best) { Best = Dist; DragBone = Name; }
 		}
 	}
@@ -3028,6 +3116,8 @@ void AMonsterBase::MarkCorpseSold()
 void AMonsterBase::TickCorpse(float DeltaTime)
 {
 	if (bCorpseSold) return;
+	UpdateCorpseFloor();
+	UpdateCorpsePose();
 	USkeletalMeshComponent* Body = GetMesh();
 	// 서버에서 잡는 순간 힘이 빠진 몸(죽는 동작을 하던 몸)은 다른 컴퓨터에서도 힘을 뺍니다
 	if (DragPuller && !Body->IsSimulatingPhysics()) StartRagdoll();
@@ -3080,12 +3170,16 @@ void AMonsterBase::TickCorpse(float DeltaTime)
 	if (bLimp && !Bone.IsNone())
 	{
 		// 잡은 부위만 손 쪽으로 끌고, 나머지 팔다리는 관절에 매달려 흐느적거리며 따라옵니다
-		const FVector Gap = Target - Body->GetBoneLocation(Bone);
+		const FVector Gap = Target - GetPartLocation(Bone);
 		FVector Velocity = (Gap * DragPullStrength).GetClampedToMaxSize(DragMaxPullSpeed);
 		const FVector Current = Body->GetPhysicsLinearVelocity(Bone);
 		// 위로 들어 올리지는 않고, 아래로는 중력에 맡깁니다
 		Velocity.Z = FMath::Min(Velocity.Z, FMath::Max(Current.Z, 0.0f) + 50.0f);
 		if (Gap.Z < 0.0f) Velocity.Z = Current.Z;
+		// 턱(리프트 가장자리 등)에 걸려 앞으로 못 나가면 잡은 부위를 살짝 들어 넘깁니다
+		const float Wanted = FVector(Velocity.X, Velocity.Y, 0.0f).Size();
+		if (Wanted > 60.0f && FVector(Current.X, Current.Y, 0.0f).Size() < Wanted * 0.35f)
+			Velocity.Z = FMath::Max(Velocity.Z, DragClimbSpeed);
 		Body->SetPhysicsLinearVelocity(Velocity, false, Bone);
 		// 무거운 몸은 잡은 부위만 당기면 끊어지듯 남으므로, 나머지 부위도 조금씩 같은 빠르기로 끌려오게 합니다(위아래는 그대로)
 		const float Follow = 1.0f - FMath::Exp(-DragBodyFollow * DeltaTime);
