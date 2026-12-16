@@ -467,7 +467,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 
 		// 이미 쓰는 키를 고르면 키 칸 아래에 잠시 알려 줍니다. 자리는 미리 잡아 두어 줄이 밀리지 않게 합니다.
 		KeyNoticeText = WidgetTree->ConstructWidget<UTextBlock>();
-		KeyNoticeText->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 14));
+		KeyNoticeText->SetFont(SilentFog::Font(14));
 		KeyNoticeText->SetColorAndOpacity(FLinearColor(0.92f, 0.45f, 0.38f));
 		KeyNoticeText->SetJustification(ETextJustify::Right);
 		KeyNoticeText->SetText(NSLOCTEXT("Title", "KeyInUse", "이미 기능이 있는 키입니다."));

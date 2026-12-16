@@ -58,20 +58,32 @@ namespace SilentFog
 		Slider->SetSliderHandleColor(Ember);
 	}
 
-	/** Korean and Latin serif text, loaded from the staged UI font directory. */
-	inline FSlateFontInfo Font(int32 Size)
+	/** Text this size and up (headings) is set in the bold weight; smaller text in the regular weight. */
+	inline constexpr int32 BoldFontSize = 22;
+
+	/** NanumSquare in one weight (L, R, B or EB), loaded from the staged UI font directory. */
+	inline TSharedPtr<const FCompositeFont> NanumSquare(const TCHAR* Weight)
 	{
-		static TSharedPtr<const FCompositeFont> Typeface = MakeShared<FCompositeFont>(FName(TEXT("Regular")),
-			FPaths::ProjectContentDir() / TEXT("UI/Fonts/NanumMyeongjo-Regular.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
-		return FSlateFontInfo(Typeface, Size);
+		return MakeShared<FCompositeFont>(FName(TEXT("Regular")),
+			FPaths::ProjectContentDir() / FString::Printf(TEXT("UI/Fonts/NanumSquare%s.ttf"), Weight), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
 	}
 
-	/** Latin-only display serif (Cormorant Garamond), for English captions and ‹ › marks. */
+	/** Korean and Latin UI and HUD text (NanumSquare): regular for body text, bold for headings. */
+	inline FSlateFontInfo Font(int32 Size)
+	{
+		static TSharedPtr<const FCompositeFont> Regular = NanumSquare(TEXT("R"));
+		static TSharedPtr<const FCompositeFont> Bold = NanumSquare(TEXT("B"));
+		return FSlateFontInfo(Size >= BoldFontSize ? Bold : Regular, Size);
+	}
+
+	/**
+	 *  Numbers, money, English captions and ‹ › marks (NanumSquare bold).
+	 *  Scaled down a little: callers' sizes were picked for Cormorant Garamond, which draws much smaller for its point size
+	 */
 	inline FSlateFontInfo LatinFont(int32 Size)
 	{
-		static TSharedPtr<const FCompositeFont> Typeface = MakeShared<FCompositeFont>(FName(TEXT("Regular")),
-			FPaths::ProjectContentDir() / TEXT("UI/Fonts/CormorantGaramond.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
-		return FSlateFontInfo(Typeface, Size);
+		static TSharedPtr<const FCompositeFont> Bold = NanumSquare(TEXT("B"));
+		return FSlateFontInfo(Bold, FMath::Max(1, FMath::RoundToInt32(Size * 0.85f)));
 	}
 
 	/** Latin-only old map serif (IM Fell English), for the field map's compass, grid letters and scale. */

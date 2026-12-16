@@ -94,7 +94,7 @@ TSharedRef<SWidget> UTitleScreenWidget::RebuildWidget()
 
 		auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
 		Label->SetText(Text);
-		FSlateFontInfo Font = Label->GetFont(); Font.Size = 20; Label->SetFont(Font);
+		Label->SetFont(SilentFog::Font(20));
 		Label->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f, 0.72f));
 
 		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
