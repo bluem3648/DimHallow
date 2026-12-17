@@ -407,6 +407,7 @@ public:
 	/** Returns the hidden sanity */
 	class UFearComponent* GetFear() const { return Fear; }
 	class UVoiceMimicComponent* GetVoiceMimic() const { return VoiceMimic; }
+	class UFearSymptomComponent* GetFearSymptoms() const { return FearSymptoms; }
 
 	/** The copy of the held item's mesh in the first person view, which only this player sees. Items that change their look while held,
 	 *  such as the map, put their material on it */
@@ -753,6 +754,10 @@ protected:
 	/** Fear symptom: says again, out loud, a sentence the player said earlier. Only the others hear it */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fear")
 	TObjectPtr<class UVoiceMimicComponent> VoiceMimic;
+
+	/** Fear symptoms other than the voice mimic: hallucinations, screams, walking off the wrong way, teammates seen as monsters */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fear")
+	TObjectPtr<class UFearSymptomComponent> FearSymptoms;
 
 	/** Builds the navmesh around the player while the game runs, so monsters can be placed and move near players. Tile radii are set on the component */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Navigation")

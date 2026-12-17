@@ -11,6 +11,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Dimhallow.h"
 #include "Voice/VoiceMimicComponent.h"
+#include "FearSymptomComponent.h"
 #include "Voice/VoiceMimicRecorder.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
@@ -159,8 +160,8 @@ void UFearComponent::ShowRandomSymptom()
 
 bool UFearComponent::IsSymptomAvailable(EFearSymptom Symptom)
 {
-	// 하나씩 만들어 가는 중입니다. 아직 없는 행동은 고르지 않습니다
-	return Symptom == EFearSymptom::VoiceMimic;
+	// 하나씩 만들어 가는 중입니다. 아직 없는 행동은 고르지 않습니다 (이상한 모션은 팀 논의 중)
+	return Symptom != EFearSymptom::StrangeMotion;
 }
 
 bool UFearComponent::StartSymptom(EFearSymptom Symptom)
@@ -176,7 +177,7 @@ bool UFearComponent::StartSymptom(EFearSymptom Symptom)
 		if (UVoiceMimicComponent* Mimic = Player->GetVoiceMimic()) Mimic->Trigger();
 		return true;
 	default:
-		return false;
+		return Player->GetFearSymptoms() && Player->GetFearSymptoms()->Start(Symptom);
 	}
 }
 

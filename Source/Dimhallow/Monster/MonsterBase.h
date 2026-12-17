@@ -800,6 +800,10 @@ private:
 	void PlayFootstep(FName Bone);
 
 public:
+	/** Dresses Target as this kind of monster standing idle (body, materials, size, idle animation), for a look-alike with no behavior
+	 *  such as a fear hallucination. Target sits on a component at the capsule's center. Returns the capsule half height, or a negative value if Class has no body */
+	static float SetupLookalike(TSubclassOf<AMonsterBase> Class, USkeletalMeshComponent* Target);
+
 	/** Plays a sound on this machine where the monster is, fading out over the radius. Does nothing on a dedicated server */
 	void PlayMonsterSound(class USoundBase* Sound, float Radius, float Volume = 1.0f, FName Bone = NAME_None, float PitchVariation = 0.0f);
 

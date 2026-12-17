@@ -68,6 +68,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "FearComponent.h"
 #include "Voice/VoiceMimicComponent.h"
+#include "FearSymptomComponent.h"
 #include "Interaction/UpgradeStationActor.h"
 #include "Interaction/CorpseLiftActor.h"
 
@@ -82,6 +83,8 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 	Fear = CreateDefaultSubobject<UFearComponent>(TEXT("Fear"));
 	// 공포에 질리면 이 플레이어가 했던 말을 동료에게 다시 내뱉습니다
 	VoiceMimic = CreateDefaultSubobject<UVoiceMimicComponent>(TEXT("VoiceMimic"));
+	// 환각·비명·엉뚱한 방향·동료가 괴물로 보임
+	FearSymptoms = CreateDefaultSubobject<UFearSymptomComponent>(TEXT("FearSymptoms"));
 	// 플레이어 주변 40m는 실행 중에 내비메시를 만들어, 괴물이 근처에 나타나고 다가올 수 있게 합니다
 	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
 	NavInvoker->SetGenerationRadii(4000.0f, 6000.0f);

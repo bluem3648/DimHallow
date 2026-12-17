@@ -97,6 +97,9 @@ public:
 	/** Development only: this player's character repeats one of their sentences now (the fear symptom) */
 	UFUNCTION(Exec) void TestMimic();
 	UFUNCTION(Server, Reliable) void ServerTestMimic();
+	/** Development only: this player shows a fear symptom now. 0 voice mimic, 1 hallucination, 2 scream, 3 wrong way, 4 strange motion, 5 teammate as monster */
+	UFUNCTION(Exec) void TestSymptom(int32 Symptom);
+	UFUNCTION(Server, Reliable) void ServerTestSymptom(int32 Symptom);
 	/** Development only: reports a sub-mission event (ItemSold, CorpseSold, MonsterKilled, GeneratorRepaired) Amount times, and logs the missions */
 	UFUNCTION(Exec) void TestSubMission(FName Event = NAME_None, int32 Amount = 1);
 	UFUNCTION(Server, Reliable) void ServerTestSubMission(FName Event, int32 Amount);

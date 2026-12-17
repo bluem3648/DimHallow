@@ -2344,6 +2344,21 @@ void AMonsterBase::ApplyChewPose(TArray<FTransform>& Pose)
 	}
 }
 
+float AMonsterBase::SetupLookalike(TSubclassOf<AMonsterBase> Class, USkeletalMeshComponent* Target)
+{
+	const AMonsterBase* Default = Class ? Class->GetDefaultObject<AMonsterBase>() : nullptr;
+	USkeletalMesh* Body = Default ? Default->GetMesh()->GetSkeletalMeshAsset() : nullptr;
+	if (!Body || !Target) return -1.0f;
+	// 실제 괴물이 OnConstruction에서 하는 것처럼 몸 크기와 발 위치를 맞춥니다
+	const float HalfHeight = Default->BaseCapsuleHalfHeight * Default->BodyScale;
+	Target->SetSkeletalMeshAsset(Body);
+	for (int32 Index = 0; Index < Default->GetMesh()->GetNumMaterials(); ++Index) Target->SetMaterial(Index, Default->GetMesh()->GetMaterial(Index));
+	Target->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -HalfHeight), Default->GetMesh()->GetRelativeRotation());
+	Target->SetRelativeScale3D(FVector(Default->BodyScale));
+	if (UAnimSequence* Pose = Default->IdleAnimation ? Default->IdleAnimation.Get() : Default->MoveAnimation.Get()) Target->PlayAnimation(Pose, true);
+	return HalfHeight;
+}
+
 void AMonsterBase::SetBaseCapsuleSize(float Radius, float HalfHeight)
 {
 	BaseCapsuleRadius = Radius;

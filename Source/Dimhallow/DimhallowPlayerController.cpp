@@ -897,6 +897,21 @@ void ADimhallowPlayerController::ServerTestMimic_Implementation()
 #endif
 }
 
+void ADimhallowPlayerController::TestSymptom(int32 Symptom)
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Symptom]() { ServerTestSymptom(Symptom); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestSymptom_Implementation(int32 Symptom)
+{
+#if !UE_BUILD_SHIPPING
+	if (const ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn()); Own && Own->GetFear() && Symptom >= 0 && Symptom <= int32(EFearSymptom::TeammateAsMonster))
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] Symptom %d started %d"), Symptom, Own->GetFear()->StartSymptom(EFearSymptom(Symptom)));
+#endif
+}
+
 void ADimhallowPlayerController::TestSubMission(FName Event, int32 Amount)
 {
 #if !UE_BUILD_SHIPPING
