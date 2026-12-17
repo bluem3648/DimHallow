@@ -67,19 +67,6 @@ float ABandageItem::GetWrapProgress() const
 	return bWrapping ? FMath::Clamp(float((GetServerTime() - WrapStartTime) / WrapDuration), 0.0f, 1.0f) : 0.0f;
 }
 
-bool ABandageItem::GetUseHandMotion(FVector& OutShift, FRotator& OutTilt) const
-{
-	if (!bWrapping) return false;
-	// 몸 앞으로 내려 와서 손목을 돌리며 빙글빙글 감습니다
-	const float Time = static_cast<float>(GetServerTime() - WrapStartTime);
-	const float Progress = GetWrapProgress();
-	const float In = FMath::SmoothStep(0.0f, 0.12f, Progress) * (1.0f - FMath::SmoothStep(0.92f, 1.0f, Progress));
-	const float Angle = Time * WrapCirclesPerSecond * UE_TWO_PI;
-	OutShift = (WrapHandShift + FVector(0.0f, FMath::Cos(Angle), FMath::Sin(Angle)) * WrapCircleRadius) * In;
-	OutTilt = FRotator(0.0f, 15.0f * In, WrapWristRoll * FMath::Sin(Angle) * In);
-	return true;
-}
-
 void ABandageItem::StartUse()
 {
 	if (bWrapping) return;

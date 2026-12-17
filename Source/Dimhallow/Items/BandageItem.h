@@ -28,9 +28,6 @@ public:
 	UFUNCTION(BlueprintPure, Category="Item|Bandage")
 	float GetWrapProgress() const;
 
-	/** Brings the roll down in front of the body and winds it round and round */
-	virtual bool GetUseHandMotion(FVector& OutShift, FRotator& OutTilt) const override;
-
 protected:
 
 	/** Time the mouse button must be held to finish wrapping */
@@ -44,22 +41,6 @@ protected:
 	/** Fastest the holder may move while wrapping */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Bandage", meta = (ClampMin = 0, Units = "cm/s"))
 	float WrapMoveSpeed = 120.0f;
-
-	/** Where the hand goes to wind the bandage, from where it holds the roll: down and toward the middle of the body */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Bandage|Motion", meta = (Units = "cm"))
-	FVector WrapHandShift = FVector(-2.0f, -12.0f, -1.0f);
-
-	/** Size of the circles the hand draws while winding */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Bandage|Motion", meta = (ClampMin = 0, Units = "cm"))
-	float WrapCircleRadius = 3.5f;
-
-	/** How many circles the hand draws a second */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Bandage|Motion", meta = (ClampMin = 0))
-	float WrapCirclesPerSecond = 1.4f;
-
-	/** How far the wrist rolls back and forth with each circle */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Bandage|Motion", meta = (ClampMin = 0, Units = "deg"))
-	float WrapWristRoll = 22.0f;
 
 	/** Bandage being wrapped, looped while wrapping */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Bandage|Sound")
