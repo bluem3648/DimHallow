@@ -1949,7 +1949,8 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	const bool bShownMesh = bSeeingOwnBody ? PoseMesh == GetMesh() : (PoseMesh == FirstPersonMesh) == IsViewedInFirstPersonHere();
 	if (!bShownMesh) return;
 	// 가면이 얼굴에 붙어 있으면 3인칭 몸의 상체는 다른 자세가 다 끝난 뒤 얼굴을 쥐어뜯는 모션으로 덮습니다. 아래 어느 return으로 나가도 적용됩니다
-	ON_SCOPE_EXIT { if (PoseMesh == GetMesh()) ApplyMaskClawPose(PoseMesh); };
+	// 공포심 이상한 모션(춤·뒤틀림)은 3인칭 몸에만, 다른 자세가 다 끝난 뒤 덮습니다. 내 화면에선 3인칭 몸이 안 보이니 본인은 모릅니다
+	ON_SCOPE_EXIT { if (PoseMesh == GetMesh()) { if (FearSymptoms) FearSymptoms->ApplyStrangeMotion(PoseMesh); ApplyMaskClawPose(PoseMesh); } };
 	// 메시와 액터는 같이 돌아가므로, 좌우 회전은 빼고 위아래 시선만 메시 기준으로 바꿉니다. 회전할 때 손이 늦게 따라오지 않습니다.
 	const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
 	// 둘러보기 카메라로 볼 때는 카메라가 아니라 원래 시선 방향을 씁니다.

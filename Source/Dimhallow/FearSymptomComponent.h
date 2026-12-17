@@ -6,7 +6,52 @@
 #include "FearSymptomComponent.generated.h"
 
 class AMonsterBase;
+class UAnimSequenceBase;
+class USkeletalMeshComponent;
 class USoundAttenuation;
+
+/** One strange motion a frightened player's body may do */
+USTRUCT(BlueprintType)
+struct FFearMotion
+{
+	GENERATED_BODY()
+
+	/** The motion, on the player skeleton. Loaded the first time it plays */
+	UPROPERTY(EditAnywhere, Category="Fear")
+	TSoftObjectPtr<UAnimSequenceBase> Animation;
+
+	/** If true, the motion only takes the upper body while the player walks, so the legs keep walking.
+	 *  If false, it takes the whole body even while moving (the body slides along doing it) */
+	UPROPERTY(EditAnywhere, Category="Fear")
+	bool bUpperBodyWhileMoving = true;
+
+	/** Chance of picking this motion compared with the others */
+	UPROPERTY(EditAnywhere, Category="Fear", meta = (ClampMin = 0))
+	float Weight = 1.0f;
+};
+
+/** Strange motion the server started, replicated so every machine plays it */
+USTRUCT()
+struct FFearMotionPlay
+{
+	GENERATED_BODY()
+
+	/** Index in StrangeMotions, or INDEX_NONE */
+	UPROPERTY()
+	int32 Index = INDEX_NONE;
+
+	/** How long it plays */
+	UPROPERTY()
+	float Duration = 0.0f;
+
+	/** Server time it started */
+	UPROPERTY()
+	float StartTime = 0.0f;
+
+	/** Bumped each time, so the same motion twice in a row still starts again */
+	UPROPERTY()
+	uint8 Serial = 0;
+};
 class USoundBase;
 
 /**
@@ -30,6 +75,17 @@ public:
 
 	/** Development only: true while a wrong-way walk, a glimpse, phantom steps or a flicker is going on this machine */
 	bool IsBusy() const { return WrongWayLeft > 0.0f || Glimpse.IsValid() || PhantomStepsLeft > 0 || FlickerLeft > 0.0f; }
+
+	/** Puts a strange motion that is playing onto the body's pose. Called by the character after its own pose fixes, on the 3rd person body only */
+	void ApplyStrangeMotion(USkeletalMeshComponent* PoseMesh);
+
+	/** Server: plays strange motion Index (or a random one if out of range) */
+	UFUNCTION(BlueprintCallable, Category="Fear")
+	void StartStrangeMotion(int32 Index);
+
+	/** Name of strange motion Index, or none */
+	UFUNCTION(BlueprintPure, Category="Fear")
+	FString GetStrangeMotionName() const { return MotionIndex != INDEX_NONE && StrangeMotions.IsValidIndex(MotionIndex) ? StrangeMotions[MotionIndex].Animation.GetAssetName() : FString(); }
 
 protected:
 
@@ -171,6 +227,55 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Fear|Teammate As Monster", meta = (ClampMin = 0.02, Units = "s"))
 	float FlickerNormalMax = 0.5f;
+
+	// ---- Strange motion: the body does a funny dance or a twisted, broken movement. Others see it, the player doesn't ----
+
+	/** Motions picked from at random */
+	UPROPERTY(EditAnywhere, Category="Fear|Strange Motion")
+	TArray<FFearMotion> StrangeMotions;
+
+	/** Shortest and longest a motion plays. Shorter motions loop, longer ones are cut */
+	UPROPERTY(EditAnywhere, Category="Fear|Strange Motion", meta = (ClampMin = 0.5, Units = "s"))
+	float StrangeMotionMinTime = 3.0f;
+
+	UPROPERTY(EditAnywhere, Category="Fear|Strange Motion", meta = (ClampMin = 0.5, Units = "s"))
+	float StrangeMotionMaxTime = 6.0f;
+
+	/** Time to blend into and out of a motion */
+	UPROPERTY(EditAnywhere, Category="Fear|Strange Motion", meta = (ClampMin = 0, Units = "s"))
+	float StrangeMotionBlendTime = 0.25f;
+
+	/** Speed above which the player counts as moving, for motions that keep the legs walking */
+	UPROPERTY(EditAnywhere, Category="Fear|Strange Motion", meta = (ClampMin = 0, Units = "cm/s"))
+	float StrangeMotionMoveSpeed = 40.0f;
+
+	/** Lowest bone of the upper body, for motions that only take the upper body while walking */
+	UPROPERTY(EditAnywhere, Category="Fear|Strange Motion")
+	FName StrangeMotionUpperRoot = TEXT("spine_01");
+
+	/** Strange motion the server started last. Replicated rather than multicast so a teammate who comes into view late still sees it */
+	UPROPERTY(ReplicatedUsing=OnRep_Motion)
+	FFearMotionPlay Motion;
+
+	/** Server time, the same on every machine */
+	float GetServerTime() const;
+
+	/** Plays Motion on this machine */
+	UFUNCTION()
+	void OnRep_Motion();
+
+	/** Replicates Motion */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Hidden copy of the body playing the strange motion, read by ApplyStrangeMotion. Made on first use */
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> MotionPoseMesh;
+
+	/** Strange motion playing on this machine, time left and its whole length, and how much of the upper-body-only blend is on */
+	int32 MotionIndex = INDEX_NONE;
+	float MotionLeft = 0.0f;
+	float MotionTotal = 0.0f;
+	float MotionUpperOnly = 0.0f;
 
 	/** Owner: shows a symptom that only this player sees, or that moves their character */
 	UFUNCTION(Client, Reliable)

@@ -8,7 +8,9 @@
 #include "Monster/ShotFearMonster.h"
 #include "Monster/KidnapperMonster.h"
 #include "Monster/SoundSourceSubsystem.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Components/AudioComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -19,6 +21,8 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
+#include "Net/UnrealNetwork.h"
+#include "GameFramework/GameStateBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 UFearSymptomComponent::UFearSymptomComponent()
@@ -36,6 +40,22 @@ UFearSymptomComponent::UFearSymptomComponent()
 		ConstructorHelpers::FObjectFinder<USoundBase> Step(*Path);
 		if (Step.Succeeded()) PhantomStepSounds.Add(Step.Object);
 	}
+	// 이상한 모션: 웃긴 춤(Meshy 프리셋)과 기괴한 동작. 춤·트월킹처럼 다리를 쓰는 건 걸을 때도 몸 전체로, 서서 하는 동작은 걸을 때 상체만
+	auto AddMotion = [this](const TCHAR* Name, bool bUpperOnly)
+	{
+		FFearMotion& M = StrangeMotions.AddDefaulted_GetRef();
+		M.Animation = TSoftObjectPtr<UAnimSequenceBase>(FSoftObjectPath(FString::Printf(TEXT("/Game/Characters/Player/Anims/Fear/A_Fear_%s.A_Fear_%s"), Name, Name)));
+		M.bUpperBodyWhileMoving = bUpperOnly;
+	};
+	AddMotion(TEXT("Twerk"), false);
+	AddMotion(TEXT("Dance1"), false);
+	AddMotion(TEXT("Dance2"), false);
+	AddMotion(TEXT("Dance3"), false);
+	AddMotion(TEXT("Breakdance"), false);
+	AddMotion(TEXT("MummyStagger"), true);
+	AddMotion(TEXT("Contort"), true);
+	AddMotion(TEXT("HeadPain"), true);
+	AddMotion(TEXT("Electrocuted"), true);
 	// 남자 비명 4개 (freesound CC0, SourceArt/Audio/CREDITS.md)
 	for (int32 Index = 1; Index <= 4; ++Index)
 		ScreamSounds.Add(TSoftObjectPtr<USoundBase>(FSoftObjectPath(FString::Printf(TEXT("/Game/Audio/Player/Player_Scream_%02d.Player_Scream_%02d"), Index, Index))));
@@ -69,6 +89,21 @@ bool UFearSymptomComponent::Start(EFearSymptom Symptom)
 	case EFearSymptom::TeammateAsMonster:
 		ClientStart(Symptom);
 		return true;
+	case EFearSymptom::StrangeMotion:
+	{
+		float Total = 0.0f;
+		for (const FFearMotion& M : StrangeMotions) Total += M.Weight;
+		if (Total <= 0.0f) return false;
+		float Roll = FMath::FRand() * Total;
+		int32 Index = 0;
+		for (; Index < StrangeMotions.Num() - 1; ++Index)
+		{
+			Roll -= StrangeMotions[Index].Weight;
+			if (Roll < 0.0f) break;
+		}
+		StartStrangeMotion(Index);
+		return true;
+	}
 	default:
 		return false;
 	}
@@ -101,6 +136,116 @@ void UFearSymptomComponent::MulticastScream_Implementation(int32 Index)
 	UAudioComponent* Audio = UGameplayStatics::SpawnSoundAttached(Sound, GetOwner()->GetRootComponent(), NAME_None, FVector(0.0f, 0.0f, 60.0f),
 		EAttachLocation::KeepRelativeOffset, true, ScreamVolume, 1.0f, 0.0f, MakeAttenuation(ScreamHearRadius));
 	UE_LOG(LogDimhallow, Log, TEXT("[Fear] %s screams %s%s"), *GetNameSafe(GetOwner()), *Sound->GetName(), Audio ? TEXT("") : TEXT(" (out of earshot)"));
+}
+
+void UFearSymptomComponent::StartStrangeMotion(int32 Index)
+{
+	if (!GetOwner()->HasAuthority() || StrangeMotions.Num() == 0) return;
+	if (!StrangeMotions.IsValidIndex(Index)) Index = FMath::RandRange(0, StrangeMotions.Num() - 1);
+	// 길이는 모션 길이를 기준으로 하되 너무 짧으면 반복하고 길면 자릅니다. 모두 같은 길이로 보이게 서버가 정합니다
+	const UAnimSequenceBase* Anim = StrangeMotions[Index].Animation.LoadSynchronous();
+	const float Length = Anim ? Anim->GetPlayLength() : StrangeMotionMinTime;
+	float Duration = Length;
+	if (Duration < StrangeMotionMinTime) Duration = Length * FMath::CeilToFloat(StrangeMotionMinTime / FMath::Max(Length, 0.1f));
+	Duration = FMath::Min(Duration, FMath::Max(StrangeMotionMaxTime, StrangeMotionMinTime));
+	Motion.Index = Index;
+	Motion.Duration = Duration;
+	Motion.StartTime = GetServerTime();
+	++Motion.Serial;
+	// 듣고 있는 서버(호스트)는 복제 알림을 받지 않으므로 직접 틉니다
+	OnRep_Motion();
+}
+
+float UFearSymptomComponent::GetServerTime() const
+{
+	const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	return GameState ? static_cast<float>(GameState->GetServerWorldTimeSeconds()) : (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f);
+}
+
+void UFearSymptomComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(UFearSymptomComponent, Motion);
+}
+
+void UFearSymptomComponent::OnRep_Motion()
+{
+	const int32 Index = Motion.Index;
+	// 나중에 보이기 시작한 동료에게는 남은 시간만큼만 보입니다
+	const float Duration = Motion.Duration - FMath::Max(0.0f, GetServerTime() - Motion.StartTime);
+	if (GetNetMode() == NM_DedicatedServer || !StrangeMotions.IsValidIndex(Index) || Duration <= 0.0f) return;
+	ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(GetOwner());
+	UAnimSequenceBase* Anim = StrangeMotions[Index].Animation.LoadSynchronous();
+	if (!Player || !Player->GetMesh() || !Anim)
+	{
+		UE_LOG(LogDimhallow, Warning, TEXT("[Fear] No strange motion %d"), Index);
+		return;
+	}
+	// 숨긴 복제 몸이 모션을 돌리고, 몸은 그 자세를 읽어 덮습니다(가면 쥐어뜯기와 같은 방식). 처음 필요할 때 만듭니다
+	if (!MotionPoseMesh)
+	{
+		MotionPoseMesh = NewObject<USkeletalMeshComponent>(Player, TEXT("FearMotionPoseMesh"));
+		// 몸의 자식이면 몸보다 늦게 계산돼 서로 기다리게 되므로 캡슐에 붙입니다. 자세만 읽고 위치는 쓰지 않습니다
+		MotionPoseMesh->SetupAttachment(Player->GetCapsuleComponent());
+		MotionPoseMesh->SetSkeletalMeshAsset(Player->GetMesh()->GetSkeletalMeshAsset());
+		MotionPoseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		MotionPoseMesh->SetHiddenInGame(true);
+		MotionPoseMesh->SetCastShadow(false);
+		MotionPoseMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		MotionPoseMesh->RegisterComponent();
+		Player->GetMesh()->AddTickPrerequisiteComponent(MotionPoseMesh);
+	}
+	MotionPoseMesh->PlayAnimation(Anim, true);
+	MotionIndex = Index;
+	MotionLeft = MotionTotal = Duration;
+	MotionUpperOnly = 0.0f;
+	UE_LOG(LogDimhallow, Log, TEXT("[Fear] %s does %s for %.1f s"), *GetNameSafe(Player), *Anim->GetName(), Duration);
+}
+
+void UFearSymptomComponent::ApplyStrangeMotion(USkeletalMeshComponent* PoseMesh)
+{
+	if (MotionIndex == INDEX_NONE || !MotionPoseMesh || !PoseMesh || !PoseMesh->GetSkeletalMeshAsset()) return;
+	const TArray<FTransform>& Source = MotionPoseMesh->GetComponentSpaceTransforms();
+	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(PoseMesh->GetComponentSpaceTransforms());
+	if (Source.Num() != Pose.Num() || Source.Num() == 0) return;
+	const FReferenceSkeleton& Skeleton = PoseMesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	// 들어가고 나올 때 부드럽게 섞습니다
+	const float Blend = StrangeMotionBlendTime > 0.0f
+		? FMath::Min(FMath::Clamp((MotionTotal - MotionLeft) / StrangeMotionBlendTime, 0.0f, 1.0f), FMath::Clamp(MotionLeft / StrangeMotionBlendTime, 0.0f, 1.0f)) : 1.0f;
+	const float Alpha = FMath::SmoothStep(0.0f, 1.0f, Blend);
+	if (Alpha <= 0.0f) return;
+	const int32 Upper = Skeleton.FindBoneIndex(StrangeMotionUpperRoot);
+	const int32 UpperParent = Upper != INDEX_NONE ? Skeleton.GetParentIndex(Upper) : INDEX_NONE;
+	// 걷는 동안 상체만 하는 모션은 상체를 골반 기준으로 옮겨 붙이고, 다리와 골반은 걷기 그대로 둡니다
+	const FTransform UpperToBody = Pose.IsValidIndex(UpperParent) ? Source[UpperParent].Inverse() * Pose[UpperParent] : FTransform::Identity;
+	auto IsUpper = [&](int32 Bone)
+	{
+		int32 Up = Bone;
+		while (Up != INDEX_NONE && Up != Upper) Up = Skeleton.GetParentIndex(Up);
+		return Up == Upper && Upper != INDEX_NONE;
+	};
+	for (int32 Bone = 1; Bone < Pose.Num(); ++Bone)
+	{
+		// 몸 전체: 모션 자세를 그대로. 상체만: 상체 뼈는 골반 기준으로 옮긴 자세, 하체는 둘 사이를 MotionUpperOnly만큼 걷기 쪽으로
+		const FTransform Whole = Source[Bone];
+		FTransform Wanted = Whole;
+		if (MotionUpperOnly > 0.0f)
+		{
+			if (IsUpper(Bone))
+			{
+				const FTransform Moved = Source[Bone] * UpperToBody;
+				Wanted.SetRotation(FQuat::Slerp(Whole.GetRotation(), Moved.GetRotation(), MotionUpperOnly).GetNormalized());
+				Wanted.SetTranslation(FMath::Lerp(Whole.GetTranslation(), Moved.GetTranslation(), MotionUpperOnly));
+			}
+			else
+			{
+				Wanted.SetRotation(FQuat::Slerp(Whole.GetRotation(), Pose[Bone].GetRotation(), MotionUpperOnly).GetNormalized());
+				Wanted.SetTranslation(FMath::Lerp(Whole.GetTranslation(), Pose[Bone].GetTranslation(), MotionUpperOnly));
+			}
+		}
+		Pose[Bone].SetRotation(FQuat::Slerp(Pose[Bone].GetRotation(), Wanted.GetRotation(), Alpha).GetNormalized());
+		Pose[Bone].SetTranslation(FMath::Lerp(Pose[Bone].GetTranslation(), Wanted.GetTranslation(), Alpha));
+	}
 }
 
 USoundAttenuation* UFearSymptomComponent::MakeAttenuation(float Radius)
@@ -341,6 +486,22 @@ void UFearSymptomComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	APawn* Pawn = GetOwner<APawn>();
+	// 이상한 모션은 보는 모든 컴퓨터에서 시간을 셉니다. 쓰러지거나 죽으면 바로 풀립니다
+	if (MotionIndex != INDEX_NONE && Pawn)
+	{
+		const ADimhallowCharacter* Body = Cast<ADimhallowCharacter>(Pawn);
+		if (Body && !Body->CanPlay()) MotionLeft = FMath::Min(MotionLeft, StrangeMotionBlendTime);
+		MotionLeft -= DeltaTime;
+		// 걷기 시작하면 상체만 하는 모션은 다리를 걷기에 돌려줍니다
+		const bool bUpperOnly = StrangeMotions.IsValidIndex(MotionIndex) && StrangeMotions[MotionIndex].bUpperBodyWhileMoving
+			&& Pawn->GetVelocity().Size2D() > StrangeMotionMoveSpeed;
+		MotionUpperOnly = FMath::FInterpConstantTo(MotionUpperOnly, bUpperOnly ? 1.0f : 0.0f, DeltaTime, 4.0f);
+		if (MotionLeft <= 0.0f)
+		{
+			MotionIndex = INDEX_NONE;
+			if (MotionPoseMesh) MotionPoseMesh->Stop();
+		}
+	}
 	if (!Pawn || !Pawn->IsLocallyControlled()) return;
 	const ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(Pawn);
 	const bool bCanPlay = Player && Player->CanPlay();

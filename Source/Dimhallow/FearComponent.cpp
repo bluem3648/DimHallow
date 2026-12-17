@@ -160,8 +160,8 @@ void UFearComponent::ShowRandomSymptom()
 
 bool UFearComponent::IsSymptomAvailable(EFearSymptom Symptom)
 {
-	// 하나씩 만들어 가는 중입니다. 아직 없는 행동은 고르지 않습니다 (이상한 모션은 팀 논의 중)
-	return Symptom != EFearSymptom::StrangeMotion;
+	// 여섯 가지 모두 만들어져 있습니다
+	return true;
 }
 
 bool UFearComponent::StartSymptom(EFearSymptom Symptom)
