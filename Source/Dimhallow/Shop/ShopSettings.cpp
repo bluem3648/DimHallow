@@ -1,9 +1,13 @@
 #include "Shop/ShopSettings.h"
+#include "Match/SubMission.h"
 #include "Items/ItemBase.h"
 
 UShopSettings::UShopSettings()
 {
 	CategoryName = TEXT("Game");
+
+	// 서브 미션 항목은 나중에 추가합니다. 지금은 기능 확인용 임시 미션 하나뿐입니다
+	SubMissions.Add(USellValuablesMission::StaticClass());
 
 	// 판마다 기본으로 주는 것은 사람마다 손전등 하나뿐입니다(12/15 회의). 팀 공용 기본 세트는 비워 둡니다.
 	// 생성 맵에서는 맵 생성기의 StartingItems가 팀 공용 세트입니다(FShopRules::GetTeamStartingItems(World)).

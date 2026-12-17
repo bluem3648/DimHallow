@@ -2,6 +2,9 @@
 
 
 #include "DimhallowPlayerController.h"
+#include "Voice/VoiceMimicRecorder.h"
+#include "Match/SubMission.h"
+#include "Match/RoundState.h"
 #include "Interaction/CorpseLiftActor.h"
 #include "Multiplayer/LobbyNameTagsWidget.h"
 #include "NavigationSystem.h"
@@ -851,6 +854,65 @@ void ADimhallowPlayerController::ServerTestFear_Implementation(float Value)
 	{
 		if (const UFearComponent* Fear = It->GetFear())
 			UE_LOG(LogDimhallow, Log, TEXT("[Test] Fear %s sanity %.1f lit %d music %d"), *It->GetName(), Fear->GetSanity(), Fear->WasLit(), Fear->WasNearMusic());
+	}
+#endif
+}
+
+void ADimhallowPlayerController::TestMimicFake()
+{
+#if !UE_BUILD_SHIPPING
+	// 마이크 없이 시험할 수 있게 사람 목소리 비슷한 소리(낮은 음 + 음절처럼 커졌다 작아짐)를 만듭니다
+	UVoiceMimicRecorder* Recorder = UVoiceMimicRecorder::Get(this);
+	if (!Recorder) return;
+	const int32 Rate = UVoiceMimicRecorder::GetSampleRate();
+	TArray<float> Samples;
+	Samples.SetNumZeroed(Rate * 3 / 2);
+	for (int32 I = 0; I < Samples.Num(); ++I)
+	{
+		const float T = float(I) / Rate;
+		const float Pitch = 140.0f + 30.0f * FMath::Sin(2.0f * PI * 0.7f * T);
+		float Wave = 0.0f;
+		for (int32 H = 1; H <= 6; ++H) Wave += FMath::Sin(2.0f * PI * Pitch * H * T) / H;
+		const float Syllable = FMath::Max(0.0f, FMath::Sin(2.0f * PI * 4.0f * T));
+		Samples[I] = 0.25f * Wave * Syllable;
+	}
+	Recorder->AddTestSentence(Samples);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] mimic sentences %d"), Recorder->GetNumSentences());
+#endif
+}
+
+void ADimhallowPlayerController::TestMimic()
+{
+#if !UE_BUILD_SHIPPING
+	// 콘솔에서 바로 보내면 서버로 가지 않을 때가 있어 다음 틱에 보냅니다 (TestFear와 같음)
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { ServerTestMimic(); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestMimic_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (const ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn()); Own && Own->GetFear())
+		Own->GetFear()->StartSymptom(EFearSymptom::VoiceMimic);
+#endif
+}
+
+void ADimhallowPlayerController::TestSubMission(FName Event, int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Event, Amount]() { ServerTestSubMission(Event, Amount); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestSubMission_Implementation(FName Event, int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	if (!Event.IsNone()) USubMission::Notify(this, Event, nullptr, Amount);
+	if (const ARoundState* Round = ARoundState::Find(GetWorld()))
+	{
+		for (const FSubMissionStatus& Mission : Round->SubMissions)
+			UE_LOG(LogDimhallow, Log, TEXT("[Test] SubMission %s %d/%d reward %d done %d"), *Mission.Title, Mission.Progress, Mission.Target, Mission.Reward, Mission.bDone);
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] Quota %d/%d"), Round->QuotaProgress, Round->Quota);
 	}
 #endif
 }

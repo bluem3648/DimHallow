@@ -1,4 +1,5 @@
 ﻿#include "Interaction/SellMachineActor.h"
+#include "Match/SubMission.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ValuableItem.h"
 #include "Items/KeycardItem.h"
@@ -535,6 +536,7 @@ bool ASellMachineActor::Buy(AItemBase* Item)
 	ARoomBank* Bank = ARoomBank::Get(this);
 	Round->AddSoldValue(Price);
 	Round->AddQuotaProgress(Price);
+	USubMission::Notify(this, SubMissionEvents::ItemSold, this);
 	MulticastPlaySound(SellSound);
 	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Bought at the bottom: %s / Price: %d / Round takings: %d / Room money: %d"),
 		*ItemName, Price, Round->SoldValue, Bank ? Bank->GetMoney() : 0);

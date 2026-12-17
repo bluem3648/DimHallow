@@ -92,6 +92,14 @@ public:
 	/** Development only: the nearest monster grabs this player for an execution for Seconds, then lets go (nothing else happens) */
 	UFUNCTION(Exec) void TestGrabbed(float Seconds = 2.0f);
 	UFUNCTION(Server, Reliable) void ServerTestFear(float Value);
+	/** Development only: adds a made-up 1.5 s "sentence" to this machine's voice recorder, as if the player had said it */
+	UFUNCTION(Exec) void TestMimicFake();
+	/** Development only: this player's character repeats one of their sentences now (the fear symptom) */
+	UFUNCTION(Exec) void TestMimic();
+	UFUNCTION(Server, Reliable) void ServerTestMimic();
+	/** Development only: reports a sub-mission event (ItemSold, CorpseSold, MonsterKilled, GeneratorRepaired) Amount times, and logs the missions */
+	UFUNCTION(Exec) void TestSubMission(FName Event = NAME_None, int32 Amount = 1);
+	UFUNCTION(Server, Reliable) void ServerTestSubMission(FName Event, int32 Amount);
 	UFUNCTION(Server, Reliable) void ServerTestVoiceDecibels(float Decibels);
 
 	/** Development only: puts the escape keycard into the exit's control box */

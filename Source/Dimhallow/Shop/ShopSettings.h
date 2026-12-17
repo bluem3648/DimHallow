@@ -90,6 +90,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
 	int32 QuotaIncrease = 150;
 
+	/** Sub-missions a round may pick from. Add a new USubMission class here to put it in the game */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Sub Missions")
+	TArray<TSoftClassPtr<class USubMission>> SubMissions;
+
+	/** Sub-missions picked at random for each round (fewer when the list is shorter) */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Sub Missions", meta = (ClampMin = 0))
+	int32 SubMissionsPerRound = 3;
+
 	/**
 	 *  Items the whole team gets once at the start of every round, laid on the floor in front of the start.
 	 *  Carrying these out does not add them to anyone's bought items

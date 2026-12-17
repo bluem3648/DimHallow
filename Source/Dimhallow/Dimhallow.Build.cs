@@ -35,7 +35,8 @@ public class Dimhallow : ModuleRules
 			"Niagara", // 샷건 총구 불꽃·궤적·피격 이펙트
 			"PhysicsCore", // 조명탄이 덜 튀도록 바꾸는 물리 재질
 			"AudioMixer", // 맵 이동 전에 엔진의 음성 재생 컴포넌트 정리, 설정의 스피커 장치 전환
-			"Voice", // 설정의 마이크 장치 전환
+			"Voice", // 설정의 마이크 장치 전환, 공포 이상행동의 목소리 녹음·압축
+			"SignalProcessing", // 마이크 소리를 따로 받아 오는 통로(패치)
 			"MoviePlayer", // 맵을 불러오는 동안 로딩 화면 표시
 			"DeveloperSettings", // 프로젝트 설정의 Loading Screen 항목
 			"RenderCore", // 로딩 화면이 셰이더 컴파일 완료를 기다림

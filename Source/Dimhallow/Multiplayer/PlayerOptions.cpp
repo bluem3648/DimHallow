@@ -346,6 +346,12 @@ float UPlayerOptionsSubsystem::GetMicrophoneLevel(const UObject* WorldContext)
 	return Capture->IsCapturing() ? FMath::Max(Capture->GetCurrentAmplitude(), 0.0f) : 0.0f;
 }
 
+TSharedPtr<IVoiceCapture> UPlayerOptionsSubsystem::GetVoiceCapture(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	return World ? FindVoiceCapture(World) : nullptr;
+}
+
 bool UPlayerOptionsSubsystem::IsMicrophoneRecording(const UObject* WorldContext)
 {
 	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;

@@ -10,11 +10,39 @@
 #include "TimerManager.h"
 #include "Net/UnrealNetwork.h"
 #include "Dimhallow.h"
+#include "Voice/VoiceMimicComponent.h"
+#include "Voice/VoiceMimicRecorder.h"
+#include "Engine/Engine.h"
+#include "HAL/IConsoleManager.h"
+
+namespace
+{
+#if !UE_BUILD_SHIPPING
+	/** Development only: draws the player's own fear on screen */
+	TAutoConsoleVariable<int32> CVarShowFear(TEXT("dim.ShowFear"), 1, TEXT("Development only: 1 draws your fear on screen"));
+#endif
+}
 
 UFearComponent::UFearComponent()
 {
+#if !UE_BUILD_SHIPPING
+	// 개발 빌드에서만 자기 공포심을 화면에 그립니다
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.TickInterval = 0.25f;
+#else
 	PrimaryComponentTick.bCanEverTick = false;
+#endif
 	SetIsReplicatedByDefault(true);
+
+	// 심해지는 순서: 이상한 소리 → 환각 → 소리 지르기 → 엉뚱한 방향 → 이상한 모션 → 동료가 괴물로 보임
+	Symptoms = {
+		{ EFearSymptom::VoiceMimic, 50.0f, 1.0f },
+		{ EFearSymptom::Hallucination, 60.0f, 1.0f },
+		{ EFearSymptom::Scream, 70.0f, 1.0f },
+		{ EFearSymptom::WrongWay, 78.0f, 1.0f },
+		{ EFearSymptom::StrangeMotion, 86.0f, 1.0f },
+		{ EFearSymptom::TeammateAsMonster, 93.0f, 1.0f },
+	};
 }
 
 void UFearComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -76,6 +104,93 @@ void UFearComponent::Check()
 	if (bLastLit) PerSecond += LightRecoveryPerSecond;
 	else if (!bLastNearMusic) PerSecond -= DarkLossPerSecond;
 	ChangeSanity(PerSecond * CheckInterval, bLastLit ? TEXT("light") : bLastNearMusic ? TEXT("music") : TEXT("dark"));
+
+	UpdateSymptoms();
+}
+
+void UFearComponent::UpdateSymptoms()
+{
+	float FirstFear = 101.0f;
+	for (const FFearSymptomRule& Rule : Symptoms) FirstFear = FMath::Min(FirstFear, Rule.MinFear);
+	const float Fear = GetFear();
+	const double Now = GetWorld()->GetTimeSeconds();
+
+	// 처음 단계 아래로 내려가면 다음에 다시 올라왔을 때 처음부터 기다립니다
+	if (Fear < FirstFear)
+	{
+		NextSymptomTime = -1.0;
+		return;
+	}
+	if (NextSymptomTime < 0.0)
+	{
+		NextSymptomTime = Now + FMath::FRandRange(FirstSymptomDelayMin, FMath::Max(FirstSymptomDelayMin, FirstSymptomDelayMax));
+		return;
+	}
+	if (Now < NextSymptomTime) return;
+
+	ShowRandomSymptom();
+	// 무서울수록 자주 생깁니다. 늘 생기지는 않고, 생겼다 안 생겼다 합니다
+	const float Alpha = FMath::Clamp((Fear - FirstFear) / FMath::Max(100.0f - FirstFear, 1.0f), 0.0f, 1.0f);
+	const float Average = FMath::Lerp(SymptomIntervalCalmest, SymptomIntervalWorst, Alpha);
+	NextSymptomTime = Now + Average * FMath::FRandRange(1.0f - SymptomIntervalJitter, 1.0f + SymptomIntervalJitter);
+}
+
+void UFearComponent::ShowRandomSymptom()
+{
+	const float Fear = GetFear();
+	TArray<const FFearSymptomRule*> Candidates;
+	for (const FFearSymptomRule& Rule : Symptoms)
+		if (Rule.Weight > 0.0f && Fear >= Rule.MinFear && IsSymptomAvailable(Rule.Symptom)) Candidates.Add(&Rule);
+	// 같은 행동이 연달아 나오지 않게 합니다
+	if (Candidates.Num() > 1 && LastSymptom.IsSet()) Candidates.RemoveAll([this](const FFearSymptomRule* Rule) { return Rule->Symptom == LastSymptom.GetValue(); });
+	if (Candidates.Num() == 0) return;
+
+	float Total = 0.0f;
+	for (const FFearSymptomRule* Rule : Candidates) Total += Rule->Weight;
+	float Roll = FMath::FRandRange(0.0f, Total);
+	const FFearSymptomRule* Picked = Candidates.Last();
+	for (const FFearSymptomRule* Rule : Candidates)
+	{
+		if (Roll < Rule->Weight) { Picked = Rule; break; }
+		Roll -= Rule->Weight;
+	}
+	StartSymptom(Picked->Symptom);
+}
+
+bool UFearComponent::IsSymptomAvailable(EFearSymptom Symptom)
+{
+	// 하나씩 만들어 가는 중입니다. 아직 없는 행동은 고르지 않습니다
+	return Symptom == EFearSymptom::VoiceMimic;
+}
+
+bool UFearComponent::StartSymptom(EFearSymptom Symptom)
+{
+	if (!GetOwner()->HasAuthority() || !IsSymptomAvailable(Symptom)) return false;
+	const ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(GetOwner());
+	if (!Player || !Player->CanPlay()) return false;
+	LastSymptom = Symptom;
+	UE_LOG(LogDimhallow, Log, TEXT("[Fear][Server] %s symptom %s at fear %.0f"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(Symptom), GetFear());
+	switch (Symptom)
+	{
+	case EFearSymptom::VoiceMimic:
+		if (UVoiceMimicComponent* Mimic = Player->GetVoiceMimic()) Mimic->Trigger();
+		return true;
+	default:
+		return false;
+	}
+}
+
+void UFearComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+#if !UE_BUILD_SHIPPING
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!GEngine || !Pawn || !Pawn->IsLocallyControlled() || CVarShowFear.GetValueOnGameThread() == 0) return;
+	const UVoiceMimicRecorder* Recorder = UVoiceMimicRecorder::Get(this);
+	const FString Text = FString::Printf(TEXT("[DEBUG] %s fear %.0f / 100  (symptoms from 50)  sentences %d"),
+		*Pawn->GetName(), GetFear(), Recorder ? Recorder->GetNumSentences() : 0);
+	GEngine->AddOnScreenDebugMessage(int32(GetUniqueID()), 0.5f, GetFear() >= 50.0f ? FColor(255, 120, 90) : FColor(200, 200, 200), Text);
+#endif
 }
 
 bool UFearComponent::CanSee(const FVector& Point, float Distance, float HalfAngle, const AActor* Target) const

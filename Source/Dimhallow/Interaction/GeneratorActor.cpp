@@ -1,4 +1,5 @@
 ﻿#include "GeneratorActor.h"
+#include "Match/SubMission.h"
 #include "Interaction/RepairLoopSound.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
@@ -380,6 +381,7 @@ void AGeneratorActor::SetProgress(float Value)
 		const auto Current = Repairers;
 		for (ADimhallowCharacter* Character : Current) StopRepair(Character);
 		UE_LOG(LogDimhallow, Log, TEXT("[Generator][Server] Powered: %s"), *GetName());
+		USubMission::Notify(this, SubMissionEvents::GeneratorRepaired, this);
 		ForceNetUpdate();
 	}
 }

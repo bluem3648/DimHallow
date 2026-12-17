@@ -1,4 +1,5 @@
 #include "Interaction/CorpseLiftActor.h"
+#include "Match/SubMission.h"
 #include "Monster/MonsterBase.h"
 #include "DimhallowCharacter.h"
 #include "Match/RoundState.h"
@@ -232,9 +233,11 @@ void ACorpseLiftActor::Tick(float DeltaSeconds)
 			PlayerRiderStartZ.Reset();
 			ARoundState* Round = ARoundState::Find(GetWorld());
 			int32 Total = 0;
+			int32 Bodies = 0;
 			for (AMonsterBase* Corpse : Riders)
 			{
 				if (!IsValid(Corpse) || !Corpse->CanBeSoldAsCorpse()) continue;
+				++Bodies;
 				Total += Corpse->GetCorpseValue();
 				Corpse->MarkCorpseSold();
 			}
@@ -243,6 +246,7 @@ void ACorpseLiftActor::Tick(float DeltaSeconds)
 			{
 				Round->AddSoldValue(Total);
 				Round->AddQuotaProgress(Total);
+				USubMission::Notify(this, SubMissionEvents::CorpseSold, this, Bodies);
 			}
 			if (Total > 0) MulticastPlaySound(SellSound);
 			UE_LOG(LogDimhallow, Log, TEXT("[CorpseLift][Server] Bought bodies for %d"), Total);

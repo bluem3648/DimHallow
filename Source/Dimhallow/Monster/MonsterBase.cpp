@@ -1,5 +1,6 @@
 #include "Monster/MonsterBase.h"
 #include "Dimhallow.h"
+#include "Match/SubMission.h"
 #include "NavigationInvokerComponent.h"
 #include "Components/PointLightComponent.h"
 #include "DimhallowCharacter.h"
@@ -418,6 +419,7 @@ void AMonsterBase::Die()
 {
 	if (!HasAuthority() || bDead) return;
 	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s died"), *GetName());
+	USubMission::Notify(this, SubMissionEvents::MonsterKilled, this);
 	HitPoints = 0.0f;
 	// 붙잡고 있던 사람은 놓아줍니다. 처형 도중이었으면 그 사람은 이미 쓰러진 채로 남습니다
 	if (ExecuteVictim) ReleaseExecution();

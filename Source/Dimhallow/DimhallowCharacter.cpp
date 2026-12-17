@@ -67,6 +67,7 @@
 #include "Sound/SoundBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "FearComponent.h"
+#include "Voice/VoiceMimicComponent.h"
 #include "Interaction/UpgradeStationActor.h"
 #include "Interaction/CorpseLiftActor.h"
 
@@ -79,6 +80,8 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
 	// 숨겨진 공포 수치. 서버에서 보고 듣는 것에 따라 오르내립니다
 	Fear = CreateDefaultSubobject<UFearComponent>(TEXT("Fear"));
+	// 공포에 질리면 이 플레이어가 했던 말을 동료에게 다시 내뱉습니다
+	VoiceMimic = CreateDefaultSubobject<UVoiceMimicComponent>(TEXT("VoiceMimic"));
 	// 플레이어 주변 40m는 실행 중에 내비메시를 만들어, 괴물이 근처에 나타나고 다가올 수 있게 합니다
 	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
 	NavInvoker->SetGenerationRadii(4000.0f, 6000.0f);

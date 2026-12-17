@@ -67,6 +67,23 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 		return L + 2;
 	}
 
+	// 서브 미션이 있으면 할당량 화면 10초, 미션 화면 6초를 번갈아 보여 줍니다
+	if (Round->SubMissions.Num() > 0 && FMath::Fmod(Round->GetElapsedSeconds(), 16.0f) >= 10.0f)
+	{
+		Text(TEXT("SUB MISSIONS  /  서브 미션"), FVector2D(50, 132), 52, Phosphor);
+		float Y = 222.0f;
+		for (const FSubMissionStatus& Mission : Round->SubMissions)
+		{
+			const FLinearColor Color = Mission.bDone ? PhosphorDim : Phosphor;
+			Text(Mission.bDone ? TEXT("[완료]") : TEXT("[    ]"), FVector2D(50, Y), 44, Color);
+			Text(Mission.Title, FVector2D(200, Y), 44, Color);
+			Text(FString::Printf(TEXT("%d / %d"), Mission.Progress, Mission.Target), FVector2D(974, Y), 44, Color, 1.0f, true);
+			Text(TEXT("보상 +") + Money(Mission.Reward) + TEXT("  (할당량에 추가)"), FVector2D(200, Y + 58), 32, PhosphorDim);
+			Y += 140.0f;
+		}
+		return L + 2;
+	}
+
 	// 판 금액 / 할당량과 막대
 	Text(Money(Round->QuotaProgress), FVector2D(50, 122), 130, Phosphor, 0.0f, true);
 	Text(TEXT("/ ") + Money(Round->Quota), FVector2D(974, 186), 76, Phosphor, 1.0f, true);

@@ -6,11 +6,49 @@
 
 class ADimhallowCharacter;
 
+/** Abnormal behaviors of a frightened player, from mildest to worst */
+UENUM(BlueprintType)
+enum class EFearSymptom : uint8
+{
+	/** The character says again, out loud, something the player said earlier. Only the others hear it */
+	VoiceMimic,
+	/** The player sees or hears things that aren't there */
+	Hallucination,
+	/** The character screams */
+	Scream,
+	/** The character walks off the wrong way for a moment */
+	WrongWay,
+	/** The character moves strangely */
+	StrangeMotion,
+	/** Teammates flicker into monsters in the player's eyes */
+	TeammateAsMonster,
+};
+
+/** When an abnormal behavior can happen */
+USTRUCT(BlueprintType)
+struct FFearSymptomRule
+{
+	GENERATED_BODY()
+
+	/** The behavior */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Symptoms")
+	EFearSymptom Symptom = EFearSymptom::VoiceMimic;
+
+	/** Fear (0 calm to 100 at its worst) from which it can happen */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Symptoms", meta = (ClampMin = 0, ClampMax = 100))
+	float MinFear = 50.0f;
+
+	/** How likely it is picked compared to the others that can happen */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Symptoms", meta = (ClampMin = 0))
+	float Weight = 1.0f;
+};
+
 /**
  *  A player's hidden sanity, from MaxSanity (calm) down to zero. Server only; the owner gets a copy for later use.
  *  Drops by a set amount on seeing a monster or a teammate being executed, and little by little in the dark.
  *  Comes back little by little in the map's own light (not flashlights or flares) or near a playing music box, and by a set amount from a sedative.
- *  Nothing happens at low sanity yet: only the value is kept
+ *  Fear is the other way round: 0 calm, 100 at its worst. From the first symptom's fear on, an abnormal behavior happens now and then,
+ *  more often the more frightened the player is. Worse behaviors join in at higher fear, the milder ones keep happening
  */
 UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class DIMHALLOW_API UFearComponent : public UActorComponent
@@ -39,6 +77,16 @@ public:
 
 	/** Server: called when Victim is grabbed for an execution. Everyone else who can see it loses WitnessLoss */
 	static void NotifyExecution(ADimhallowCharacter* Victim);
+
+	/** Returns fear, 0 when calm and 100 at its worst: sanity turned the other way round */
+	UFUNCTION(BlueprintPure, Category="Fear")
+	float GetFear() const { return (1.0f - GetSanityRatio()) * 100.0f; }
+
+	/** Server: makes the owner show Symptom now. Returns false if it isn't made yet */
+	bool StartSymptom(EFearSymptom Symptom);
+
+	/** Returns true if Symptom is made and can be shown */
+	static bool IsSymptomAvailable(EFearSymptom Symptom);
 
 	/** Amount a sedative gives back */
 	float GetSedativeRecovery() const { return SedativeRecovery; }
@@ -104,6 +152,44 @@ protected:
 	/** Given back at once by a sedative */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Sedative", meta = (ClampMin = 0))
 	float SedativeRecovery = 40.0f;
+
+	/** Abnormal behaviors and the fear each starts at */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Symptoms")
+	TArray<FFearSymptomRule> Symptoms;
+
+	/** Average time between behaviors at the first symptom's fear */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Symptoms", meta = (ClampMin = 1, Units = "s"))
+	float SymptomIntervalCalmest = 90.0f;
+
+	/** Average time between behaviors at fear 100 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Symptoms", meta = (ClampMin = 1, Units = "s"))
+	float SymptomIntervalWorst = 25.0f;
+
+	/** How far each wait may stray from the average, as a fraction of it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Symptoms", meta = (ClampMin = 0, ClampMax = 0.9))
+	float SymptomIntervalJitter = 0.33f;
+
+	/** Wait before the first behavior once fear reaches the first symptom, picked between these */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Symptoms", meta = (ClampMin = 0, Units = "s"))
+	float FirstSymptomDelayMin = 15.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Symptoms", meta = (ClampMin = 0, Units = "s"))
+	float FirstSymptomDelayMax = 45.0f;
+
+	/** Server world time of the next behavior, or negative while fear is below the first symptom */
+	double NextSymptomTime = -1.0;
+
+	/** Last behavior shown, so the same one doesn't come twice in a row while others can happen */
+	TOptional<EFearSymptom> LastSymptom;
+
+	/** Server: picks and shows a behavior that the current fear allows */
+	void ShowRandomSymptom();
+
+	/** Server: when fear allows behaviors, shows one whenever its time comes */
+	void UpdateSymptoms();
+
+	/** Owner, development only: draws fear on screen */
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	/** Current sanity. Only the owner needs it */
 	UPROPERTY(Replicated, VisibleInstanceOnly, Category="Fear")
