@@ -849,11 +849,11 @@ void ADimhallowPlayerController::ServerTestFear_Implementation(float Value)
 {
 #if !UE_BUILD_SHIPPING
 	if (const ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn()); Own && Own->GetFear() && Value >= 0.0f)
-		Own->GetFear()->ChangeSanity(Value - Own->GetFear()->GetSanity(), TEXT("test"));
+		Own->GetFear()->ChangeFear(Value - Own->GetFear()->GetFear(), TEXT("test"));
 	for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
 	{
 		if (const UFearComponent* Fear = It->GetFear())
-			UE_LOG(LogDimhallow, Log, TEXT("[Test] Fear %s sanity %.1f lit %d music %d"), *It->GetName(), Fear->GetSanity(), Fear->WasLit(), Fear->WasNearMusic());
+			UE_LOG(LogDimhallow, Log, TEXT("[Test] Fear %s fear %.1f lit %d music %d"), *It->GetName(), Fear->GetFear(), Fear->WasLit(), Fear->WasNearMusic());
 	}
 #endif
 }

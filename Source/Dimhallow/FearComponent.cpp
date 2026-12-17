@@ -49,14 +49,14 @@ UFearComponent::UFearComponent()
 void UFearComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	DOREPLIFETIME_CONDITION(UFearComponent, Sanity, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFearComponent, FearLevel, COND_OwnerOnly);
 }
 
 void UFearComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	if (!GetOwner()->HasAuthority()) return;
-	Sanity = MaxSanity;
+	FearLevel = 0.0f;
 	// 같은 일을 겪어도 사람마다 무너지는 때가 다르게, 판마다 무서워하는 것을 따로따로 무작위로 정합니다.
 	// 어둠엔 약하지만 괴물엔 강한 사람, 그 반대인 사람이 생깁니다
 	auto Roll = [this]() { return FMath::FRandRange(FMath::Min(SensitivityMin, SensitivityMax), FMath::Max(SensitivityMin, SensitivityMax)); };
@@ -73,15 +73,15 @@ void UFearComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void UFearComponent::ChangeSanity(float Amount, const TCHAR* Reason)
+void UFearComponent::ChangeFear(float Amount, const TCHAR* Reason)
 {
 	if (!GetOwner()->HasAuthority() || Amount == 0.0f) return;
-	const float Old = Sanity;
-	Sanity = FMath::Clamp(Sanity + Amount, 0.0f, MaxSanity);
-	if (Sanity == Old) return;
+	const float Old = FearLevel;
+	FearLevel = FMath::Clamp(FearLevel + Amount, 0.0f, MaxFear);
+	if (FearLevel == Old) return;
 	// 매 판단마다 조금씩 바뀌는 어둠·빛·오르골은 로그를 남기지 않습니다
 	if (FMath::Abs(Amount) >= 1.0f)
-		UE_LOG(LogDimhallow, Log, TEXT("[Fear][Server] %s %s %+.1f -> %.1f"), *GetNameSafe(GetOwner()), Reason, Amount, Sanity);
+		UE_LOG(LogDimhallow, Log, TEXT("[Fear][Server] %s %s %+.1f -> %.1f"), *GetNameSafe(GetOwner()), Reason, Amount, FearLevel);
 }
 
 void UFearComponent::Check()
@@ -91,7 +91,7 @@ void UFearComponent::Check()
 	if (!Player || !Player->CanPlay()) return;
 	const double Now = GetWorld()->GetTimeSeconds();
 
-	// 괴물을 보면 한 번 깎입니다. 같은 괴물은 SeeMonsterCooldown이 지나야 다시 깎입니다
+	// 괴물을 보면 공포심이 한 번 차오릅니다. 같은 괴물은 SeeMonsterCooldown이 지나야 다시 오릅니다
 	for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It)
 	{
 		AMonsterBase* Monster = *It;
@@ -100,18 +100,18 @@ void UFearComponent::Check()
 		if (Last && Now - *Last < SeeMonsterCooldown) continue;
 		if (!CanSee(Monster->GetActorLocation(), SeeMonsterDistance, SeeMonsterAngle, Monster)) continue;
 		LastSeenMonsters.Add(Monster, Now);
-		ChangeSanity(-SeeMonsterLoss * MonsterSensitivity, *FString::Printf(TEXT("saw %s"), *Monster->GetName()));
+		ChangeFear(SeeMonsterFear * MonsterSensitivity, *FString::Printf(TEXT("saw %s"), *Monster->GetName()));
 	}
 
-	// 오르골과 빛은 회복, 어둠은 감소. 오르골 곁이면 어두워도 줄지 않습니다
+	// 오르골과 빛은 진정, 어둠은 공포심이 차오릅니다. 오르골 곁이면 어두워도 차오르지 않습니다
 	const float MusicScale = GetNearMusicScale();
 	bLastNearMusic = MusicScale > 0.0f;
 	bLastLit = IsLitByOthers();
 	float PerSecond = 0.0f;
-	if (bLastNearMusic) PerSecond += MusicRecoveryPerSecond * MusicScale;
-	if (bLastLit) PerSecond += LightRecoveryPerSecond;
-	else if (!bLastNearMusic) PerSecond -= DarkLossPerSecond * DarkSensitivity;
-	ChangeSanity(PerSecond * CheckInterval, bLastLit ? TEXT("light") : bLastNearMusic ? TEXT("music") : TEXT("dark"));
+	if (bLastNearMusic) PerSecond -= MusicRecoveryPerSecond * MusicScale;
+	if (bLastLit) PerSecond -= LightRecoveryPerSecond;
+	else if (!bLastNearMusic) PerSecond += DarkFearPerSecond * DarkSensitivity;
+	ChangeFear(PerSecond * CheckInterval, bLastLit ? TEXT("light") : bLastNearMusic ? TEXT("music") : TEXT("dark"));
 
 	UpdateSymptoms();
 }
@@ -250,6 +250,6 @@ void UFearComponent::NotifyExecution(ADimhallowCharacter* Victim)
 		if (*It == Victim || !It->CanPlay()) continue;
 		UFearComponent* Fear = It->FindComponentByClass<UFearComponent>();
 		if (Fear && Fear->CanSee(Victim->GetActorLocation(), Fear->WitnessDistance, Fear->WitnessAngle, Victim))
-			Fear->ChangeSanity(-Fear->WitnessLoss * Fear->WitnessSensitivity, *FString::Printf(TEXT("saw %s executed"), *Victim->GetName()));
+			Fear->ChangeFear(Fear->WitnessFear * Fear->WitnessSensitivity, *FString::Printf(TEXT("saw %s executed"), *Victim->GetName()));
 	}
 }

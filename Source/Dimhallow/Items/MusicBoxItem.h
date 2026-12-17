@@ -84,7 +84,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Upgrade")
 	TArray<float> UpgradePlayTimeScale = { 1.0f, 1.5f, 2.0f };
 
-	/** Sanity it gives back to players nearby at upgrade levels 1, 2 and 3, as a multiple of UFearComponent::MusicRecoveryPerSecond */
+	/** Fear it takes away from to players nearby at upgrade levels 1, 2 and 3, as a multiple of UFearComponent::MusicRecoveryPerSecond */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Upgrade")
 	TArray<float> UpgradeCalmScale = { 1.0f, 1.5f, 2.0f };
 

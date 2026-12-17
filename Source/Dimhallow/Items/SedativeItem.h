@@ -5,7 +5,7 @@
 #include "SedativeItem.generated.h"
 
 /**
- *  Bottle of sedatives. Holding the mouse button for a moment takes one and gives back some of the holder's sanity
+ *  Bottle of sedatives. Holding the mouse button for a moment takes one and calms some of the holder's fear
  *  (UFearComponent::SedativeRecovery). One bottle is used up at once. Can't be taken while already calm
  */
 UCLASS()
@@ -77,6 +77,6 @@ protected:
 	/** Gameplay cleanup */
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	/** Server: gives the holder their sanity back and uses up the bottle */
+	/** Server: takes away some of the holder's fear and uses up the bottle */
 	void FinishTake();
 };

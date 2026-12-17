@@ -57,7 +57,7 @@ void ASedativeItem::StartUse()
 	const ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(Holder);
 	const UFearComponent* Fear = Player ? Player->GetFear() : nullptr;
 	// 이미 마음이 편하면 먹지 않습니다(아깝게 버리지 않도록)
-	if (!Fear || Fear->GetSanityRatio() >= 1.0f) return;
+	if (!Fear || Fear->GetFearRatio() <= 0.0f) return;
 	bTaking = true;
 	TakeStartTime = GetServerTime();
 	ForceNetUpdate();
@@ -106,7 +106,7 @@ void ASedativeItem::FinishTake()
 	ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(Holder);
 	UFearComponent* Fear = Player ? Player->GetFear() : nullptr;
 	if (!Fear || !CanHolderUse()) return;
-	Fear->ChangeSanity(Fear->GetSedativeRecovery(), TEXT("took a sedative"));
+	Fear->ChangeFear(-Fear->GetSedativeRecovery(), TEXT("took a sedative"));
 	UE_LOG(LogDimhallow, Log, TEXT("[Sedative][Server] %s took a sedative"), *Player->GetName());
 	// 한 통에 한 번. 슬롯을 비운 뒤 액터를 제거합니다
 	if (UInventoryComponent* Inventory = Player->GetInventory()) Inventory->RemoveItem(this);

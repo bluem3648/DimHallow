@@ -87,7 +87,7 @@ public:
 	UFUNCTION(Exec) void TestSelectSlot(int32 SlotIndex);
 	/** Development only: the server hears this player's microphone at Decibels (0 is the loudest), as if they spoke that loud */
 	UFUNCTION(Exec) void TestVoiceDecibels(float Decibels);
-	/** Development only: logs every player's hidden sanity, and sets this player's own to Value when it is 0 or more */
+	/** Development only: logs every player's hidden fear (0 calm to 100), and sets this player's own to Value when it is 0 or more */
 	UFUNCTION(Exec) void TestFear(float Value = -1.0f);
 	/** Development only: the nearest monster grabs this player for an execution for Seconds, then lets go (nothing else happens) */
 	UFUNCTION(Exec) void TestGrabbed(float Seconds = 2.0f);
