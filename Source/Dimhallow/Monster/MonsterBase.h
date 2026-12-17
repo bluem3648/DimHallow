@@ -97,9 +97,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, ClampMax = 1))
 	float ExecutionBreakDamageRatio = 0.5f;
 
-	/** After a heavy blow's stun (the crowbar's) wears off, further heavy blows only make it flinch for this long. Keeps it from being stunned forever */
+	/** After a stun wears off, hits only take health for this long: no flinch and no new stun, so it can't be kept down for good. A hit still frees someone it is executing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "s"))
-	float LongStunResistTime = 2.5f;
+	float StunImmuneTime = 0.5f;
 
 	/** How hard a hit pushes the monster away from the shooter */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "CentimetersPerSecond"))
@@ -1003,6 +1003,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Monster|Test")
 	virtual void TestShowHitReactionAt(float Since);
 
+	/** Development only (server): starts executing Victim right away, as if it had touched them */
+	UFUNCTION(BlueprintCallable, Category="Monster|Test")
+	void TestExecute(APawn* Victim);
+
 protected:
 
 protected:
@@ -1610,19 +1614,19 @@ protected:
 	/** Returns true while a hit keeps the monster still */
 	bool IsStunned() const { return GetWorld()->GetTimeSeconds() < StunEndTime; }
 
+	/** Returns true for StunImmuneTime after a stun wears off */
+	bool IsStunImmune() const { const float Now = GetWorld()->GetTimeSeconds(); return StunEndTime > 0.0f && Now >= StunEndTime && Now < StunEndTime + StunImmuneTime; }
+
 public:
 	/** Server: stops the monster for Seconds (longer if it already is). It drops its attack, and doesn't grab anyone it touches meanwhile */
 	void StunFor(float Seconds);
 
 	/**
-	 *  Server: a heavy blow, such as the crowbar's, stuns the monster for Seconds. Not again until LongStunResistTime
-	 *  after that stun wears off, so it can't be kept down for good. Returns true if it was stunned
+	 *  Server: a heavy blow, such as the crowbar's, stuns the monster for Seconds (the flinch's length if it has one).
+	 *  Not while it is already stunned from an earlier hit, nor for StunImmuneTime after a stun. Returns true if it was stunned
 	 */
 	bool TryLongStun(float Seconds);
 protected:
-
-	/** Server world time until which a heavy blow can't stun the monster again */
-	float LongStunResistUntil = -1.0f;
 
 public:
 

@@ -38,7 +38,7 @@ protected:
 
 	/** Damage a blow deals to a monster */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Crowbar", meta = (ClampMin = 0))
-	float Damage = 30.0f;
+	float Damage = 40.0f;
 
 	/** Damage a blow deals to another player */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Crowbar", meta = (ClampMin = 0))

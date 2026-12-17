@@ -405,20 +405,28 @@ float AMonsterBase::TakeDamage(float Damage, const FDamageEvent& DamageEvent, AC
 		UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s was hit while stunned: no new flinch or stun"), *GetName());
 		return ActualDamage;
 	}
+	// 기절에서 막 깨어난 잠깐 동안은 맞아도 체력만 깎입니다. 계속 때려 영원히 묶어 두지 못하게 합니다. 처형 중이면 그래도 놓아줍니다
+	if (IsStunImmune() && !ExecuteVictim)
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s was hit just after a stun: immune, no flinch or stun"), *GetName());
+		return ActualDamage;
+	}
 
 	// 맞으면 잠깐 멈칫하며 쏜 사람 반대쪽으로 밀려납니다(쫓아내지는 않습니다). 멈칫하는 동안은 닿아도 처형하지 않습니다
 	// 맞는 모션이 있으면 그 모션이 끝날 때까지 멈춰 있습니다
+	// 처형 도중에 맞으면 놓아줍니다. 붙잡혀 있던 사람은 체력을 잃고 풀려나고, 원래 그만큼도 안 남았으면 기절합니다
+	// 멈추는 순간(StunFor) 처형이 풀리므로 그 전에 누구였는지 적어 둡니다
+	ADimhallowCharacter* Released = Cast<ADimhallowCharacter>(ExecuteVictim);
 	StunHitTime = GetWorld()->GetTimeSeconds();
 	StunFor(GetHitReactTime() > 0.0f ? GetHitReactTime() : ShotStunDuration);
-	// 처형 도중에 맞으면 놓아줍니다. 붙잡혀 있던 사람은 체력을 잃고 풀려나고, 원래 그만큼도 안 남았으면 기절합니다
-	ADimhallowCharacter* Released = Cast<ADimhallowCharacter>(ExecuteVictim);
 	CancelAttack();
 	StopMove();
 	if (Released && ARoundState::IsPlaying(GetWorld()))
 	{
 		UE_LOG(LogDimhallow, Log, TEXT("[Execution][Server] %s was hit and let go of %s"), *GetName(), *Released->GetName());
 		if (const UHealthComponent* Health = Released->FindComponentByClass<UHealthComponent>())
-			UGameplayStatics::ApplyDamage(Released, Health->GetMaxHealth() * ExecutionBreakDamageRatio, GetController(), this, UDamageType::StaticClass());
+			// 괴물이 준 피해로 넣으면 한 번에 기절하는 규칙에 걸리므로 주체 없이 그만큼만 깎습니다
+			UGameplayStatics::ApplyDamage(Released, Health->GetMaxHealth() * ExecutionBreakDamageRatio, nullptr, nullptr, UDamageType::StaticClass());
 	}
 	const AActor* Shooter = EventInstigator && EventInstigator->GetPawn() ? EventInstigator->GetPawn() : DamageCauser;
 	FVector Away = Shooter ? (GetActorLocation() - Shooter->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
@@ -451,13 +459,12 @@ bool AMonsterBase::TryLongStun(float Seconds)
 {
 	if (!HasAuthority() || bDead) return false;
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (Now < LongStunResistUntil) return false;
+	if (IsStunImmune()) return false;
 	// 이번 타격이 아니라 그 전에 맞아 멈춰 있던 중이면 늘리지 않습니다
 	if (IsStunned() && StunHitTime < Now) return false;
 	// 맞는 모션이 있는 괴물은 모션 길이만큼만 멈춥니다
 	if (GetHitReactTime() > 0.0f) Seconds = GetHitReactTime();
 	StunFor(Seconds);
-	LongStunResistUntil = Now + Seconds + LongStunResistTime;
 	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s stunned for %.1f s"), *GetName(), Seconds);
 	return true;
 }
@@ -498,6 +505,10 @@ void AMonsterBase::OnRep_Dead()
 		Body->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	}
 	if (GetNetMode() == NM_DedicatedServer) return;
+	// 죽으면 빛나던 눈이 꺼집니다. 틱이 멈춰 있어서 여기서 바로 끕니다
+	EyeAlpha = 0.0f;
+	if (EyeMaterial) EyeMaterial->SetScalarParameterValue(TEXT("EyeGlow"), 0.0f);
+	if (EyeLight) EyeLight->SetVisibility(false);
 	// 쓰러지면서 길게 울부짖습니다. 이미 죽어 있던 시체가 나중에 보이게 된 경우는 조용합니다
 	if (GetWorld()->GetTimeSeconds() - CreationTime > 1.0f) PlayMonsterSound(DeathSound, HurtSoundRadius, 1.0f, ExecuteMouthBone);
 	if (DeathAnimation && HasAnimatedBody())
@@ -2451,6 +2462,13 @@ void AMonsterBase::UpdateHitStep()
 	FHitResult Blocked;
 	AddActorWorldOffset(HitStepDirection * (Want - HitStepped), true, &Blocked);
 	HitStepped = Blocked.bBlockingHit ? HitStepBack : Want;
+}
+
+void AMonsterBase::TestExecute(APawn* Victim)
+{
+#if !UE_BUILD_SHIPPING
+	if (HasAuthority() && Victim && !ExecuteVictim && !bDead) StartExecution(Victim);
+#endif
 }
 
 void AMonsterBase::TestShowHitReactionAt(float Since)

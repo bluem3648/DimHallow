@@ -222,8 +222,12 @@ void AShotFearMonster::BeginPlay()
 void AShotFearMonster::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	// 죽은 몸은 쓰러진 채로 아무것도 하지 않습니다
-	if (IsDead()) return;
+	// 죽은 몸은 쓰러진 채로 아무것도 하지 않습니다. 눈가의 초록 후광은 서 있던 머리 높이에 떠 있지 않게 끕니다
+	if (IsDead())
+	{
+		if (AuraMesh && AuraMesh->IsVisible()) AuraMesh->SetVisibility(false);
+		return;
+	}
 
 	// the haze shows only while hunting, fading in and out with the eyes. Hidden the rest of the time so it costs nothing
 	if (AuraMaterial)
