@@ -57,6 +57,13 @@ void UFearComponent::BeginPlay()
 	Super::BeginPlay();
 	if (!GetOwner()->HasAuthority()) return;
 	Sanity = MaxSanity;
+	// 같은 일을 겪어도 사람마다 무너지는 때가 다르게, 판마다 무서워하는 것을 따로따로 무작위로 정합니다.
+	// 어둠엔 약하지만 괴물엔 강한 사람, 그 반대인 사람이 생깁니다
+	auto Roll = [this]() { return FMath::FRandRange(FMath::Min(SensitivityMin, SensitivityMax), FMath::Max(SensitivityMin, SensitivityMax)); };
+	DarkSensitivity = Roll();
+	MonsterSensitivity = Roll();
+	WitnessSensitivity = Roll();
+	UE_LOG(LogDimhallow, Log, TEXT("[Fear][Server] %s sensitivity dark %.2f monster %.2f witness %.2f"), *GetNameSafe(GetOwner()), DarkSensitivity, MonsterSensitivity, WitnessSensitivity);
 	GetWorld()->GetTimerManager().SetTimer(CheckTimer, this, &UFearComponent::Check, CheckInterval, true, FMath::FRandRange(0.0f, CheckInterval));
 }
 
@@ -93,7 +100,7 @@ void UFearComponent::Check()
 		if (Last && Now - *Last < SeeMonsterCooldown) continue;
 		if (!CanSee(Monster->GetActorLocation(), SeeMonsterDistance, SeeMonsterAngle, Monster)) continue;
 		LastSeenMonsters.Add(Monster, Now);
-		ChangeSanity(-SeeMonsterLoss, *FString::Printf(TEXT("saw %s"), *Monster->GetName()));
+		ChangeSanity(-SeeMonsterLoss * MonsterSensitivity, *FString::Printf(TEXT("saw %s"), *Monster->GetName()));
 	}
 
 	// 오르골과 빛은 회복, 어둠은 감소. 오르골 곁이면 어두워도 줄지 않습니다
@@ -103,7 +110,7 @@ void UFearComponent::Check()
 	float PerSecond = 0.0f;
 	if (bLastNearMusic) PerSecond += MusicRecoveryPerSecond * MusicScale;
 	if (bLastLit) PerSecond += LightRecoveryPerSecond;
-	else if (!bLastNearMusic) PerSecond -= DarkLossPerSecond;
+	else if (!bLastNearMusic) PerSecond -= DarkLossPerSecond * DarkSensitivity;
 	ChangeSanity(PerSecond * CheckInterval, bLastLit ? TEXT("light") : bLastNearMusic ? TEXT("music") : TEXT("dark"));
 
 	UpdateSymptoms();
@@ -168,7 +175,8 @@ bool UFearComponent::StartSymptom(EFearSymptom Symptom)
 {
 	if (!GetOwner()->HasAuthority() || !IsSymptomAvailable(Symptom)) return false;
 	const ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(GetOwner());
-	if (!Player || !Player->CanPlay()) return false;
+	// 괴물에게 잡혀 있는 동안은 처형 연출을 가리지 않게 아무것도 하지 않습니다
+	if (!Player || !Player->CanPlay() || Player->IsBeingExecuted()) return false;
 	LastSymptom = Symptom;
 	UE_LOG(LogDimhallow, Log, TEXT("[Fear][Server] %s symptom %s at fear %.0f"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(Symptom), GetFear());
 	switch (Symptom)
@@ -242,6 +250,6 @@ void UFearComponent::NotifyExecution(ADimhallowCharacter* Victim)
 		if (*It == Victim || !It->CanPlay()) continue;
 		UFearComponent* Fear = It->FindComponentByClass<UFearComponent>();
 		if (Fear && Fear->CanSee(Victim->GetActorLocation(), Fear->WitnessDistance, Fear->WitnessAngle, Victim))
-			Fear->ChangeSanity(-Fear->WitnessLoss, *FString::Printf(TEXT("saw %s executed"), *Victim->GetName()));
+			Fear->ChangeSanity(-Fear->WitnessLoss * Fear->WitnessSensitivity, *FString::Printf(TEXT("saw %s executed"), *Victim->GetName()));
 	}
 }

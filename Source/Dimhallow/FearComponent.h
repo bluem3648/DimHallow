@@ -101,6 +101,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear", meta = (ClampMin = 1))
 	float MaxSanity = 100.0f;
 
+	/** Each round every player gets a random sensitivity between these for each thing that frightens: the dark, seeing a monster,
+	 *  seeing a teammate executed. Each is picked on its own, so one player may crack in the dark yet stand monsters well, and
+	 *  another the other way round. The loss is multiplied by it (1 = as set below). Recovery is not. Nobody is told theirs */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear", meta = (ClampMin = 0.1, ClampMax = 3))
+	float SensitivityMin = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear", meta = (ClampMin = 0.1, ClampMax = 3))
+	float SensitivityMax = 1.5f;
+
 	/** Time between server checks of what the player sees and where they stand */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear", meta = (ClampMin = 0.1, ClampMax = 2, Units = "s"))
 	float CheckInterval = 0.5f;
@@ -178,6 +187,11 @@ protected:
 
 	/** Server world time of the next behavior, or negative while fear is below the first symptom */
 	double NextSymptomTime = -1.0;
+
+	/** This round's sensitivity to the dark, to seeing a monster and to seeing an execution, picked on the server at the start */
+	float DarkSensitivity = 1.0f;
+	float MonsterSensitivity = 1.0f;
+	float WitnessSensitivity = 1.0f;
 
 	/** Last behavior shown, so the same one doesn't come twice in a row while others can happen */
 	TOptional<EFearSymptom> LastSymptom;

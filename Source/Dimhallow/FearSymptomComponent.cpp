@@ -205,6 +205,8 @@ void UFearSymptomComponent::OnRep_Motion()
 void UFearSymptomComponent::ApplyStrangeMotion(USkeletalMeshComponent* PoseMesh)
 {
 	if (MotionIndex == INDEX_NONE || !MotionPoseMesh || !PoseMesh || !PoseMesh->GetSkeletalMeshAsset()) return;
+	const ADimhallowCharacter* Body = Cast<ADimhallowCharacter>(GetOwner());
+	if (!Body || !Body->CanPlay() || Body->IsBeingExecuted()) return;
 	const TArray<FTransform>& Source = MotionPoseMesh->GetComponentSpaceTransforms();
 	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(PoseMesh->GetComponentSpaceTransforms());
 	if (Source.Num() != Pose.Num() || Source.Num() == 0) return;
@@ -419,14 +421,28 @@ void UFearSymptomComponent::StartTeammateFlicker()
 		const FVector To = Other->GetActorLocation() - Eye;
 		const float Distance = To.Size();
 		if (Distance > BestDistance || FVector::DotProduct(Forward, To / FMath::Max(Distance, 1.0f)) < FMath::Cos(FMath::DegreesToRadians(TeammateViewAngle))) continue;
+		// 난간·상자처럼 허리 높이에 걸리는 게 있어도 머리가 보이면 보이는 것으로 칩니다. 서로 들고 있는 물건은 막지 않습니다
 		FCollisionQueryParams Sight(SCENE_QUERY_STAT(FearFlicker), false, GetOwner());
 		Sight.AddIgnoredActor(Other);
-		if (GetWorld()->LineTraceTestByChannel(Eye, Other->GetActorLocation(), ECC_Visibility, Sight)) continue;
+		TArray<AActor*> Attached;
+		GetOwner()->GetAttachedActors(Attached, false, true);
+		Other->GetAttachedActors(Attached, false, true);
+		Sight.AddIgnoredActors(Attached);
+		const float Half = Other->GetRootComponent()->Bounds.BoxExtent.Z;
+		const FVector Points[] = { Other->GetActorLocation() + FVector(0.0f, 0.0f, Half * 0.8f), Other->GetActorLocation() };
+		bool bSeen = false;
+		for (const FVector& Point : Points) bSeen |= !GetWorld()->LineTraceTestByChannel(Eye, Point, ECC_Visibility, Sight);
+		if (!bSeen) continue;
 		Best = Other;
 		BestDistance = Distance;
 	}
 	// 보이는 동료가 없으면 대신 환각을 봅니다
-	if (!Best) { StartHallucination(); return; }
+	if (!Best)
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Fear] %s has no teammate in view, sees a hallucination instead"), *GetNameSafe(GetOwner()));
+		StartHallucination();
+		return;
+	}
 
 	float HalfHeight = 0.0f;
 	AActor* Monster = SpawnLookalike(PickMonster(), Best->GetActorTransform(), HalfHeight, false);
@@ -489,8 +505,9 @@ void UFearSymptomComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	// 이상한 모션은 보는 모든 컴퓨터에서 시간을 셉니다. 쓰러지거나 죽으면 바로 풀립니다
 	if (MotionIndex != INDEX_NONE && Pawn)
 	{
+		// 쓰러지거나 죽거나 괴물에게 잡히면 바로 멈춥니다. 섞어 빠지면 래그돌·처형 자세 위에 춤이 잠깐 겹칩니다
 		const ADimhallowCharacter* Body = Cast<ADimhallowCharacter>(Pawn);
-		if (Body && !Body->CanPlay()) MotionLeft = FMath::Min(MotionLeft, StrangeMotionBlendTime);
+		if (Body && (!Body->CanPlay() || Body->IsBeingExecuted())) MotionLeft = 0.0f;
 		MotionLeft -= DeltaTime;
 		// 걷기 시작하면 상체만 하는 모션은 다리를 걷기에 돌려줍니다
 		const bool bUpperOnly = StrangeMotions.IsValidIndex(MotionIndex) && StrangeMotions[MotionIndex].bUpperBodyWhileMoving
