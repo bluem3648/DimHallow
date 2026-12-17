@@ -124,6 +124,9 @@ public:
 	bool ShouldHoldItemForward() const;
 	// 정상 플레이 제한 상태입니다. 기절 시 느린 이동만 별도로 허용합니다.
 	bool IsOutOfPlay() const;
+	/** Lying on the ground after a teammate's hit, until back on their feet: can't move, look round or use anything */
+	bool IsKnockedDown() const;
+	virtual float TakeDamage(float Damage, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 	/** True once the player has left the game and the pawn only waits to drop what it carried */
 	bool IsLeaving() const { return bDisconnectDropPending; }
 	bool CanPlay() const;
@@ -450,6 +453,34 @@ protected:
 	/** Server: the downed player dies */
 	void DieOnServer();
 	UFUNCTION() void OnRep_Dead();
+	/** Bumped by the server each time a teammate knocks this player over; every machine starts the motion when it changes */
+	UPROPERTY(ReplicatedUsing=OnRep_KnockDownCount) uint8 KnockDownCount = 0;
+	/** World yaw the player faced when knocked over, so every machine lays the motion out the same way whatever the actor's rotation is doing */
+	UPROPERTY(Replicated) float KnockDownYaw = 0.0f;
+	UFUNCTION() void OnRep_KnockDownCount();
+	/** Local time this machine started the current knockdown, or negative */
+	double KnockDownStart = -1.0;
+	/** Whether this machine already turned the view round and played the get-up sound for the current knockdown */
+	bool bKnockDownGetUpDone = false;
+	/** Whether the first person arms were hidden for the knockdown */
+	bool bKnockDownHidArms = false;
+	/** Hidden copies of the body holding the fall and the get-up poses, read by ApplyKnockDownPose */
+	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> KnockDownPoseMesh;
+	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> GetUpPoseMesh;
+	/** Weights this frame: of the motion over the normal pose, and of the get-up over the fall */
+	float KnockDownAlpha = 0.0f;
+	float KnockDownGetUpAlpha = 0.0f;
+	/** Seconds since the knockdown started, or negative */
+	float GetKnockDownElapsed() const;
+	float GetKnockDownFallLength() const;
+	float GetKnockDownTotalLength() const;
+	/** Server: knocks this player over */
+	void StartKnockDown();
+	void UpdateKnockDown(float DeltaSeconds);
+	void ApplyKnockDownPose(USkeletalMeshComponent* PoseMesh);
+	/** World transform of one bone of the knockdown pose, for the first person camera */
+	bool GetKnockDownBoneWorld(FName Bone, FTransform& Out) const;
+	USkeletalMeshComponent* MakeKnockDownPoseMesh(const TCHAR* Name);
 	/** Slow movement while awaiting revival; animation may be added independently. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Movement", meta=(ClampMin="0", Units="cm/s"))
 	float DownedMoveSpeed = 45.f;
@@ -462,6 +493,39 @@ protected:
 	/** Bone a held item's use motion (a crowbar swing) takes over from, with everything above it. The legs keep walking */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Animation")
 	FName UseAnimationRootBone = TEXT("spine_01");
+	/** Full-body motion played when a teammate's hit (a shotgun or a crowbar) knocks this player over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown")
+	TObjectPtr<UAnimSequenceBase> KnockDownAnimation;
+	/** Full-body motion played after KnockDownAnimation to stand back up. It starts lying the other way round, so the player ends up facing back the way they fell from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown")
+	TObjectPtr<UAnimSequenceBase> GetUpAnimation;
+	/** Time in KnockDownAnimation the fall is over and the get-up motion takes over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float KnockDownEndTime = 3.6f;
+	/** Time in GetUpAnimation the get-up starts from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float GetUpStartTime = 0.2f;
+	/** Time in GetUpAnimation the player is up; the rest of the clip (arms spreading out) is skipped */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float GetUpEndTime = 1.8f;
+	/** How long the fall motion takes over from the normal pose */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float KnockDownBlendInTime = 0.15f;
+	/** How long the fall motion fades into the get-up motion */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float KnockDownCrossFadeTime = 0.4f;
+	/** How long the get-up motion fades back into the normal pose. The player can move again once it starts */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float KnockDownBlendOutTime = 0.4f;
+	/** Groan when a teammate's hit knocks this player over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown")
+	TObjectPtr<USoundBase> KnockDownSound;
+	/** Effort sound as the player gets back up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown")
+	TObjectPtr<USoundBase> GetUpSound;
+	/** How far the knockdown sounds carry */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="cm"))
+	float KnockDownSoundRadius = 2500.0f;
 	/** How far the arms swing down from the shoulders on top of the mask motion, whose hands grip above the head, so they come down to the face */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(Units="deg"))
 	float MaskClawShoulderDrop = 40.0f;

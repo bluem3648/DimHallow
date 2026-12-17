@@ -44,6 +44,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Crowbar", meta = (ClampMin = 0))
 	float PlayerDamage = 20.0f;
 
+	/** Fear a blow knocks out of a teammate it hits, snapping them out of it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Crowbar", meta = (ClampMin = 0))
+	float PlayerFearRelief = 20.0f;
+
 	/** How long a blow stuns a monster. Stunned, it stands still and doesn't grab anyone who touches it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Crowbar", meta = (ClampMin = 0, Units = "s"))
 	float StunDuration = 1.5f;

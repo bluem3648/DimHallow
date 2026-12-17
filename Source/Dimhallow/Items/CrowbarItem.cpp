@@ -1,6 +1,7 @@
 #include "Items/CrowbarItem.h"
 #include "Animation/AnimSequenceBase.h"
 #include "DimhallowCharacter.h"
+#include "FearComponent.h"
 #include "Monster/MonsterBase.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Sound/SoundAttenuation.h"
@@ -200,6 +201,9 @@ AActor* ACrowbarItem::LandBlow()
 	else if (Target)
 	{
 		UGameplayStatics::ApplyPointDamage(Target, PlayerDamage, Direction, TargetHit, Player->GetController(), this, UDamageType::StaticClass());
+		// 쇠지렛대로 맞은 동료는 정신이 번쩍 들어 공포심이 줄어듭니다
+		if (const ADimhallowCharacter* Mate = Cast<ADimhallowCharacter>(Target))
+			if (UFearComponent* Fear = Mate->GetFear()) Fear->ChangeFear(-PlayerFearRelief, TEXT("hit by a teammate's crowbar"));
 		PlayItemSound(HitSound);
 		UE_LOG(LogDimhallow, Log, TEXT("[Crowbar][Server] %s hit %s: %.0f damage"), *GetNameSafe(Player), *Target->GetName(), PlayerDamage);
 	}
