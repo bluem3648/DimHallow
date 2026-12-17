@@ -45,6 +45,20 @@ ALightSeekerMonster::ALightSeekerMonster()
 		IdleAnimation = IdleAnim.Object;
 	}
 
+	// 맞으면 휘청이며 뒷걸음질칩니다(믹사모 좀비 피격 모션, 뿌리 이동은 지우고 몸을 직접 물러나게 합니다)
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Hit.A_LightSeeker_Hit"));
+	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
+	// 맞으면 짧게 신음하고, 죽을 때는 포효를 늘여 길게 울부짖습니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> HurtCry(TEXT("/Game/Audio/Monster/LightSeeker/LS_Hit.LS_Hit"));
+	if (HurtCry.Succeeded()) HitSound = HurtCry.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DeathCry(TEXT("/Game/Audio/Monster/LightSeeker/LS_Death.LS_Death"));
+	if (DeathCry.Succeeded()) DeathSound = DeathCry.Object;
+	HitReactRate = 1.4f;
+	HitReactDuration = 1.5f;
+	HitStepBack = 60.0f;
+	HitStepDelay = 0.2f;
+	HitStepTime = 0.8f;
+
 	static ConstructorHelpers::FObjectFinder<USoundBase> Roar(TEXT("/Game/Audio/Monster/LightSeeker/LS_Roar.LS_Roar"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Swing(TEXT("/Game/Audio/Monster/LightSeeker/LS_Attack.LS_Attack"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Execute(TEXT("/Game/Audio/Monster/LightSeeker/LS_Execute.LS_Execute"));

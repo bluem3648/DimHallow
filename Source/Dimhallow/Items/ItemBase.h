@@ -136,6 +136,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
 	FVector HandShift = FVector::ZeroVector;
 
+	/** First-person view only: turns the hand and the item in it together, along the look direction, such as standing a long bar up from below the screen. Teammates see the hand as usual */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator FirstPersonHandTurn = FRotator::ZeroRotator;
+
+	/** First-person view only: moves the hand and the item in it along the look direction: X forward, Y right, Z up. Teammates see the hand as usual */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector FirstPersonHandShift = FVector::ZeroVector;
+
 	/** Offset from the holder's camera while carried. Lights and muzzles on the item point along its forward axis */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	FTransform HeldOffset = FTransform(FVector(30.0f, 17.5f, -5.0f));
@@ -285,8 +293,18 @@ public:
 	/** Returns how far the holder's hand moves for this item */
 	FVector GetHandShift() const { return HandShift; }
 
+	/** Returns the first-person-only turn and move of the hand and the item in it */
+	FRotator GetFirstPersonHandTurn() const { return FirstPersonHandTurn; }
+	FVector GetFirstPersonHandShift() const { return FirstPersonHandShift; }
+
 	/** Hand motion while this item is being used, on every machine: Shift moves the hand and Tilt turns it, along the look direction. False while the hand stays put */
 	virtual bool GetUseHandMotion(FVector& OutShift, FRotator& OutTilt) const { return false; }
+
+	/** Same as GetUseHandMotion, for the body teammates see. Items whose motion looks too small on the body give a bigger one here */
+	virtual bool GetThirdPersonUseHandMotion(FVector& OutShift, FRotator& OutTilt) const { return GetUseHandMotion(OutShift, OutTilt); }
+
+	/** Motion laid over the upper body teammates see while this item is used: which animation, the time in it to show, and how much of the upper body follows it. False when there is none */
+	virtual bool GetUseBodyAnimation(class UAnimSequenceBase*& OutAnimation, float& OutTime, float& OutAlpha) const { return false; }
 
 	/** Returns the pawn carrying this item, or null */
 	APawn* GetHolder() const { return Holder; }

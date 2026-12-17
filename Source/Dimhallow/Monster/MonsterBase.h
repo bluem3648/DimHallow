@@ -88,9 +88,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 1))
 	float MaxHealth = 300.0f;
 
-	/** How long a hit that doesn't kill stops the monster in its tracks */
+	/** How long a hit that doesn't kill stops the monster in its tracks, for monsters without a flinch clip. With one, it stops for the clip's length instead */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "s"))
 	float ShotStunDuration = 0.6f;
+
+	/** Share of their maximum health a player loses when a hit makes the monster let go of them mid-execution.
+	 *  If they have no more than that left, they are downed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, ClampMax = 1))
+	float ExecutionBreakDamageRatio = 0.5f;
+
+	/** After a heavy blow's stun (the crowbar's) wears off, further heavy blows only make it flinch for this long. Keeps it from being stunned forever */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "s"))
+	float LongStunResistTime = 2.5f;
 
 	/** How hard a hit pushes the monster away from the shooter */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "CentimetersPerSecond"))
@@ -174,6 +183,14 @@ protected:
 	/** How long the body takes to blend from one animation into the next, such as from the walk into the idle */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation", meta = (ClampMin = 0, Units = "s"))
 	float AnimationBlendTime = 0.3f;
+
+	/** How long the body takes to blend into the flinch clip when hit */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "s"))
+	float HitReactBlendInTime = 0.15f;
+
+	/** How long the body takes to blend from the flinch back into walking or standing, so the recovery doesn't snap */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "s"))
+	float HitReactBlendOutTime = 0.6f;
 
 	/** If true, the clips play exactly as made: none of the code-driven posture on top (hunch, steadied walk, head look-around and twitches, chase arm reach, jaw, alert head turn). The attack clip still blends onto the upper body */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation")
@@ -290,6 +307,18 @@ protected:
 	/** Cry heard as the monster turns to flee, such as from light */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
 	TObjectPtr<class USoundBase> FleeSound;
+
+	/** Short groan heard when a hit makes the monster flinch. Not played for hits while it is already stunned */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> HitSound;
+
+	/** Long cry heard as the monster dies */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> DeathSound;
+
+	/** Radius at which players stop hearing the hit groan and the death cry */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))
+	float HurtSoundRadius = 3500.0f;
 
 	/** Played as the execution starts */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
@@ -933,8 +962,48 @@ protected:
 	/** Server: plays the flinch on every machine */
 	void StartHitReact();
 
+	/** If true, the flinch clip goes forward to HitReactRewindDepth and then back the same way to its first frame over HitReactDuration, instead of playing on. For a clip that only starts the right way, such as the start of a death */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit")
+	bool bHitReactRewinds = false;
+
+	/** How far into the clip a rewinding flinch goes before coming back */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "s", EditCondition = "bHitReactRewinds"))
+	float HitReactRewindDepth = 0.3f;
+
+	/** How long the flinch clip shows, 0 without one. A hit stuns the monster for exactly this long */
+	float GetHitReactTime() const { return HitReactAnimation ? HitReactDuration : 0.0f; }
+
 	/** Returns true while the flinch is showing */
 	bool IsHitReacting() const { return HitReactAnimation && GetWorld()->GetTimeSeconds() - HitReactStartTime < HitReactDuration; }
+
+	/** How far a hit steps the monster back while the flinch plays, instead of the shot knockback. 0 keeps the knockback.
+	 *  Match the step in the clip, whose own root movement should be flattened so the body doesn't snap back when it ends */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "cm"))
+	float HitStepBack = 0.0f;
+
+	/** How long after the hit the step back starts, as in the clip */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "s"))
+	float HitStepDelay = 0.2f;
+
+	/** How long the step back takes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0.05, Units = "s"))
+	float HitStepTime = 0.8f;
+
+	/** Server: flat direction the last hit pushed the monster */
+	FVector HitStepDirection = FVector::ZeroVector;
+
+	/** Server: how far along the step back the monster has moved */
+	float HitStepped = 0.0f;
+
+	/** Server: moves the monster along its step back */
+	void UpdateHitStep();
+
+public:
+	/** Test only: winds the last hit reaction (flinch clip, rearing) to how it looks Since seconds after the hit. For frame by frame captures with time stopped */
+	UFUNCTION(BlueprintCallable, Category="Monster|Test")
+	virtual void TestShowHitReactionAt(float Since);
+
+protected:
 
 protected:
 
@@ -998,6 +1067,9 @@ protected:
 
 	/** Returns true while this machine is playing the attack animation */
 	bool IsPlayingAttack() const { return bPlayingAttack; }
+
+	/** Returns true while a whole body clip plays whose feet should stay on the ground: the execution or the flinch */
+	bool PlantsFeet() const { return bPlayingAttack || IsHitReacting(); }
 
 	/** Returns the height the body has to stay under right now, in cm above its feet, or 0 at full size */
 	float GetSqueezeHeight() const { return static_cast<float>(SqueezeSize.Y) * 2.0f; }
@@ -1115,6 +1187,9 @@ protected:
 
 	/** World time at which the current animation switch started */
 	float BlendStartTime = -100.0f;
+
+	/** How long the current switch between clips takes to blend, chosen when the switch starts */
+	float CurrentBlendTime = 0.3f;
 
 	/** Slowly following local rotation of each steadied spine and arm bone while walking, which the swing is pulled towards */
 	TArray<FQuat> SteadyBones;
@@ -1337,7 +1412,7 @@ private:
 
 protected:
 
-	/** Called on the server when anything other than a monster damages us, such as a gunshot. Subclasses react here */
+	/** Called on the server when anything other than a monster damages us, such as a gunshot. Subclasses react here. Not called for hits while already stunned */
 	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) {}
 
 public:
@@ -1519,6 +1594,9 @@ protected:
 	/** Server time a stun from a hit wears off */
 	float StunEndTime = -1.0f;
 
+	/** Server: world time of the hit that started the current stun. Hits during it neither restart the flinch nor lengthen the stun */
+	float StunHitTime = -1.0f;
+
 	/** World time the body started tipping over on this machine, or negative */
 	float TipOverStartTime = -1.0f;
 
@@ -1531,6 +1609,20 @@ protected:
 
 	/** Returns true while a hit keeps the monster still */
 	bool IsStunned() const { return GetWorld()->GetTimeSeconds() < StunEndTime; }
+
+public:
+	/** Server: stops the monster for Seconds (longer if it already is). It drops its attack, and doesn't grab anyone it touches meanwhile */
+	void StunFor(float Seconds);
+
+	/**
+	 *  Server: a heavy blow, such as the crowbar's, stuns the monster for Seconds. Not again until LongStunResistTime
+	 *  after that stun wears off, so it can't be kept down for good. Returns true if it was stunned
+	 */
+	bool TryLongStun(float Seconds);
+protected:
+
+	/** Server world time until which a heavy blow can't stun the monster again */
+	float LongStunResistUntil = -1.0f;
 
 public:
 

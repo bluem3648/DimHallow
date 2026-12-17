@@ -296,6 +296,8 @@ void AMonsterBase::Tick(float DeltaTime)
 		return;
 	}
 
+	UpdateHitStep();
+
 	// 웅크린 만큼 머리를 낮춥니다. 갑자기 꺾이지 않게 천천히 따라갑니다
 	const float DuckTarget = SqueezeSize.IsZero() ? 0.0f : FMath::Max(0.0f, (BaseCapsuleHalfHeight * BodyScale - static_cast<float>(SqueezeSize.Y)) * 2.0f);
 	DuckDrop = FMath::FInterpTo(DuckDrop, DuckTarget, DeltaTime, 8.0f);
@@ -397,22 +399,67 @@ float AMonsterBase::TakeDamage(float Damage, const FDamageEvent& DamageEvent, AC
 		return ActualDamage;
 	}
 
-	// 맞으면 잠깐 멈칫하며 쏜 사람 반대쪽으로 밀려납니다(쫓아내지는 않습니다)
-	StunEndTime = GetWorld()->GetTimeSeconds() + ShotStunDuration;
-	if (!ExecuteVictim)
+	// 이미 맞아서 멈춰 있는 동안 또 맞으면 체력만 깎입니다. 맞는 모션을 처음부터 다시 하거나 멈춰 있는 시간을 늘리지 않습니다
+	if (IsStunned())
 	{
-		CancelAttack();
-		StopMove();
+		UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s was hit while stunned: no new flinch or stun"), *GetName());
+		return ActualDamage;
+	}
+
+	// 맞으면 잠깐 멈칫하며 쏜 사람 반대쪽으로 밀려납니다(쫓아내지는 않습니다). 멈칫하는 동안은 닿아도 처형하지 않습니다
+	// 맞는 모션이 있으면 그 모션이 끝날 때까지 멈춰 있습니다
+	StunHitTime = GetWorld()->GetTimeSeconds();
+	StunFor(GetHitReactTime() > 0.0f ? GetHitReactTime() : ShotStunDuration);
+	// 처형 도중에 맞으면 놓아줍니다. 붙잡혀 있던 사람은 체력을 잃고 풀려나고, 원래 그만큼도 안 남았으면 기절합니다
+	ADimhallowCharacter* Released = Cast<ADimhallowCharacter>(ExecuteVictim);
+	CancelAttack();
+	StopMove();
+	if (Released && ARoundState::IsPlaying(GetWorld()))
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Execution][Server] %s was hit and let go of %s"), *GetName(), *Released->GetName());
+		if (const UHealthComponent* Health = Released->FindComponentByClass<UHealthComponent>())
+			UGameplayStatics::ApplyDamage(Released, Health->GetMaxHealth() * ExecutionBreakDamageRatio, GetController(), this, UDamageType::StaticClass());
 	}
 	const AActor* Shooter = EventInstigator && EventInstigator->GetPawn() ? EventInstigator->GetPawn() : DamageCauser;
-	if (Shooter && ShotKnockbackSpeed > 0.0f && !ExecuteVictim)
+	FVector Away = Shooter ? (GetActorLocation() - Shooter->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	if (Away.IsNearlyZero()) Away = -GetActorForwardVector().GetSafeNormal2D();
+	const bool bStep = HitReactAnimation && HitStepBack > 0.0f;
+	if (Shooter && ShotKnockbackSpeed > 0.0f && !bStep)
 	{
-		const FVector Away = (GetActorLocation() - Shooter->GetActorLocation()).GetSafeNormal2D();
+		// 맞은 반대쪽으로 밀려납니다. 맞는 모션에 뒷걸음이 있는 괴물은 대신 그 모션에 맞춰 물러납니다(UpdateHitStep)
 		LaunchCharacter(Away * ShotKnockbackSpeed + FVector(0.0f, 0.0f, ShotKnockbackSpeed * 0.2f), true, false);
 	}
 	StartHitReact();
+	if (bStep)
+	{
+		HitStepDirection = Away;
+		HitStepped = 0.0f;
+	}
 	OnHit(Damage, EventInstigator, DamageCauser);
 	return ActualDamage;
+}
+
+void AMonsterBase::StunFor(float Seconds)
+{
+	if (!HasAuthority() || bDead) return;
+	StunEndTime = FMath::Max(StunEndTime, GetWorld()->GetTimeSeconds() + Seconds);
+	CancelAttack();
+	StopMove();
+}
+
+bool AMonsterBase::TryLongStun(float Seconds)
+{
+	if (!HasAuthority() || bDead) return false;
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now < LongStunResistUntil) return false;
+	// 이번 타격이 아니라 그 전에 맞아 멈춰 있던 중이면 늘리지 않습니다
+	if (IsStunned() && StunHitTime < Now) return false;
+	// 맞는 모션이 있는 괴물은 모션 길이만큼만 멈춥니다
+	if (GetHitReactTime() > 0.0f) Seconds = GetHitReactTime();
+	StunFor(Seconds);
+	LongStunResistUntil = Now + Seconds + LongStunResistTime;
+	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s stunned for %.1f s"), *GetName(), Seconds);
+	return true;
 }
 
 void AMonsterBase::Die()
@@ -451,6 +498,8 @@ void AMonsterBase::OnRep_Dead()
 		Body->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	}
 	if (GetNetMode() == NM_DedicatedServer) return;
+	// 쓰러지면서 길게 울부짖습니다. 이미 죽어 있던 시체가 나중에 보이게 된 경우는 조용합니다
+	if (GetWorld()->GetTimeSeconds() - CreationTime > 1.0f) PlayMonsterSound(DeathSound, HurtSoundRadius, 1.0f, ExecuteMouthBone);
 	if (DeathAnimation && HasAnimatedBody())
 	{
 		Body->PlayAnimation(DeathAnimation, false);
@@ -775,6 +824,10 @@ void AMonsterBase::UpdateMoveAnimation()
 		// the new animation fades in from wherever the old one left the body
 		BlendFromPose = LastAnimatedPose;
 		BlendStartTime = GetWorld()->GetTimeSeconds();
+		// 맞을 때는 빨리 움찔하고, 경직에서 원래 동작으로 돌아갈 때는 천천히 섞어 끊기지 않게 합니다
+		const bool bIntoHit = HitReactAnimation && Wanted == HitReactAnimation;
+		const bool bOutOfHit = HitReactAnimation && PlayingAnimation == HitReactAnimation && !bIntoHit;
+		CurrentBlendTime = bIntoHit ? HitReactBlendInTime : bOutOfHit ? HitReactBlendOutTime : AnimationBlendTime;
 
 		PlayingAnimation = Wanted;
 		GetMesh()->PlayAnimation(Wanted, true);
@@ -844,6 +897,14 @@ void AMonsterBase::UpdateMoveAnimation()
 	else if (bFullBodySwing)
 	{
 		GetMesh()->SetPlayRate(AttackAnimationRate);
+	}
+	else if (bHitReact && bHitReactRewinds)
+	{
+		// 앞으로 끝까지 갔다가 같은 동작을 거꾸로 되짚어 처음 자세로 돌아옵니다. 다른 동작으로 섞일 때 튀지 않습니다
+		const float Since = (GetWorld()->GetTimeSeconds() - HitReactStartTime) / FMath::Max(HitReactDuration, KINDA_SMALL_NUMBER);
+		const float Ease = FMath::InterpEaseInOut(0.0f, 1.0f, 1.0f - FMath::Abs(1.0f - 2.0f * FMath::Clamp(Since, 0.0f, 1.0f)), 2.0f);
+		GetMesh()->SetPlayRate(0.0f);
+		GetMesh()->SetPosition(HitReactRewindDepth * Ease, false);
 	}
 	else if (bHitReact)
 	{
@@ -965,9 +1026,9 @@ void AMonsterBase::ApplyFacePose()
 	// ease out of the last pose before the switch into the new one, adjustments and all, so posture changes fade in too
 	const float BlendTime = GetWorld()->GetTimeSeconds() - BlendStartTime;
 
-	if (AnimationBlendTime > 0.0f && BlendTime < AnimationBlendTime && BlendFromPose.Num() == Pose.Num())
+	if (CurrentBlendTime > 0.0f && BlendTime < CurrentBlendTime && BlendFromPose.Num() == Pose.Num())
 	{
-		const float Alpha = FMath::SmoothStep(0.0f, 1.0f, BlendTime / AnimationBlendTime);
+		const float Alpha = FMath::SmoothStep(0.0f, 1.0f, BlendTime / CurrentBlendTime);
 
 		for (int32 Bone = 0; Bone < Pose.Num(); ++Bone)
 		{
@@ -1083,7 +1144,8 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 		}
 	}
 
-	if (bPlayingAttack && AttackFootPlant > 0.0f)
+	// 처형·맞는 모션처럼 몸 전체를 쓰는 클립은 다리가 떠 보이지 않게 발을 땅에 붙이고, 안 닿으면 골반을 내립니다
+	if (PlantsFeet() && AttackFootPlant > 0.0f)
 	{
 		LowerHipsToGround(Pose);
 	}
@@ -1255,7 +1317,7 @@ void AMonsterBase::ApplyLegWeight(TArray<FTransform>& Pose, bool bLeft)
 	const float Behind = FMath::Clamp((Pose[Thigh].GetLocation().Y - Pose[Foot].GetLocation().Y) / BackKickBlendDistance, 0.0f, 1.0f);
 	const float Ground = RefComponentTransform(Skeleton, Foot).GetLocation().Z;
 	FVector Target = Pose[Foot].GetLocation();
-	const float Lift = bPlayingAttack ? 1.0f - AttackFootPlant : FMath::Lerp(1.0f, BackKickScale, Behind);
+	const float Lift = PlantsFeet() ? 1.0f - AttackFootPlant : FMath::Lerp(1.0f, BackKickScale, Behind);
 	Target.Z = Ground + FMath::Max(0.0f, Target.Z - Ground) * Lift;
 
 	// the knee bends in the same plane the animation had it in, and the foot keeps its angle
@@ -1264,11 +1326,11 @@ void AMonsterBase::ApplyLegWeight(TArray<FTransform>& Pose, bool bLeft)
 	AnimationCore::SolveTwoBoneIK(Pose[Thigh], Pose[Calf], Pose[Foot], Knee, Target, false, 1.0, 1.0);
 	// planted for the attack, the foot stands on its toes the way the rest pose has it; otherwise it keeps the animation's angle
 	const FQuat FootRest = RefComponentTransform(Skeleton, Foot).GetRotation();
-	Pose[Foot].SetRotation(bPlayingAttack ? FQuat::Slerp(FootBefore.GetRotation(), FootRest, AttackFootPlant) : FootBefore.GetRotation());
+	Pose[Foot].SetRotation(PlantsFeet() ? FQuat::Slerp(FootBefore.GetRotation(), FootRest, AttackFootPlant) : FootBefore.GetRotation());
 	CarryChildren(Skeleton, Pose, Foot, FootBefore);
 
 	// the toes bend back to the rest pose too, so the foot stands on them instead of lying flat
-	if (bPlayingAttack && AttackFootPlant > 0.0f)
+	if (PlantsFeet() && AttackFootPlant > 0.0f)
 	{
 		const int32 Ball = Body->GetBoneIndex(bLeft ? TEXT("ball_l") : TEXT("ball_r"));
 
@@ -2039,7 +2101,8 @@ void AMonsterBase::CheckTouchAttack()
 	bHasTouchCheckLocation = true;
 
 	// a monster mid-execution is busy; one without an execution waits for its attack to finish
-	if (!HasAuthority() || ExecuteVictim || !ARoundState::IsPlaying(GetWorld()) || (bAttacking && !ExecuteAnimation) || !CanTouchAttack())
+	// 맞아서 멈칫하는 동안은 닿아도 잡지 않습니다
+	if (!HasAuthority() || ExecuteVictim || IsStunned() || !ARoundState::IsPlaying(GetWorld()) || (bAttacking && !ExecuteAnimation) || !CanTouchAttack())
 	{
 		return;
 	}
@@ -2187,6 +2250,7 @@ void AMonsterBase::PlayExecuteAnimation()
 
 	BlendFromPose = LastAnimatedPose;
 	BlendStartTime = GetWorld()->GetTimeSeconds();
+	CurrentBlendTime = AnimationBlendTime;
 	PlayingAnimation = ExecuteAnimation;
 	bPlayingAttack = true;
 	bSwinging = false;
@@ -2377,10 +2441,37 @@ void AMonsterBase::StartHitReact()
 	OnRep_HitReactCount();
 }
 
+void AMonsterBase::UpdateHitStep()
+{
+	// 맞는 모션의 뒷걸음에 맞춰 맞은 반대쪽으로 물러납니다. 벽에 막히면 거기서 멈춥니다
+	if (!HasAuthority() || HitStepBack <= 0.0f || HitStepped >= HitStepBack || HitStepDirection.IsNearlyZero() || !IsHitReacting()) return;
+	const float Since = GetWorld()->GetTimeSeconds() - HitReactStartTime;
+	const float Want = HitStepBack * FMath::SmoothStep(HitStepDelay, HitStepDelay + HitStepTime, Since);
+	if (Want <= HitStepped) return;
+	FHitResult Blocked;
+	AddActorWorldOffset(HitStepDirection * (Want - HitStepped), true, &Blocked);
+	HitStepped = Blocked.bBlockingHit ? HitStepBack : Want;
+}
+
+void AMonsterBase::TestShowHitReactionAt(float Since)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	// 맞은 뒤 바뀐 동작으로 넘어가는 섞기도 같이 감아 둡니다. 시간을 멈춰 놓으면 섞기가 끝나지 않아 맞기 전 자세로 남습니다
+	CurrentBlendTime = HitReactBlendInTime;
+	BlendStartTime = Now - Since - CurrentBlendTime;
+	if (HitReactStartTime > -100.0f)
+	{
+		HitReactStartTime = Now - Since;
+		if (PlayingAnimation && PlayingAnimation == HitReactAnimation) GetMesh()->SetPosition(Since * HitReactRate, false);
+	}
+}
+
 void AMonsterBase::OnRep_HitReactCount()
 {
 	HitReactStartTime = GetWorld()->GetTimeSeconds();
 	bRestartHitReact = true;
+	// 움찔할 때 모든 컴퓨터에서 짧게 신음합니다
+	PlayMonsterSound(HitSound, HurtSoundRadius, 1.0f, ExecuteMouthBone, 0.05f);
 }
 
 void AMonsterBase::OnRep_AttackCount()

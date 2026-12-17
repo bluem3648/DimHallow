@@ -44,4 +44,6 @@ UShopSettings::UShopSettings()
 	Stock(TEXT("/Game/Items/BP_Item_Radio.BP_Item_Radio_C"), 180, 0.8f);
 	Stock(TEXT("/Game/Items/BP_Item_MusicBox.BP_Item_MusicBox_C"), 250, 0.7f);
 	Stock(TEXT("/Game/Items/BP_Item_Shotgun.BP_Item_Shotgun_C"), 400, 0.5f);
+	Stock(TEXT("/Script/Dimhallow.CrowbarItem"), 180, 1.0f);
+	Stock(TEXT("/Script/Dimhallow.CrowbarItem"), 280, 0.6f);
 }

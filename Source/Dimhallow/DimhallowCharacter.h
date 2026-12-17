@@ -459,6 +459,9 @@ protected:
 	/** Bone the mask motion takes over from, with everything above it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation")
 	FName MaskClawRootBone = TEXT("spine_01");
+	/** Bone a held item's use motion (a crowbar swing) takes over from, with everything above it. The legs keep walking */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Animation")
+	FName UseAnimationRootBone = TEXT("spine_01");
 	/** How far the arms swing down from the shoulders on top of the mask motion, whose hands grip above the head, so they come down to the face */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(Units="deg"))
 	float MaskClawShoulderDrop = 40.0f;
@@ -1150,6 +1153,19 @@ protected:
 
 	/** Lays the mask motion over the third-person body's upper body. Called last from ApplyBodyPose */
 	void ApplyMaskClawPose(USkeletalMeshComponent* PoseMesh);
+
+	/** Hidden copy of the body showing the held item's use motion (a crowbar swing), read by ApplyUseAnimationPose. Made on first use, never on a dedicated server */
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> UseAnimPoseMesh;
+
+	/** How much of the upper body follows the held item's use motion this frame, 0 to 1 */
+	float UseAnimAlpha = 0.0f;
+
+	/** Moves the hidden copy to the point of the held item's use motion shown this frame */
+	void UpdateUseAnimation();
+
+	/** Lays the held item's use motion over the third-person body's upper body. The right hand's fingers keep gripping the item */
+	void ApplyUseAnimationPose(USkeletalMeshComponent* PoseMesh);
 
 	/** Face clinger this character is pulling off a teammate, on every machine, refreshed every tick */
 	TWeakObjectPtr<class AFaceClingerMonster> PulledMask;

@@ -47,6 +47,9 @@ AShotFearMonster::AShotFearMonster()
 	static ConstructorHelpers::FObjectFinder<USoundBase> Kill(TEXT("/Game/Audio/Monster/ShotFear/SF_Execute.SF_Execute"));
 	if (Spot.Succeeded()) ChaseSound = Spot.Object;
 	if (Cry.Succeeded()) RearSound = Cry.Object;
+	// 맞을 때는 일어서며 우는 소리(RearSound)가 나고, 죽을 때는 길게 웁니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> DeathCry(TEXT("/Game/Audio/Monster/ShotFear/SF_Death.SF_Death"));
+	if (DeathCry.Succeeded()) DeathSound = DeathCry.Object;
 	if (Kill.Succeeded()) ExecuteSound = Kill.Object;
 	// the shriek of the light monsters' kills as it catches someone
 	static ConstructorHelpers::FObjectFinder<USoundBase> ScreamA(TEXT("/Game/Audio/Monster/LightSeeker/LS_Execute.LS_Execute"));
@@ -784,6 +787,29 @@ void AShotFearMonster::ScareByShout(UWorld* World, const AActor* Shouter)
 		if (Deer->IsAttacking()) Deer->CancelAttack();
 		Deer->StartFright(Shouter->GetActorLocation());
 	}
+}
+
+void AShotFearMonster::OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser)
+{
+	Super::OnHit(Damage, EventInstigator, DamageCauser);
+	if (IsDead()) return;
+	// 맞으면 때린 쪽을 보고 뒷다리로 일어섭니다. 이미 일어서 있거나 막 일어섰다 내려왔으면 다시 하지 않습니다
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (RearHoldTime + RearRiseTime <= 0.0f || Now - RearStartTime < RearCooldown) return;
+	++RearCount;
+	OnRep_RearCount();
+	// 일어섰다 내려올 때까지 멈춰 있습니다
+	StunFor(GetRearDuration());
+	const AActor* Hitter = EventInstigator && EventInstigator->GetPawn() ? EventInstigator->GetPawn() : DamageCauser;
+	const FVector ToHitter = Hitter ? (Hitter->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	if (!ToHitter.IsNearlyZero()) SetActorRotation(FRotator(0.0f, ToHitter.Rotation().Yaw, 0.0f));
+}
+
+void AShotFearMonster::TestShowHitReactionAt(float Since)
+{
+	Super::TestShowHitReactionAt(Since);
+	if (RearStartTime > -100.0f) RearStartTime = GetWorld()->GetTimeSeconds() - Since;
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] %s rear start %.2f, alpha %.2f, rears %d"), *GetName(), RearStartTime, GetRearAlpha(), RearCount);
 }
 
 void AShotFearMonster::StartFright(const FVector& From)

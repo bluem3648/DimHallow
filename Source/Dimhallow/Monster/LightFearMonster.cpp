@@ -55,6 +55,19 @@ ALightFearMonster::ALightFearMonster()
 	if (RunAnim.Succeeded()) MoveAnimation = RunAnim.Object;
 	if (WalkAnim.Succeeded()) WalkAnimation = WalkAnim.Object;
 	if (IdleAnim.Succeeded()) IdleAnimation = IdleAnim.Object;
+	// 맞으면 휘청이며 뒷걸음질칩니다(믹사모 좀비 피격 모션, 뿌리 이동은 지우고 몸을 직접 물러나게 합니다)
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> LightHitAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Hit.A_LightSeeker_Hit"));
+	if (LightHitAnim.Succeeded()) HitReactAnimation = LightHitAnim.Object;
+	// 맞으면 짧게 신음하고, 죽을 때는 도망칠 때 울음을 길게 냅니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> HurtCry(TEXT("/Game/Audio/Monster/LightFear/LF_Hit.LF_Hit"));
+	if (HurtCry.Succeeded()) HitSound = HurtCry.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DeathCry(TEXT("/Game/Audio/Monster/LightFear/LF_Death.LF_Death"));
+	if (DeathCry.Succeeded()) DeathSound = DeathCry.Object;
+	HitReactRate = 1.4f;
+	HitReactDuration = 1.5f;
+	HitStepBack = 60.0f;
+	HitStepDelay = 0.2f;
+	HitStepTime = 0.8f;
 	if (AttackAnim.Succeeded()) AttackAnimation = AttackAnim.Object;
 	if (ExecuteAnim.Succeeded()) ExecuteAnimation = ExecuteAnim.Object;
 	if (Roar.Succeeded()) AlertSound = Roar.Object;

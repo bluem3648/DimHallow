@@ -678,6 +678,7 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 	UpdateClingRed();
 	UpdateDownedDarkness();
 	UpdateMaskClaw(DeltaSeconds);
+	UpdateUseAnimation();
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
@@ -1950,7 +1951,8 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	if (!bShownMesh) return;
 	// 가면이 얼굴에 붙어 있으면 3인칭 몸의 상체는 다른 자세가 다 끝난 뒤 얼굴을 쥐어뜯는 모션으로 덮습니다. 아래 어느 return으로 나가도 적용됩니다
 	// 공포심 이상한 모션(춤·뒤틀림)은 3인칭 몸에만, 다른 자세가 다 끝난 뒤 덮습니다. 내 화면에선 3인칭 몸이 안 보이니 본인은 모릅니다
-	ON_SCOPE_EXIT { if (PoseMesh == GetMesh()) { if (FearSymptoms) FearSymptoms->ApplyStrangeMotion(PoseMesh); ApplyMaskClawPose(PoseMesh); } };
+	// 아이템을 쓰는 상체 모션(쇠지렛대 휘두르기)도 3인칭 몸에만 덮습니다. 공포심 모션·가면이 그 위를 다시 덮습니다
+	ON_SCOPE_EXIT { if (PoseMesh == GetMesh()) { ApplyUseAnimationPose(PoseMesh); if (FearSymptoms) FearSymptoms->ApplyStrangeMotion(PoseMesh); ApplyMaskClawPose(PoseMesh); } };
 	// 메시와 액터는 같이 돌아가므로, 좌우 회전은 빼고 위아래 시선만 메시 기준으로 바꿉니다. 회전할 때 손이 늦게 따라오지 않습니다.
 	const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
 	// 둘러보기 카메라로 볼 때는 카메라가 아니라 원래 시선 방향을 씁니다.
@@ -2094,7 +2096,8 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	{
 		FVector UseShift = FVector::ZeroVector;
 		FRotator UseTilt = FRotator::ZeroRotator;
-		if (InUse->GetUseHandMotion(UseShift, UseTilt))
+		const bool bUseOnBody = PoseMesh == GetMesh();
+		if (bUseOnBody ? InUse->GetThirdPersonUseHandMotion(UseShift, UseTilt) : InUse->GetUseHandMotion(UseShift, UseTilt))
 		{
 			Right.HandRotation = UseTilt.Quaternion() * Right.HandRotation;
 			Right.HandOffset += UseShift;
@@ -2102,6 +2105,13 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	}
 	// 1인칭 팔은 화면에 맞춰 작게 그려지므로, 같은 손 자리를 3인칭 몸에 쓰면 팔이 앞으로 쭉 뻗습니다. 3인칭은 몸 가까이 낮게 둡니다.
 	const bool bThirdPerson = PoseMesh == GetMesh();
+	// 1인칭 화면에서만 손과 아이템을 함께 돌리고 옮깁니다(긴 쇠지렛대를 화면 아래에서 세워 들기 등). 아이템은 손뼈에 붙어 있어 손을 따라 돕니다
+	if (!bThirdPerson && HeldDefaults && TwoHandAlpha < 1.0f)
+	{
+		const float Alpha = 1.0f - TwoHandAlpha;
+		Right.HandRotation = FQuat::Slerp(FQuat::Identity, HeldDefaults->GetFirstPersonHandTurn().Quaternion(), Alpha) * Right.HandRotation;
+		Right.HandOffset += HeldDefaults->GetFirstPersonHandShift() * Alpha;
+	}
 	auto ToThirdPerson = [this](const FVector& FromEyes) { return FromEyes * ThirdPersonHoldScale + ThirdPersonHoldShift; };
 	if (bThirdPerson)
 	{
@@ -3620,6 +3630,81 @@ void ADimhallowCharacter::UpdateMaskClaw(float DeltaSeconds)
 	{
 		MaskClawPoseMesh->Stop();
 	}
+}
+
+void ADimhallowCharacter::UpdateUseAnimation()
+{
+	UseAnimAlpha = 0.0f;
+	const AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr;
+	UAnimSequenceBase* Anim = nullptr;
+	float Time = 0.0f;
+	float Alpha = 0.0f;
+	if (GetNetMode() == NM_DedicatedServer || !Item || !GetMesh() || !GetMesh()->GetSkeletalMeshAsset() || IsOutOfPlay()
+		|| !Item->GetUseBodyAnimation(Anim, Time, Alpha) || !Anim || Alpha <= 0.0f) return;
+	// 숨긴 복제 몸이 모션의 이 순간 자세를 잡고, 몸은 그 자세를 읽어 상체에 덮습니다(가면 쥐어뜯기와 같은 방식)
+	if (!UseAnimPoseMesh)
+	{
+		UseAnimPoseMesh = NewObject<USkeletalMeshComponent>(this, TEXT("UseAnimPoseMesh"));
+		// 몸의 자식이면 몸보다 늦게 계산돼 서로 기다리게 되므로 캡슐에 붙입니다. 자세만 읽고 위치는 쓰지 않습니다
+		UseAnimPoseMesh->SetupAttachment(GetCapsuleComponent());
+		UseAnimPoseMesh->SetSkeletalMeshAsset(GetMesh()->GetSkeletalMeshAsset());
+		UseAnimPoseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		UseAnimPoseMesh->SetHiddenInGame(true);
+		UseAnimPoseMesh->SetCastShadow(false);
+		UseAnimPoseMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		UseAnimPoseMesh->RegisterComponent();
+		GetMesh()->AddTickPrerequisiteComponent(UseAnimPoseMesh);
+	}
+	UAnimSingleNodeInstance* Single = UseAnimPoseMesh->GetSingleNodeInstance();
+	if (!Single || Single->GetAnimationAsset() != Anim)
+	{
+		UseAnimPoseMesh->PlayAnimation(Anim, false);
+		Single = UseAnimPoseMesh->GetSingleNodeInstance();
+	}
+	// 시간은 아이템이 정하므로 스스로 흐르지 않게 멈춰 두고 자리만 옮깁니다
+	if (Single)
+	{
+		Single->SetPlaying(false);
+		Single->SetPosition(Time, false);
+	}
+	UseAnimAlpha = Alpha;
+}
+
+void ADimhallowCharacter::ApplyUseAnimationPose(USkeletalMeshComponent* PoseMesh)
+{
+	if (UseAnimAlpha <= 0.0f || !UseAnimPoseMesh || !PoseMesh || !PoseMesh->GetSkeletalMeshAsset() || !CanPlay() || IsBeingExecuted()) return;
+	const TArray<FTransform>& Source = UseAnimPoseMesh->GetComponentSpaceTransforms();
+	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(PoseMesh->GetComponentSpaceTransforms());
+	if (Source.Num() != Pose.Num() || Source.Num() == 0) return;
+	const FReferenceSkeleton& Skeleton = PoseMesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const int32 Root = Skeleton.FindBoneIndex(UseAnimationRootBone);
+	const int32 Parent = Root != INDEX_NONE ? Skeleton.GetParentIndex(Root) : INDEX_NONE;
+	const int32 Hand = Skeleton.FindBoneIndex(TEXT("hand_r"));
+	if (!Pose.IsValidIndex(Root) || !Pose.IsValidIndex(Parent)) return;
+	auto IsUnder = [&Skeleton](int32 Bone, int32 Top)
+	{
+		while (Bone != INDEX_NONE && Bone != Top) Bone = Skeleton.GetParentIndex(Bone);
+		return Bone == Top && Top != INDEX_NONE;
+	};
+	// 오른손 손가락은 아이템을 쥔 모양 그대로 손을 따라가게, 덮기 전 손에 대한 자리를 기억해 둡니다
+	const FTransform OldHand = Pose.IsValidIndex(Hand) ? Pose[Hand] : FTransform::Identity;
+	// 모션의 상체를 골반 기준으로 옮겨 붙여, 걷는 다리와 골반 흔들림은 몸 것을 그대로 씁니다
+	const FTransform SourceToBody = Source[Parent].Inverse() * Pose[Parent];
+	const float Alpha = UseAnimAlpha;
+	TArray<TPair<int32, FTransform>> Fingers;
+	for (int32 Bone = Root; Bone < Pose.Num(); ++Bone)
+	{
+		if (!IsUnder(Bone, Root)) continue;
+		if (Hand != INDEX_NONE && Bone != Hand && IsUnder(Bone, Hand))
+		{
+			Fingers.Emplace(Bone, Pose[Bone].GetRelativeTransform(OldHand));
+			continue;
+		}
+		const FTransform Wanted = Source[Bone] * SourceToBody;
+		Pose[Bone].SetRotation(FQuat::Slerp(Pose[Bone].GetRotation(), Wanted.GetRotation(), Alpha).GetNormalized());
+		Pose[Bone].SetTranslation(FMath::Lerp(Pose[Bone].GetTranslation(), Wanted.GetTranslation(), Alpha));
+	}
+	for (const TPair<int32, FTransform>& Finger : Fingers) Pose[Finger.Key] = Finger.Value * Pose[Hand];
 }
 
 void ADimhallowCharacter::ApplyMaskClawPose(USkeletalMeshComponent* PoseMesh)

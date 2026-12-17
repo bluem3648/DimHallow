@@ -507,6 +507,11 @@ protected:
 	/** While chasing: locks the head on the player and now and then snaps it over onto its side. When shot: rears up on the hind legs */
 	virtual void ApplyChasePose(TArray<FTransform>& Pose) override;
 
+	/** Server: a hit (shotgun or crowbar) stands it up on its hind legs facing the attacker instead of the usual flinch */
+	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) override;
+
+	virtual void TestShowHitReactionAt(float Since) override;
+
 	/** Lowers the neck and points the antlers through a doorway instead of tilting the whole body */
 	virtual void ApplyDuckPose(TArray<FTransform>& Pose) override;
 
