@@ -126,6 +126,13 @@ public:
 	bool IsOutOfPlay() const;
 	/** Lying on the ground after a teammate's hit, until back on their feet: can't move, look round or use anything */
 	bool IsKnockedDown() const;
+	/** Development only: throws a bare-handed punch as a left click would */
+	void TestPunch() { ServerPunch(); }
+	/** Development only: holds the punch pose this many seconds in, for frame by frame captures. Negative lets it play */
+	float PunchTestElapsed = -1.0f;
+
+	/** Where in the punch clip the pose is this frame, in seconds */
+	float PunchClipTime = 0.0f;
 	virtual float TakeDamage(float Damage, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 	/** True once the player has left the game and the pawn only waits to drop what it carried */
 	bool IsLeaving() const { return bDisconnectDropPending; }
@@ -458,6 +465,105 @@ protected:
 	/** World yaw the player faced when knocked over, so every machine lays the motion out the same way whatever the actor's rotation is doing */
 	UPROPERTY(Replicated) float KnockDownYaw = 0.0f;
 	UFUNCTION() void OnRep_KnockDownCount();
+	/** Bumped by the server each time this player throws a punch; every machine plays it when it changes */
+	UPROPERTY(ReplicatedUsing=OnRep_PunchCount) uint8 PunchCount = 0;
+	UFUNCTION() void OnRep_PunchCount();
+	UFUNCTION(Server, Reliable) void ServerPunch();
+	UFUNCTION(NetMulticast, Unreliable) void MulticastPunchHit(FVector_NetQuantize Where);
+
+	/** Tells the punched player's machine to jerk their view along the blow and flash the screen white. Direction is where the fist was going */
+	UFUNCTION(Client, Reliable) void ClientPunched(FVector_NetQuantizeNormal Direction);
+	/** Server: checks what the fist met when the punch lands */
+	void LandPunch();
+	/** Local time this machine started the current punch, or negative */
+	double PunchStart = -1.0;
+	/** Server time of the last punch, to space them out */
+	double LastPunchServerTime = -100.0;
+	FTimerHandle PunchTimer;
+	/** Hidden copy of the body holding the punch pose, read by ApplyPunchPose */
+	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> PunchPoseMesh;
+
+	/** Where the right fist starts and ends on the player's own screen, from the eyes along the look: X forward, Y right, Z up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch")
+	FVector PunchFirstPersonPullBack = FVector(28.0f, 15.0f, -13.0f);
+
+	/** Where the right fist is at full reach on the player's own screen, from the eyes along the look: X forward, Y right, Z up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch")
+	FVector PunchFirstPersonOffset = FVector(66.0f, 8.0f, -10.0f);
+
+	/** Seconds the fist takes to shoot out on the player's own screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0.01, Units = "s"))
+	float PunchFirstPersonOutTime = 0.09f;
+
+	/** Seconds the fist stays out on the player's own screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "s"))
+	float PunchFirstPersonHoldTime = 0.08f;
+
+	/** Seconds the fist takes to come back on the player's own screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0.01, Units = "s"))
+	float PunchFirstPersonBackTime = 0.25f;
+
+	/** Bend of the four fingers' joints for the fists on the player's own screen: X the knuckle, Y the middle joint, Z the tip joint */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (Units = "Degrees"))
+	FVector PunchFistFingerCurl = FVector(75.0f, 90.0f, 60.0f);
+
+	/** Bend of the thumb's outer joints for the fists on the player's own screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (Units = "Degrees"))
+	float PunchFistThumbCurl = 35.0f;
+
+
+	/** Seconds into the punch (after the start trim, at play rate) the fist on the player's own screen starts out */
+	float PunchFirstPersonElapsed = 0.0f;
+
+	/** Seconds the punch's motion freezes when it lands on a teammate, on everyone's screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "s"))
+	float PunchHitStopTime = 0.07f;
+
+	/** Degrees the puncher's view dips when the punch lands */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "Degrees"))
+	float PunchCameraKick = 1.6f;
+
+	/** How far the puncher's view lunges forward when the punch lands */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "cm"))
+	float PunchCameraPush = 3.0f;
+
+	/** Seconds the puncher's view takes to settle after the punch lands */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "s"))
+	float PunchCameraKickTime = 0.25f;
+
+	/** World time the last punch landed on a teammate on this machine, or negative */
+	double PunchHitStopStart = -1.0;
+
+	/** Degrees the punched player's view snaps along the blow */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "Degrees"))
+	float PunchedViewJerk = 9.0f;
+
+	/** Seconds the punched player's view takes to come back from the snap */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0.01, Units = "s"))
+	float PunchedViewJerkTime = 0.4f;
+
+	/** How white the punched player's screen flashes, 0 to 1 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, ClampMax = 1))
+	float PunchedFlashAmount = 0.55f;
+
+	/** Seconds the punched player's white flash takes to fade */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "s"))
+	float PunchedFlashTime = 0.3f;
+
+	/** World time this player was last punched, on their own machine, or negative */
+	double PunchedStart = -1.0;
+
+	/** Which way the punched view snaps: X yaw (+ right), Y pitch (+ up) */
+	FVector2D PunchedJerkDirection = FVector2D::ZeroVector;
+
+	/** Seconds from the start of a punch to the fist landing: when the motion's fist is furthest out, the blow is checked and the thud plays */
+	float GetPunchHitDelay() const;
+	/** Weight of the punch over the normal pose this frame, and how much of the legs it takes (1 standing still, 0 walking) */
+	float PunchAlpha = 0.0f;
+	float PunchLegAlpha = 1.0f;
+	void UpdatePunch(float DeltaSeconds);
+	/** Lays the punch over PoseMesh: the whole body when standing, the upper body when walking. On the first person arms only the arms */
+	void ApplyPunchPose(USkeletalMeshComponent* PoseMesh, bool bFirstPerson);
 	/** Local time this machine started the current knockdown, or negative */
 	double KnockDownStart = -1.0;
 	/** Whether this machine already turned the view round and played the get-up sound for the current knockdown */
@@ -517,6 +623,53 @@ protected:
 	/** How long the get-up motion fades back into the normal pose. The player can move again once it starts */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
 	float KnockDownBlendOutTime = 0.4f;
+	/** Punch thrown by a left click with empty hands. It only hurts other players, never monsters */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch")
+	TObjectPtr<UAnimSequenceBase> PunchAnimation;
+	/** Time in PunchAnimation the punch starts from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchStartTime = 0.27f;
+	/** Time in PunchAnimation the fist is furthest out and the blow lands */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchHitTime = 1.07f;
+	/** Time in PunchAnimation the punch is over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchEndTime = 1.73f;
+	/** How fast the punch motion plays */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0.1))
+	float PunchPlayRate = 1.4f;
+	/** Shortest time between two punches */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchInterval = 1.0f;
+	/** Health a punch takes from the teammate it hits. It also knocks them over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0))
+	float PunchDamage = 10.0f;
+	/** Fear a punch knocks out of the teammate it hits */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0))
+	float PunchFearRelief = 10.0f;
+	/** How far in front of the eyes a punch reaches */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="cm"))
+	float PunchReach = 150.0f;
+	/** Thickness of the punch check */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="cm"))
+	float PunchHitRadius = 25.0f;
+	/** How long the punch takes over from the normal pose, and gives it back */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchBlendInTime = 0.15f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchBlendOutTime = 0.3f;
+	/** Below this speed the whole body punches; above it the legs keep walking and only the upper body punches */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="cm/s"))
+	float PunchStillSpeed = 40.0f;
+	/** How long the legs take to switch between punching and walking */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0.01, Units="s"))
+	float PunchLegBlendTime = 0.25f;
+	/** Whoosh of a punch, and the thud when it lands */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch")
+	TObjectPtr<USoundBase> PunchSwingSound;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch")
+	TObjectPtr<USoundBase> PunchHitSound;
+
 	/** Groan when a teammate's hit knocks this player over */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown")
 	TObjectPtr<USoundBase> KnockDownSound;

@@ -39,6 +39,10 @@ public:
 	UFUNCTION(Exec) void TestReload();
 	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
 	UFUNCTION(Exec) void TestUseItem();
+
+	/** Development only: holds this player's punch pose Seconds in (negative lets it play) */
+	UFUNCTION(Exec)
+	void TestPunchPose(float Seconds);
 	/** Development only: holds the use button on the item in hand for Seconds, then lets go */
 	UFUNCTION(Exec) void TestHoldUse(float Seconds);
 	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional numbers set the distance in cm

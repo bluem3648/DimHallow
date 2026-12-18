@@ -38,3 +38,4 @@ freesound.org 미리듣기(128kbps mp3)를 받아 앞 정적을 자르고 크기
 | `Player_Scream_02` | A single scream of a young male | [freesound.org #759458](https://freesound.org/s/759458/) (akridiy) | CC0 | 앞 1초, 끝 0.18초 페이드 |
 | `Player_Scream_03` | Man frightened yelling.wav | [freesound.org #220818](https://freesound.org/s/220818/) (EricSueiro) | CC0 | 전체(0.84초) |
 | `Player_Scream_04` | Wounded man scream | [freesound.org #221544](https://freesound.org/s/221544/) (joseppujol) | CC0 | 소리 나는 구간(1.22초) |
+| `Player_PunchHit` | hits_and_punches hit21 | [OpenGameArt "37 hitspunches"](https://opengameart.org/content/37-hitspunches) (independent.nu ljudbank) | CC0 | 원본 그대로(1.2초) |

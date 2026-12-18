@@ -587,6 +587,11 @@ void ADimhallowPlayerController::TestUseItem()
 	const auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
 	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
 	if (AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr) { Item->RequestStartUse(); Item->RequestStopUse(); }
+	// 맨손이면 주먹. 에디터 파이썬 명령 안에서는 서버 RPC가 로컬에서 실행되므로 다음 틱에 보냅니다
+	else GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (ADimhallowCharacter* Puncher = Cast<ADimhallowCharacter>(GetPawn())) Puncher->TestPunch();
+	}));
 #endif
 }
 
@@ -1516,5 +1521,12 @@ void ADimhallowPlayerController::ServerTestSpawnBattery_Implementation(int32 Cou
 		if (GetWorld()->SpawnActor<ABatteryItem>(ABatteryItem::StaticClass(), Hit.ImpactPoint, FRotator(0, PlayerPawn->GetActorRotation().Yaw + 90.0f, 0), Spawn)) ++Spawned;
 	}
 	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestSpawnBattery: %d/%d"), Spawned, Count);
+#endif
+}
+
+void ADimhallowPlayerController::TestPunchPose(float Seconds)
+{
+#if !UE_BUILD_SHIPPING
+	if (ADimhallowCharacter* Puncher = Cast<ADimhallowCharacter>(GetPawn())) Puncher->PunchTestElapsed = Seconds;
 #endif
 }
