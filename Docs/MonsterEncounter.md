@@ -101,7 +101,7 @@
 
 ### 빛은 소환을 억제한다
 
-광원 목록은 [`ULightSourceSubsystem`](../Source/gogameso/Monster/LightSourceSubsystem.h)의 등록부를 씁니다. 괴물이 빛을 감지하는 데 쓰는 바로 그 등록부이고 가림 판정까지 들어 있습니다.
+광원 목록은 [`ULightSourceSubsystem`](../Source/Dimhallow/Monster/LightSourceSubsystem.h)의 등록부를 씁니다. 괴물이 빛을 감지하는 데 쓰는 바로 그 등록부이고 가림 판정까지 들어 있습니다.
 
 다만 `IsPointLit()`을 그대로 부르면 안 됩니다. **손전등도 등록된 광원**이기 때문입니다. `GetLightSources()`를 훑어서 **들고 있는 광원을 건너뛰고** 세계 조명만 봅니다.
 
@@ -225,7 +225,7 @@
 
 괴물 위치를 플레이어에게 알려주지 않습니다(원칙 6). 조우 기록도 남기지 않습니다. 지도에 괴물이 표시되면 **소환이 점으로 튀어 보이기** 때문에, 이것은 취향 문제가 아니라 설계 요구입니다.
 
-지도의 괴물 표식(`EFieldMapMarkerKind::Monster`와 `gogameso.Map.ShowMonsters`)은 [FieldMapMarkers.cpp](../Source/gogameso/Map/FieldMapMarkers.cpp)에서 제거했습니다. 다시 넣지 않습니다.
+지도의 괴물 표식(`EFieldMapMarkerKind::Monster`)은 이 브랜치에서 한때 제거했지만, YW_Branch에서 설정의 "지도 괴물 표시"(기본 켜짐, 끄면 장소도 물음표로 바뀜)와 `Dimhallow.Map.ShowMonsters`로 다시 들어왔고 머지 때 그쪽을 따랐습니다. 이 절의 원칙과 어긋나므로 **기획 미합의**입니다 — 정해지기 전에는 바꾸지 않습니다.
 
 ## 13. 토글
 
@@ -261,9 +261,9 @@
 
 ## 15. 기존 구현 제약
 
-- **소환 반경의 근거**: 내비 인보커가 생성 35 m / 제거 50 m([MonsterBase.cpp:88](../Source/gogameso/Monster/MonsterBase.cpp:88))로 가장 큽니다. 손전등 18 m, 조명탄 25 m, 발소리·방울 20~30 m는 모두 그보다 작으므로, 감각 상한 30 m를 넘기면 빛과 소리가 자동으로 커버됩니다. 눈 발광과 아지랑이는 사냥 중에만 켜지므로 배회 중 소환은 어둠 속입니다.
-- **걷기 모션**: `WalkAnimation`과 `MoveAnimation` 2단으로 돌아가고 재생 속도가 실제 속도에 비례하므로 발 미끄러짐은 구조적으로 없습니다([MonsterBase.cpp:525](../Source/gogameso/Monster/MonsterBase.cpp:525), [:663](../Source/gogameso/Monster/MonsterBase.cpp:663)). 6종 전부 클립이 있습니다(가면 괴물만 C++ 지정이 없어 블루프린트 확인 필요).
-- **조명 반경 (확인됨)**: 발전기 작업등은 `AttenuationRadius` **900**([GeneratorActor.cpp:111](../Source/gogameso/Interaction/GeneratorActor.cpp:111))이고 `(수리 중 && 전원 꺼짐) || 전원 켜짐`일 때 켜집니다([:617](../Source/gogameso/Interaction/GeneratorActor.cpp:617)). 조명탄 2500, 손전등 1800, 탈출구 1500/700. 전부 소환 반경보다 작으므로 **밝은 곳에서 소환되는 사고는 구조적으로 일어나지 않습니다.** 샷건 머즐 플래시는 등록 광원이 아니고, 플레이어 캐릭터 자체도 광원이 아닙니다.
+- **소환 반경의 근거**: 내비 인보커가 생성 35 m / 제거 50 m([MonsterBase.cpp:88](../Source/Dimhallow/Monster/MonsterBase.cpp:88))로 가장 큽니다. 손전등 18 m, 조명탄 25 m, 발소리·방울 20~30 m는 모두 그보다 작으므로, 감각 상한 30 m를 넘기면 빛과 소리가 자동으로 커버됩니다. 눈 발광과 아지랑이는 사냥 중에만 켜지므로 배회 중 소환은 어둠 속입니다.
+- **걷기 모션**: `WalkAnimation`과 `MoveAnimation` 2단으로 돌아가고 재생 속도가 실제 속도에 비례하므로 발 미끄러짐은 구조적으로 없습니다([MonsterBase.cpp:525](../Source/Dimhallow/Monster/MonsterBase.cpp:525), [:663](../Source/Dimhallow/Monster/MonsterBase.cpp:663)). 6종 전부 클립이 있습니다(가면 괴물만 C++ 지정이 없어 블루프린트 확인 필요).
+- **조명 반경 (확인됨)**: 발전기 작업등은 `AttenuationRadius` **900**([GeneratorActor.cpp:111](../Source/Dimhallow/Interaction/GeneratorActor.cpp:111))이고 `(수리 중 && 전원 꺼짐) || 전원 켜짐`일 때 켜집니다([:617](../Source/Dimhallow/Interaction/GeneratorActor.cpp:617)). 조명탄 2500, 손전등 1800, 탈출구 1500/700. 전부 소환 반경보다 작으므로 **밝은 곳에서 소환되는 사고는 구조적으로 일어나지 않습니다.** 샷건 머즐 플래시는 등록 광원이 아니고, 플레이어 캐릭터 자체도 광원이 아닙니다.
 
 ## 16. 넣지 않는 것
 

@@ -53,7 +53,7 @@
 
 ## 검증 기록
 
-Windows Editor Development 빌드 성공. `gogameso.Generator.Repair`, `gogameso.Interaction.Generator`, `gogameso.Inventory.DisconnectDrop` 자동 테스트 성공. 수리 진행·협동 속도·성공/보너스/실패·중복/잘못된 ID·미래 시각·시간 초과·거리/메뉴/이탈 중단·완료 및 진행도 제한을 검사했습니다. 기존 줍기 테스트는 서버 분기를 검사하는 별도 충돌체를 사용하며 실제 BP 메시의 충돌 검증을 대체하지 않습니다.
+Windows Editor Development 빌드 성공. `Dimhallow.Generator.Repair`, `Dimhallow.Interaction.Generator`, `Dimhallow.Inventory.DisconnectDrop` 자동 테스트 성공. 수리 진행·협동 속도·성공/보너스/실패·중복/잘못된 ID·미래 시각·시간 초과·거리/메뉴/이탈 중단·완료 및 진행도 제한을 검사했습니다. 기존 줍기 테스트는 서버 분기를 검사하는 별도 충돌체를 사용하며 실제 BP 메시의 충돌 검증을 대체하지 않습니다.
 에디터 PIE에서 발전기 대기 HUD 표시를 확인했습니다. 테스트 발전기 위치는 X=140, Y=-1170, Z=61이며 메시 바닥은 지면 위 1cm입니다. 시작 위치에 따라 발전기를 찾아 가까이 이동한 뒤 큐브를 약간 내려다보고 E를 누르세요. 실제 키 입력과 Steam 2인 스킬 체크 UI 검증은 사용자 테스트로 남아 있습니다.
 
 
@@ -79,7 +79,7 @@ Windows Editor Development 빌드 성공. `gogameso.Generator.Repair`, `gogameso
 5. 한 명이 탈출하고 다른 사람이 나갔을 때 남은 인원 수 갱신 확인.
 6. 새 게임을 시작하면 발전기/출구/탈출 상태가 초기화되는지 확인.
 
-자동 테스트 `gogameso.Escape.Exit`: 발전기 없음/일부 완료 잠금, 전체 완료 해제, 원거리·메뉴·벽 차단, 중복 탈출 방지, 이동·충돌 중단, 두 플레이어 개인/전체 탈출 집계를 검사합니다. 실제 Steam 2인 복제와 결과 HUD 검증은 별도로 진행해야 합니다.
+자동 테스트 `Dimhallow.Escape.Exit`: 발전기 없음/일부 완료 잠금, 전체 완료 해제, 원거리·메뉴·벽 차단, 중복 탈출 방지, 이동·충돌 중단, 두 플레이어 개인/전체 탈출 집계를 검사합니다. 실제 Steam 2인 복제와 결과 HUD 검증은 별도로 진행해야 합니다.
 
 4-4 검증 결과: Windows Editor Development 빌드 성공. Escape.Exit / Generator.Repair / Interaction.Generator / Inventory.DisconnectDrop 자동 테스트 4개 모두 성공했습니다. 출구 BP 생성·맵 배치·저장 완료. 4-3 사용자 플레이 로그에서는 실패 1회, 보너스 2회, 일반 성공 1회와 발전기 가동 완료를 확인했습니다. 실제 Steam 2인 탈출/UI 검증은 남아 있습니다.
 

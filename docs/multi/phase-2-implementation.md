@@ -4,7 +4,7 @@
 
 Steam 방 생성·검색·참가의 기존 버전은 Windows ↔ Mac 접속과 양방향 이동을 확인했습니다. 아래 로비 UI와 종료·초대·시작·오류 복구 기능은 추가 구현분이며, 실제 플레이 검증은 수행하지 않았습니다. 계획 문서의 나머지 완료 조건은 검증 전까지 체크하지 않습니다.
 
-추가 구현 후 Windows의 `gogamesoEditor Win64 Development` 빌드는 성공했습니다. 기존 엔진 헤더의 deprecated API 경고 및 MSVC 권장 버전 경고는 남아 있습니다. Mac 컴파일과 게임 실행·플레이 검증은 수행하지 않았습니다.
+추가 구현 후 Windows의 `DimhallowEditor Win64 Development` 빌드는 성공했습니다. 기존 엔진 헤더의 deprecated API 경고 및 MSVC 권장 버전 경고는 남아 있습니다. Mac 컴파일과 게임 실행·플레이 검증은 수행하지 않았습니다.
 
 ## 사용 흐름
 
@@ -22,8 +22,8 @@ Steam 방 생성·검색·참가의 기존 버전은 Windows ↔ Mac 접속과 �
 
 - `MultiplayerSessionSubsystem`: GameInstance 수명 동안 세션과 초대 콜백을 유지합니다. 생성·검색·참가·종료·시작·맵 이동을 한 번에 하나씩 처리합니다.
 - `LobbyMenuWidget` + `WBP_LobbyMenu`: C++는 버튼 동작과 표시 데이터 갱신을, 위젯 블루프린트는 배치와 스타일을 담당합니다. 검색 결과는 `WBP_RoomEntry`, 참가자 정보는 `WBP_PlayerEntry`로 표시합니다.
-- `gogamesoPlayerController`: 로컬 플레이어 메뉴 생성, Tab 입력, 마우스·이동 입력 모드 전환, 맵 종료 시 메뉴 제거를 담당합니다.
-- `gogamesoGameMode`: 실제 서버 정원 4명과 게임 시작 후 신규 참가 차단을 담당합니다. PreLogin과 Login 양쪽에서 시작 상태를 확인합니다.
+- `DimhallowPlayerController`: 로컬 플레이어 메뉴 생성, Tab 입력, 마우스·이동 입력 모드 전환, 맵 종료 시 메뉴 제거를 담당합니다.
+- `DimhallowGameMode`: 실제 서버 정원 4명과 게임 시작 후 신규 참가 차단을 담당합니다. PreLogin과 Login 양쪽에서 시작 상태를 확인합니다.
 - 현재 맵 이동은 비 seamless ServerTravel입니다. 시작 시 기존 참가자의 Steam ID를 보관해 새 월드 로그인에 한 번 사용하고, 신규 참가자는 거부합니다.
 - 맵 경로는 서브시스템의 `LobbyMap`, `GameMap`에 정의했습니다. 패키징 목록에 두 맵을 포함했습니다.
 

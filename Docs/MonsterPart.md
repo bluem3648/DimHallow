@@ -1,6 +1,6 @@
 # 몬스터 파트 정리
 
-몬스터 파트에서 지금까지 구현한 내용과, 다른 파트(특히 아이템)에서 몬스터와 연결할 때 알아야 할 것을 정리한 문서입니다. 코드는 `Source/gogameso/Monster/`, 테스트 레벨은 `/Game/Levels/Monster_test`입니다.
+몬스터 파트에서 지금까지 구현한 내용과, 다른 파트(특히 아이템)에서 몬스터와 연결할 때 알아야 할 것을 정리한 문서입니다. 코드는 `Source/Dimhallow/Monster/`, 테스트 레벨은 `/Game/Levels/Monster_test`입니다.
 
 ## 1. 구현된 괴물
 
@@ -8,12 +8,12 @@
 
 | 괴물 | 클래스 | 반응 | 약점·대처 |
 | --- | --- | --- | --- |
-| 빛을 따라오는 괴물 | `ALightSeekerMonster` | 빛 안에 있는 플레이어만 볼 수 있음. 손전등처럼 들고 있는 빛은 원점까지 달려가 공격. 발전기·맵 조명처럼 설치된 빛은 가서 그 빛 안에 있는 플레이어를 추격. 불붙은 조명탄은 미끼라 보이는 순간 플레이어든 다른 빛이든 다 버리고 꺼질 때까지 조명탄만 계속 공격하며, 조명탄 빛 속의 플레이어는 보지 못함. 빛을 직접 맞으면 더 빨라짐. 공격·처형·빛 발견 연출은 아래 "라이트 시커 연출" 참고 | 설치된 빛에 아무도 없으면 공격 없이 서성이다 떠남. 쫓던 플레이어가 어둠으로 나가면 마지막 위치를 찾아본 뒤 서성이다 배회로 복귀 |
+| 빛을 따라오는 괴물 | `ALightSeekerMonster` | 빛 안에 있는 플레이어만 볼 수 있음. 손전등처럼 들고 있는 빛은 원점까지 달려가 공격. 발전기·맵 조명처럼 설치된 빛은 가서 그 빛 안에 있는 플레이어를 추격. 불붙은 조명탄은 미끼라 보이는 순간 플레이어든 다른 빛이든 다 버리고 꺼질 때까지 조명탄만 계속 공격하며, 조명탄 빛 속의 플레이어는 보지 못함. 빛을 직접 맞으면 더 빨라짐. 공격·처형·빛 발견 연출은 아래 "라이트 시커 연출" 참고 | 설치된 빛에 아무도 없으면 공격 없이 서성이다 떠나고, 그 빛과 1500 cm 안의 다른 설치된 빛을 5분(`EmptyLightIgnoreDuration`·`EmptyLightIgnoreRadius`) 동안 무시하고 배회함. 그동안에도 그 빛 안에 선 플레이어가 보이면 추격(조명탄은 제외). 쫓던 플레이어가 어둠으로 나가면 마지막 위치를 찾아본 뒤 서성이다 배회로 복귀 |
 | 빛을 피하는 괴물 | `ALightFearMonster` | 시야에 먼저 들어온 플레이어를 추격·공격 | 빛을 비추면 공격 중이어도 취소하고 도주 |
-| 소리에 반응하는 괴물 | `ASoundSeekerMonster` | 들은 소리 위치로 가서 공격. 시야는 쓰지 않음. 거미 모습이고 가끔 나무 줄기나 벽에 매달려 있다가 소리를 들으면 떨어져 덮침. 아래 "사운드 시커 연출" 참고 | 오르골(진정 소리) 범위 안에서는 공격성을 잃고 배회. 걸으면 들리지 않음 |
-| 총을 무서워하는 괴물 | `AShotFearMonster` | 시야에 먼저 들어온 플레이어를 발견하면 울음(`ChaseSound`)과 함께 추격·공격. 발굽 소리가 남. 사슴 모습이며 아래 "샷 피어 연출" 참고 | 피격되면 쏜 사람 쪽으로 돌아 앞다리를 들고 일어서서(약 1.7초) 휘젓다가 반대쪽으로 멀리 도주. 서 있을 때 또 맞으면 바로 내려와 도주, 5초 안 재피격은 일어서지 않음 |
-| 얼굴에 붙는 가면 괴물 | `AFaceClingerMonster` | 평소 완전 투명, 땅을 기어 다님. 플레이어를 보면 근처를 맴돌며 키득거리다 3~5초마다 50% 확률로 얼굴에 달려들어 붙음. 붙으면 그 사람 화면은 가면 안쪽 얼굴로 가려지고 천천히 걷기만 가능(달리기·아이템 불가), 화면 가장자리 피 효과. 아래 "가면 괴물" 참고 | 동료가 다가가 E를 5초 누르면 떨어져 떼어 준 동료 손에서 잠깐 발버둥친 뒤, 옆으로 폴짝 뛰어내려 투명해져 도망가거나(60초 동안 안 붙음) 30% 확률로 떼어 준 동료 얼굴에 옮겨 붙음(이때는 15초 만에 기절). 가면이 떨어진 사람은 반동으로 떼어 준 사람 반대쪽으로 살짝 뛰듯 물러남. 샷건은 효과 없음. 30초 못 떼면 처형(3초) 후 기절 |
-| 납치범(산타) | `AKidnapperMonster` | 시야만 씀(소리 무시, 경계 단계 없음). 처음 본 플레이어를 놓칠 때까지 추격(1200 cm/s, 달리는 플레이어의 2배)하고, 덮쳐 잡으면 다치게 하지 않고 어깨에 메고 20초 동안 도망쳐 아무 데나 내려놓음. 메인 사람은 관전 시점으로 보고 남은 시간 바가 뜸. 아래 "납치범" 참고 | 샷건에 맞으면 메고 있던 사람을 내려놓고 도망. 손전등·오르골·쳐다보기에 겁먹는 기능도 있지만 기본은 꺼짐. 내려놓은 뒤 45초 동안은 아무도 안 건드림 |
+| 소리에 반응하는 괴물 | `ASoundSeekerMonster` | 들은 소리 위치로 가서 공격. 시야는 쓰지 않음. 거미 모습이고 가끔 나무 줄기나 벽에 매달려 있다가 소리를 들으면 떨어져 덮침. 아래 "사운드 시커 연출" 참고 | 오르골(진정 소리) 범위 안에서는 공격성을 잃고 배회. 오르골 범위 안에서 난 소리는 밖으로 들리지 않음. 걸으면 들리지 않음 |
+| 총을 무서워하는 괴물 | `AShotFearMonster` | 시야에 먼저 들어온 플레이어를 발견하면 울음(`ChaseSound`)과 함께 추격·공격. 발굽 소리가 남. 사슴 모습이며 아래 "샷 피어 연출" 참고 | 총·근접 등 데미지를 받으면 다른 괴물처럼 HP가 깎이고 잠깐 멈칫만 함(도망 안 감). 플레이어가 마이크로 소리를 지르면(`ShoutDecibels` 이상, `ShoutHearRadius` 3000 cm 안) 소리 낸 사람 쪽으로 돌아 앞다리를 들고 일어섰다가 반대쪽으로 멀리 도주 |
+| 얼굴에 붙는 가면 괴물 | `AFaceClingerMonster` | 평소 완전 투명, 땅을 기어 다님. 플레이어를 보면 근처를 맴돌며 키득거리다 3~5초마다 50% 확률로 얼굴에 달려들어 붙음. 붙으면 그 사람 화면은 가면 안쪽 얼굴로 가려지고 천천히 걷기만 가능(달리기·아이템 불가), 화면 가장자리 피 효과. 아래 "가면 괴물" 참고 | 동료가 다가가 E를 5초 누르면 떨어져 떼어 준 동료 손에서 잠깐 발버둥친 뒤, 옆으로 폴짝 뛰어내려 투명해져 도망가거나(120초 동안 안 붙음) 30% 확률로 떼어 준 동료 얼굴에 옮겨 붙음(이때는 30초 만에 기절). 가면이 떨어진 사람은 반동으로 떼어 준 사람 반대쪽으로 살짝 뛰듯 물러남. 샷건은 효과 없음. 붙어 있는 동안 체력을 같은 빠르기로 빨아먹어(체력 100이면 45초, 옮겨 붙으면 30초 만에 다 닮) 남은 체력이 적을수록 빨리 쓰러짐(최소 `MinClingDownTime` 3초). 다 닳으면 처형(3초) 후 기절, 그 전에 떼면 깎인 체력은 남아 붕대로 회복해야 함. 가면은 죽일 수 없음 |
+| 납치범(산타) | `AKidnapperMonster` | 시야만 씀(소리 무시, 경계 단계 없음). 처음 본 플레이어를 놓칠 때까지 추격(2500 cm/s, 시야 75 m. 메고 도망칠 때는 1200 cm/s)하고, 덮쳐 잡으면 다치게 하지 않고 어깨에 메고 20초 동안 도망쳐 아무 데나 내려놓음. 메인 사람은 관전 시점으로 보고 남은 시간 바가 뜸. 아래 "납치범" 참고 | 샷건에 맞으면 메고 있던 사람을 내려놓고 도망. 손전등·오르골·쳐다보기에 겁먹는 기능도 있지만 기본은 꺼짐. 내려놓은 뒤 15초 동안 메고 달리던 방식 그대로 멀리 달아나고, 90초 동안은 아무도 안 건드림. 총 맞으면 15초 도망 + 30초 더 안 건드림 |
 
 공통 규칙:
 
@@ -47,9 +47,9 @@
 | 총 피격 시 도주 속도 / 최대 시간 | 650 cm/s / 20 s | `ShotFearMonster` |
 | 사슴 도망 구간 이어 주기 | 구간 끝에 닿기 0.4 s(+판단 간격) 전 (`FleeChainLeadTime`) | `ShotFearMonster` |
 | 빛을 맞았을 때 도주 거리 / 최대 시간 | 7000 cm / 30 s | `LightFearMonster` |
-| 납치범 추격 / 메고 도망 / 총 맞고 도망 속도 | 모두 1200 cm/s (배회 150) | `KidnapperMonster` |
-| 납치범 시야 거리 | 5000 cm (반각 130°, 놓친 뒤 3 s면 포기) | `KidnapperMonster` |
-| 납치범 메고 가는 시간 / 총 맞고 도망 시간 | 20 s / 2.4 s (움찔 포함) | `KidnapperMonster` |
+| 납치범 추격 / 메고 도망 / 총 맞고 도망 속도 | 추격 2500 cm/s, 메고 도망·겁먹고 도망 1200 cm/s (배회 150) | `KidnapperMonster` |
+| 납치범 시야 거리 | 7500 cm (반각 130°, 놓친 뒤 3 s면 포기) | `KidnapperMonster` |
+| 납치범 메고 가는 시간 / 총 맞고 도망 시간 | 20 s / 7 s (움찔 포함, 빛에 겁먹으면 2.4 s) | `KidnapperMonster` |
 | 납치범 내려놓은 뒤 계속 달림 / 아무도 안 건드림 | 4 s / 45 s | `KidnapperMonster` |
 | 발소리가 나는 최소 속도 | 400 cm/s (걷기 250, 달리기 600) | `FootstepNoiseComponent` |
 | 발소리 반경 / 간격 | 1500 cm / 0.4 s | `FootstepNoiseComponent` |
@@ -67,7 +67,7 @@
   - 잡힌 플레이어: 조작이 잠기고, 시선이 괴물 입을 따라갑니다(3인칭 몸은 허리를 젖히지 않음). 손에 든 아이템은 안 보이게 하고 손전등은 끕니다. 입이 덮기 직전 화면이 까매지고(`ExecutionBlackoutDistance`), 놓여나면 0.8초에 걸쳐 돌아옵니다. 잡힌 사람 화면에만 괴물 얼굴 조명이 켜집니다.
   - 처형 중인 괴물은 다른 플레이어를 잡지 않습니다. 라운드가 끝나면 다치지 않고 놓아줍니다.
 - **빛 발견** (`Alert` 상태): 배회·서성임 중 처음 빛을 감지하면 몸은 제자리에서 방향 그대로 멈추고, 머리만 빛 쪽으로 홱 돌린 뒤 입을 살짝 벌려 포효합니다(`LS_Roar`). 끝나면 사냥을 시작하고, 포효 중 빛이 꺼져도 빛이 있던 곳으로 갑니다.
-- **눈 빛남:** 사냥 중(포효 이후·추격·공격·처형)에는 텍스처의 붉은 눈이 새빨갛게 빛나고(`M_LightSeeker`의 `EyeGlow`, 마스크 `T_LightSeeker_EyeMask`), 눈 앞의 약한 붉은 빛이 주변을 비춥니다. 사냥이 끝나면 서서히 꺼집니다. 이 빛은 괴물이 감지하지 않습니다. 수치는 `Monster|Alert`의 `EyeGlowIntensity`, `EyeGlowColor`, `EyeLightIntensity`, `EyeLightRadius`.
+- **눈 빛남:** 사냥 중(포효 이후·추격·공격·처형)에는 텍스처의 붉은 눈이 새빨갛게 빛나고(`M_LightSeeker`의 `EyeGlow`, 마스크 `T_LightSeeker_EyeMask`), 눈 앞의 약한 붉은 빛이 주변을 비춥니다. 사냥이 끝나면 서서히 꺼집니다. 이 빛은 괴물이 감지하지 않습니다. 수치는 `Monster|Alert`의 `EyeGlowIntensity`, `EyeGlowColor`, `EyeLightIntensity`, `EyeLightRadius`. 라이트 시커·라이트 피어는 눈이 약하게(`EyeGlowIntensity` 15, `EyeLightIntensity` 1) 빛나고, 손전등이 닿는 정도인 15 m 안으로 화면이 다가와야 보입니다(`EyeShowDistance`, 그 뒤 `EyeShowFadeDistance` 3 m에 걸쳐 사라짐). 관전 중이면 보고 있는 사람 시점 기준입니다.
 - 공격·처형 중에는 머리가 정면을 응시하고, 몸 전체를 앞으로 기울이며, 발은 다리 IK로 발끝을 바닥에 붙입니다(`Monster|Animation|Attack`).
 
 ### 사운드 시커 연출
@@ -136,9 +136,17 @@
 - 소리는 거리만 판정하고 벽을 통과합니다.
 - 소리에 종류 구분은 없습니다. 소리 괴물은 들어오는 모든 소리에 반응하고, 예외는 진정 소리와 괴물이 낸 소리뿐입니다.
 
+### 안전 구역
+
+- `AMonsterSafeZone`(`Monster/MonsterSafeZone.h`)은 모듈 레벨에 놓는 박스입니다. 쉘터 모듈이 씁니다.
+- 박스 안에 있는 사람은 **모든 괴물에게 숨겨집니다**: 보이지 않고(`CanSeePoint`), 들고 있는 빛이 무시되고(`IsLightSourceRelevant`), 내는 소리가 들리지 않습니다(`ASoundSeekerMonster::HearSound`). 진정 소리도 밖으로 나가지 않습니다.
+- 괴물의 길찾기에서도 빠집니다. 배회 지점으로 뽑히지 않고(`PickWanderPoint`), 그 안으로 가라는 이동 명령은 무시되며(`MoveToward`), `UNavModifierComponent`가 박스를 내비메시에서 잘라 내므로 지나가지도 못합니다.
+- 플레이어와 아이템은 아무 제약이 없습니다(충돌 없음). 에디터에서만 초록 박스와 `Monster Safe Zone` 라벨로 보입니다.
+- 새 괴물을 만들 때 따로 할 일은 없습니다. 위 네 곳은 `AMonsterBase`에 들어 있어서, 감지를 직접 다시 구현할 때만 `AMonsterSafeZone::IsPointSafe(this, 위치)`를 같이 보면 됩니다.
+
 ### 피격
 
-- 괴물은 언리얼 표준 데미지를 받으면 `AMonsterBase::OnHit`가 호출됩니다. 지금은 `AShotFearMonster`만 반응합니다.
+- 괴물은 HP(`MaxHealth`, 기본 300)가 있고, 언리얼 표준 데미지를 받으면 깎이며 잠깐 경직·넉백됩니다. 0이 되면 그 자리에 쓰러져 죽습니다. 추가 반응은 `AMonsterBase::OnHit`에서 합니다(지금은 납치범만 도망). 사슴은 데미지로는 도망치지 않고 소리를 질러야 도망칩니다.
 
 ## 3. 아이템 파트에서 참고할 것
 
@@ -156,7 +164,7 @@
 - 아이템 `AFlashlightItem`으로 구현되어 있습니다. 캐릭터에는 더 이상 손전등이 없으니, 레벨에 손전등 아이템을 놓고 주워서 테스트합니다.
 - 스폿 라이트와 `LightSourceComponent`가 아이템 액터에 있고, 끌 때 라이트의 `SetVisibility(false)`를 씁니다. 다른 슬롯에 넣어 두면 꺼지고, 바닥에 버리면 켜진 상태가 유지됩니다.
 - 손전등은 `bIgnoreAfterAttack = false`로 둬야 합니다. 켜져 있는 동안 빛 괴물이 계속 쫓아오게 하는 설정입니다.
-- 서버가 다른 플레이어의 조준 방향을 알아야 빛 판정이 맞습니다. 들고 있는 아이템은 소유자의 카메라에 붙고, `AgogamesoCharacter::Tick`이 다른 컴퓨터에서도 카메라 회전을 맞춰 줍니다.
+- 서버가 다른 플레이어의 조준 방향을 알아야 빛 판정이 맞습니다. 들고 있는 아이템은 소유자의 카메라에 붙고, `ADimhallowCharacter::Tick`이 다른 컴퓨터에서도 카메라 회전을 맞춰 줍니다.
 
 ### 조명탄
 
@@ -174,14 +182,16 @@
 - 켜고 끌 때 서버에서 `SetPlaying()`을 호출합니다. 재생 상태는 리플리케이트되고 오디오도 컴포넌트가 직접 켜고 끕니다. 추가 연출이 필요하면 `OnPlayingChanged` 델리게이트를 쓰면 됩니다.
 - **아이템 액터가 리플리케이트되어야** 클라이언트에서도 소리가 켜지고 꺼집니다.
 - 진정 판정 기준은 **괴물이 오르골 반경 안에 있는지**입니다. 플레이어 위치는 보지 않습니다.
+- 켜진 오르골 반경 안에서 난 소리(발소리·말소리·총소리 등)는 반경 밖의 소리 괴물에게도 들리지 않습니다. 쫓던 사람이 오르골 범위로 들어가면 마지막으로 들은 곳까지만 갑니다.
 - 꺼진 상태로 시작해서 플레이어가 켜는 것을 전제로 합니다. 켜진 상태로 레벨에 배치하면 시작 시 소리 범위 밖에 있던 플레이어에게 음악이 들리지 않을 수 있습니다.
 
 ### 무전기·음성 채팅
 
 - 말하는 동안 일정 간격으로 서버에서 `ReportSound(말하는 캐릭터 위치, 반경, 캐릭터)`를 호출하면 소리 괴물이 인식합니다. 블루프린트에서도 호출할 수 있습니다.
-- 근접 음성채팅은 `AHorrorCharacter`의 `UVoiceChatComponent`(`Source/gogameso/Voice/`)가 처리합니다. 엔진 VoIP(Steam OSS)를 쓰며, 기본은 상시 마이크입니다(`DefaultGame.ini`의 `bRequiresPushToTalk=false`).
+- 근접 음성채팅은 `AHorrorCharacter`의 `UVoiceChatComponent`(`Source/Dimhallow/Voice/`)가 처리합니다. 엔진 VoIP(Steam OSS)를 쓰며, 기본은 상시 마이크입니다(`DefaultGame.ini`의 `bRequiresPushToTalk=false`).
   - 다른 플레이어의 목소리는 그 캐릭터 위치에서 3D로 재생되고 `VoiceRadius`(기본 15m)에서 들리지 않게 됩니다. `VoiceAttenuation` 에셋을 지정하면 반경 대신 그 감쇠를 씁니다.
   - 말하는 동안 서버가 `NoiseInterval`(기본 0.5초)마다 `NoiseRadius`(기본 15m)로 `ReportSound`를 호출합니다. 죽은 캐릭터는 보고하지 않습니다.
+  - 마이크 크기가 `MinHeardLevel`(기본 0.03, 약 -30 dB)보다 작으면 숨소리·키보드 소리로 보고 괴물에게 알리지 않습니다.
   - `IsTalking()`과 `OnTalkingChanged`는 모든 머신에서 쓸 수 있습니다(말하는 중 아이콘 등).
   - 무전기(`ARadioItem`, `/Game/Items/BP_Item_Radio`): 손에 들고 좌클릭을 누르는 동안 송신합니다. 인벤토리에 무전기를 가진 플레이어가 근접 음성 범위(`VoiceRadius`) 밖에 있으면, 그 목소리를 위치와 상관없이 같은 크기로, 기계음(대역 통과 필터 + 비트크러셔)을 입혀 듣습니다. 범위 안에 있으면 원래 목소리로 듣습니다.
   - 기계음 수치는 `UVoiceChatComponent`의 `Voice Chat|Radio` 카테고리에 있습니다(`RadioFilterFrequency`, `RadioFilterQ`, `RadioSampleRate`, `RadioBitDepth`, `RadioVolume`). `RadioEffectChain`에 이펙트 체인 에셋을 지정하면 이 수치 대신 그 에셋을 씁니다.
@@ -193,16 +203,48 @@
 ### 그 밖의 기믹 (발전기, 문, 함정 등)
 
 - 한 번 나는 소리는 `ReportSound`, 작동 중 계속 나는 소리는 `USoundSourceComponent`(진정 꺼짐)를 쓰면 괴물 코드 수정 없이 인식됩니다.
+- **발전기 배터리:** 발전기는 계기판 상자에 배터리(`ABatteryItem`)를 넣어야 고칠 수 있습니다(`AGeneratorActor::bRequiresBattery`).
+  - 배터리는 일반 아이템처럼 E로 줍고 G로 버립니다. 주우면 바로 두 손으로 들고, 드는 동안은 걷기만 되며 칸 바꾸기·다른 아이템 줍기·수리가 막힙니다. 기절하거나 괴물에게 잡히면 발밑에 떨어집니다.
+  - 상자(`AGeneratorBatteryBox`, 서버가 발전기마다 만들어 붙임)를 배터리를 든 채 E로 누르면 배터리가 상자 안으로 옮겨지고 뚜껑이 닫힙니다. 배터리 없이 보면 "배터리가 없습니다", 발전기를 보면 "배터리를 넣으세요"가 뜹니다.
+  - 괴물이 듣는 소리: 배터리를 내려놓을 때(`DropNoiseRadius`, 1500 cm), 뚜껑이 닫힐 때(`LidNoiseRadius`, 1500 cm).
+  - 맵 생성 때 실제로 깔린 발전기 수(배터리가 필요한 것) + `SpareBatteries`(1)개를 일반 아이템 자리에 먼저 놓습니다. 발전기를 늘리면 배터리도 자동으로 늘어납니다(`AMapGenDirector::BatteryItemClass`).
+  - 들기 자세는 화면 고정(`bFixedInView`)이고, 두 손이 배터리 아래 양쪽 모서리를 받칩니다. 손가락은 `HandFingerJointCurls`로 하나씩, 왼손 방향은 `SupportHandRotation`으로 정합니다.
+
+### 문 (`ADoorActor`)
+
+- 여닫는 소리는 괴물이 듣지 않는다. 그냥 돌아다니던 괴물은 닫힌 문을 무시하고 돌아선다
+- 쫓거나 소리·빛을 따라가던 괴물(`IsHunting`)이 닫힌 문에 막히면 문 닫는 걸 못 봤어도 5초(`DoorKnockTime`) 두드린다. 쫓던 괴물이 문 닫히는 걸 봤으면 문까지 달려와 두드린다(2026-12-13, 안에서 총을 쏴도 문 앞에서 돌아가던 것을 바꿈)
+- 두드리는 동안 안에서 소리나 빛이 나면 부수고 들어오고, 조용하고 어두우면 포기하고 12초(`DoorGiveUpTime`) 동안 떠난다. 포기하면 따라온 소리·빛을 잊어서(`OnGaveUpDoor`) 바로 되돌아오지 않고, 새 소리·빛이 나야 다시 온다
+- 괴물마다 감지 방식대로 온다
+  - 사운드 시커: 닫힌 문 너머 방에서 소리가 나면 지붕으로 오르지 않고 문으로 와서 두드린다(`GoKnockOnDoorInto`). 문 없는 건물이나 열린 문이면 예전처럼 지붕으로 오른다
+  - 라이트 시커: 창이나 틈으로 새어 나온 빛이 보이면 그 빛이 있는 방의 문으로 와서 두드린다. 안이 안 보이면 오지 않는다
+  - 라이트 피어(`BreaksDoorUnlessLit`): 반대로 동작한다. 쫓던 사람이 문 너머로 들어가면 5초 두드리고, 그동안 빛을 받으면(문틈으로 새어 나온 빛이든 누가 비춘 빛이든) 바로 도망가고, 끝까지 어두우면 부수고 들어온다. 문 너머 소리는 상관없다
+  - 샷 피어(사슴): 쫓는 중이면 두드린다. 시야에서 놓쳐도 몇 초(`LoseSightTime`)는 계속 쫓기 때문에 못 봤어도 문으로 온다
+  - 가면 괴물은 문을 두드리지 않는다(`CanBreakDoors` false). 맴돌던 사람이 안 보이는 채로 닫힌 문 너머에 있으면 그 사람을 놓고 배회한다
+  - 납치범은 문을 부수지 않고 돌아간다(`CanBreakDoors`)
+- 문 너머 방 찾기(`FindDoorInto`)는 길찾기로 보지 않는다. 목표에서 문까지 트여 있고 괴물이 문 반대편에 있는 닫힌 문을 찾는다(훈제실처럼 문틀이 좁아 길찾기 데이터가 실내로 이어지지 않는 건물도 찾는다)
+- 부서진 문은 그 판 동안 닫을 수 없다
+
+#### 문틀과 실내 높이
+- 문틀보다 큰 괴물은 열리거나 부서진 문 앞(`DoorSqueezeDistance` 250cm)에서 충돌 크기를 문틀에 맞게 줄여(`SqueezeSize`, 복제) 비집고 들어간다. 몸은 줄지 않고 허리를 숙여(`ApplyDuckPose`) 머리를 낮춘다. 지나간 뒤 자리가 비면 원래 크기로 돌아온다
+  - 사슴은 허리 대신 목을 숙여 뿔부터 들어간다(`AShotFearMonster::ApplyDuckPose`). 달리기 동작이 1m 넘게 뛰어오르므로 문간에서는 도약을 낮추고 몸을 수평으로 되돌린 뒤, 뿔이 문틀 아래로 들어올 만큼만 숙인다(`DoorNeckDip`, `DoorHeadDip`, `DoorDipSpeed`). 쫓을 때의 목 꿈틀거림도 그동안 멈춘다
+- 건물 문 근처(`DoorCeilingCheckDistance` 20m)에서는 머리 위 천장에도 맞춰 웅크린다(오두막 처마 밑 등)
+- 실내 높이(`ADoorActor::GetInsideClearance`, 문 안쪽 바닥 여러 곳에서 잰 천장 높이의 가운데값)가 괴물 키 + 20cm(`DoorInsideHeadroom`)보다 낮은 건물은 그 괴물이 문을 부수지도, 열린 문으로 들어가지도 않는다(`IsTooTallFor`)
+  - 2026-12-13 잰 값: 헛간 899, 교회 1481, 온실 336·354, 사냥꾼 작업장 본채 310·325, **훈제실 219**, 오두막 319
+  - 괴물 키(충돌 크기): 라이트 피어·라이트 시커 242, 사슴 200, 사운드 시커 112. 그래서 훈제실에는 사운드 시커만 들어간다
+  - 문틀: 오두막 99×195, 온실 132~138×205, 작업장 본채 104×202, 훈제실 86×184, 교회 221×320, 헛간 440×458
+- 처형할 자리가 없으면(웅크린 상태, 머리 위 `ExecuteHeadroom` 30cm 부족, 붙잡은 사람을 놓을 앞자리가 벽·물건에 막힘. 땅은 막힌 것으로 치지 않아 경사지에서도 처형한다) 처형 대신 한 번 쳐서 그 자리에서 기절시킨다(`HasRoomToExecute`)
+- 처리 위치: `AMonsterBase::HandleDoor()`가 `UpdateState()`보다 먼저 돈다. 수치는 `Monster|Door`, `Monster|Execution`
 
 ### 괴물이 내는 소리
 
 - 라이트 시커의 빛 발견 포효(`AlertSound`)는 모든 컴퓨터에서 괴물 머리에 붙여 재생하며, 괴물 감지에는 보고하지 않습니다.
 - 소리 에셋은 `Content/Audio/Monster/<괴물>/`에 있고, 원본을 자르고 단발로 나눈 wav는 `C:\SoundLibrary\prepared`(git 밖)에 있습니다. 모든 소리는 각 컴퓨터가 복제된 상태를 보고 직접 재생하며, 괴물 감지에는 보고하지 않습니다.
-  - **발소리 (`Monster|Sound`):** `FootstepSounds` 중 하나를 발이 땅에 닿는 순간마다 재생합니다. 발이 움직이는 높이 범위를 잊는 속도(`FootstepRangeForgetRate`, 초당 3cm)가 시간 기준이라 프레임과 상관없이 같은 빠르기로 납니다. `log Loggogameso Verbose`를 켜면 발소리마다 `[Footstep]` 로그가 찍힙니다. `FootstepBones`(다리 끝 뼈)의 몸 기준 높이가 스윙의 바닥에 닿는 순간을 잡습니다(`FootstepMinGap`, `FootstepMinLift`). 라이트 시커·피어는 `ball_l/r`에 공용 `MonsterStep_01~10`, 거미는 다리 끝 8개에 `SS_Step`, 사슴은 앞뒤 발 4개에 `SF_Step`. 뼈를 못 찾으면 `FootstepFallbackInterval` 간격으로 냅니다. `FootstepSounds`가 비어 있으면 예전처럼 `MoveSound`를 반복합니다. 가면 괴물과 납치범은 생성자에서 `FootstepSounds.Reset()`으로 공용 발소리를 비웁니다(각각 무음, 방울 소리).
+  - **발소리 (`Monster|Sound`):** `FootstepSounds` 중 하나를 발이 땅에 닿는 순간마다 재생합니다. 발이 움직이는 높이 범위를 잊는 속도(`FootstepRangeForgetRate`, 초당 3cm)가 시간 기준이라 프레임과 상관없이 같은 빠르기로 납니다. `log LogDimhallow Verbose`를 켜면 발소리마다 `[Footstep]` 로그가 찍힙니다. `FootstepBones`(다리 끝 뼈)의 몸 기준 높이가 스윙의 바닥에 닿는 순간을 잡습니다(`FootstepMinGap`, `FootstepMinLift`). 라이트 시커·피어는 `ball_l/r`에 공용 `MonsterStep_01~10`, 거미는 다리 끝 8개에 `SS_Step`, 사슴은 앞뒤 발 4개에 `SF_Step`. 뼈를 못 찾으면 `FootstepFallbackInterval` 간격으로 냅니다. `FootstepSounds`가 비어 있으면 예전처럼 `MoveSound`를 반복합니다. 가면 괴물과 납치범은 생성자에서 `FootstepSounds.Reset()`으로 공용 발소리를 비웁니다(각각 무음, 방울 소리).
   - **공격·처형:** `AttackSound`는 휘두르기가 시작될 때(맞든 안 맞든), `ExecuteSound`는 처형이 시작될 때, `ExecuteBiteSound`는 턱이 머리 위로 닫히는 순간(`ExecuteBiteSoundTime`이 0 이상이면 그 시각)에 납니다. 라이트 시커·피어만 깨무는 소리가 있습니다.
   - **상태 변화:** `FleeSound`는 도망칠 때(라이트 피어), `ChaseSound`는 경계 단계 없이 바로 추격할 때(사슴) 납니다. 사슴이 총에 맞아 일어설 때 `RearSound`(울음).
   - **거미:** 땅에서 배회할 때 `IdleSoundInterval`(5~10초)마다 `IdleSounds` 중 하나, 매달렸다 떨어져 착지할 때 `LandSound`.
-  - **납치범:** 추격을 시작할 때 웃음(`LaughSound`, 4000 cm까지, 12초에 한 번), 움직이는 동안 방울 소리(`MoveSound`, 3000 cm까지 반복). 발소리는 내지 않습니다 — 공용 `FootstepSounds`를 비워 방울 소리만 남깁니다. 웃음 원본 클립은 앞에 약 0.8초의 정적이 있고 뒤에 징글이 붙어 있어, 에셋을 자르는 대신 재생할 때 양쪽을 잘라냅니다: `ChaseSoundStartTime`(0.8초)에서 시작해 `ChaseSoundLength`(2.3초, 둘 다 클립 시작 기준)에서 `ChaseSoundFadeOut`(0.35초)으로 페이드아웃합니다. 공용 `ChaseSound`와 이름이 겹쳐 웃음만 `LaughSound`로 따로 둡니다.
+  - **납치범:** 추격을 시작할 때 웃음(`LaughSound`, 8000 cm까지, 12초에 한 번), 움직이는 동안 방울 소리(`MoveSound`, 3000 cm까지 반복). 발소리는 내지 않습니다 — 공용 `FootstepSounds`를 비워 방울 소리만 남깁니다. 웃음 원본 클립은 앞에 약 0.8초의 정적이 있고 뒤에 징글이 붙어 있어, 에셋을 자르는 대신 재생할 때 양쪽을 잘라냅니다: `ChaseSoundStartTime`(0.8초)에서 시작해 `ChaseSoundLength`(2.3초, 둘 다 클립 시작 기준)에서 `ChaseSoundFadeOut`(0.35초)으로 페이드아웃합니다. 공용 `ChaseSound`와 이름이 겹쳐 웃음만 `LaughSound`로 따로 둡니다.
   - **가면:** 근처를 맴돌거나 손에 잡혀 있을 때 `GiggleSounds`(근처 1·2)를 하나씩(앞 소리가 끝나야 다음), 손에서 뛰어내릴 때도 하나. 얼굴에 붙는 순간 `LatchSound`(라이트 시커 처형 시작 소리), 붙어 있는 동안 `ClingLoopSound` 반복 + `ClingSounds`를 `ClingSoundInterval`마다(본인 화면에서는 시간이 줄수록 더 자주), 처형 시작에 `ExecuteSounds` 중 하나, 피가 뿜을 때마다 `BloodSpurtSounds` 중 하나, 동료가 떼는 동안 `PullSound`(놓으면 끊김).
 - 앞으로 공격음·울음소리를 괴물이 듣게 할 때는 낸 주체로 그 괴물 자신을 넘깁니다. 플레이어에게는 들리고 다른 괴물은 무시합니다.
 
@@ -225,12 +267,16 @@
 | `Monster.ToggleCalmingSounds` | 오르골 켜기/끄기 (호스트에서 실행) |
 | `TestSpawnMonster 종류 [거리cm] [1]` | 내 앞에 괴물 소환(나를 바라보게). 종류는 `LightSeeker`·`LightFear`·`SoundSeeker`·`ShotFear`·`FaceClinger`·`Kidnapper`, 거리 기본 1500, 마지막에 1을 주면 나머지 괴물을 모두 지움. `TestSpawnSoundSeeker` 등 종류별 명령도 있음 |
 | `TestSpawnSanta [거리cm] [1]` | 납치범 소환. 시야가 넓고 빨라서 기본 거리가 4000. `TestSpawnKidnapper`도 같음 |
+| `TestSantaShotFlee [횟수] [대기초]` | 방장 전용. 산타를 15 m 앞에 불러 0.5초 뒤 내가 쏜 것처럼 맞히고, 9초 동안 1초마다 맞은 곳에서 몇 m 갔는지 로그(`[Test] SantaShotFlee`)로 남김 |
 | (소환 위치) | 모든 소환 명령은 앞쪽 지점에서 나무·바위를 건너뛰고 땅(지형)을 찾은 뒤 길찾기 지도 위로 맞춰 놓습니다 |
 | `TestClearMonsters` | 맵의 괴물 모두 지우기 |
 | `TestThirdPerson [거리] [각도]` | 내 몸 둘레 3인칭 카메라 켜기/끄기. 각도는 시작 위치로 180이 정면, 90·270이 옆 |
 | `TestClingMask [1]` / `TestPullMask 1·0·2` | 가면 괴물을 내 얼굴(1이면 가장 가까운 동료)에 붙이기 / 가장 가까운 동료의 가면 떼기 시작·중지, 2는 방장에서 거꾸로 가장 가까운 동료가 내 가면을 떼기 시작(떼는 사람 앞모습 확인용) |
 | `TestDown` | 내 캐릭터 기절 |
 | `TestGiveItem 이름` | 아이템 받기 |
+| `TestGiveItem Battery` | 배터리 받기(바로 두 손으로 듦) |
+| `TestSpawnBattery 개수` | 내 앞 바닥에 배터리 놓기(기본 1개, 최대 10개) |
+| `TestInsertBattery` | 들고 있는 배터리를 가장 가까운 빈 발전기에 넣기 |
 
 괴물 머리 위에는 `종류: 상태`가 표시되고, 몸통 색·시야 원뿔·목표 지점 선이 상태에 맞춰 그려집니다. 괴물 개체의 `bShowDebug`(기본 꺼짐)로 켤 수 있습니다. 이름만 띄우려면 `bShowName`을 켭니다.
 
@@ -238,7 +284,7 @@
 
 - **오르골 효과:** README에는 "괴물 반응을 유발"로만 되어 있습니다. 현재 구현은 소리 괴물을 진정시키는 효과입니다.
 - **내비게이션:** 괴물마다 `NavInvoker`(Navigation Invoker)가 있어 주변 35m만 실행 중에 내비메시를 만들고 50m 밖은 지운다. 플레이어 주변은 40/60m. 프로젝트 설정은 `RuntimeGeneration=Dynamic`, `bGenerateNavigationOnlyAroundNavigationInvokers=True`, 지오메트리 수집은 워커 스레드(`bDoFullyAsyncNavDataGathering`)라서 맵에 내비메시를 미리 구워 둘 필요가 없고, 맵에는 범위(`NavMeshBoundsVolume`)만 있으면 된다. 게임 맵 로딩 화면은 첫 내비메시 작업이 끝날 때까지 기다린다(최대 15초). 맵 전체 빌드는 지형 충돌이 준비되기 전에 돌아 지형에 내비메시가 깔리지 않으므로 쓰지 않는다(아래 "내비메시 검사 테스트").
-- **생성:** 생성 맵(`Lv_MapGen_Main`)에서는 `AMapGenDirector`가 판 시작 때 6종(납치범 포함) 20마리(종류마다 최소 2, 모듈 근처 8, 시작 지점 근처 제외)를 놓고 판 내내 항상 활성으로 둔다(자세한 규칙은 `docs/MAP_GENERATION.md`). 플레이어 근처에서만 활성화하는 방식은 필요해지면 추가한다.
+- **생성:** 생성 맵(`Lv_MapGen_Main`)에서는 `AMapGenDirector`가 판 시작 때 6종(납치범 포함) 25마리(종류마다 최소 2, 모듈 근처 8, 시작 지점 근처 제외)를 놓고 판 내내 항상 활성으로 둔다(자세한 규칙은 `docs/MAP_GENERATION.md`). 플레이어 근처에서만 활성화하는 방식은 필요해지면 추가한다.
 - **스턴:** 사슴이 총에 맞을 때 일어서는 것만 있습니다. 다른 괴물의 샷건·조명탄 피격 스턴은 넣지 않기로 했습니다.
 - **사운드:** 2026-11-18 사용자가 고른 소리로 전부 교체했습니다(위 "괴물이 내는 소리"). 라이트 피어는 라이트 시커의 포효·휘두르기·깨무는 소리를 같이 씁니다.
 
@@ -252,8 +298,8 @@
 ## 내비메시 검사 테스트
 
 - `GameMap.MonsterNavigation`: 실제 게임 맵(`Lv_MapGen_Main`)을 PIE로 띄워, 괴물이 전부 내비메시 위에 서는지 확인합니다(보통 15초 안쪽, 최대 90초).
-- 실행: `UnrealEditor-Cmd.exe gogameso.uproject -ExecCmds="Automation RunTests GameMap;Quit" -unattended -nopause -NullRHI`
-- `gogameso` 묶음과 따로 돌립니다. 묶음 안에서 돌리면 앞선 테스트들이 남긴 임시 월드 때문에 맵을 불러오다 에디터가 크래시합니다.
+- 실행: `UnrealEditor-Cmd.exe Dimhallow.uproject -ExecCmds="Automation RunTests GameMap;Quit" -unattended -nopause -NullRHI`
+- `Dimhallow` 묶음과 따로 돌립니다. 묶음 안에서 돌리면 앞선 테스트들이 남긴 임시 월드 때문에 맵을 불러오다 에디터가 크래시합니다.
 - 내비메시는 괴물·플레이어 주변만 만듭니다(인보커 35/50m). 맵 전체 빌드는 지형 충돌이 준비되기 전에 돌아 지형에 내비메시가 깔리지 않으므로 쓰지 않습니다. 이 테스트가 그 경우를 잡아냅니다.
 
 ## 가면 괴물
@@ -262,10 +308,10 @@
 
 - **뼈:** `eye_0`~`eye_3`, `jaw`, `leg_00_1`~`leg_23_3`(다리마다 3마디). 언리얼 컴포넌트 기준 뒷면(얼굴에 닿는 쪽)이 -Y, 위가 +Z입니다.
 - **포즈:** 애니메이션 없이 `UPoseableMeshComponent`(`MaskMesh`)의 뼈를 코드로 돌립니다. 붙어 있는 동안 다리는 머리를 감싸며 꿈틀대고 가끔 경련, 눈알은 각자 8방향·가운데로 확 움직였다 부르르, 턱은 이빨 딱딱과 부르르를 번갈아 합니다. 수치는 `Monster|Cling|Pose`.
-- **남은 시간 표시 (붙은 사람 화면에서만):** 기절까지 남은 시간을 가면 움직임으로 보여 줍니다. 다른 사람이 보는 모습은 그대로입니다. 진행도 `DreadStartProgress`(50%)부터 다리가 머리를 더 조이고(`DreadLegCurl` 20°), 다리·턱·눈알·키득 소리가 빨라지며(`DreadTempo` 1.8배), 눈알이 점점 가운데(피해자)를 보고, 가면이 `ViewDistance` 17cm에서 `DreadViewDistance` 14cm로 다가옵니다(더 가까우면 눈알이 카메라에 잘림). `FrenzyStartProgress`(80%)부터는 마지막 발작으로 더 조이고(`FrenzyLegCurl` 35°) 더 빨라지며(`FrenzyTempo` 3.5배) 눈알 4개가 정면에 고정된 채 점점 세게 떱니다(`FrenzyEyeTremble` 6°). 진행도 기준이라 옮겨 붙어 15초 만에 기절할 때도 같은 모습이 두 배 빠르게 나옵니다. 붙은 시각과 기절 시간을 복제해 피해자 컴퓨터가 계산합니다. 수치는 `Monster|Cling|Dread`. 화면도 진행도 `ClingRedStartProgress`(20%)부터 점점 붉어져 마지막에는 초록·파랑이 `ClingRedGreenBlueGain`(0.3)만 남고, 80%부터는 심장 박동처럼 맥박칩니다(플레이어 `Downed|FaceClinger`, 1인칭 카메라 후처리 색 조절).
-- **처형:** 30초(옮겨 붙었으면 15초)가 다 되면 바로 기절하지 않고 `ExecuteTime`(3초) 동안 처형한 뒤 기절시키고 떨어져 도망갑니다. 떼고 있던 동료는 손을 놓고(떼기 취소), 처형 중에는 새로 뗄 수 없습니다. 몸 모션은 쥐어뜯기 그대로입니다. 피해자 화면에서는 가면이 `ExecuteRamTime`(0.25초) 만에 `ExecuteRamDistance`(4cm) 더 박히며 떨고, 입이 `ExecuteMouthGape`(42°)까지 벌어지고, 눈알이 입 쪽으로 몰리며(`ExecuteEyeGather`) 화면 쪽으로 튀어나옵니다(`ExecuteEyeRush` 5cm). 화면은 `ExecuteRedShare`(45%)까지 새빨개지고 `ExecuteBlackShare`(70%)부터 검게 꺼지며, 기절 뒤에는 다른 처형처럼 검은 화면에서 깨어나는 연출로 이어집니다. 다른 사람(과 3인칭으로 보는 본인)에게는 가면 모습은 그대로이고, 가면과 얼굴 사이 가장자리에서 피가 `BloodSpurtInterval`(0.14~0.3초)마다 `BloodSpurtLength`(0.16초) 동안 2~4갈래로 분무기처럼 뿜어집니다. 아주 작은 방울(`BloodDropSize` 0.15~0.5cm)을 줄기당 초당 `BloodDropsPerSecond`(900)개 넓게 뿌리고, 공기 저항(`BloodDrag`)으로 금방 느려져 `BloodMistLife`(0.35~0.9초) 떠 있다 사라집니다. 바닥 자국은 남기지 않습니다(맵 생성 모듈 바닥은 데칼을 받지 않고, 판으로 깐 자국은 어울리지 않아 뺐습니다). 뿜을 때마다 `BloodSpurtSounds` 중 하나가 납니다. 피는 엔진 구체를 인스턴스로 그리는 코드 효과라 에셋이 없습니다. 처형 시작 시각을 복제해 모든 컴퓨터가 같은 진행도로 그립니다. 자동 테스트 `gogameso.Monster.FaceClingerExecute`가 남은 시간 연출 단계, 시간이 다 되면 처형 시작·떼기 취소, 처형 중 떼기 불가, 피해자 화면 붉어짐·암전, 처형 뒤 기절·가면 도망을 확인합니다. 수치는 `Monster|Cling|Execute`, `Monster|Cling|Execute|Blood`.
+- **남은 시간 표시 (붙은 사람 화면에서만):** 기절까지 남은 시간을 가면 움직임으로 보여 줍니다. 다른 사람이 보는 모습은 그대로입니다. 진행도 `DreadStartProgress`(50%)부터 다리가 머리를 더 조이고(`DreadLegCurl` 20°), 다리·턱·눈알·키득 소리가 빨라지며(`DreadTempo` 1.8배), 눈알이 점점 가운데(피해자)를 보고, 가면이 `ViewDistance` 17cm에서 `DreadViewDistance` 14cm로 다가옵니다(더 가까우면 눈알이 카메라에 잘림). `FrenzyStartProgress`(80%)부터는 마지막 발작으로 더 조이고(`FrenzyLegCurl` 35°) 더 빨라지며(`FrenzyTempo` 3.5배) 눈알 4개가 정면에 고정된 채 점점 세게 떱니다(`FrenzyEyeTremble` 6°). 진행도 기준이라 옮겨 붙어 30초 만에 기절할 때도 같은 모습이 1.5배 빠르게 나옵니다. 붙은 시각과 기절 시간을 복제해 피해자 컴퓨터가 계산합니다. 수치는 `Monster|Cling|Dread`. 화면도 진행도 `ClingRedStartProgress`(20%)부터 점점 붉어져 마지막에는 초록·파랑이 `ClingRedGreenBlueGain`(0.3)만 남고, 80%부터는 심장 박동처럼 맥박칩니다(플레이어 `Downed|FaceClinger`, 1인칭 카메라 후처리 색 조절).
+- **처형:** 45초(옮겨 붙었으면 30초)가 다 되면 바로 기절하지 않고 `ExecuteTime`(3초) 동안 처형한 뒤 기절시키고 떨어져 도망갑니다. 떼고 있던 동료는 손을 놓고(떼기 취소), 처형 중에는 새로 뗄 수 없습니다. 몸 모션은 쥐어뜯기 그대로입니다. 피해자 화면에서는 가면이 `ExecuteRamTime`(0.25초) 만에 `ExecuteRamDistance`(4cm) 더 박히며 떨고, 입이 `ExecuteMouthGape`(42°)까지 벌어지고, 눈알이 입 쪽으로 몰리며(`ExecuteEyeGather`) 화면 쪽으로 튀어나옵니다(`ExecuteEyeRush` 5cm). 화면은 `ExecuteRedShare`(45%)까지 새빨개지고 `ExecuteBlackShare`(70%)부터 검게 꺼지며, 기절 뒤에는 다른 처형처럼 검은 화면에서 깨어나는 연출로 이어집니다. 다른 사람(과 3인칭으로 보는 본인)에게는 가면 모습은 그대로이고, 가면과 얼굴 사이 가장자리에서 피가 `BloodSpurtInterval`(0.14~0.3초)마다 `BloodSpurtLength`(0.16초) 동안 2~4갈래로 분무기처럼 뿜어집니다. 아주 작은 방울(`BloodDropSize` 0.15~0.5cm)을 줄기당 초당 `BloodDropsPerSecond`(900)개 넓게 뿌리고, 공기 저항(`BloodDrag`)으로 금방 느려져 `BloodMistLife`(0.35~0.9초) 떠 있다 사라집니다. 바닥 자국은 남기지 않습니다(맵 생성 모듈 바닥은 데칼을 받지 않고, 판으로 깐 자국은 어울리지 않아 뺐습니다). 뿜을 때마다 `BloodSpurtSounds` 중 하나가 납니다. 피는 엔진 구체를 인스턴스로 그리는 코드 효과라 에셋이 없습니다. 처형 시작 시각을 복제해 모든 컴퓨터가 같은 진행도로 그립니다. 자동 테스트 `Dimhallow.Monster.FaceClingerExecute`가 남은 시간 연출 단계, 시간이 다 되면 처형 시작·떼기 취소, 처형 중 떼기 불가, 피해자 화면 붉어짐·암전, 처형 뒤 기절·가면 도망을 확인합니다. 수치는 `Monster|Cling|Execute`, `Monster|Cling|Execute|Blood`.
 - **붙은 모습:** 붙은 사람 화면에서는 1인칭 카메라 앞 `ViewDistance`에, 다른 사람에게는 몸의 `head` 뼈 앞 `FaceOffset`에 붙습니다.
-- **붙은 사람 몸짓:** 다른 사람 눈에는 붙은 사람이 양손으로 가면을 감싸 쥐고 허리를 숙였다 펴며 몸부림칩니다. Meshy 모션 Head Hold in Pain을 플레이어 모델에 리깅해 뽑아 블렌더에서 마네킹 뼈대로 옮긴 `A_Player_MaskHeadHold`(3.7초 반복)를 `spine_01`부터 위 상체에만 덮고(`AgogamesoCharacter::ApplyMaskClawPose`), 다리는 걷기 그대로입니다. 원래 모션은 손이 머리 위를 잡아서, 위팔을 아래로 `MaskClawShoulderDrop`(40°) 내리고 팔꿈치를 `MaskClawElbowBend`(40°, 쥐어뜯듯 ±`MaskClawScratch` 8°) 더 굽히고 손끝을 얼굴 쪽으로 `MaskClawWristTurn`(30°) 돌립니다. 0.3초에 걸쳐 들어가고 빠지며(`Mask|Animation`), 머리를 숙이면 가면도 머리를 따라갑니다. 붙어 있는 동안은 손에 든 아이템이 안 보이고(맨손) 손전등도 꺼집니다.
+- **붙은 사람 몸짓:** 다른 사람 눈에는 붙은 사람이 양손으로 가면을 감싸 쥐고 허리를 숙였다 펴며 몸부림칩니다. Meshy 모션 Head Hold in Pain을 플레이어 모델에 리깅해 뽑아 블렌더에서 마네킹 뼈대로 옮긴 `A_Player_MaskHeadHold`(3.7초 반복)를 `spine_01`부터 위 상체에만 덮고(`ADimhallowCharacter::ApplyMaskClawPose`), 다리는 걷기 그대로입니다. 원래 모션은 손이 머리 위를 잡아서, 위팔을 아래로 `MaskClawShoulderDrop`(40°) 내리고 팔꿈치를 `MaskClawElbowBend`(40°, 쥐어뜯듯 ±`MaskClawScratch` 8°) 더 굽히고 손끝을 얼굴 쪽으로 `MaskClawWristTurn`(30°) 돌립니다. 0.3초에 걸쳐 들어가고 빠지며(`Mask|Animation`), 머리를 숙이면 가면도 머리를 따라갑니다. 붙어 있는 동안은 손에 든 아이템이 안 보이고(맨손) 손전등도 꺼집니다.
 - **텍스처:** 가면 텍스처는 작은 조각이 많아 낮은 밉에서 번지므로 NeverStream·밉 없음으로 둡니다. 재질은 양면입니다.
 - **살 꿈틀거림:** 붙어 있는 동안 가면 안쪽 근육이 띠처럼 미끄러지며 불룩거리고(가끔 한 부분이 빠르게 경련), 몸체 전체가 숨 쉬듯 부풀었다 줄며 물결치고 가끔 옆으로 움찔합니다. 뼈가 아니라 재질의 정점 이동(World Position Offset)입니다. `M_FaceClinger_Mask`의 부모를 엔진 FBX 재질에서 복사한 `M_FaceClinger_Base`로 바꾸고, 그 Custom 노드 `Writhe`에서 계산합니다. 정점은 위치로만 움직여서(법선 사용 안 함) 같은 자리의 경계 정점이 벌어지지 않고, 안쪽 면의 불룩한 곳은 색이 살짝 밝아집니다. 재질 파라미터(`Writhe` 그룹): `InnerAmp` 0.7cm, `BodyAmp` 0.65cm, `BreatheRate` 0.55회/초, `Speed` 1, `ShadeAmount` 0.45. 세기 `Writhe`는 코드가 정합니다. 평소 0, 붙으면 `MaskWrithe`(1), 동료가 떼는 중 `MaskWritheWhilePulled`(1.8), 붙은 사람 자기 화면에서는 `MaskWritheOwnViewScale`(0.8)배이고, 초당 `MaskWritheChangeRate`(2.5)씩 바뀝니다(`Monster|Cling|Writhe`).
 - **떼어 주는 모션:** 동료가 E를 누르기 시작하면 두 사람이 마주 선 채 고정됩니다(둘 다 걷기·점프 불가, 떼는 사람은 아이템 사용 불가). 떼는 사람은 피해자 정면 `PullStanceDistance`(35cm) 자리로 `MaskPullStepSpeed`(350cm/s)로 미끄러져 서고, 그동안 두 사람 캡슐은 서로 막지 않습니다(양쪽 모두 무시해야 합니다. 한쪽만 무시하면 겹친 몸을 풀려고 엔진이 피해자를 뒤로 밀어내 손이 닿지 않음). 두 사람 시선은 서로를 향해 돌아갑니다. 흐름은 다음과 같습니다.
@@ -274,10 +320,10 @@
   2. 당기기: 초당 `PullTugRate`(1.4)번 홱 당겼다 늦춥니다. 세기는 진행도에 따라 `PullTugStartStrength`(0.35)에서 1로 커집니다. 당길 때마다 떼는 사람이 `MaskPullLeanBack`(10°)까지 몸을 젖히고 손가락을 더 꽉 쥡니다. 가면은 진행도만큼 `PullLift`(7cm), 당길 때마다 `PullTugLift`(5cm) 더 얼굴에서 들리고, 다리는 `PullLegClutch`(28°)만큼 머리를 더 감아쥡니다. 피해자는 숙였던 상체가 펴지고, 목·머리는 쥐어뜯는 모션이 끄덕이지 못하게 걷기 자세의 곧은 방향에 고정한 뒤 `MaskPulledHeadLift`(22°)만큼 들어 얼굴이 떼는 사람을 봅니다(고개가 숙여지면 가면이 기울어 그 뒤에 숨은 떼는 사람 손가락이 드러나기 때문). 두 손은 계속 머리(가면)를 쥐어뜯습니다. 피해자 화면에서는 가면이 멀어지며 양옆으로 떼는 사람의 손이 보입니다.
   3. 뜯어내기: 진행도가 다 차면 가면이 얼굴에서 떨어져 떼는 사람 손에 들립니다(피해자는 이때부터 자유). 떼는 사람이 팔을 뻗어 몸에서 떼어 든 가슴 아래(`HeldOffset` 눈에서 앞 35·아래 15cm, 피해자는 이미 뒤로 물러나 있어 겹치지 않음, 들고 있는 동안은 시선을 따라 고개를 숙이지 않음)에서 `HeldStruggleTime`(1.2초) 동안 이리저리 비틀고 홱홱 움직이며(`HeldShake` 3cm, `HeldTwist` 22°, 가끔 크게 경련) 다리를 벌려 허우적거리고(`HeldLegFlail` 40°, 두 배 빠르게), 떼는 사람 손은 흔들리는 가면을 그대로 쥐고 따라갑니다. 그 뒤
      - 옆으로 뛰어내리기(70%): 떼는 사람 왼쪽이나 오른쪽 `HopDistance`(170cm)로 `HopHeight`(50cm) 포물선을 그리며 `HopTime`(0.55초) 동안 뛰어내리고, 공중에서 몸을 뒤집어 등을 아래로 다리부터 내려앉습니다. 땅에 닿으면 투명해져 도망갑니다. 떼는 사람 두 손은 `MaskPullRipTime`(0.7초) 동안 뒤로 튕깁니다.
-     - 옮겨 붙기(`JumpToPullerChance` 30%): 손에서 그대로 떼는 사람 얼굴로 뛰어올라 붙습니다. 이때는 `ClingDownTimeOnPuller`(15초) 만에 기절합니다(처음 붙었을 때는 `ClingDownTime` 30초).
+     - 옮겨 붙기(`JumpToPullerChance` 30%): 손에서 그대로 떼는 사람 얼굴로 뛰어올라 붙습니다. 이때는 `ClingDownTimeOnPuller`(30초) 만에 기절합니다(처음 붙었을 때는 `ClingDownTime` 45초).
      - 서버만 결과를 정하고, 들고 있는 사람(`Holder`)·시작 시각·뛰어내리는 출발·도착 지점과 시각을 복제해 모든 컴퓨터가 같은 모습을 그립니다.
   4. 중간에 놓으면 손이 `MaskPullLetGoTime`(0.3초)에 걸쳐 아래로 떨어지고, 피해자는 다시 숙입니다.
-  - 모든 단계는 시간이 아니라 진행도와 고정 길이 값으로 움직이므로, `PullTime`(5초)을 바꿔도 모션이 그대로 맞습니다(길어지면 당기는 횟수만 늘어남). 수치는 `Monster|Cling|Pull`(가면)과 `Mask|Pull`(플레이어)에 있습니다. 새로 복제하는 값은 떼는 사람이 설 자리(`PullSpot`) 하나이고, 나머지는 이미 복제되던 떼는 사람·시작 시각으로 각 컴퓨터가 계산합니다. 자동 테스트 `gogameso.Monster.FaceClingerPull`이 고정·자리·놓기를 확인합니다.
+  - 모든 단계는 시간이 아니라 진행도와 고정 길이 값으로 움직이므로, `PullTime`(5초)을 바꿔도 모션이 그대로 맞습니다(길어지면 당기는 횟수만 늘어남). 수치는 `Monster|Cling|Pull`(가면)과 `Mask|Pull`(플레이어)에 있습니다. 새로 복제하는 값은 떼는 사람이 설 자리(`PullSpot`) 하나이고, 나머지는 이미 복제되던 떼는 사람·시작 시각으로 각 컴퓨터가 계산합니다. 자동 테스트 `Dimhallow.Monster.FaceClingerPull`이 고정·자리·놓기를 확인합니다.
 - **소리:** 근처에서는 `FC_Near_01·02`를 하나씩 번갈아 냅니다(`GiggleSounds`). 나머지는 위 "괴물이 내는 소리"의 가면 항목 참고.
 - **테스트 명령:** `TestClingMask`(내 얼굴에 바로 붙이기), `TestPullMask 1/0`(가장 가까운 붙은 동료의 가면 떼기 시작/중지), `TestSpawnFaceClinger`는 없고 `TestSpawnMonster FaceClinger 거리 1`을 씁니다.
 
@@ -286,7 +332,7 @@
 맵 생성 담당 팀원(`map_generation` 브랜치)이 만든 괴물을 2026-11-19 `YW_Branch`에 합쳤습니다. 모델·모션은 `Content/Monster/Kidnapper/`, 코드는 `KidnapperMonster`, 끌려가는 사람의 남은 시간 바는 `Variant_Horror/UI/CarriedBarWidget`입니다.
 
 - **추격:** 시야로만 찾고, 소리에는 반응하지 않습니다. 처음 본 플레이어를 놓칠 때까지(3초) 쫓습니다. 경계 포효 없이 바로 달려오며 웃음소리를 냅니다.
-- **잡기:** 2.5 m 안에서 덮치는 전신 모션(`bFullBodyAttackAnimation`, 발이 땅에 붙어 제자리에서 덮침)으로 잡습니다. 피해는 주지 않고(`TakeAttackVictim`) 어깨에 메고(`SeatShoulderBone`~`SeatNeckBone`) 다른 플레이어들에게서 먼 쪽으로 한 방향씩 달아납니다.
+- **잡기:** 3 m 안에서 덮치는(잡는 범위는 반경 4 m, 앞쪽 좌우 90°) 전신 모션(`bFullBodyAttackAnimation`, 발이 땅에 붙어 제자리에서 덮침)으로 잡습니다. 피해는 주지 않고(`TakeAttackVictim`) 어깨에 메고(`SeatShoulderBone`~`SeatNeckBone`) 다른 플레이어들에게서 먼 쪽으로 한 방향씩 달아납니다.
 - **메고 달리는 방향:** 길(내비게이션)은 괴물·플레이어 주변 약 35~40m만 실행 중에 만들어집니다. 그래서 메고 있는 동안은 다음을 함께 씁니다.
   - 정찰점(`NavScoutActor`): 최고 속도로 `CarryNavScoutLeadTime`(1.5초) 거리 앞에 두어, 앞쪽 길을 반경 30m로 미리 만듭니다.
   - 큰 방향: 잡을 때 다른 플레이어에게서 멀어지고, 바로 앞에 길이 있으며, 플레이 영역 끝까지 가장 멀리(`CarryBearingReach` 500m까지) 뻗는 방향을 고릅니다. 길 끝에서 다시 고를 때도 이 방향과 맞는 정도를 세제곱(`CarryBearingSharpness` 3)으로 강하게 반영해서, 돌아가더라도 다시 그 방향으로 갑니다.
@@ -296,7 +342,19 @@
   - 결과(맵 안쪽 6곳 평균, 20초): 메고 도망 속도가 3750 cm/s일 때 초당 50프레임 이상이면 약 400m(최고 490m), 초당 13프레임이면 약 250m였습니다. 낮은 프레임에서 짧은 건 길 조각이 지도에 붙는 속도가 프레임에 묶여 있어서이고, 길찾기 설정을 건드려야 해서 그대로 뒀습니다. 속도를 1200 cm/s로 낮춘 뒤로는 거리도 그만큼(약 0.32배, 130m 안팎) 줄어듭니다 — 다시 재지는 않았습니다. 멀리 끌고 가는 쪽이 중요하면 속도 대신 `CarryDuration`(현재 20초)을 늘리는 편이 모션과 어울립니다.
 - **끼었을 때:** 몸이 길찾기 기준(반지름 약 34cm)보다 넓어 나무와 바위 사이 같은 틈에 낄 수 있습니다. `FleeStuckTime`(0.7초) 동안 `FleeStuckSpeed`(100cm/s)만큼도 못 움직이면 그 방향(앞뒤 45°)을 빼고 다시 고르고, 바위 충돌 안에 끼어 어느 쪽도 길이 없으면 마지막으로 잘 움직이던 자리(몇 m 뒤)로 옮겨 놓고 다시 고릅니다.
 - **메인 사람:** 조작이 잠기고, 괴물 둘레를 도는 관전 카메라(`SpectatesWhileHeld`)로 보며 남은 시간 바가 뜹니다. `CarryDuration`(20초)이 지나면 그 자리에 내려놓습니다(괴물 뒤쪽).
-- **속도:** 추격·메고 도망·겁먹고 도망이 모두 1200 cm/s로 같습니다. 어떤 상태든 같은 빠르기로 움직여서, 방울 소리와 달리는 모습이 한 속도로 읽힙니다. 메고 달리는 모션(`CarryRunAnimation`)은 이 속도에서 재생 배율 약 1.9배로 `PostureAnimationMaxRate`(2.2) 안에 들어와 발이 미끄러지지 않습니다. 추격 모션은 `MoveAnimationSpeed`(300)에 비해 여전히 빨라 2.2배에서 걸립니다.
-- **겁먹기 (`Monster|Fear`):** 샷건(`bFearsShots`, 켜짐), 손전등(`bFearsLight`), 오르골(`bFearsMusicBox`), 쳐다보기(`bFearsStare`, 화면 가운데 12° 안에 0.3초) 넷이 있고 지금은 샷건만 켜져 있습니다. 겁먹으면 팔로 얼굴을 가리며 움찔한 뒤 위협 반대쪽으로 도망가고, 메고 있던 사람은 내려놓습니다.
+- **속도:** 추격은 2500 cm/s로 멀리서도 따라잡고, 메고 도망·겁먹고 도망은 1200 cm/s입니다. 메고 달리는 모션(`CarryRunAnimation`)은 이 속도에서 재생 배율 약 1.9배로 `PostureAnimationMaxRate`(2.2) 안에 들어와 발이 미끄러지지 않습니다. 추격 모션은 `MoveAnimationSpeed`(300)에 비해 여전히 빨라 2.2배에서 걸립니다.
+- **겁먹기 (`Monster|Fear`):** 샷건(`bFearsShots`, 켜짐), 손전등(`bFearsLight`), 오르골(`bFearsMusicBox`), 쳐다보기(`bFearsStare`, 화면 가운데 12° 안에 0.3초) 넷이 있고 지금은 샷건만 켜져 있습니다. 겁먹으면 팔로 얼굴을 가리며 움찔한 뒤 위협 반대쪽으로 도망가고, 메고 있던 사람은 내려놓습니다. 도망은 메고 달릴 때와 같은 방식(`CarryMaxAcceleration` 가속, 구간 이어 달리기, 정찰점으로 앞길 만들기)이고, 큰 방향은 길이 멀리 뚫린 쪽 중 쏜 사람 반대쪽을 크게 쳐서 고릅니다. 총은 `ShotScaredDuration`(15초), 빛은 `ScaredDuration`(2.4초) 동안 달립니다(7초일 때 약 40~70 m). 총 맞은 뒤에는 도망이 끝나고도 `ShotCalmTime`(30초) 동안 배회만 하고 아무도 안 건드립니다. 사람을 내려놓은 뒤에도 `DropRunTime`(15초) 동안 같은 방식으로 멀리 달아나고, `DropCalmTime`(90초) 동안 안 건드립니다.
 - **괴물 공통 코드 변경:** 납치범을 위해 `MonsterBase`에 `bPlayClipsAsMade`(코드 자세 덧씌우기 끔), `bFullBodyAttackAnimation`, `TakeAttackVictim`, `SpectatesWhileHeld`·`GetSpectatePivot`·`GetHeldProgress`가 생겼습니다. 모두 기본값이 꺼져 있어 다른 괴물에는 영향이 없습니다.
 - **주의:** 시작 리프트처럼 높은 곳이나 구조물 안에 있는 플레이어는 시야선이 막혀 쫓다가 놓칠 수 있습니다(정상 동작).
+
+
+## 시체 끌기·판매
+
+- 죽은 괴물(가면·우물 귀신 제외)은 E로 끌 수 있음. 처음 누른 사람이 끄는 사람(가장 가까운 뼈를 잡음), 다음 사람부터는 "같이 끌기"로 속도만 올림
+  - 끄는 속도 `DragMoveSpeed` 130, 거드는 사람마다 +`DragHelperSpeedBonus` 60, 최대 `DragMaxMoveSpeed` 260 (cm/s), 거드는 사람 최대 3명
+  - 몸에서 `DragBreakDistance` 450cm 넘게 떨어지면 끄는 사람은 손을 놓치고, 거드는 사람은 자동으로 빠짐. 끄는 사람이 놓으면 거드는 사람이 이어서 끔
+  - 래그돌이 있는 몸은 잡은 뼈만 당기고 나머지는 흐느적 따라옴(`DragBodyFollow`로 무거운 몸이 따라오는 정도). 죽는 동작을 하던 몸(사슴)은 잡는 순간 래그돌로 바뀜. 물리 뼈대가 없는 몸은 서버가 바닥을 따라 미끄러뜨림
+  - 다른 컴퓨터의 몸은 각자 물리로 움직이고, 서버 위치(`CorpseAnchor`)에서 `CorpseDriftTolerance` 넘게 벗어나면 끌어다 맞춤
+- 값(`CorpseValue`): 사슴 450, 산타 350, 거미 300, 빛 겁쟁이 250, 빛 추적자 200, 가면 0(못 죽임)
+- 쉘터 입구 옆 `ACorpseLiftActor`(판매 리프트 메시를 2.8배로 넓힌 약 4m 판): 시체를 판 위에 올리고 E → 판이 300cm 내려가 팔고 다시 올라옴. 판 값은 아이템 판매처럼 할당량부터 채움
+- 테스트 명령: `TestDragCorpse`(가장 가까운 시체 잡기/놓기), `TestCorpseLift`(시체 리프트 누르기)

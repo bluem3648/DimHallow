@@ -30,70 +30,83 @@ def build_supply_chest(name="SM_Prop_SupplyChest", seed=5):
     rnd = random.Random(seed)
     random.seed(seed)
     b = Builder(name, ["M_ChestPaint", "M_ChestSteel"])
-
-    # skid rails along X under both ends
-    for s in (-1, 1):
-        b.box((s * (W / 2 - 12), 0, FOOT / 2), (6, D - 4, FOOT), "M_ChestSteel")
-
-    # body shell
-    b.box((0, 0, (FOOT + BODY_TOP) / 2), (W, D, BODY_TOP - FOOT), "M_ChestPaint")
-    # bottom and top steel bands
-    b.box((0, 0, FOOT + 1.5), (W + 0.8, D + 0.8, 3), "M_ChestSteel")
-    b.box((0, 0, BODY_TOP - 1.5), (W + 0.8, D + 0.8, 3), "M_ChestSteel")
-
-    # pressed ribs on the long sides
-    for sy in (-1, 1):
-        for x in (-30, 0, 30):
-            if sy == -1 and x == 0:
-                continue  # front centre is left flat for the stencil band
-            b.box((x, sy * (D / 2 + 0.4), (FOOT + BODY_TOP) / 2 + 1), (4, 0.8, BODY_TOP - FOOT - 10), "M_ChestPaint")
-    # painted stencil plate on the front, slightly proud
-    b.box((0, -(D / 2 + 0.3), 22), (36, 0.6, 10), "M_ChestPaint")
-
-    # corner guards (L shaped, two thin plates per corner)
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            zc, hz = (FOOT + BODY_TOP) / 2, BODY_TOP - FOOT
-            b.box((sx * (W / 2 - 3.5), sy * (D / 2 + 0.5), zc), (7, 1.0, hz), "M_ChestSteel")
-            b.box((sx * (W / 2 + 0.5), sy * (D / 2 - 3.5), zc), (1.0, 7, hz), "M_ChestSteel")
-
-    # carry handles on the short sides: bracket plates and a round bar
-    for sx in (-1, 1):
-        x = sx * (W / 2 + 1)
-        for sy in (-1, 1):
-            b.box((x + sx * 1.5, sy * 9, 30), (3, 3, 6), "M_ChestSteel")
-        b.cyl((x + sx * 3.2, 0, 28.5), 1.1, 21, "Y", "M_ChestSteel", seg=10, jitter=0)
-
-    # lid shell, a little wider than the body so it overhangs
     lw, ld = W + 2.4, D + 2.4
-    b.box((0, 0, BODY_TOP + LID_T / 2), (lw, ld, LID_T), "M_ChestPaint")
-    b.box((0, 0, BODY_TOP + 1.2), (lw + 0.6, ld + 0.6, 2.4), "M_ChestSteel")   # lid lip band
-    # raised flat panel on top; this is where the items rest
-    b.box((0, 0, BODY_TOP + LID_T + PANEL / 2), (lw - 12, ld - 12, PANEL), "M_ChestPaint")
-    # lid corner caps
+    ZC, HZ = (FOOT + BODY_TOP) / 2, BODY_TOP - FOOT      # centre and height of the body wall
+
+    def rivets(xs, y, zs, axis="Y"):
+        """Row of rivet heads. axis is the one they stick out along."""
+        for x in xs:
+            for z in zs:
+                c = (x, y, z) if axis == "Y" else (y, x, z)
+                b.cyl(c, 0.5, 1.0, axis, "M_ChestSteel", seg=6, jitter=0)
+
+    # skid rails under both ends
+    for s in (-1, 1):
+        b.chamfer_box((s * (W / 2 - 13), 0, FOOT / 2), (9, D - 6, FOOT), "M_ChestSteel", bev=0.7,
+                      taper=(1.25, 1.0))
+    # body shell with a steel band top and bottom
+    b.chamfer_box((0, 0, ZC), (W, D, HZ), "M_ChestPaint", bev=1.2)
+    for z in (FOOT + 2.0, BODY_TOP - 2.0):
+        b.chamfer_box((0, 0, z), (W + 1.2, D + 1.2, 4), "M_ChestSteel", bev=0.5)
+    # pressed panel on each long side: a rib running round it, and rivets through the bands
+    for sy in (-1, 1):
+        y = sy * (D / 2 + 0.4)
+        for z in (FOOT + 7, BODY_TOP - 7):
+            b.chamfer_box((0, y, z), (W - 26, 0.9, 1.8), "M_ChestPaint", bev=0.3)
+        for x in (-(W / 2 - 13), W / 2 - 13):
+            b.chamfer_box((x, y, ZC), (1.8, 0.9, HZ - 14), "M_ChestPaint", bev=0.3)
+        rivets([-45 + 15 * i for i in range(7)], sy * (D / 2 + 0.9), (FOOT + 2.0, BODY_TOP - 2.0))
+    # the back gets a rib down the middle, the front keeps a flat plate for the stencil
+    b.chamfer_box((0, D / 2 + 0.4, ZC), (1.8, 0.9, HZ - 14), "M_ChestPaint", bev=0.3)
+    b.chamfer_box((0, -(D / 2 + 0.5), 22), (38, 0.9, 11), "M_ChestPaint", bev=0.4)
+
+    # L shaped corner guards, riveted
     for sx in (-1, 1):
         for sy in (-1, 1):
-            b.box((sx * (lw / 2 - 4), sy * (ld / 2 - 4), BODY_TOP + LID_T - 0.2), (8.6, 8.6, 0.8), "M_ChestSteel")
+            b.chamfer_box((sx * (W / 2 - 4), sy * (D / 2 + 0.7), ZC), (8, 1.4, HZ), "M_ChestSteel", bev=0.35)
+            b.chamfer_box((sx * (W / 2 + 0.7), sy * (D / 2 - 4), ZC), (1.4, 8, HZ), "M_ChestSteel", bev=0.35)
+            rivets([sx * (W / 2 - 4)], sy * (D / 2 + 1.3), (13, 31))
+            rivets([sy * (D / 2 - 4)], sx * (W / 2 + 1.3), (13, 31), axis="X")
 
-    # rear hinges: leaf plates on the lid and body, barrel along X at the back edge
+    # drop handles on the short sides: two brackets and a bent bar hanging in them
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            b.chamfer_box((sx * (W / 2 + 1.6), sy * 10, 30), (4.2, 3.6, 7), "M_ChestSteel", bev=0.5)
+        pts = [(sx * (W / 2 + 2.4), -10, 29.5), (sx * (W / 2 + 5.4), -8.5, 25), (sx * (W / 2 + 6.2), 0, 23.5),
+               (sx * (W / 2 + 5.4), 8.5, 25), (sx * (W / 2 + 2.4), 10, 29.5)]
+        b.tube(pts, [0.8] * 5, "M_ChestSteel", seg=6)
+
+    # lid: a shell a little wider than the body, a riveted lip band and the flat top panel
+    b.chamfer_box((0, 0, BODY_TOP + LID_T / 2), (lw, ld, LID_T), "M_ChestPaint", bev=1.0)
+    b.chamfer_box((0, 0, BODY_TOP + 1.4), (lw + 0.8, ld + 0.8, 2.8), "M_ChestSteel", bev=0.4)
+    for sy in (-1, 1):
+        rivets([-45 + 15 * i for i in range(7)], sy * (ld / 2 + 0.7), (BODY_TOP + 1.4,))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            b.chamfer_box((sx * (lw / 2 - 5), sy * (ld / 2 - 5), BODY_TOP + LID_T - 0.5), (10, 10, 1.4),
+                          "M_ChestSteel", bev=0.35)
+    # the items rest here: one flat face at 48 cm
+    b.chamfer_box((0, 0, BODY_TOP + LID_T + PANEL / 2), (lw - 13, ld - 13, PANEL), "M_ChestPaint", bev=0.4)
+
+    # rear hinges: a leaf on the lid and on the body with the barrel between them
     for x in (-32, 32):
-        b.box((x, D / 2 + 1.6, BODY_TOP + 2.5), (14, 0.8, 8), "M_ChestSteel")
-        b.cyl((x, D / 2 + 2.2, BODY_TOP), 1.3, 14, "X", "M_ChestSteel", seg=10, jitter=0)
+        b.chamfer_box((x, D / 2 + 1.4, BODY_TOP - 5), (13, 1.2, 8), "M_ChestSteel", bev=0.3)
+        b.chamfer_box((x, ld / 2 + 0.6, BODY_TOP + 4), (13, 1.2, 7), "M_ChestSteel", bev=0.3)
+        b.cyl((x, D / 2 + 2.4, BODY_TOP + 0.5), 1.4, 13, "X", "M_ChestSteel", seg=10, jitter=0)
 
-    # front latches: base plate on the body, a lever, the keeper on the lid
+    # front draw latches: base plate on the body, the lever over it, the keeper on the lid
     for x in (-34, 34):
-        y = -(D / 2 + 0.8)
-        b.box((x, y, BODY_TOP - 7), (8, 1.2, 9), "M_ChestSteel")
-        b.box((x, y - 1.0, BODY_TOP - 4), (5, 1.2, 11), "M_ChestSteel", rot=(rnd.uniform(-4, 4), 0, 0))
-        b.box((x, -(ld / 2 + 0.5), BODY_TOP + 3.5), (7, 1.0, 5), "M_ChestSteel")
+        b.chamfer_box((x, -(D / 2 + 0.9), BODY_TOP - 8), (9, 1.4, 10), "M_ChestSteel", bev=0.3)
+        b.chamfer_box((x, -(D / 2 + 2.1), BODY_TOP - 5), (6, 1.4, 12), "M_ChestSteel", bev=0.45,
+                      rot=(0, 0, rnd.uniform(-3, 3)))
+        b.chamfer_box((x, -(ld / 2 + 0.6), BODY_TOP + 3.5), (8, 1.2, 5.5), "M_ChestSteel", bev=0.3)
     # centre hasp with an open padlock hanging from it
-    b.box((0, -(ld / 2 + 0.5), BODY_TOP + 2), (5, 1.0, 7), "M_ChestSteel")
-    b.box((0, -(D / 2 + 1.2), BODY_TOP - 6), (3.2, 1.6, 4.5), "M_ChestSteel", rot=(0, 0, 12))
-    b.torus((0.8, -(D / 2 + 1.4), BODY_TOP - 3), 1.6, 0.35, "M_ChestSteel", seg=12, ring=6, rot=(0, 0, 90))
+    b.chamfer_box((0, -(ld / 2 + 0.6), BODY_TOP + 2.5), (5.5, 1.2, 7), "M_ChestSteel", bev=0.3)
+    b.chamfer_box((0, -(D / 2 + 1.0), BODY_TOP - 5), (4.5, 1.4, 11), "M_ChestSteel", bev=0.3)
+    b.chamfer_box((1.0, -(D / 2 + 1.9), BODY_TOP - 9.5), (3.6, 2.2, 5.0), "M_ChestSteel", bev=0.7, rot=(0, 0, 10))
+    b.torus((1.0, -(D / 2 + 1.9), BODY_TOP - 6.0), 1.8, 0.4, "M_ChestSteel", seg=14, ring=6, rot=(0, 0, 90))
 
-    o = b.finish()
-    for p in o.data.polygons:
-        p.use_smooth = False
+    o = b.finish(smooth=35)
     ucx(name, 0, (0, 0, H / 2), (W + 3, D + 3, H))
     return o
 

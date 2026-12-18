@@ -26,3 +26,17 @@
 자르는 데 쓴 스크립트는 `make_bell_loop.py`입니다. 원본 경로는 받은 사람의 다운로드
 폴더를 가리키고 있으니, 다시 자를 때는 `SRC`와 `SHAKES`(루프에 담을 방울 횟수)만
 고치면 됩니다.
+
+## 공포 이상행동: 소리 지르기
+
+공포가 높을 때 캐릭터가 지르는 남자 비명입니다. 지를 때마다 서버가 넷 중 하나를 골라 모두 같은 소리를 듣습니다(`UFearSymptomComponent::ScreamSounds`).
+freesound.org 미리듣기(128kbps mp3)를 받아 앞 정적을 자르고 크기를 맞춘 뒤 16bit wav로 저장했습니다. 가공한 파일은 `C:\SoundLibrary\prepared\Player`에 있습니다.
+
+| 파일 | 원본 | 출처 | 라이선스 | 가공 |
+| --- | --- | --- | --- | --- |
+| `Player_Scream_01` | man's scream.wav | [freesound.org #219814](https://freesound.org/s/219814/) (saraonsins) | CC0 | 앞 1초, 끝 0.18초 페이드 |
+| `Player_Scream_02` | A single scream of a young male | [freesound.org #759458](https://freesound.org/s/759458/) (akridiy) | CC0 | 앞 1초, 끝 0.18초 페이드 |
+| `Player_Scream_03` | Man frightened yelling.wav | [freesound.org #220818](https://freesound.org/s/220818/) (EricSueiro) | CC0 | 전체(0.84초) |
+| `Player_Scream_04` | Wounded man scream | [freesound.org #221544](https://freesound.org/s/221544/) (joseppujol) | CC0 | 소리 나는 구간(1.22초) |
+| `Player_PunchHit` | hits_and_punches hit21 | [OpenGameArt "37 hitspunches"](https://opengameart.org/content/37-hitspunches) (independent.nu ljudbank) | CC0 | 원본 그대로(1.2초) |
+| `Player_PunchSwing` | swishes swish-1 | [OpenGameArt "Swishes Sound Pack"](https://opengameart.org/content/swishes-sound-pack) (artisticdude) | CC0 | 원본 그대로(0.13초) |
