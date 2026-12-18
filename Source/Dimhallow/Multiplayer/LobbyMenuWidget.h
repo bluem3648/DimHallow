@@ -98,10 +98,6 @@ private:
     /** Money and purchases the sheet was last filled with. */
     FString LastPurchaseSignature;
     /** The ▼ buttons beside the local player's own bought items, and the item kind each sells back */
-    UPROPERTY(Transient) TArray<TObjectPtr<class UButton>> SellButtons;
-    TArray<TSubclassOf<class AItemBase>> SellClasses;
-    /** Sells back one of the item whose ▼ button was clicked */
-    UFUNCTION() void HandleSellBack();
     /** Builds SheetPanel on Canvas, behind the menu panel. */
     void BuildSheet(class UCanvasPanel* Canvas, int32 MenuZOrder);
     /** Refills the purchase column when the money or the bought items changed. */

@@ -138,6 +138,33 @@ void AItemBase::SetUpgradeLevel(int32 NewLevel)
 	ForceNetUpdate();
 }
 
+void AItemBase::SetStackCount(int32 Count)
+{
+	if (!HasAuthority()) return;
+	StackCount = FMath::Clamp(Count, 1, MaxStack);
+	OnRep_StackCount();
+	ForceNetUpdate();
+}
+
+bool AItemBase::ConsumeOneFromStack()
+{
+	if (!HasAuthority() || StackCount <= 1) return false;
+	SetStackCount(StackCount - 1);
+	return true;
+}
+
+void AItemBase::OnRep_StackCount()
+{
+	if (const APawn* Pawn = GetHolder())
+		if (UInventoryComponent* Inventory = Pawn->FindComponentByClass<UInventoryComponent>())
+			Inventory->OnInventoryChanged.Broadcast();
+}
+
+FText AItemBase::WithStackLabel(const FText& Label) const
+{
+	return StackCount > 1 ? FText::Format(NSLOCTEXT("Item", "StackLabel", "{0} ({1})"), Label, FText::AsNumber(StackCount)) : Label;
+}
+
 void AItemBase::OnRep_UpgradeLevel()
 {
 	OnUpgradeChanged();
@@ -191,16 +218,17 @@ void AItemBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(AItemBase, bEquipped);
 	DOREPLIFETIME(AItemBase, Shock);
 	DOREPLIFETIME(AItemBase, UpgradeLevel);
+	DOREPLIFETIME(AItemBase, StackCount);
 }
 
 FText AItemBase::GetInteractionText_Implementation() const
 {
-	return InteractionText;
+	return StackCount > 1 ? FText::Format(NSLOCTEXT("Item", "PickupStack", "{0} ({1}개)"), InteractionText, FText::AsNumber(StackCount)) : InteractionText;
 }
 
 FText AItemBase::GetSlotLabel() const
 {
-	return WithShockLabel(GetLeveledName());
+	return WithShockLabel(WithStackLabel(GetLeveledName()));
 }
 
 void AItemBase::OnPickedUp(APawn* NewHolder)

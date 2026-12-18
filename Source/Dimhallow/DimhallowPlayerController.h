@@ -211,11 +211,6 @@ public:
 	/** Whether the results screen is up. */
 	bool IsShowingRoundResults() const { return bRoundResultsOpen; }
 
-	/** Development only: sells back one bought item, such as Radio for BP_Item_Radio, like the ▼ button in the Tab menu */
-	UFUNCTION(Exec) void TestSellBack(const FString& ItemName);
-	/** Lobby: sells one of the team's bought items back into the room money for the vending machine's price. Anyone may sell anything the team bought */
-	void RequestSellBack(TSubclassOf<class AItemBase> ItemClass);
-	UFUNCTION(Server, Reliable) void ServerSellBackPurchase(TSubclassOf<class AItemBase> ItemClass);
 
 	/** Tells the server once that this player finished loading the current map. */
 	void ReportLoadingReady();

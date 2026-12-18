@@ -70,7 +70,7 @@ FItemCounts FShopRules::CountCarriedItems(const ADimhallowCharacter* Character)
 		if (!Item || Item->IsA<ARelicItem>() || Item->IsA<AKeycardItem>()) continue;
 		// 총알은 여러 상자가 한 칸에 합쳐지므로 담긴 발수로 몇 상자인지 셉니다. 한 상자가 안 되게 남았어도 한 상자로 칩니다.
 		const AAmmoItem* Ammo = Cast<AAmmoItem>(Item);
-		Counts.FindOrAdd(Item->GetClass()) += Ammo ? FMath::Max(1, Ammo->GetShellCount() / FMath::Max(1, Ammo->GetClass()->GetDefaultObject<AAmmoItem>()->GetShellCount())) : 1;
+		Counts.FindOrAdd(Item->GetClass()) += Ammo ? FMath::Max(1, Ammo->GetShellCount() / FMath::Max(1, Ammo->GetClass()->GetDefaultObject<AAmmoItem>()->GetShellCount())) : Item->GetStackCount();
 	}
 
 	// 샷건을 든 채 주운 총알은 예비탄으로 합쳐지므로, 시작 예비탄을 넘는 만큼을 총알 아이템으로 셉니다.
@@ -347,6 +347,7 @@ TArray<FSavedItem> FShopRules::CaptureLoadout(const ADimhallowCharacter* Charact
 		Saved.ItemClass = Item->GetClass()->GetPathName();
 		Saved.Level = Item->GetUpgradeLevel();
 		if (const AAmmoItem* Ammo = Cast<AAmmoItem>(Item)) Saved.Shells = Ammo->GetShellCount();
+		Saved.Count = Item->GetStackCount();
 	}
 	// 샷건 예비탄은 판마다 기본만큼 다시 받으므로, 그보다 많은 만큼만 총알 상자로 남깁니다
 	const int32 ExtraShells = Inventory->GetReserveShells() - Inventory->GetStartingReserveShells();
@@ -375,6 +376,7 @@ void FShopRules::RestoreLoadout(ADimhallowCharacter* Character, const TArray<FSa
 		if (!Item) continue;
 		Item->SetUpgradeLevel(Saved.Level);
 		if (AAmmoItem* Ammo = Cast<AAmmoItem>(Item); Ammo && Saved.Shells > 0) Ammo->SetShellCount(Saved.Shells);
+		if (Saved.Count > 1) Item->SetStackCount(Saved.Count);
 		if (!Character->GetInventory() || Character->GetInventory()->TryAddItem(Item) == INDEX_NONE) Dropped.Add(Item);
 	}
 	LayOutItemsInFront(World, Character->GetActorTransform(), Dropped);

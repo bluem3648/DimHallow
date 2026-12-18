@@ -26,13 +26,12 @@ void UInventoryWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
-	// 로비에서는 인벤토리를 쓰지 않습니다. 상점에서 산 아이템은 화면 위쪽의 구매 목록에 보입니다.
-	const auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
+	// 로비에서도 들고 있는 아이템이 보이도록 인벤토리 칸을 띄웁니다(로비 아이템은 산 사람 인벤토리로 바로 들어갑니다)
 	const APawn* Pawn = GetOwningPlayerPawn();
 	// 탈출했거나 죽어서 다른 사람을 관전하는 동안에도 인벤토리 칸을 숨깁니다.
 	const auto* Player = Cast<ADimhallowCharacter>(Pawn);
 	const bool bSpectating = Player && (Player->HasEscaped() || Player->IsDead());
-	SlotBox->SetVisibility(bSpectating || (Sessions && Sessions->IsLobbyWorld()) ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	SlotBox->SetVisibility(bSpectating ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const UInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UInventoryComponent>() : nullptr;
 	// 관전 중이거나 폰이 아직 없으면 빈 칸을 유지합니다.
 	if (!Inventory)
@@ -66,6 +65,10 @@ void UInventoryWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 		else if (const auto* Flashlight = Cast<AFlashlightItem>(Inventory->GetSlotItem(Index)))
 			Cell.Label->SetText(FText::FromString(Flashlight->IsOn() ? TEXT("ON") : TEXT("OFF")));
 		else Cell.Label->SetText(Inventory->GetSlotItemLabel(Index));
+		// 강화된 아이템은 오른쪽 위에 몇 단계인지 적습니다
+		const AItemBase* SlotItem = Inventory->GetSlotItem(Index);
+		const int32 Step = SlotItem ? SlotItem->GetUpgradeLevel() - 1 : 0;
+		Cell.Upgrade->SetText(Step > 0 ? FText::Format(NSLOCTEXT("Inventory", "UpgradeStep", "강화 {0}단계"), FText::AsNumber(Step)) : FText::GetEmpty());
 	}
 }
 
@@ -146,7 +149,18 @@ void UInventoryWidget::BuildCells(int32 SlotCount)
 		Cell.Label->SetWrapTextAt(0);
 		LabelFit->SetContent(Cell.Label);
 
-		CellWidgets.Append({ Column, Number, Square, Cell.Outline, Fill, Content, Cell.Icon, IconFit, CaptionSize, LabelFit, Cell.Label });
+		Cell.Upgrade = WidgetTree->ConstructWidget<UTextBlock>();
+		FSlateFontInfo UpgradeFont = SilentFog::Font(LabelFontSize);
+		UpgradeFont.Size = FMath::Max(8, LabelFontSize - 2);
+		Cell.Upgrade->SetFont(UpgradeFont);
+		Cell.Upgrade->SetColorAndOpacity(SilentFog::Ember);
+		Cell.Upgrade->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f));
+		Cell.Upgrade->SetShadowOffset(FVector2D(1, 1));
+		UOverlaySlot* UpgradeSlot = Content->AddChildToOverlay(Cell.Upgrade);
+		UpgradeSlot->SetHorizontalAlignment(HAlign_Right);
+		UpgradeSlot->SetVerticalAlignment(VAlign_Top);
+
+		CellWidgets.Append({ Column, Number, Square, Cell.Outline, Fill, Content, Cell.Icon, IconFit, CaptionSize, LabelFit, Cell.Label, Cell.Upgrade });
 		Cells.Add(Cell);
 	}
 }

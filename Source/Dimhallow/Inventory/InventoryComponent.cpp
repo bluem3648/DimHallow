@@ -99,6 +99,28 @@ int32 UInventoryComponent::TryAddItem(AItemBase* Item)
 		}
 	}
 
+	// 진정제·붕대처럼 겹치는 아이템은 같은 종류가 든 칸에 개수를 더하고 새 액터는 없앱니다. 칸이 다 차면 남은 만큼 새 칸을 씁니다
+	if (Item->GetMaxStack() > 1)
+	{
+		for (int32 Index = 0; Index < Slots.Num(); ++Index)
+		{
+			AItemBase* Slot = Slots[Index];
+			if (!Slot || Slot == Item || Slot->GetClass() != Item->GetClass() || Slot->GetUpgradeLevel() != Item->GetUpgradeLevel()) continue;
+			const int32 Moved = FMath::Min(Item->GetStackCount(), Slot->GetMaxStack() - Slot->GetStackCount());
+			if (Moved <= 0) continue;
+			Slot->SetStackCount(Slot->GetStackCount() + Moved);
+			UE_LOG(LogDimhallow, Log, TEXT("[Inventory][Server] %s stacked %d %s in slot %d: %d"),
+				*GetNameSafe(GetOwner()), Moved, *Item->GetClass()->GetName(), Index + 1, Slot->GetStackCount());
+			if (Moved >= Item->GetStackCount())
+			{
+				Item->Destroy();
+				CommitSlotsChange();
+				return Index;
+			}
+			Item->SetStackCount(Item->GetStackCount() - Moved);
+		}
+	}
+
 	// 총을 주우면 칸에 들고 있던 총알을 먼저 예비탄으로 옮깁니다. 비워진 칸에 총이 들어갈 수 있습니다.
 	TArray<AItemBase*> UsedAmmo;
 	if (Item->IsA<AShotgunItem>())

@@ -45,7 +45,7 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	AShotgunItem* Shotgun = World->SpawnActor<AShotgunItem>(FVector(0, 500, 0), FRotator::ZeroRotator, Spawn);
 	TestEqual(TEXT("Shotgun goes to slot 1"), Inventory->TryAddItem(Shotgun), 0);
 	TestTrue(TEXT("Selected slot item is equipped"), Shotgun->IsEquipped() && Inventory->GetEquippedItem() == Shotgun);
-	TestEqual(TEXT("Player starts with spare shells"), Inventory->GetReserveShells(), 10);
+	TestEqual(TEXT("Player starts with spare shells"), Inventory->GetReserveShells(), 2);
 	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();
 	TestEqual(TEXT("Firing uses a loaded shell"), Shotgun->GetLoadedShells(), 1);
 	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();
@@ -58,7 +58,7 @@ bool FItemUseTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Reload always puts in a full set, throwing out the shell left inside"), Shotgun->GetReloadingShells() * 10 + Shotgun->GetEjectedShells(), 21);
 	Shotgun->FinishReload();
 	TestEqual(TEXT("Reload fills the gun"), Shotgun->GetLoadedShells(), 2);
-	TestEqual(TEXT("Reload takes from spare shells"), Inventory->GetReserveShells(), 9);
+	TestEqual(TEXT("Reload takes from spare shells"), Inventory->GetReserveShells(), 1);
 	PC->SetIgnoreLookInput(true);
 	Shotgun->LastFireTime = -1000.0;
 	static_cast<AItemBase*>(Shotgun)->ServerStartUse_Implementation();

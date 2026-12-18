@@ -73,6 +73,9 @@ protected:
 
 		/** Item label, shown when there's no picture */
 		UTextBlock* Label = nullptr;
+
+		/** Upgrade step in the top-right corner, empty for items that were never upgraded */
+		UTextBlock* Upgrade = nullptr;
 	};
 
 	/** Cells in slot order */
