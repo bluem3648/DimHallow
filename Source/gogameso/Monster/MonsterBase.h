@@ -1121,6 +1121,13 @@ public:
 	 *  Monsters with a gimmick that owns their position (hanging, carrying someone, clinging to a face) override this */
 	virtual bool CanRoam() const { return State == EMonsterState::Wander || State == EMonsterState::Linger; }
 
+	/** Server: builds the navmesh around the monster, or stops. Without it the monster cannot walk, so
+	 *  the encounter director only turns it off for monsters nobody is near enough to see */
+	void SetNavigationBuilding(bool bBuild);
+
+	/** True while the navmesh is being built around the monster */
+	bool IsNavigationBuilding() const;
+
 protected:
 
 	/** Hides the placeholder body once a real one is set up */

@@ -204,7 +204,7 @@ protected:
 
 	/** A group that has gone this long without meeting anything may be sent a monster */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0, Units = "s"))
-	float DroughtTime = 150.0f;
+	float DroughtTime = 120.0f;
 
 	/** The crowding a group puts up with reaches its maximum at this drought */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0, Units = "s"))
@@ -212,7 +212,7 @@ protected:
 
 	/** Monsters this close to a group count as supply that could still deliver the encounter */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0, Units = "cm"))
-	float DensityRange = 7000.0f;
+	float DensityRange = 5500.0f;
 
 	/** How many nearby monsters a group tolerates, at DroughtTime and at DroughtFullTime.
 	 *  A ramp rather than a limit: without it a group with monsters around it that it keeps
@@ -268,7 +268,7 @@ protected:
 
 	/** How many monsters the map holds at once. Not scaled by how many players there are */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Population", meta = (ClampMin = 0))
-	int32 MonsterCap = 20;
+	int32 MonsterCap = 50;
 
 	/** Nothing closer than this to a player is ever removed, even if it is the furthest one there is */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Population", meta = (ClampMin = 0, Units = "cm"))
@@ -278,6 +278,24 @@ protected:
 	 *  "something was over there" keeps being true */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Population", meta = (ClampMin = 0, Units = "s"))
 	FVector2D LingerTime = FVector2D(90.0f, 180.0f);
+
+	// ---------------------------------------------------------------- cost
+
+	/** Stop building navmesh around roaming monsters nobody is near. Every monster is a navigation
+	 *  invoker, so with the cap raised most of the navmesh being built is around monsters nobody can see */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cost")
+	bool bSleepDistantNavigation = true;
+
+	/** A roaming monster further than this from every player stops building navmesh, and so stands
+	 *  still where it is. Busy monsters always keep theirs */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cost", meta = (ClampMin = 0, Units = "cm"))
+	float NavSleepDistance = 10000.0f;
+
+	/** A sleeping monster starts building navmesh again once a player is this close. Kept below
+	 *  NavSleepDistance so a player at the edge does not flip it every cycle, and well above the 30 m
+	 *  senses so the tiles are built before the monster could notice anybody */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cost", meta = (ClampMin = 0, Units = "cm"))
+	float NavWakeDistance = 8000.0f;
 
 	// ---------------------------------------------------------------- think rates
 
@@ -384,6 +402,9 @@ private:
 	int32 SkippedNoSpot = 0;
 	int32 LingersStarted = 0;
 
+	/** Monsters not building navmesh right now, for the debug view */
+	int32 NavSleeping = 0;
+
 	/** Picks up monsters and characters that appeared, drops the ones that went away */
 	void RefreshTracking();
 
@@ -401,6 +422,9 @@ private:
 
 	/** Decides whether each group gets a monster, and removes one to make room */
 	void UpdateSpawning();
+
+	/** Turns navmesh building off for roaming monsters far from everybody and back on as players come near */
+	void UpdateNavigationSleep();
 
 	/** A point on the ring that passes every check, or false if there is none this cycle */
 	bool FindSpawnPoint(const FEncounterGroup& Group, FVector& OutLocation, float HalfHeight, float Radius) const;

@@ -113,6 +113,7 @@ void AEncounterDirector::Tick(float DeltaTime)
 		{
 			BuildGroups();
 			UpdateSpawning();
+			UpdateNavigationSleep();
 			UpdateDummies();
 			OperateAccumulator = 0.0f;
 		}
@@ -599,6 +600,45 @@ void AEncounterDirector::UpdateSpawning()
 	}
 }
 
+void AEncounterDirector::UpdateNavigationSleep()
+{
+	NavSleeping = 0;
+
+	for (const FEncounterMonsterState& State : MonsterStates)
+	{
+		AMonsterBase* Monster = State.Monster.Get();
+
+		if (!Monster)
+		{
+			continue;
+		}
+
+		// busy monsters are always near somebody, and their gimmick may need to walk
+		if (!bSleepDistantNavigation || !Monster->CanRoam())
+		{
+			Monster->SetNavigationBuilding(true);
+			continue;
+		}
+
+		const float Distance = DistanceToNearestPlayer(Monster->GetActorLocation());
+
+		// two thresholds, so a player walking along the edge does not rebuild the tiles every cycle
+		if (Distance > NavSleepDistance)
+		{
+			Monster->SetNavigationBuilding(false);
+		}
+		else if (Distance < NavWakeDistance)
+		{
+			Monster->SetNavigationBuilding(true);
+		}
+
+		if (!Monster->IsNavigationBuilding())
+		{
+			++NavSleeping;
+		}
+	}
+}
+
 bool AEncounterDirector::FindSpawnPoint(const FEncounterGroup& Group, FVector& OutLocation, float HalfHeight, float Radius) const
 {
 	UWorld* World = GetWorld();
@@ -663,7 +703,28 @@ bool AEncounterDirector::FindSpawnPoint(const FEncounterGroup& Group, FVector& O
 
 		const FVector Location = Ground.ImpactPoint + FVector(0.0f, 0.0f, HalfHeight + 5.0f);
 
-		// and open sky above, which catches what is left: under a roof, under an overhang
+		// from here the checks run cheapest first, so a candidate that is going to fail anyway fails
+		// before the eight capsule sweeps at the end, which cost more than everything else put together
+
+		// a world light on it would show it appearing. Arithmetic only, no queries
+		if (IsInWorldLight(Location))
+		{
+			continue;
+		}
+
+		// somewhere it can actually walk. One lookup in the navmesh, and it rejects a lot: ahead of
+		// the group the tiles are often not built yet
+		if (Nav)
+		{
+			FNavLocation Projected;
+
+			if (!Nav->ProjectPointToNavigation(Location, Projected, FVector(600.0f)))
+			{
+				continue;
+			}
+		}
+
+		// open sky above, which catches what is left: under a roof, under an overhang. One short ray
 		if (SkyCheckHeight > 0.0f)
 		{
 			FHitResult Ceiling;
@@ -674,51 +735,38 @@ bool AEncounterDirector::FindSpawnPoint(const FEncounterGroup& Group, FVector& O
 			}
 		}
 
-		// room for the body, and not wedged in a gap between trees it cannot walk out of
-		if (World->OverlapBlockingTestByChannel(Location, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight), Query))
-		{
-			continue;
-		}
-
-		int32 Open = 0;
-
-		for (int32 Dir = 0; Dir < 8; ++Dir)
-		{
-			const FVector Out = FVector(1.0f, 0.0f, 0.0f).RotateAngleAxis(Dir * 45.0f, FVector::UpVector) * SpawnClearance;
-			FHitResult Block;
-
-			if (!World->SweepSingleByChannel(Block, Location, Location + Out, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight * 0.8f), Query))
-			{
-				++Open;
-			}
-		}
-
-		if (Open < 6)
-		{
-			continue;
-		}
-
-		// a world light on it would show it appearing
-		if (IsInWorldLight(Location))
-		{
-			continue;
-		}
-
-		// and nobody has a clear line to it
+		// nobody has a clear line to it. One long ray per player
 		if (!IsHiddenFromEveryone(Location))
 		{
 			continue;
 		}
 
-		// somewhere it can actually walk
-		if (Nav)
+		// room for the body
+		if (World->OverlapBlockingTestByChannel(Location, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight), Query))
 		{
-			FNavLocation Projected;
+			continue;
+		}
 
-			if (!Nav->ProjectPointToNavigation(Location, Projected, FVector(600.0f)))
+		// and not wedged in a gap between trees it cannot walk out of. Six of eight directions must be
+		// open, so the third blocked one settles it and the rest are not swept
+		constexpr int32 Directions = 8;
+		constexpr int32 MaxBlocked = 2;
+		int32 Blocked = 0;
+
+		for (int32 Dir = 0; Dir < Directions && Blocked <= MaxBlocked; ++Dir)
+		{
+			const FVector Out = FVector(1.0f, 0.0f, 0.0f).RotateAngleAxis(Dir * (360.0f / Directions), FVector::UpVector) * SpawnClearance;
+			FHitResult Block;
+
+			if (World->SweepSingleByChannel(Block, Location, Location + Out, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight * 0.8f), Query))
 			{
-				continue;
+				++Blocked;
 			}
+		}
+
+		if (Blocked > MaxBlocked)
+		{
+			continue;
 		}
 
 		OutLocation = Location;
@@ -1221,8 +1269,8 @@ void AEncounterDirector::DrawDebugView() const
 	int32 Key = 7700;
 
 	GEngine->AddOnScreenDebugMessage(Key++, OperateInterval * 2.0f, FColor::White,
-		FString::Printf(TEXT("[Encounter] monsters %d/%d  groups %d  placed %d  removed %d  no spot %d  ring %s"),
-			MonsterStates.Num(), MonsterCap, Groups.Num(), RingSpawns, Removals, SkippedNoSpot,
+		FString::Printf(TEXT("[Encounter] monsters %d/%d (nav asleep %d)  groups %d  placed %d  removed %d  no spot %d  ring %s"),
+			MonsterStates.Num(), MonsterCap, NavSleeping, Groups.Num(), RingSpawns, Removals, SkippedNoSpot,
 			bForwardArc ? *FString::Printf(TEXT("arc +-%.0f"), ForwardArcHalfAngle) : TEXT("full")));
 
 	for (const FEncounterGroup& Group : Groups)
