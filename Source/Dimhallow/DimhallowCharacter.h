@@ -534,6 +534,18 @@ protected:
 	/** World time the last punch landed on a teammate on this machine, or negative */
 	double PunchHitStopStart = -1.0;
 
+	/** The punch only lowers a teammate's fear when their fear is at least this high, out of 100 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, ClampMax = 100))
+	float PunchFearReliefMinFear = 70.0f;
+
+	/** Speed the punched teammate is shoved along the blow as they go down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "CentimetersPerSecond"))
+	float PunchKnockback = 450.0f;
+
+	/** Upward speed added to the shove so the teammate leaves the ground a little instead of sliding on it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "CentimetersPerSecond"))
+	float PunchKnockbackLift = 150.0f;
+
 	/** Degrees the punched player's view snaps along the blow */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "Degrees"))
 	float PunchedViewJerk = 9.0f;
@@ -558,6 +570,9 @@ protected:
 
 	/** Seconds from the start of a punch to the fist landing: when the motion's fist is furthest out, the blow is checked and the thud plays */
 	float GetPunchHitDelay() const;
+
+	/** True in the lobby level, where held items can't be used */
+	bool IsInLobbyLevel() const;
 	/** Weight of the punch over the normal pose this frame, and how much of the legs it takes (1 standing still, 0 walking) */
 	float PunchAlpha = 0.0f;
 	float PunchLegAlpha = 1.0f;

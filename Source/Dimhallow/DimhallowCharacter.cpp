@@ -26,6 +26,7 @@
 #include "Variant_Horror/UI/DownedDarknessWidget.h"
 #include "Components/CapsuleComponent.h"
 #include "PlayerBodyPose.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InputComponent.h"
@@ -1468,7 +1469,8 @@ void ADimhallowCharacter::UseItemPressed()
 
 	// 발전기 수리 중에는 손이 묶여 있으므로 아이템을 사용하지 않습니다.
 	AItemBase* Item = Inventory->GetEquippedItem();
-	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()) Item->RequestStartUse();
+	// 로비에서는 아이템을 쓰지 않습니다(들고 다니기만 합니다). 맨손 주먹질은 됩니다
+	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && !IsInLobbyLevel()) Item->RequestStartUse();
 	// 맨손이면 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다
 	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && PunchAnimation) ServerPunch();
 }
@@ -1483,7 +1485,7 @@ void ADimhallowCharacter::UseItemReleased()
 void ADimhallowCharacter::ReloadItemInput()
 {
 	AItemBase* Item = Inventory->GetEquippedItem();
-	if (Item && CanUseItemInput() && !RepairGenerator) Item->RequestReload();
+	if (Item && CanUseItemInput() && !RepairGenerator && !IsInLobbyLevel()) Item->RequestReload();
 }
 
 bool ADimhallowCharacter::DropInventoryOnDisconnect()
@@ -4167,8 +4169,13 @@ void ADimhallowCharacter::LandPunch()
 		// 괴물은 주먹에 꿈쩍도 하지 않습니다. 막지 않고 지나쳐 뒤의 동료를 찾지도 않습니다
 		if (Cast<AMonsterBase>(Hit.GetActor())) break;
 		if (!Mate || Mate == this || !Mate->CanPlay()) continue;
+		// 맞은 쪽으로 살짝 밀려나며 쓰러집니다
+		const FVector Push = FVector(Direction.X, Direction.Y, 0.0f).GetSafeNormal() * PunchKnockback;
+		Mate->LaunchCharacter(Push + FVector(0.0f, 0.0f, PunchKnockbackLift), true, false);
 		UGameplayStatics::ApplyPointDamage(Mate, PunchDamage, Direction, Hit, GetController(), this, UDamageType::StaticClass());
-		if (UFearComponent* MateFear = Mate->GetFear()) MateFear->ChangeFear(-PunchFearRelief, TEXT("punched by a teammate"));
+		// 정신을 차리게 하는 건 겁에 질린 사람(공포심이 높을 때)에게만 통합니다
+		if (UFearComponent* MateFear = Mate->GetFear(); MateFear && MateFear->GetFear() >= PunchFearReliefMinFear)
+			MateFear->ChangeFear(-PunchFearRelief, TEXT("punched by a teammate"));
 		MulticastPunchHit(Hit.ImpactPoint);
 		Mate->ClientPunched(Direction);
 		UE_LOG(LogDimhallow, Log, TEXT("[Punch][Server] %s punched %s: %.0f damage"), *GetName(), *Mate->GetName(), PunchDamage);
@@ -4307,4 +4314,9 @@ void ADimhallowCharacter::ClientPunched_Implementation(FVector_NetQuantizeNormal
 	{
 		PC->PlayerCameraManager->StartCameraFade(PunchedFlashAmount, 0.0f, PunchedFlashTime, FLinearColor::White, false, false);
 	}
+}
+
+bool ADimhallowCharacter::IsInLobbyLevel() const
+{
+	return UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName();
 }
