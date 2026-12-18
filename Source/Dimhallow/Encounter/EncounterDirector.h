@@ -218,7 +218,7 @@ protected:
 	 *  A ramp rather than a limit: without it a group with monsters around it that it keeps
 	 *  missing would be cut off from new ones for good */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0))
-	FVector2D DensityAllowance = FVector2D(1.0f, 3.0f);
+	FVector2D DensityAllowance = FVector2D(2.0f, 3.0f);
 
 	// ---------------------------------------------------------------- the ring
 
