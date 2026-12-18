@@ -40,8 +40,8 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	Starting.Add(MusicBox, 1);
 	const UShopSettings* Settings = UShopSettings::Get();
 	TestEqual(TEXT("A new room starts with 500"), Settings->StartingMoney, 500);
-	TestEqual(TEXT("Victory pays 500"), Settings->VictoryRewardBase, 500);
-	TestEqual(TEXT("And 300 for each escaped player"), Settings->VictoryRewardPerEscaped, 300);
+	TestEqual(TEXT("Victory pays 100"), Settings->VictoryRewardBase, 100);
+	TestEqual(TEXT("And 50 for each escaped player"), Settings->VictoryRewardPerEscaped, 50);
 
 	// 전원 사망: 들고 있던 것과 관계없이 모두 잃습니다.
 	{
@@ -137,7 +137,7 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Defeat clears the team's bought items"), Bank->GetPurchases().Num(), 0);
 	TestEqual(TEXT("Defeat pays nothing"), Bank->GetMoney(), StartMoney);
 
-	// 클리어: 탈출한 사람이 들고 나온 것만 팀에 남습니다. 보상은 기본 500에 탈출한 사람마다 300입니다.
+	// 클리어: 탈출한 사람이 들고 나온 것만 팀에 남습니다. 보상은 기본 100에 탈출한 사람마다 50입니다.
 	Bank->AddPurchase(Medkit, 3);
 	Escaper->GetInventory()->TryAddItem(World->SpawnActor<AItemBase>(Medkit, FVector(0, 2400, 0), FRotator::ZeroRotator, Spawn));
 	Escaper->EscapeOnServer();

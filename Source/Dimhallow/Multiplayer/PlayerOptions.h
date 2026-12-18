@@ -133,6 +133,11 @@ public:
 	UPROPERTY(Config)
 	bool bShowMapMonsters = true;
 
+	/** Set to let a frightened character repeat sentences this player said, heard by the others.
+	 *  The sentences are kept in memory only while the game runs. Off keeps no recording at all */
+	UPROPERTY(Config)
+	bool bAllowVoiceMimic = true;
+
 	/** Options shared by the whole game */
 	static UPlayerOptions* Get() { return GetMutableDefault<UPlayerOptions>(); }
 
@@ -201,6 +206,9 @@ public:
 
 	/** Whether voice chat is recording the player's microphone right now */
 	static bool IsMicrophoneRecording(const UObject* WorldContext);
+
+	/** The engine's capture of this player's microphone that voice chat sends from, or null while voice chat hasn't been set up */
+	static TSharedPtr<class IVoiceCapture> GetVoiceCapture(const UObject* WorldContext);
 
 private:
 

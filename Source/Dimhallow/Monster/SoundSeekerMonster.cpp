@@ -20,6 +20,8 @@
 
 ASoundSeekerMonster::ASoundSeekerMonster()
 {
+	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
+	CorpseValue = 300;
 	// the body hangs off a pivot, so it can be lifted onto a trunk or wall while the capsule waits on the ground below
 	PerchPivot = CreateDefaultSubobject<USceneComponent>(TEXT("PerchPivot"));
 	PerchPivot->SetupAttachment(GetCapsuleComponent());
@@ -62,6 +64,20 @@ ASoundSeekerMonster::ASoundSeekerMonster()
 	{
 		IdleAnimation = IdleAnim.Object;
 	}
+
+	// 맞으면 앞몸을 뒤로 젖히며 앞다리를 들어 움츠렸다가 제자리로 돌아옵니다. 맞은 반대쪽으로 반걸음 물러납니다
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitAnim(TEXT("/Game/Monster/SoundSeeker/A_SoundSeeker_Hit.A_SoundSeeker_Hit"));
+	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
+	HitReactDuration = 0.83f;
+	HitReactRate = 1.0f;
+	HitStepBack = 50.0f;
+	HitStepDelay = 0.03f;
+	HitStepTime = 0.35f;
+	// 맞으면 짧게 끼익하고, 죽을 때는 공격 소리를 늘여 길게 웁니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> HurtCry(TEXT("/Game/Audio/Monster/SoundSeeker/SS_Hit.SS_Hit"));
+	if (HurtCry.Succeeded()) HitSound = HurtCry.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DeathCry(TEXT("/Game/Audio/Monster/SoundSeeker/SS_Death.SS_Death"));
+	if (DeathCry.Succeeded()) DeathSound = DeathCry.Object;
 
 	// a lunge with the whole body, the front arms furthest forward 0.44 s in
 	if (AttackAnim.Succeeded())

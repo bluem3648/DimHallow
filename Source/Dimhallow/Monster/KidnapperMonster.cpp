@@ -27,6 +27,8 @@
 
 AKidnapperMonster::AKidnapperMonster()
 {
+	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
+	CorpseValue = 350;
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/Kidnapper/SK_Kidnapper.SK_Kidnapper"));
 
 	if (BodyMesh.Succeeded())
@@ -54,6 +56,11 @@ AKidnapperMonster::AKidnapperMonster()
 	if (CarryAnim.Succeeded()) CarryAnimation = CarryAnim.Object;
 	if (CarryRunAnim.Succeeded()) CarryRunAnimation = CarryRunAnim.Object;
 	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
+	// 맞으면 낮게 억 하고, 죽을 때는 웃음이 늘어지며 꺼집니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> HurtCry(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_Hit.S_Kidnapper_Hit"));
+	if (HurtCry.Succeeded()) HitSound = HurtCry.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DeathCry(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_Death.S_Kidnapper_Death"));
+	if (DeathCry.Succeeded()) DeathSound = DeathCry.Object;
 	if (FleeAnim.Succeeded()) FleeRunAnimation = FleeAnim.Object;
 	if (Laugh.Succeeded()) LaughSound = Laugh.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> GrabScare(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_GrabScare.S_Kidnapper_GrabScare"));

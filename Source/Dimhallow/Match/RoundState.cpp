@@ -6,6 +6,7 @@
 #include "Multiplayer/LoadingScreenSubsystem.h"
 #include "DimhallowPlayerController.h"
 #include "Shop/ShopRules.h"
+#include "Shop/ShopSettings.h"
 #include "Shop/RoomBank.h"
 #include "Interaction/SellMachineActor.h"
 #include "Items/KeycardItem.h"
@@ -65,6 +66,39 @@ void ARoundState::AddQuotaProgress(int32 Amount)
     ForceNetUpdate();
     UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] +%d: quota %d/%d, surplus to the room %d"), Amount, QuotaProgress, Quota, Surplus);
     if (!bWasMet && IsQuotaMet()) DeliverKeycard();
+}
+void ARoundState::StartSubMissions()
+{
+    if (!HasAuthority() || ActiveSubMissions.Num() > 0) return;
+    // 목록에서 겹치지 않게 무작위로 몇 개 고릅니다
+    TArray<UClass*> Pool;
+    for (const TSoftClassPtr<USubMission>& Soft : UShopSettings::Get()->SubMissions)
+        if (UClass* Class = Soft.LoadSynchronous(); Class && !Class->HasAnyClassFlags(CLASS_Abstract)) Pool.AddUnique(Class);
+    const int32 Count = FMath::Min(Pool.Num(), UShopSettings::Get()->SubMissionsPerRound);
+    for (int32 I = 0; I < Count; ++I)
+    {
+        UClass* Class = Pool[FMath::RandRange(0, Pool.Num() - 1)];
+        Pool.Remove(Class);
+        USubMission* Mission = NewObject<USubMission>(this, Class);
+        Mission->Setup(this, ActiveSubMissions.Num());
+        ActiveSubMissions.Add(Mission);
+        SubMissions.Add(Mission->MakeStatus());
+        UE_LOG(LogDimhallow, Log, TEXT("[SubMission][Server] Picked %s (%s, reward %d)"), *Class->GetName(), *Mission->Title, Mission->Reward);
+    }
+    for (USubMission* Mission : ActiveSubMissions) Mission->Begin();
+    ForceNetUpdate();
+}
+void ARoundState::NotifySubMissions(FName Event, AActor* Source, int32 Amount)
+{
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing) return;
+    for (USubMission* Mission : ActiveSubMissions)
+        if (Mission && !Mission->IsDone()) Mission->OnEvent(Event, Source, Amount);
+}
+void ARoundState::OnSubMissionChanged(int32 Index, const FSubMissionStatus& Status)
+{
+    if (!SubMissions.IsValidIndex(Index)) return;
+    SubMissions[Index] = Status;
+    ForceNetUpdate();
 }
 void ARoundState::SetKeycardState(EKeycardState State)
 {
@@ -144,6 +178,7 @@ void ARoundState::UpdatePlayersLoaded()
         RoundStartServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : RoundStartTime;
     }
     LoadedPlayers = ExpectedPlayers;
+    StartSubMissions();
     ForceNetUpdate();
     UE_LOG(LogTemp, Display, TEXT("[Loading][Server] All players loaded after %.1f s%s"), StartupSeconds, bAllReady ? TEXT("") : TEXT(" (gave up waiting)"));
 }
@@ -188,6 +223,9 @@ void ARoundState::Tick(float DeltaSeconds)
     if (!HasAuthority()) return;
     StartupSeconds += DeltaSeconds;
     UpdatePlayersLoaded();
+    if (Outcome == ERoundOutcome::Playing)
+        for (USubMission* Mission : ActiveSubMissions)
+            if (Mission && !Mission->IsDone()) Mission->TickMission(DeltaSeconds);
     auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
     // 맵 이동 중 아직 도착하지 않은 동료 때문에 결과가 조기 확정되지 않게 합니다.
     if (StartupSeconds >= 3 && (!Sessions || !Sessions->IsAwaitingPlayers() || StartupSeconds >= 60)) Evaluate();
@@ -228,4 +266,5 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, QuotaProgress);
     DOREPLIFETIME(ARoundState, SurplusPaid);
     DOREPLIFETIME(ARoundState, KeycardState);
+    DOREPLIFETIME(ARoundState, SubMissions);
 }

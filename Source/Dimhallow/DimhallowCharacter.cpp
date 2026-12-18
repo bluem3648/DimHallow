@@ -26,6 +26,7 @@
 #include "Variant_Horror/UI/DownedDarknessWidget.h"
 #include "Components/CapsuleComponent.h"
 #include "PlayerBodyPose.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InputComponent.h"
@@ -67,7 +68,10 @@
 #include "Sound/SoundBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "FearComponent.h"
+#include "Voice/VoiceMimicComponent.h"
+#include "FearSymptomComponent.h"
 #include "Interaction/UpgradeStationActor.h"
+#include "Interaction/CorpseLiftActor.h"
 
 ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -78,6 +82,10 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
 	// 숨겨진 공포 수치. 서버에서 보고 듣는 것에 따라 오르내립니다
 	Fear = CreateDefaultSubobject<UFearComponent>(TEXT("Fear"));
+	// 공포에 질리면 이 플레이어가 했던 말을 동료에게 다시 내뱉습니다
+	VoiceMimic = CreateDefaultSubobject<UVoiceMimicComponent>(TEXT("VoiceMimic"));
+	// 환각·비명·엉뚱한 방향·동료가 괴물로 보임
+	FearSymptoms = CreateDefaultSubobject<UFearSymptomComponent>(TEXT("FearSymptoms"));
 	// 플레이어 주변 40m는 실행 중에 내비메시를 만들어, 괴물이 근처에 나타나고 다가올 수 있게 합니다
 	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
 	NavInvoker->SetGenerationRadii(4000.0f, 6000.0f);
@@ -92,6 +100,20 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 	DownedCrawlAnimation = Crawl.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> MaskClaw(TEXT("/Game/Characters/Player/Anims/A_Player_MaskHeadHold.A_Player_MaskHeadHold"));
 	MaskClawAnimation = MaskClaw.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> KnockDown(TEXT("/Game/Characters/Player/Anims/A_Player_KnockDown.A_Player_KnockDown"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> GetUp(TEXT("/Game/Characters/Player/Anims/A_Player_GetUp.A_Player_GetUp"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> KnockDownGroan(TEXT("/Game/Audio/Player/Player_KnockDown.Player_KnockDown"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> GetUpEffort(TEXT("/Game/Audio/Player/Player_Revive.Player_Revive"));
+	if (KnockDown.Succeeded()) KnockDownAnimation = KnockDown.Object;
+	if (GetUp.Succeeded()) GetUpAnimation = GetUp.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Punch(TEXT("/Game/Characters/Player/Anims/A_Player_Punch.A_Player_Punch"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> PunchSwing(TEXT("/Game/Audio/Player/Player_PunchSwing.Player_PunchSwing"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> PunchHit(TEXT("/Game/Audio/Player/Player_PunchHit.Player_PunchHit"));
+	if (Punch.Succeeded()) PunchAnimation = Punch.Object;
+	if (PunchSwing.Succeeded()) PunchSwingSound = PunchSwing.Object;
+	if (PunchHit.Succeeded()) PunchHitSound = PunchHit.Object;
+	if (KnockDownGroan.Succeeded()) KnockDownSound = KnockDownGroan.Object;
+	if (GetUpEffort.Succeeded()) GetUpSound = GetUpEffort.Object;
 	// heart, crawling, getting up and escaping
 	static ConstructorHelpers::FObjectFinder<USoundBase> Heart(TEXT("/Game/Audio/Player/Player_Heartbeat.Player_Heartbeat"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Crawl1(TEXT("/Game/Audio/Player/Player_Crawl_01.Player_Crawl_01"));
@@ -432,6 +454,8 @@ void ADimhallowCharacter::DoAim(float Yaw, float Pitch)
 		DebugOrbitRotation.Pitch = FMath::Clamp(DebugOrbitRotation.Pitch + Pitch, -80.0f, 80.0f);
 		return;
 	}
+	// 동료에게 맞아 쓰러져 있는 동안은 시선도 몸을 따라가고 마우스로 돌리지 못합니다
+	if (IsKnockedDown()) return;
 	if (GetController())
 	{
 		// pass the rotation inputs
@@ -671,6 +695,9 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 	UpdateClingRed();
 	UpdateDownedDarkness();
 	UpdateMaskClaw(DeltaSeconds);
+	UpdateUseAnimation();
+	UpdateKnockDown(DeltaSeconds);
+	UpdatePunch(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
@@ -893,6 +920,11 @@ void ADimhallowCharacter::UpdateInteractionTarget()
             {
                 NewTarget = HitActor;
             }
+            // 살아 있는 괴물이나 팔 수 없는 시체는 대상이 아닙니다
+            if (const AMonsterBase* Monster = Cast<AMonsterBase>(NewTarget); Monster && !Monster->CanBeSoldAsCorpse())
+            {
+                NewTarget = nullptr;
+            }
         }
     }
 
@@ -964,7 +996,7 @@ void ADimhallowCharacter::SetItemOutline(AActor* Target, bool bOutlined) const
 
 void ADimhallowCharacter::InteractInput()
 {
-	if (IsOutOfPlay()) return;
+	if (IsOutOfPlay() || IsKnockedDown()) return;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	// 내 캐릭터만 처리하며, 메뉴가 열려 시점 입력이 차단된 동안은 무시합니다.
 	if (!IsLocallyControlled() || !PC || PC->IsLookInputIgnored())
@@ -1063,6 +1095,9 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 
 	/** The repair panel already shows controls while repairing. */
 	if (RepairGenerator) return FText::GetEmpty();
+	// 로비에서 아이템을 쓰려고 누르면 잠깐 안내합니다
+	if (LobbyUseRefusedTime >= 0.0 && GetWorld()->GetTimeSeconds() - LobbyUseRefusedTime < LobbyUseHintTime)
+		return NSLOCTEXT("Interaction", "LobbyItemUse", "로비에서는 쓸 수 없습니다");
 	if (const ADimhallowCharacter* Victim = FindClingedTeammate())
 	{
 		const AFaceClingerMonster* Mask = Cast<AFaceClingerMonster>(Victim->GetClingingMask());
@@ -1277,6 +1312,10 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target);
 	AExitKeySlot* KeySlot = Cast<AExitKeySlot>(Target);
 	AUpgradeStationActor* UpgradeStation = Cast<AUpgradeStationActor>(Target);
+	// 죽은 괴물의 몸은 끌거나 놓거나 거듭니다. 거리는 몸이 직접 검사합니다(배우 위치는 죽은 자리라 몸과 떨어져 있을 수 있습니다)
+	if (AMonsterBase* Corpse = Cast<AMonsterBase>(Target)) return Corpse->HandleDragRequest(this);
+	// 시체 리프트도 판이 넓어 중심까지 선을 긋지 않고 리프트가 거리를 직접 검사합니다
+	if (ACorpseLiftActor* CorpseLift = Cast<ACorpseLiftActor>(Target)) return CorpseLift->HandleInteractionRequest(this);
 	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop)
 		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar) && !IsValid(KeySlot) && !IsValid(UpgradeStation))
 	{
@@ -1369,7 +1408,7 @@ bool ADimhallowCharacter::CanDropItems() const
 
 void ADimhallowCharacter::DropItemInput()
 {
-	if (!CanDropItems()) return;
+	if (!CanDropItems() || IsKnockedDown()) return;
 	// 바로 버리지 않고 뗄 때 결정합니다. 짧게 누르면 지금처럼 통째로 버리고, 길게 누르면 탄 수를 고릅니다
 	bDropKeyHeld = true;
 	DropKeyDownTime = FPlatformTime::Seconds();
@@ -1433,7 +1472,11 @@ void ADimhallowCharacter::UseItemPressed()
 
 	// 발전기 수리 중에는 손이 묶여 있으므로 아이템을 사용하지 않습니다.
 	AItemBase* Item = Inventory->GetEquippedItem();
-	if (Item && CanUseItemInput() && !RepairGenerator) Item->RequestStartUse();
+	// 로비에서는 아이템을 쓰지 않습니다(들고 다니기만 합니다). 맨손 주먹질은 됩니다
+	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && IsInLobbyLevel()) LobbyUseRefusedTime = GetWorld()->GetTimeSeconds();
+	else if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()) Item->RequestStartUse();
+	// 맨손이면 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다
+	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && PunchAnimation) ServerPunch();
 }
 
 void ADimhallowCharacter::UseItemReleased()
@@ -1446,7 +1489,7 @@ void ADimhallowCharacter::UseItemReleased()
 void ADimhallowCharacter::ReloadItemInput()
 {
 	AItemBase* Item = Inventory->GetEquippedItem();
-	if (Item && CanUseItemInput() && !RepairGenerator) Item->RequestReload();
+	if (Item && CanUseItemInput() && !RepairGenerator && !IsInLobbyLevel()) Item->RequestReload();
 }
 
 bool ADimhallowCharacter::DropInventoryOnDisconnect()
@@ -1481,6 +1524,10 @@ void ADimhallowCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADimhallowCharacter, bEscaped);
 	DOREPLIFETIME(ADimhallowCharacter, bDowned);
+	DOREPLIFETIME(ADimhallowCharacter, KnockDownCount);
+	DOREPLIFETIME(ADimhallowCharacter, KnockDownYaw);
+	DOREPLIFETIME(ADimhallowCharacter, PunchCount);
+	DOREPLIFETIME(ADimhallowCharacter, DraggingCorpse);
 	DOREPLIFETIME(ADimhallowCharacter, bReadingMap);
 	DOREPLIFETIME(ADimhallowCharacter, bDead);
 	DOREPLIFETIME(ADimhallowCharacter, DownedServerTime);
@@ -1932,7 +1979,11 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	const bool bShownMesh = bSeeingOwnBody ? PoseMesh == GetMesh() : (PoseMesh == FirstPersonMesh) == IsViewedInFirstPersonHere();
 	if (!bShownMesh) return;
 	// 가면이 얼굴에 붙어 있으면 3인칭 몸의 상체는 다른 자세가 다 끝난 뒤 얼굴을 쥐어뜯는 모션으로 덮습니다. 아래 어느 return으로 나가도 적용됩니다
-	ON_SCOPE_EXIT { if (PoseMesh == GetMesh()) ApplyMaskClawPose(PoseMesh); };
+	// 공포심 이상한 모션(춤·뒤틀림)은 3인칭 몸에만, 다른 자세가 다 끝난 뒤 덮습니다. 내 화면에선 3인칭 몸이 안 보이니 본인은 모릅니다
+	// 아이템을 쓰는 상체 모션(쇠지렛대 휘두르기)도 3인칭 몸에만 덮습니다. 공포심 모션·가면이 그 위를 다시 덮습니다
+	ON_SCOPE_EXIT { if (PoseMesh == GetMesh()) { ApplyUseAnimationPose(PoseMesh); if (FearSymptoms) FearSymptoms->ApplyStrangeMotion(PoseMesh); ApplyPunchPose(PoseMesh, false); ApplyMaskClawPose(PoseMesh); ApplyKnockDownPose(PoseMesh); } };
+	// 맨손 주먹질은 내 화면의 1인칭 팔에도 팔만 덮습니다
+	ON_SCOPE_EXIT { if (PoseMesh == FirstPersonMesh) ApplyPunchPose(PoseMesh, true); };
 	// 메시와 액터는 같이 돌아가므로, 좌우 회전은 빼고 위아래 시선만 메시 기준으로 바꿉니다. 회전할 때 손이 늦게 따라오지 않습니다.
 	const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
 	// 둘러보기 카메라로 볼 때는 카메라가 아니라 원래 시선 방향을 씁니다.
@@ -2071,8 +2122,27 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		Right.HandRotation = FRotator(RecoilPitch * Recoil, 0.0f, 0.0f).Quaternion() * Right.HandRotation;
 		Right.HandOffset += FVector(-RecoilKickBack, 0.0f, RecoilKickBack * 0.3f) * Recoil;
 	}
+	// 아이템을 쓰는 동안의 손 동작: 진정제는 입에 털어 넣고, 붕대는 빙글빙글 감습니다
+	if (const AItemBase* InUse = Inventory ? Inventory->GetEquippedItem() : nullptr)
+	{
+		FVector UseShift = FVector::ZeroVector;
+		FRotator UseTilt = FRotator::ZeroRotator;
+		const bool bUseOnBody = PoseMesh == GetMesh();
+		if (bUseOnBody ? InUse->GetThirdPersonUseHandMotion(UseShift, UseTilt) : InUse->GetUseHandMotion(UseShift, UseTilt))
+		{
+			Right.HandRotation = UseTilt.Quaternion() * Right.HandRotation;
+			Right.HandOffset += UseShift;
+		}
+	}
 	// 1인칭 팔은 화면에 맞춰 작게 그려지므로, 같은 손 자리를 3인칭 몸에 쓰면 팔이 앞으로 쭉 뻗습니다. 3인칭은 몸 가까이 낮게 둡니다.
 	const bool bThirdPerson = PoseMesh == GetMesh();
+	// 1인칭 화면에서만 손과 아이템을 함께 돌리고 옮깁니다(긴 쇠지렛대를 화면 아래에서 세워 들기 등). 아이템은 손뼈에 붙어 있어 손을 따라 돕니다
+	if (!bThirdPerson && HeldDefaults && TwoHandAlpha < 1.0f)
+	{
+		const float Alpha = 1.0f - TwoHandAlpha;
+		Right.HandRotation = FQuat::Slerp(FQuat::Identity, HeldDefaults->GetFirstPersonHandTurn().Quaternion(), Alpha) * Right.HandRotation;
+		Right.HandOffset += HeldDefaults->GetFirstPersonHandShift() * Alpha;
+	}
 	auto ToThirdPerson = [this](const FVector& FromEyes) { return FromEyes * ThirdPersonHoldScale + ThirdPersonHoldShift; };
 	if (bThirdPerson)
 	{
@@ -2257,6 +2327,40 @@ void ADimhallowCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResul
 	}
 
 	Super::CalcCamera(DeltaTime, OutResult);
+	// 동료에게 맞아 쓰러지는 동안 1인칭 화면도 쓰러지는 몸의 머리를 따라갑니다. 카메라가 머리뼈에 붙은 자리와 방향 그대로 씁니다
+	FTransform Head;
+	if (KnockDownAlpha > 0.0f && FirstPersonCameraComponent && GetKnockDownBoneWorld(TEXT("head"), Head))
+	{
+		const FTransform Eye = FTransform(FRotator(0.0f, 90.0f, -90.0f), FVector(-2.8f, 5.89f, 0.0f)) * Head;
+		const float Alpha = FMath::SmoothStep(0.0f, 1.0f, KnockDownAlpha);
+		OutResult.Location = FMath::Lerp(OutResult.Location, Eye.GetLocation(), Alpha);
+		OutResult.Rotation = FQuat::Slerp(OutResult.Rotation.Quaternion(), Eye.GetRotation(), Alpha).Rotator();
+	}
+	// 주먹에 맞은 사람 화면은 맞은 방향으로 확 꺾였다가 돌아옵니다
+	if (IsLocallyControlled() && PunchedStart >= 0.0)
+	{
+		const float T = static_cast<float>(GetWorld()->GetTimeSeconds() - PunchedStart) / PunchedViewJerkTime;
+		if (T >= 0.0f && T < 1.0f)
+		{
+			const float Snap = T < 0.12f ? T / 0.12f : FMath::InterpEaseInOut(1.0f, 0.0f, (T - 0.12f) / 0.88f, 2.0f);
+			OutResult.Rotation.Yaw += PunchedJerkDirection.X * PunchedViewJerk * Snap;
+			OutResult.Rotation.Pitch += PunchedJerkDirection.Y * PunchedViewJerk * Snap;
+			OutResult.Rotation.Roll += PunchedJerkDirection.X * PunchedViewJerk * 0.5f * Snap;
+		}
+	}
+	// 주먹이 맞았을 때 내 화면이 맞은 쪽으로 살짝 튕겼다 돌아옵니다
+	if (IsLocallyControlled() && PunchHitStopStart >= 0.0 && PunchCameraKickTime > 0.0f)
+	{
+		const float T = static_cast<float>(GetWorld()->GetTimeSeconds() - PunchHitStopStart) / PunchCameraKickTime;
+		if (T >= 0.0f && T < 1.0f)
+		{
+			const float Kick = FMath::Sin(PI * FMath::Min(T * 3.0f, 1.0f)) * (1.0f - T);
+			const float Shake = FMath::Sin(T * PI * 6.0f) * (1.0f - T);
+			OutResult.Rotation.Pitch -= PunchCameraKick * Kick;
+			OutResult.Rotation.Roll += PunchCameraKick * 0.6f * Shake;
+			OutResult.Location += OutResult.Rotation.Vector() * PunchCameraPush * Kick;
+		}
+	}
 }
 
 void ADimhallowCharacter::SetSpectatingCaptor(bool bOn)
@@ -2463,7 +2567,16 @@ void ADimhallowCharacter::UpdateHeldItemGrip(UStaticMeshComponent* HeldMeshCompo
 		return;
 	}
 	const FQuat ItemRotation = Grip * ItemOffset.GetRotation() * (Defaults ? Defaults->GetHandGripRotation().Quaternion() : FQuat::Identity);
-	const FVector GripPoint = Defaults ? ItemRotation.RotateVector(Defaults->GetHandGripPoint()) : FVector::ZeroVector;
+	FVector GripInItem = Defaults ? Defaults->GetHandGripPoint() : FVector::ZeroVector;
+	// 3인칭 몸의 손은 1인칭 팔과 모양이 달라서, 아이템마다 3인칭에서만 조금 옮깁니다
+	if (HeldMeshComponent == ThirdPersonHeldMesh && Defaults)
+	{
+		GripInItem -= Defaults->GetThirdPersonGripShift();
+#if !UE_BUILD_SHIPPING
+		GripInItem -= DebugThirdPersonGripShift;
+#endif
+	}
+	const FVector GripPoint = ItemRotation.RotateVector(GripInItem);
 	HeldMeshComponent->SetRelativeLocationAndRotation(
 		Grip.RotateVector(PalmTurn.RotateVector(GripOffset) * HoldPoseAlpha + ItemOffset.GetLocation()) - GripPoint, ItemRotation);
 }
@@ -2913,6 +3026,14 @@ void ADimhallowCharacter::DownOnServer()
 	UE_LOG(LogDimhallow, Log, TEXT("[Downed][Server] Downed: %s"), *GetName());
 }
 
+void ADimhallowCharacter::HoldForRideOnServer()
+{
+	if (!HasAuthority() || IsOutOfPlay()) return;
+	// 처형처럼 서버가 몸을 옮기므로 스스로는 움직이지 못합니다
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+}
+
 void ADimhallowCharacter::DieOnServer()
 {
 	if (!HasAuthority() || !bDowned || bDead || bEscaped) return;
@@ -3148,6 +3269,13 @@ float ADimhallowCharacter::GetCarryMoveSpeed() const
 	return Battery && !bDowned ? Battery->GetCarryMoveSpeed() : -1.0f;
 }
 
+float ADimhallowCharacter::GetCorpseDragMoveSpeed() const
+{
+	// 시체를 끄는 사람과 거드는 사람 모두 시체가 정한 빠르기로만 걷습니다. 거드는 사람이 많을수록 빨라집니다
+	const AMonsterBase* Corpse = DraggingCorpse.Get();
+	return Corpse && !bDowned ? Corpse->GetDragMoveSpeed() : -1.0f;
+}
+
 float ADimhallowCharacter::GetItemUseMoveSpeed() const
 {
 	// 붕대를 감거나 구급상자로 치료하는 동안은 천천히 걷기만 됩니다. 사용 상태는 아이템이 모든 컴퓨터에 복제합니다
@@ -3295,12 +3423,12 @@ bool ADimhallowCharacter::CanMoveInCurrentState() const
 {
 	// 발전기를 수리하는 동안은 제자리에 있습니다. 그만두려면 E를 다시 누릅니다.
 	// 가면을 떼어 주는 사람과 떼이는 사람은 서로 마주 본 채 제자리에 있습니다.
-	return !bEscaped && !bDead && !bDisconnectDropPending && !RepairGenerator && !IsHeldByMaskPull() && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
+	return !bEscaped && !bDead && !bDisconnectDropPending && !RepairGenerator && !IsKnockedDown() && !IsHeldByMaskPull() && !IsActorBeingDestroyed() && ARoundState::IsPlaying(GetWorld());
 }
 
 bool ADimhallowCharacter::CanJumpInternal_Implementation() const
 {
-	return CanPlay() && !RepairGenerator && !IsHeldByMaskPull() && Super::CanJumpInternal_Implementation();
+	return CanPlay() && !RepairGenerator && !IsHeldByMaskPull() && !IsKnockedDown() && Super::CanJumpInternal_Implementation();
 }
 
 bool ADimhallowCharacter::IsHeldByMaskPull() const
@@ -3569,6 +3697,81 @@ void ADimhallowCharacter::UpdateMaskClaw(float DeltaSeconds)
 	}
 }
 
+void ADimhallowCharacter::UpdateUseAnimation()
+{
+	UseAnimAlpha = 0.0f;
+	const AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr;
+	UAnimSequenceBase* Anim = nullptr;
+	float Time = 0.0f;
+	float Alpha = 0.0f;
+	if (GetNetMode() == NM_DedicatedServer || !Item || !GetMesh() || !GetMesh()->GetSkeletalMeshAsset() || IsOutOfPlay()
+		|| !Item->GetUseBodyAnimation(Anim, Time, Alpha) || !Anim || Alpha <= 0.0f) return;
+	// 숨긴 복제 몸이 모션의 이 순간 자세를 잡고, 몸은 그 자세를 읽어 상체에 덮습니다(가면 쥐어뜯기와 같은 방식)
+	if (!UseAnimPoseMesh)
+	{
+		UseAnimPoseMesh = NewObject<USkeletalMeshComponent>(this, TEXT("UseAnimPoseMesh"));
+		// 몸의 자식이면 몸보다 늦게 계산돼 서로 기다리게 되므로 캡슐에 붙입니다. 자세만 읽고 위치는 쓰지 않습니다
+		UseAnimPoseMesh->SetupAttachment(GetCapsuleComponent());
+		UseAnimPoseMesh->SetSkeletalMeshAsset(GetMesh()->GetSkeletalMeshAsset());
+		UseAnimPoseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		UseAnimPoseMesh->SetHiddenInGame(true);
+		UseAnimPoseMesh->SetCastShadow(false);
+		UseAnimPoseMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		UseAnimPoseMesh->RegisterComponent();
+		GetMesh()->AddTickPrerequisiteComponent(UseAnimPoseMesh);
+	}
+	UAnimSingleNodeInstance* Single = UseAnimPoseMesh->GetSingleNodeInstance();
+	if (!Single || Single->GetAnimationAsset() != Anim)
+	{
+		UseAnimPoseMesh->PlayAnimation(Anim, false);
+		Single = UseAnimPoseMesh->GetSingleNodeInstance();
+	}
+	// 시간은 아이템이 정하므로 스스로 흐르지 않게 멈춰 두고 자리만 옮깁니다
+	if (Single)
+	{
+		Single->SetPlaying(false);
+		Single->SetPosition(Time, false);
+	}
+	UseAnimAlpha = Alpha;
+}
+
+void ADimhallowCharacter::ApplyUseAnimationPose(USkeletalMeshComponent* PoseMesh)
+{
+	if (UseAnimAlpha <= 0.0f || !UseAnimPoseMesh || !PoseMesh || !PoseMesh->GetSkeletalMeshAsset() || !CanPlay() || IsBeingExecuted()) return;
+	const TArray<FTransform>& Source = UseAnimPoseMesh->GetComponentSpaceTransforms();
+	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(PoseMesh->GetComponentSpaceTransforms());
+	if (Source.Num() != Pose.Num() || Source.Num() == 0) return;
+	const FReferenceSkeleton& Skeleton = PoseMesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const int32 Root = Skeleton.FindBoneIndex(UseAnimationRootBone);
+	const int32 Parent = Root != INDEX_NONE ? Skeleton.GetParentIndex(Root) : INDEX_NONE;
+	const int32 Hand = Skeleton.FindBoneIndex(TEXT("hand_r"));
+	if (!Pose.IsValidIndex(Root) || !Pose.IsValidIndex(Parent)) return;
+	auto IsUnder = [&Skeleton](int32 Bone, int32 Top)
+	{
+		while (Bone != INDEX_NONE && Bone != Top) Bone = Skeleton.GetParentIndex(Bone);
+		return Bone == Top && Top != INDEX_NONE;
+	};
+	// 오른손 손가락은 아이템을 쥔 모양 그대로 손을 따라가게, 덮기 전 손에 대한 자리를 기억해 둡니다
+	const FTransform OldHand = Pose.IsValidIndex(Hand) ? Pose[Hand] : FTransform::Identity;
+	// 모션의 상체를 골반 기준으로 옮겨 붙여, 걷는 다리와 골반 흔들림은 몸 것을 그대로 씁니다
+	const FTransform SourceToBody = Source[Parent].Inverse() * Pose[Parent];
+	const float Alpha = UseAnimAlpha;
+	TArray<TPair<int32, FTransform>> Fingers;
+	for (int32 Bone = Root; Bone < Pose.Num(); ++Bone)
+	{
+		if (!IsUnder(Bone, Root)) continue;
+		if (Hand != INDEX_NONE && Bone != Hand && IsUnder(Bone, Hand))
+		{
+			Fingers.Emplace(Bone, Pose[Bone].GetRelativeTransform(OldHand));
+			continue;
+		}
+		const FTransform Wanted = Source[Bone] * SourceToBody;
+		Pose[Bone].SetRotation(FQuat::Slerp(Pose[Bone].GetRotation(), Wanted.GetRotation(), Alpha).GetNormalized());
+		Pose[Bone].SetTranslation(FMath::Lerp(Pose[Bone].GetTranslation(), Wanted.GetTranslation(), Alpha));
+	}
+	for (const TPair<int32, FTransform>& Finger : Fingers) Pose[Finger.Key] = Finger.Value * Pose[Hand];
+}
+
 void ADimhallowCharacter::ApplyMaskClawPose(USkeletalMeshComponent* PoseMesh)
 {
 	if (MaskClawAlpha <= 0.0f || !MaskClawPoseMesh || !PoseMesh || !PoseMesh->GetSkeletalMeshAsset()) return;
@@ -3723,4 +3926,404 @@ void ADimhallowCharacter::ApplyMaskClawPose(USkeletalMeshComponent* PoseMesh)
 	}
 	// 머리에 붙은 가면처럼 뼈에 붙은 것들은 바뀐 자세를 다시 따라가게 합니다. 안 하면 숙인 머리를 두고 제자리에 떠 있습니다
 	PoseMesh->UpdateChildTransforms();
+}
+
+float ADimhallowCharacter::TakeDamage(float Damage, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
+{
+	const UHealthComponent* Health = FindComponentByClass<UHealthComponent>();
+	const float Before = Health ? Health->GetCurrentHealth() : 0.0f;
+	const float Actual = Super::TakeDamage(Damage, DamageEvent, EventInstigator, DamageCauser);
+	// 동료의 총이나 쇠지렛대에 맞으면 쓰러졌다가 일어납니다. 체력이 0이 되면 이 대신 기절하고,
+	// 쓰러져 있는 동안 또 맞으면 체력만 깎입니다. 산탄 여러 발은 한 번에 들어오므로 한 번만 쓰러집니다
+	const APawn* By = EventInstigator ? EventInstigator->GetPawn() : nullptr;
+	if (HasAuthority() && Health && Health->GetCurrentHealth() < Before && !Health->IsDead() && Cast<ADimhallowCharacter>(By) && By != this
+		&& !bDowned && !bDead && !bEscaped && !Executor && !IsKnockedDown())
+	{
+		StartKnockDown();
+	}
+	return Actual;
+}
+
+void ADimhallowCharacter::StartKnockDown()
+{
+	if (!HasAuthority() || !KnockDownAnimation || !GetUpAnimation) return;
+	KnockDownYaw = GetActorRotation().Yaw;
+	++KnockDownCount;
+	UE_LOG(LogDimhallow, Log, TEXT("[Knockdown][Server] %s knocked over by a teammate"), *GetName());
+	OnRep_KnockDownCount();
+}
+
+void ADimhallowCharacter::OnRep_KnockDownCount()
+{
+	KnockDownStart = GetWorld()->GetTimeSeconds();
+	bKnockDownGetUpDone = false;
+	if (GetNetMode() != NM_DedicatedServer && KnockDownSound)
+	{
+		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(KnockDownSoundRadius);
+		UGameplayStatics::PlaySoundAtLocation(this, KnockDownSound, GetActorLocation(), FRotator::ZeroRotator, 1.f, FMath::FRandRange(0.94f, 1.06f), 0.f, Attenuation);
+	}
+}
+
+float ADimhallowCharacter::GetKnockDownFallLength() const
+{
+	return KnockDownAnimation ? FMath::Min(KnockDownEndTime, KnockDownAnimation->GetPlayLength()) : 0.0f;
+}
+
+float ADimhallowCharacter::GetKnockDownTotalLength() const
+{
+	const float GetUp = GetUpAnimation ? FMath::Max(FMath::Min(GetUpEndTime, GetUpAnimation->GetPlayLength()) - GetUpStartTime, 0.0f) : 0.0f;
+	return GetKnockDownFallLength() + GetUp;
+}
+
+float ADimhallowCharacter::GetKnockDownElapsed() const
+{
+	if (KnockDownStart < 0.0 || !GetWorld()) return -1.0f;
+	return static_cast<float>(GetWorld()->GetTimeSeconds() - KnockDownStart);
+}
+
+bool ADimhallowCharacter::IsKnockedDown() const
+{
+	const float Elapsed = GetKnockDownElapsed();
+	return Elapsed >= 0.0f && Elapsed < GetKnockDownTotalLength() && !bDowned && !bDead && !bEscaped && !Executor;
+}
+
+USkeletalMeshComponent* ADimhallowCharacter::MakeKnockDownPoseMesh(const TCHAR* Name)
+{
+	USkeletalMeshComponent* Pose = NewObject<USkeletalMeshComponent>(this, Name);
+	// 몸의 자식이면 몸보다 늦게 계산돼 서로 기다리게 되므로 캡슐에 붙입니다. 자세만 읽고 위치는 쓰지 않습니다
+	Pose->SetupAttachment(GetCapsuleComponent());
+	Pose->SetSkeletalMeshAsset(GetMesh()->GetSkeletalMeshAsset());
+	Pose->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Pose->SetHiddenInGame(true);
+	Pose->SetCastShadow(false);
+	Pose->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Pose->RegisterComponent();
+	GetMesh()->AddTickPrerequisiteComponent(Pose);
+	if (FirstPersonMesh) FirstPersonMesh->AddTickPrerequisiteComponent(Pose);
+	return Pose;
+}
+
+void ADimhallowCharacter::UpdateKnockDown(float DeltaSeconds)
+{
+	KnockDownAlpha = 0.0f;
+	KnockDownGetUpAlpha = 0.0f;
+	const float Elapsed = GetKnockDownElapsed();
+	const float Total = GetKnockDownTotalLength();
+	const bool bActive = Elapsed >= 0.0f && Elapsed < Total + KnockDownBlendOutTime && !bDowned && !bDead && !bEscaped && !Executor
+		&& GetNetMode() != NM_DedicatedServer && KnockDownAnimation && GetUpAnimation && GetMesh() && GetMesh()->GetSkeletalMeshAsset();
+	const float Fall = GetKnockDownFallLength();
+
+	// 일어나기 시작할 때 일어나는 쪽으로 몸이 돌아서므로, 내 시점도 그 방향으로 돌려 둡니다. 일어난 뒤 그 방향을 보고 섭니다
+	if (bActive && Elapsed >= Fall && !bKnockDownGetUpDone)
+	{
+		bKnockDownGetUpDone = true;
+		if (IsLocallyControlled() && Controller)
+		{
+			FRotator View = Controller->GetControlRotation();
+			View.Yaw = KnockDownYaw + 180.0f;
+			View.Pitch = 0.0f;
+			Controller->SetControlRotation(View);
+		}
+		if (GetUpSound)
+		{
+			USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+			Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(KnockDownSoundRadius);
+			UGameplayStatics::PlaySoundAtLocation(this, GetUpSound, GetActorLocation(), FRotator::ZeroRotator, 1.f, 1.f, 0.f, Attenuation);
+		}
+	}
+	// 서버의 내 캐릭터도 돌려야 하므로 서버에서 직접 조종하는 경우는 위에서 같이 처리됩니다
+
+	// 쓰러지는 동안 1인칭 팔과 든 물건은 숨깁니다. 화면이 머리를 따라 바닥까지 내려가면 팔이 허공에 떠 보입니다
+	const bool bHideArms = bActive && Elapsed < Total;
+	if (bHideArms != bKnockDownHidArms && FirstPersonMesh)
+	{
+		bKnockDownHidArms = bHideArms;
+		FirstPersonMesh->SetVisibility(!bHideArms, true);
+		// 3인칭 몸이 손에 든 물건도 쓰러져 있는 동안은 숨깁니다. 들고 있던 것은 그대로이고 일어나면 다시 보입니다.
+		// 다른 곳에서 켜고 끄는 보이기 설정과 겹치지 않게 게임 안 숨김으로 따로 처리합니다
+		if (ThirdPersonHeldMesh) ThirdPersonHeldMesh->SetHiddenInGame(bHideArms, true);
+	}
+	if (!bActive) return;
+
+	if (!KnockDownPoseMesh) KnockDownPoseMesh = MakeKnockDownPoseMesh(TEXT("KnockDownPoseMesh"));
+	if (!GetUpPoseMesh) GetUpPoseMesh = MakeKnockDownPoseMesh(TEXT("GetUpPoseMesh"));
+	auto Hold = [](USkeletalMeshComponent* Pose, UAnimSequenceBase* Anim, float Time)
+	{
+		UAnimSingleNodeInstance* Single = Pose->GetSingleNodeInstance();
+		if (!Single || Single->GetAnimationAsset() != Anim)
+		{
+			Pose->PlayAnimation(Anim, false);
+			Single = Pose->GetSingleNodeInstance();
+		}
+		// 시간은 여기서 정하므로 스스로 흐르지 않게 멈춰 두고 자리만 옮깁니다
+		if (Single)
+		{
+			Single->SetPlaying(false);
+			Single->SetPosition(Time, false);
+		}
+	};
+	Hold(KnockDownPoseMesh, KnockDownAnimation, FMath::Min(Elapsed, Fall));
+	const float UpEnd = FMath::Min(GetUpEndTime, GetUpAnimation->GetPlayLength());
+	Hold(GetUpPoseMesh, GetUpAnimation, FMath::Clamp(GetUpStartTime + (Elapsed - Fall), GetUpStartTime, UpEnd));
+
+	const float In = KnockDownBlendInTime > 0.0f ? FMath::Clamp(Elapsed / KnockDownBlendInTime, 0.0f, 1.0f) : 1.0f;
+	const float Out = KnockDownBlendOutTime > 0.0f ? FMath::Clamp((Total + KnockDownBlendOutTime - Elapsed) / KnockDownBlendOutTime, 0.0f, 1.0f) : (Elapsed < Total ? 1.0f : 0.0f);
+	KnockDownAlpha = FMath::SmoothStep(0.0f, 1.0f, FMath::Min(In, Out));
+	KnockDownGetUpAlpha = KnockDownCrossFadeTime > 0.0f
+		? FMath::SmoothStep(0.0f, 1.0f, FMath::Clamp((Elapsed - (Fall - KnockDownCrossFadeTime * 0.5f)) / KnockDownCrossFadeTime, 0.0f, 1.0f))
+		: (Elapsed >= Fall ? 1.0f : 0.0f);
+}
+
+bool ADimhallowCharacter::GetKnockDownBoneWorld(FName Bone, FTransform& Out) const
+{
+	if (KnockDownAlpha <= 0.0f || !KnockDownPoseMesh || !GetUpPoseMesh || !GetMesh() || !GetMesh()->GetSkeletalMeshAsset()) return false;
+	const int32 Index = GetMesh()->GetSkeletalMeshAsset()->GetRefSkeleton().FindBoneIndex(Bone);
+	const int32 Pelvis = GetMesh()->GetSkeletalMeshAsset()->GetRefSkeleton().FindBoneIndex(TEXT("pelvis"));
+	const TArray<FTransform>& Fall = KnockDownPoseMesh->GetComponentSpaceTransforms();
+	const TArray<FTransform>& Up = GetUpPoseMesh->GetComponentSpaceTransforms();
+	if (!Fall.IsValidIndex(Index) || !Up.IsValidIndex(Index) || !Fall.IsValidIndex(Pelvis) || !Up.IsValidIndex(Pelvis)) return false;
+	// 모션은 골반이 옆으로 1m 넘게 밀려나므로, 골반이 늘 캡슐 위에 있게 수평으로 되돌립니다.
+	// 그리고 액터가 아니라 쓰러질 때 본 방향을 기준으로 놓아, 시점이 돌아가도(일어날 때) 몸은 그대로 있습니다
+	const FVector Feet = GetMesh()->GetComponentLocation();
+	auto Place = [&](const TArray<FTransform>& Pose, float Yaw)
+	{
+		const FVector Drift(Pose[Pelvis].GetLocation().X, Pose[Pelvis].GetLocation().Y, 0.0f);
+		return Pose[Index] * FTransform(-Drift) * FTransform(FRotator(0.0f, Yaw - 90.0f, 0.0f), Feet);
+	};
+	const FTransform A = Place(Fall, KnockDownYaw);
+	const FTransform B = Place(Up, KnockDownYaw + 180.0f);
+	Out.SetRotation(FQuat::Slerp(A.GetRotation(), B.GetRotation(), KnockDownGetUpAlpha).GetNormalized());
+	Out.SetLocation(FMath::Lerp(A.GetLocation(), B.GetLocation(), KnockDownGetUpAlpha));
+	Out.SetScale3D(FVector::OneVector);
+	return true;
+}
+
+void ADimhallowCharacter::ApplyKnockDownPose(USkeletalMeshComponent* PoseMesh)
+{
+	if (KnockDownAlpha <= 0.0f || !KnockDownPoseMesh || !GetUpPoseMesh || !PoseMesh || !PoseMesh->GetSkeletalMeshAsset()) return;
+	const TArray<FTransform>& Fall = KnockDownPoseMesh->GetComponentSpaceTransforms();
+	const TArray<FTransform>& Up = GetUpPoseMesh->GetComponentSpaceTransforms();
+	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(PoseMesh->GetComponentSpaceTransforms());
+	if (Fall.Num() != Pose.Num() || Up.Num() != Pose.Num() || Pose.Num() == 0) return;
+	const int32 Pelvis = PoseMesh->GetSkeletalMeshAsset()->GetRefSkeleton().FindBoneIndex(TEXT("pelvis"));
+	if (!Pose.IsValidIndex(Pelvis)) return;
+	// 온몸을 덮습니다. 위치는 GetKnockDownBoneWorld와 같은 기준으로 놓고 이 메시 기준으로 되돌립니다
+	const FTransform ToMesh = PoseMesh->GetComponentTransform().Inverse();
+	const FVector Feet = GetMesh()->GetComponentLocation();
+	const FTransform FallFrame = FTransform(-FVector(Fall[Pelvis].GetLocation().X, Fall[Pelvis].GetLocation().Y, 0.0f)) * FTransform(FRotator(0.0f, KnockDownYaw - 90.0f, 0.0f), Feet) * ToMesh;
+	const FTransform UpFrame = FTransform(-FVector(Up[Pelvis].GetLocation().X, Up[Pelvis].GetLocation().Y, 0.0f)) * FTransform(FRotator(0.0f, KnockDownYaw + 90.0f, 0.0f), Feet) * ToMesh;
+	for (int32 Bone = 1; Bone < Pose.Num(); ++Bone)
+	{
+		const FTransform A = Fall[Bone] * FallFrame;
+		const FTransform B = Up[Bone] * UpFrame;
+		const FQuat Rot = FQuat::Slerp(A.GetRotation(), B.GetRotation(), KnockDownGetUpAlpha).GetNormalized();
+		const FVector Loc = FMath::Lerp(A.GetLocation(), B.GetLocation(), KnockDownGetUpAlpha);
+		Pose[Bone].SetRotation(FQuat::Slerp(Pose[Bone].GetRotation(), Rot, KnockDownAlpha).GetNormalized());
+		Pose[Bone].SetTranslation(FMath::Lerp(Pose[Bone].GetTranslation(), Loc, KnockDownAlpha));
+	}
+}
+
+void ADimhallowCharacter::ServerPunch_Implementation()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!PunchAnimation || Now - LastPunchServerTime < PunchInterval || !CanPlay() || IsKnockedDown() || RepairGenerator || Executor) return;
+	if (Inventory && Inventory->GetEquippedItem()) return;
+	LastPunchServerTime = Now;
+	++PunchCount;
+	OnRep_PunchCount();
+	UE_LOG(LogDimhallow, Log, TEXT("[Punch][Server] %s punches"), *GetName());
+	GetWorldTimerManager().SetTimer(PunchTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { LandPunch(); }), FMath::Max(GetPunchHitDelay(), KINDA_SMALL_NUMBER), false);
+}
+
+void ADimhallowCharacter::OnRep_PunchCount()
+{
+	PunchStart = GetWorld()->GetTimeSeconds();
+	if (GetNetMode() == NM_DedicatedServer || !PunchSwingSound) return;
+	// 휙 소리는 맞든 빗나가든 주먹을 내지르기 시작할 때 냅니다. 모션에서 주먹이 다 뻗는 순간(맞는 소리)보다 조금 앞입니다
+	const float Lead = FMath::Max(GetPunchHitDelay() - PunchFirstPersonOutTime - 0.05f, KINDA_SMALL_NUMBER);
+	FTimerHandle Swing;
+	GetWorldTimerManager().SetTimer(Swing, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(KnockDownSoundRadius * 0.6f);
+		UGameplayStatics::PlaySoundAtLocation(this, PunchSwingSound, GetActorLocation(), FRotator::ZeroRotator, 0.6f, FMath::FRandRange(0.95f, 1.08f), 0.f, Attenuation);
+	}), Lead, false);
+}
+
+void ADimhallowCharacter::LandPunch()
+{
+	// 뻗는 사이에 쓰러졌거나 물건을 꺼냈으면 헛방입니다
+	if (!HasAuthority() || !CanPlay() || IsKnockedDown() || (Inventory && Inventory->GetEquippedItem())) return;
+	const FVector Start = GetPawnViewLocation();
+	const FVector Direction = GetBaseAimRotation().Vector();
+	const FVector End = Start + Direction * PunchReach;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(PunchBlow), false, this);
+	TArray<AActor*> Attached;
+	GetAttachedActors(Attached, true, true);
+	Query.AddIgnoredActors(Attached);
+	TArray<FHitResult> PawnHits;
+	GetWorld()->SweepMultiByObjectType(PawnHits, Start, End, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(PunchHitRadius), Query);
+	FHitResult Wall;
+	const bool bWall = GetWorld()->SweepSingleByChannel(Wall, Start, End, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(PunchHitRadius * 0.3f), Query);
+	for (const FHitResult& Hit : PawnHits)
+	{
+		ADimhallowCharacter* Mate = Cast<ADimhallowCharacter>(Hit.GetActor());
+		if (bWall && Wall.Distance + 1.0f < Hit.Distance && Wall.GetActor() != Hit.GetActor()) break;
+		// 괴물은 주먹에 꿈쩍도 하지 않습니다. 막지 않고 지나쳐 뒤의 동료를 찾지도 않습니다
+		if (Cast<AMonsterBase>(Hit.GetActor())) break;
+		if (!Mate || Mate == this || !Mate->CanPlay()) continue;
+		UGameplayStatics::ApplyPointDamage(Mate, PunchDamage, Direction, Hit, GetController(), this, UDamageType::StaticClass());
+		// 맞은 쪽으로 살짝 밀려나며 쓰러집니다. 누워 있을 때 맞아도 밀립니다(쓰러지는 모션만 다시 나오지 않음). 이 주먹에 기절했으면 밀지 않습니다
+		if (!Mate->IsDowned() && !Mate->IsDead())
+		{
+			const FVector Push = FVector(Direction.X, Direction.Y, 0.0f).GetSafeNormal() * PunchKnockback;
+			Mate->LaunchCharacter(Push + FVector(0.0f, 0.0f, PunchKnockbackLift), true, false);
+		}
+		// 정신을 차리게 하는 건 겁에 질린 사람(공포심이 높을 때)에게만 통합니다
+		if (UFearComponent* MateFear = Mate->GetFear(); MateFear && MateFear->GetFear() >= PunchFearReliefMinFear)
+			MateFear->ChangeFear(-PunchFearRelief, TEXT("punched by a teammate"));
+		MulticastPunchHit(Hit.ImpactPoint);
+		Mate->ClientPunched(Direction);
+		UE_LOG(LogDimhallow, Log, TEXT("[Punch][Server] %s punched %s: %.0f damage"), *GetName(), *Mate->GetName(), PunchDamage);
+		return;
+	}
+	UE_LOG(LogDimhallow, Log, TEXT("[Punch][Server] %s punched at nothing"), *GetName());
+}
+
+void ADimhallowCharacter::MulticastPunchHit_Implementation(FVector_NetQuantize Where)
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+	// 때린 사람의 모션이 모두의 화면에서 잠깐 멈칫하고, 때린 사람 화면은 살짝 튕깁니다
+	PunchHitStopStart = GetWorld()->GetTimeSeconds();
+	if (!PunchHitSound) return;
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(KnockDownSoundRadius);
+	UGameplayStatics::PlaySoundAtLocation(this, PunchHitSound, Where, FRotator::ZeroRotator, 0.6f, FMath::FRandRange(0.95f, 1.05f), 0.f, Attenuation);
+}
+
+void ADimhallowCharacter::UpdatePunch(float DeltaSeconds)
+{
+	PunchAlpha = 0.0f;
+	if (GetNetMode() == NM_DedicatedServer || (PunchStart < 0.0 && PunchTestElapsed < 0.0f) || !PunchAnimation || !GetMesh() || !GetMesh()->GetSkeletalMeshAsset()) return;
+	const float Rate = FMath::Max(PunchPlayRate, 0.1f);
+	// 맞는 순간 잠깐 멈칫합니다(히트스톱). 멈춘 시간만큼 모션 시간을 빼서 그 자세에 머물렀다가 이어집니다
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float Stopped = PunchHitStopStart >= PunchStart ? static_cast<float>(FMath::Clamp(Now - PunchHitStopStart, 0.0, static_cast<double>(PunchHitStopTime))) : 0.0f;
+	const float Elapsed = PunchTestElapsed >= 0.0f ? PunchTestElapsed : static_cast<float>(Now - PunchStart) - Stopped;
+	const float Length = FMath::Max(FMath::Min(PunchEndTime, PunchAnimation->GetPlayLength()) - PunchStartTime, 0.01f) / Rate;
+	if (Elapsed >= Length || IsKnockedDown() || bDowned || bDead || bEscaped || Executor) return;
+	if (!PunchPoseMesh) PunchPoseMesh = MakeKnockDownPoseMesh(TEXT("PunchPoseMesh"));
+	UAnimSingleNodeInstance* Single = PunchPoseMesh->GetSingleNodeInstance();
+	if (!Single || Single->GetAnimationAsset() != PunchAnimation)
+	{
+		PunchPoseMesh->PlayAnimation(PunchAnimation, false);
+		Single = PunchPoseMesh->GetSingleNodeInstance();
+	}
+	if (Single)
+	{
+		Single->SetPlaying(false);
+		Single->SetPosition(PunchStartTime + Elapsed * Rate, false);
+	}
+	PunchClipTime = PunchStartTime + Elapsed * Rate;
+	// 1인칭 주먹은 모션에서 주먹이 다 뻗는 순간(맞는 판정·소리)에 딱 다 뻗도록 그만큼 늦게 내지릅니다
+	PunchFirstPersonElapsed = Elapsed - (GetPunchHitDelay() - PunchFirstPersonOutTime);
+
+	const float In = PunchBlendInTime > 0.0f ? FMath::Clamp(Elapsed / PunchBlendInTime, 0.0f, 1.0f) : 1.0f;
+	const float Out = PunchBlendOutTime > 0.0f ? FMath::Clamp((Length - Elapsed) / PunchBlendOutTime, 0.0f, 1.0f) : 1.0f;
+	PunchAlpha = FMath::SmoothStep(0.0f, 1.0f, FMath::Min(In, Out));
+	// 서 있으면 다리까지 온몸으로, 걷고 있으면 다리는 걷던 대로 두고 상체만 칩니다. 둘 사이는 부드럽게 넘어갑니다
+	const float Still = GetVelocity().Size2D() < PunchStillSpeed ? 1.0f : 0.0f;
+	PunchLegAlpha = Elapsed < DeltaSeconds * 1.5f ? Still : FMath::FInterpConstantTo(PunchLegAlpha, Still, DeltaSeconds, 1.0f / PunchLegBlendTime);
+}
+
+void ADimhallowCharacter::ApplyPunchPose(USkeletalMeshComponent* PoseMesh, bool bFirstPerson)
+{
+	if (PunchAlpha <= 0.0f || !PunchPoseMesh || !PoseMesh || !PoseMesh->GetSkeletalMeshAsset() || !CanPlay()) return;
+	const TArray<FTransform>& Source = PunchPoseMesh->GetComponentSpaceTransforms();
+	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(PoseMesh->GetComponentSpaceTransforms());
+	if (Source.Num() != Pose.Num() || Source.Num() == 0) return;
+	const FReferenceSkeleton& Skeleton = PoseMesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const int32 Upper = Skeleton.FindBoneIndex(UseAnimationRootBone);
+	const int32 Pelvis = Upper != INDEX_NONE ? Skeleton.GetParentIndex(Upper) : INDEX_NONE;
+	if (!Pose.IsValidIndex(Upper) || !Pose.IsValidIndex(Pelvis)) return;
+	auto IsUnder = [&Skeleton](int32 Bone, int32 Top)
+	{
+		while (Bone != INDEX_NONE && Bone != Top) Bone = Skeleton.GetParentIndex(Bone);
+		return Bone == Top && Top != INDEX_NONE;
+	};
+	auto Blend = [&Pose](int32 Bone, const FTransform& Wanted, float Alpha)
+	{
+		Pose[Bone].SetRotation(FQuat::Slerp(Pose[Bone].GetRotation(), Wanted.GetRotation(), Alpha).GetNormalized());
+		Pose[Bone].SetTranslation(FMath::Lerp(Pose[Bone].GetTranslation(), Wanted.GetTranslation(), Alpha));
+	};
+	if (bFirstPerson)
+	{
+		// 1인칭: 모션 대신 오른팔을 IK로 직접 움직입니다. 어깨 앞(당긴 주먹)에서 화면 가운데 앞으로 곧게 내질렀다가 돌아옵니다.
+		// 손은 팔뚝 방향을 그대로 이어 손목이 꺾이지 않게 하고, 발전기 고칠 때 쥐는 주먹 모양을 씁니다
+		const float T = PunchFirstPersonElapsed;
+		const float Out = FMath::Clamp(T / PunchFirstPersonOutTime, 0.0f, 1.0f);
+		const float Back = FMath::Clamp((T - PunchFirstPersonOutTime - PunchFirstPersonHoldTime) / PunchFirstPersonBackTime, 0.0f, 1.0f);
+		const float Extend = FMath::InterpEaseOut(0.0f, 1.0f, Out, 2.0f) * (1.0f - FMath::InterpEaseInOut(0.0f, 1.0f, Back, 2.0f));
+		const FQuat MeshToActor = PoseMesh->GetComponentQuat().Inverse() * GetActorQuat();
+		const FQuat Look = MeshToActor * FRotator(FRotator::NormalizeAxis(GetBaseAimRotation().Pitch), 0.0f, 0.0f).Quaternion();
+		PlayerBodyPose::FArmSettings Arm;
+		Arm.EyeOffset = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetRelativeLocation() : FVector::ZeroVector;
+		Arm.HandOffset = FMath::Lerp(PunchFirstPersonPullBack, PunchFirstPersonOffset, Extend);
+		Arm.ElbowHint = RepairElbowHintRight;
+		const FVector Reach = Arm.HandOffset - RepairShoulderOffset;
+		const FRotator Along(FMath::RadiansToDegrees(FMath::Atan2(Reach.Z, Reach.Size2D())), FMath::RadiansToDegrees(FMath::Atan2(Reach.Y, Reach.X)), 0.0f);
+		Arm.HandRotation = Along.Quaternion() * RepairHandRotationRight.Quaternion();
+		Arm.FingerJointCurl = PunchFistFingerCurl;
+		Arm.ThumbCurl = PunchFistThumbCurl;
+		Arm.MaxStretch = 1.1f;
+		// 1인칭 팔은 따로 아주 빨리 들어와(전체 블렌드 0.15초를 기다리면 내지르는 동작이 다 묻힙니다), 돌아오는 끝무렵에 빠집니다
+		const float ArmAlpha = FMath::Clamp(T / 0.04f, 0.0f, 1.0f) * (1.0f - FMath::SmoothStep(0.5f, 1.0f, Back));
+		PlayerBodyPose::ApplyArm(PoseMesh, Look, Arm, ArmAlpha);
+		return;
+	}
+	// 다리와 골반: 서 있을 때만 모션을 따릅니다. 골반은 수평으로 몸 자리에 맞춰 둡니다
+	const float Legs = PunchAlpha * PunchLegAlpha;
+	if (Legs > 0.0f)
+	{
+		const FVector Shift(Pose[Pelvis].GetLocation().X - Source[Pelvis].GetLocation().X, Pose[Pelvis].GetLocation().Y - Source[Pelvis].GetLocation().Y, 0.0f);
+		for (int32 Bone = 1; Bone < Pose.Num(); ++Bone)
+		{
+			if (Bone == Upper || IsUnder(Bone, Upper)) continue;
+			FTransform Wanted = Source[Bone];
+			Wanted.AddToTranslation(Shift);
+			Blend(Bone, Wanted, Legs);
+		}
+	}
+	// 상체는 모션 그대로의 방향(골반이 비트는 것까지)으로 지금 골반 자리에 얹습니다. 걸을 때 다리만 따로 걷습니다
+	const FTransform ToBody(FQuat::Identity, Pose[Pelvis].GetLocation() - Source[Pelvis].GetLocation());
+	for (int32 Bone = Upper; Bone < Pose.Num(); ++Bone)
+	{
+		if (IsUnder(Bone, Upper)) Blend(Bone, Source[Bone] * ToBody, PunchAlpha);
+	}
+}
+
+float ADimhallowCharacter::GetPunchHitDelay() const
+{
+	return FMath::Max(PunchHitTime - PunchStartTime, 0.0f) / FMath::Max(PunchPlayRate, 0.1f);
+}
+
+void ADimhallowCharacter::ClientPunched_Implementation(FVector_NetQuantizeNormal Direction)
+{
+	PunchedStart = GetWorld()->GetTimeSeconds();
+	// 주먹이 내 시선의 오른쪽으로 밀고 가면 고개가 오른쪽으로, 정면으로 오면 고개가 뒤로 젖혀집니다. 옆으로 거의 안 밀리면 좌우는 무작위로 조금 섞습니다
+	const FRotator View = GetControlRotation();
+	const float Side = FVector::DotProduct(Direction, FRotationMatrix(View).GetUnitAxis(EAxis::Y));
+	const float Ahead = FVector::DotProduct(Direction, View.Vector());
+	const float Yaw = FMath::Abs(Side) > 0.2f ? FMath::Sign(Side) : (FMath::RandBool() ? 0.5f : -0.5f);
+	PunchedJerkDirection = FVector2D(Yaw, FMath::Max(-Ahead, 0.0f) * 0.7f);
+	if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager && PunchedFlashAmount > 0.0f)
+	{
+		PC->PlayerCameraManager->StartCameraFade(PunchedFlashAmount, 0.0f, PunchedFlashTime, FLinearColor::White, false, false);
+	}
+}
+
+bool ADimhallowCharacter::IsInLobbyLevel() const
+{
+	return UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName();
 }

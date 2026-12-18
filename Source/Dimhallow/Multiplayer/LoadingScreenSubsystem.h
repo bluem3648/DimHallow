@@ -47,6 +47,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Loading")
 	TArray<FLoadingScreenMapInfo> Maps;
 
+	/** Hints shown one at a time above the progress bar, in random order */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Tips")
+	TArray<FText> Tips;
+
+	/** How long each hint stays before the next one */
+	UPROPERTY(Config, EditAnywhere, Category="Loading|Tips", meta = (ClampMin = 1, Units = "s"))
+	float TipInterval = 5.0f;
+
 	/** Shortest time the screen stays up, so quick loads don't flash. */
 	UPROPERTY(Config, EditAnywhere, Category="Loading", meta = (ClampMin = 0, Units = "s"))
 	float MinimumDisplayTime = 0.8f;

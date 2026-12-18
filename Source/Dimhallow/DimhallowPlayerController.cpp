@@ -2,6 +2,10 @@
 
 
 #include "DimhallowPlayerController.h"
+#include "Voice/VoiceMimicRecorder.h"
+#include "Match/SubMission.h"
+#include "Match/RoundState.h"
+#include "Interaction/CorpseLiftActor.h"
 #include "Multiplayer/LobbyNameTagsWidget.h"
 #include "NavigationSystem.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
@@ -583,6 +587,18 @@ void ADimhallowPlayerController::TestUseItem()
 	const auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
 	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
 	if (AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr) { Item->RequestStartUse(); Item->RequestStopUse(); }
+	// 맨손이면 주먹. 에디터 파이썬 명령 안에서는 서버 RPC가 로컬에서 실행되므로 다음 틱에 보냅니다
+	else GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (ADimhallowCharacter* Puncher = Cast<ADimhallowCharacter>(GetPawn())) Puncher->TestPunch();
+	}));
+#endif
+}
+
+void ADimhallowPlayerController::TestClick()
+{
+#if !UE_BUILD_SHIPPING
+	if (ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) { PlayerPawn->UseItemPressed(); PlayerPawn->UseItemReleased(); }
 #endif
 }
 
@@ -605,6 +621,42 @@ void ADimhallowPlayerController::TestEscapeMenu()
 	HandleEscapePressed();
 #endif
 }
+void ADimhallowPlayerController::TestDragCorpse()
+{
+#if !UE_BUILD_SHIPPING
+	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
+	if (!PlayerPawn || !HasAuthority()) return;
+	AMonsterBase* Best = nullptr;
+	for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It)
+		if (It->CanBeSoldAsCorpse() && (!Best || FVector::Dist(It->GetCorpseLocation(), PlayerPawn->GetActorLocation()) < FVector::Dist(Best->GetCorpseLocation(), PlayerPawn->GetActorLocation())))
+			Best = *It;
+	const bool bDone = Best && Best->HandleDragRequest(PlayerPawn);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Drag corpse %s: %s"), *GetNameSafe(Best), bDone ? TEXT("ok") : TEXT("refused"));
+#endif
+}
+
+void ADimhallowPlayerController::TestGripShift(float X, float Y, float Z)
+{
+#if !UE_BUILD_SHIPPING
+	if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) PlayerPawn->DebugThirdPersonGripShift = FVector(X, Y, Z);
+#endif
+}
+
+void ADimhallowPlayerController::TestCorpseLift()
+{
+#if !UE_BUILD_SHIPPING
+	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
+	if (!PlayerPawn || !HasAuthority()) return;
+	for (TActorIterator<ACorpseLiftActor> It(GetWorld()); It; ++It)
+	{
+		const bool bDone = It->HandleInteractionRequest(PlayerPawn);
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] Corpse lift %s: %s"), *It->GetName(), bDone ? TEXT("ok") : TEXT("refused"));
+		return;
+	}
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] No corpse lift on this map"));
+#endif
+}
+
 void ADimhallowPlayerController::TestInteract()
 {
 #if !UE_BUILD_SHIPPING
@@ -809,11 +861,85 @@ void ADimhallowPlayerController::ServerTestFear_Implementation(float Value)
 {
 #if !UE_BUILD_SHIPPING
 	if (const ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn()); Own && Own->GetFear() && Value >= 0.0f)
-		Own->GetFear()->ChangeSanity(Value - Own->GetFear()->GetSanity(), TEXT("test"));
+		Own->GetFear()->ChangeFear(Value - Own->GetFear()->GetFear(), TEXT("test"));
 	for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
 	{
 		if (const UFearComponent* Fear = It->GetFear())
-			UE_LOG(LogDimhallow, Log, TEXT("[Test] Fear %s sanity %.1f lit %d music %d"), *It->GetName(), Fear->GetSanity(), Fear->WasLit(), Fear->WasNearMusic());
+			UE_LOG(LogDimhallow, Log, TEXT("[Test] Fear %s fear %.1f lit %d music %d"), *It->GetName(), Fear->GetFear(), Fear->WasLit(), Fear->WasNearMusic());
+	}
+#endif
+}
+
+void ADimhallowPlayerController::TestMimicFake()
+{
+#if !UE_BUILD_SHIPPING
+	// 마이크 없이 시험할 수 있게 사람 목소리 비슷한 소리(낮은 음 + 음절처럼 커졌다 작아짐)를 만듭니다
+	UVoiceMimicRecorder* Recorder = UVoiceMimicRecorder::Get(this);
+	if (!Recorder) return;
+	const int32 Rate = UVoiceMimicRecorder::GetSampleRate();
+	TArray<float> Samples;
+	Samples.SetNumZeroed(Rate * 3 / 2);
+	for (int32 I = 0; I < Samples.Num(); ++I)
+	{
+		const float T = float(I) / Rate;
+		const float Pitch = 140.0f + 30.0f * FMath::Sin(2.0f * PI * 0.7f * T);
+		float Wave = 0.0f;
+		for (int32 H = 1; H <= 6; ++H) Wave += FMath::Sin(2.0f * PI * Pitch * H * T) / H;
+		const float Syllable = FMath::Max(0.0f, FMath::Sin(2.0f * PI * 4.0f * T));
+		Samples[I] = 0.25f * Wave * Syllable;
+	}
+	Recorder->AddTestSentence(Samples);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] mimic sentences %d"), Recorder->GetNumSentences());
+#endif
+}
+
+void ADimhallowPlayerController::TestMimic()
+{
+#if !UE_BUILD_SHIPPING
+	// 콘솔에서 바로 보내면 서버로 가지 않을 때가 있어 다음 틱에 보냅니다 (TestFear와 같음)
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { ServerTestMimic(); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestMimic_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (const ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn()); Own && Own->GetFear())
+		Own->GetFear()->StartSymptom(EFearSymptom::VoiceMimic);
+#endif
+}
+
+void ADimhallowPlayerController::TestSymptom(int32 Symptom)
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Symptom]() { ServerTestSymptom(Symptom); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestSymptom_Implementation(int32 Symptom)
+{
+#if !UE_BUILD_SHIPPING
+	if (const ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn()); Own && Own->GetFear() && Symptom >= 0 && Symptom <= int32(EFearSymptom::TeammateAsMonster))
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] Symptom %d started %d"), Symptom, Own->GetFear()->StartSymptom(EFearSymptom(Symptom)));
+#endif
+}
+
+void ADimhallowPlayerController::TestSubMission(FName Event, int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Event, Amount]() { ServerTestSubMission(Event, Amount); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestSubMission_Implementation(FName Event, int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	if (!Event.IsNone()) USubMission::Notify(this, Event, nullptr, Amount);
+	if (const ARoundState* Round = ARoundState::Find(GetWorld()))
+	{
+		for (const FSubMissionStatus& Mission : Round->SubMissions)
+			UE_LOG(LogDimhallow, Log, TEXT("[Test] SubMission %s %d/%d reward %d done %d"), *Mission.Title, Mission.Progress, Mission.Target, Mission.Reward, Mission.bDone);
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] Quota %d/%d"), Round->QuotaProgress, Round->Quota);
 	}
 #endif
 }
@@ -1402,5 +1528,12 @@ void ADimhallowPlayerController::ServerTestSpawnBattery_Implementation(int32 Cou
 		if (GetWorld()->SpawnActor<ABatteryItem>(ABatteryItem::StaticClass(), Hit.ImpactPoint, FRotator(0, PlayerPawn->GetActorRotation().Yaw + 90.0f, 0), Spawn)) ++Spawned;
 	}
 	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestSpawnBattery: %d/%d"), Spawned, Count);
+#endif
+}
+
+void ADimhallowPlayerController::TestPunchPose(float Seconds)
+{
+#if !UE_BUILD_SHIPPING
+	if (ADimhallowCharacter* Puncher = Cast<ADimhallowCharacter>(GetPawn())) Puncher->PunchTestElapsed = Seconds;
 #endif
 }

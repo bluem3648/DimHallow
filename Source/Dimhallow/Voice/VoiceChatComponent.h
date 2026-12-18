@@ -175,6 +175,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Voice Chat")
 	bool IsTalking() const { return bTalking; }
 
+	/** Returns the distance falloff of this player's voice, also used when the character repeats what they said */
+	USoundAttenuation* GetVoiceAttenuation() { return GetAttenuation(); }
+
 	/** Returns true if this machine hears the player over a radio right now */
 	UFUNCTION(BlueprintPure, Category="Voice Chat")
 	bool IsHeardOverRadio() const { return bOverRadio; }

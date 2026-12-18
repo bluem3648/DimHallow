@@ -90,6 +90,20 @@ ULoadingScreenSettings::ULoadingScreenSettings()
 	TestMap.Map = TSoftObjectPtr<UWorld>(FSoftObjectPath(FString(UMultiplayerSessionSubsystem::GameMap) + TEXT(".") + FPackageName::GetShortName(UMultiplayerSessionSubsystem::GameMap)));
 	TestMap.DisplayName = FText::FromString(TEXT("테스트 맵"));
 	Maps.Add(TestMap);
+	// 로딩 게이지 위에 5초마다 하나씩 무작위로 나오는 팁입니다. 대놓고 알려주지 않고 돌려 말합니다
+	for (const TCHAR* Tip : {
+		TEXT("예로부터 미친 친구에게는 매가 약입니다."),
+		TEXT("괴물도 총과 빠루는 아픈가 보군요."),
+		TEXT("때로는 말이 화근이 될 수 있습니다."),
+		TEXT("모든 것이 빛을 반기지는 않습니다."),
+		TEXT("얼굴에 무언가 붙었다면, 혼자 떼려 애쓰지 마세요."),
+		TEXT("친구의 얼굴이 낯설어 보인다면, 낯선 건 당신일지도 모릅니다."),
+		TEXT("오래된 우물은 무언가를 품고 있습니다. 대가 없이 내주진 않지만요."),
+		TEXT("기계는 서두르는 손을 싫어합니다."),
+		TEXT("음악은 마음을 달래줍니다. 태엽이 다 풀리기 전까지는요.") })
+	{
+		Tips.Add(FText::FromString(Tip));
+	}
 }
 
 void ULoadingScreenSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -567,6 +581,8 @@ TSharedRef<SWidget> ULoadingScreenSubsystem::MakeScreen() const
 		.MapName(MapName)
 		.MapDescription(MapDescription)
 		.MapImage(MapImage)
+		.Tips(GetDefault<ULoadingScreenSettings>()->Tips)
+		.TipInterval(GetDefault<ULoadingScreenSettings>()->TipInterval)
 		.Progress(Progress);
 }
 

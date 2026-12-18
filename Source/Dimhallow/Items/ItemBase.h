@@ -69,6 +69,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -30, ClampMax = 90, Units = "deg"))
 	float HandFingerCurl = 35.0f;
 
+	/** Extra move of the item in the hand on the full body (third person) only, in item space. The full body's hand is shaped differently from the first-person arms */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector ThirdPersonGripShift = FVector::ZeroVector;
+
 	/** Bend of each finger on its own instead of HandFingerCurl, in the order index, middle, ring, pinky: X the knuckle, Y the middle joint, Z the tip joint. Needs all four entries */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
 	TArray<FVector> HandFingerJointCurls;
@@ -131,6 +135,14 @@ protected:
 	/** Moves the holder's hand for this item along the look direction: X forward, Y right, Z up. Used to keep the arm low when the hand turns */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
 	FVector HandShift = FVector::ZeroVector;
+
+	/** First-person view only: turns the hand and the item in it together, along the look direction, such as standing a long bar up from below the screen. Teammates see the hand as usual */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator FirstPersonHandTurn = FRotator::ZeroRotator;
+
+	/** First-person view only: moves the hand and the item in it along the look direction: X forward, Y right, Z up. Teammates see the hand as usual */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector FirstPersonHandShift = FVector::ZeroVector;
 
 	/** Offset from the holder's camera while carried. Lights and muzzles on the item point along its forward axis */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
@@ -237,6 +249,7 @@ public:
 
 	/** Returns how far the holder's fingers close around the item */
 	float GetHandFingerCurl() const { return HandFingerCurl; }
+	const FVector& GetThirdPersonGripShift() const { return ThirdPersonGripShift; }
 	const TArray<FVector>& GetHandFingerJointCurls() const { return HandFingerJointCurls; }
 
 	/** Returns how far the holder's thumb bends over the item */
@@ -279,6 +292,19 @@ public:
 
 	/** Returns how far the holder's hand moves for this item */
 	FVector GetHandShift() const { return HandShift; }
+
+	/** Returns the first-person-only turn and move of the hand and the item in it */
+	FRotator GetFirstPersonHandTurn() const { return FirstPersonHandTurn; }
+	FVector GetFirstPersonHandShift() const { return FirstPersonHandShift; }
+
+	/** Hand motion while this item is being used, on every machine: Shift moves the hand and Tilt turns it, along the look direction. False while the hand stays put */
+	virtual bool GetUseHandMotion(FVector& OutShift, FRotator& OutTilt) const { return false; }
+
+	/** Same as GetUseHandMotion, for the body teammates see. Items whose motion looks too small on the body give a bigger one here */
+	virtual bool GetThirdPersonUseHandMotion(FVector& OutShift, FRotator& OutTilt) const { return GetUseHandMotion(OutShift, OutTilt); }
+
+	/** Motion laid over the upper body teammates see while this item is used: which animation, the time in it to show, and how much of the upper body follows it. False when there is none */
+	virtual bool GetUseBodyAnimation(class UAnimSequenceBase*& OutAnimation, float& OutTime, float& OutAlpha) const { return false; }
 
 	/** Returns the pawn carrying this item, or null */
 	APawn* GetHolder() const { return Holder; }

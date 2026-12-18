@@ -39,6 +39,12 @@ public:
 	UFUNCTION(Exec) void TestReload();
 	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
 	UFUNCTION(Exec) void TestUseItem();
+	/** Development only: presses the use button through the real input path, with all its checks (lobby, knocked down, ...) */
+	UFUNCTION(Exec) void TestClick();
+
+	/** Development only: holds this player's punch pose Seconds in (negative lets it play) */
+	UFUNCTION(Exec)
+	void TestPunchPose(float Seconds);
 	/** Development only: holds the use button on the item in hand for Seconds, then lets go */
 	UFUNCTION(Exec) void TestHoldUse(float Seconds);
 	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional numbers set the distance in cm
@@ -48,6 +54,12 @@ public:
 	UFUNCTION(Exec) void TestLookAtPlayer();
 	/** Development only: interacts with whatever you are looking at, like pressing E. */
 	UFUNCTION(Exec) void TestInteract();
+	/** Development only: grabs or lets go of the nearest monster body, like pressing E on it (host only) */
+	UFUNCTION(Exec) void TestDragCorpse();
+	/** Development only: moves the held item in the third-person hand by this much in item space, on top of its own setting */
+	UFUNCTION(Exec) void TestGripShift(float X, float Y, float Z);
+	/** Development only: walks the player to the corpse lift and presses it, like pressing E on it (host only) */
+	UFUNCTION(Exec) void TestCorpseLift();
 	/** Development only: fills the haunt gauge of the well nearest you, so its ghost wakes now. With no well left to wake, winds the nearest rope all the way up instead, to test saving a hanging player. Host only */
 	UFUNCTION(Exec) void TestWellGhost();
 	/** Development only: sets how far the rope of the well nearest you hangs. 0 winds it all the way up, so its treasure crate drops and opens. Host only */
@@ -81,11 +93,22 @@ public:
 	UFUNCTION(Exec) void TestSelectSlot(int32 SlotIndex);
 	/** Development only: the server hears this player's microphone at Decibels (0 is the loudest), as if they spoke that loud */
 	UFUNCTION(Exec) void TestVoiceDecibels(float Decibels);
-	/** Development only: logs every player's hidden sanity, and sets this player's own to Value when it is 0 or more */
+	/** Development only: logs every player's hidden fear (0 calm to 100), and sets this player's own to Value when it is 0 or more */
 	UFUNCTION(Exec) void TestFear(float Value = -1.0f);
 	/** Development only: the nearest monster grabs this player for an execution for Seconds, then lets go (nothing else happens) */
 	UFUNCTION(Exec) void TestGrabbed(float Seconds = 2.0f);
 	UFUNCTION(Server, Reliable) void ServerTestFear(float Value);
+	/** Development only: adds a made-up 1.5 s "sentence" to this machine's voice recorder, as if the player had said it */
+	UFUNCTION(Exec) void TestMimicFake();
+	/** Development only: this player's character repeats one of their sentences now (the fear symptom) */
+	UFUNCTION(Exec) void TestMimic();
+	UFUNCTION(Server, Reliable) void ServerTestMimic();
+	/** Development only: this player shows a fear symptom now. 0 voice mimic, 1 hallucination, 2 scream, 3 wrong way, 4 strange motion, 5 teammate as monster */
+	UFUNCTION(Exec) void TestSymptom(int32 Symptom);
+	UFUNCTION(Server, Reliable) void ServerTestSymptom(int32 Symptom);
+	/** Development only: reports a sub-mission event (ItemSold, CorpseSold, MonsterKilled, GeneratorRepaired) Amount times, and logs the missions */
+	UFUNCTION(Exec) void TestSubMission(FName Event = NAME_None, int32 Amount = 1);
+	UFUNCTION(Server, Reliable) void ServerTestSubMission(FName Event, int32 Amount);
 	UFUNCTION(Server, Reliable) void ServerTestVoiceDecibels(float Decibels);
 
 	/** Development only: puts the escape keycard into the exit's control box */

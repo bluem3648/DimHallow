@@ -66,6 +66,15 @@ bool UHealthComponent::Heal(float Amount)
 	return true;
 }
 
+float UHealthComponent::Drain(float Amount, float Floor)
+{
+	if (!GetOwner()->HasAuthority() || IsDead() || Amount <= 0.0f || CurrentHealth <= Floor) return 0.0f;
+	const float Before = CurrentHealth;
+	CurrentHealth = FMath::Max(CurrentHealth - Amount, Floor);
+	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
+	return Before - CurrentHealth;
+}
+
 void UHealthComponent::OnRep_CurrentHealth(float OldHealth)
 {
 	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);

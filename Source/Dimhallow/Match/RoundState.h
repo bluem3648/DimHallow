@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Match/SubMission.h"
 #include "RoundState.generated.h"
 
 UENUM(BlueprintType)
@@ -70,6 +71,16 @@ public:
      *  under the quota goes into the room money. Filling the quota sends the escape keycard up the sell lift
      */
     void AddQuotaProgress(int32 Amount);
+    /** This round's sub-missions and how far along each is, for the monitors */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") TArray<FSubMissionStatus> SubMissions;
+    /** Server: passes Event to every running sub-mission. Use USubMission::Notify */
+    void NotifySubMissions(FName Event, AActor* Source, int32 Amount);
+    /** Server: a sub-mission moved along */
+    void OnSubMissionChanged(int32 Index, const FSubMissionStatus& Status);
+    /** Server: picks this round's sub-missions. Called once when everyone has loaded */
+    void StartSubMissions();
+    /** Server: running sub-missions, in the same order as SubMissions */
+    UPROPERTY(Transient) TArray<TObjectPtr<class USubMission>> ActiveSubMissions;
     /** Server: records where the keycard is now */
     void SetKeycardState(EKeycardState State);
     /** Returns true once the quota is filled */
