@@ -16,6 +16,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundAttenuation.h"
@@ -278,7 +279,16 @@ TSubclassOf<AMonsterBase> UFearSymptomComponent::PickMonster() const
 	return Valid.Num() > 0 ? Valid[FMath::RandRange(0, Valid.Num() - 1)] : nullptr;
 }
 
-AActor* UFearSymptomComponent::SpawnLookalike(TSubclassOf<AMonsterBase> Class, const FTransform& Transform, float& OutHalfHeight, bool bWithLight)
+ACharacter* UFearSymptomComponent::PickGlimpseMate() const
+{
+	TArray<ACharacter*> Others;
+	for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+		if (*It != GetOwner() && It->GetMesh() && It->GetMesh()->GetSkeletalMeshAsset()) Others.Add(*It);
+	if (Others.Num() > 0) return Others[FMath::RandRange(0, Others.Num() - 1)];
+	return Cast<ACharacter>(GetOwner());
+}
+
+AActor* UFearSymptomComponent::SpawnLookalike(TSubclassOf<AMonsterBase> Class, const FTransform& Transform, float& OutHalfHeight, bool bWithLight, const ACharacter* Mate)
 {
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -295,7 +305,21 @@ AActor* UFearSymptomComponent::SpawnLookalike(TSubclassOf<AMonsterBase> Class, c
 	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Body->SetCastShadow(true);
 	Body->RegisterComponent();
-	OutHalfHeight = AMonsterBase::SetupLookalike(Class, Body);
+	if (Mate)
+	{
+		// 동료의 모습: 같은 몸과 옷, 같은 애니메이션 블루프린트(움직임이 없어 가만히 서 있음)
+		const USkeletalMeshComponent* Source = Mate->GetMesh();
+		OutHalfHeight = Source && Source->GetSkeletalMeshAsset() && Mate->GetCapsuleComponent() ? Mate->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : -1.0f;
+		if (OutHalfHeight >= 0.0f)
+		{
+			Body->SetSkeletalMeshAsset(Source->GetSkeletalMeshAsset());
+			for (int32 Index = 0; Index < Source->GetNumMaterials(); ++Index) Body->SetMaterial(Index, Source->GetMaterial(Index));
+			Body->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -OutHalfHeight), Source->GetRelativeRotation());
+			Body->SetRelativeScale3D(Source->GetRelativeScale3D());
+			if (UClass* Anim = const_cast<USkeletalMeshComponent*>(Source)->GetAnimClass()) Body->SetAnimInstanceClass(Anim);
+		}
+	}
+	else OutHalfHeight = AMonsterBase::SetupLookalike(Class, Body);
 	if (OutHalfHeight < 0.0f)
 	{
 		Actor->Destroy();
@@ -328,8 +352,10 @@ bool UFearSymptomComponent::StartGlimpse()
 {
 	FVector Eye, Forward;
 	if (!GetView(Eye, Forward)) return false;
-	const TSubclassOf<AMonsterBase> Class = PickMonster();
-	if (!Class) return false;
+	// 괴물 대신 동료가 저쪽에 가만히 서 있는 환각일 때도 있습니다
+	ACharacter* Mate = FMath::FRand() < PlayerGlimpseChance ? PickGlimpseMate() : nullptr;
+	const TSubclassOf<AMonsterBase> Class = Mate ? nullptr : PickMonster();
+	if (!Class && !Mate) return false;
 	const FVector Flat = FVector(Forward.X, Forward.Y, 0.0f).GetSafeNormal();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(FearGlimpse), false, GetOwner());
 
@@ -345,7 +371,7 @@ bool UFearSymptomComponent::StartGlimpse()
 
 		const FRotator Facing(0.0f, (GetOwner()->GetActorLocation() - Ground.ImpactPoint).Rotation().Yaw, 0.0f);
 		float HalfHeight = 0.0f;
-		AActor* Actor = SpawnLookalike(Class, FTransform(Facing, Ground.ImpactPoint), HalfHeight, true);
+		AActor* Actor = SpawnLookalike(Class, FTransform(Facing, Ground.ImpactPoint), HalfHeight, true, Mate);
 		if (!Actor) return false;
 		Actor->SetActorLocation(Ground.ImpactPoint + FVector(0, 0, HalfHeight));
 		// 가슴께가 눈에서 보여야 합니다
@@ -358,7 +384,10 @@ bool UFearSymptomComponent::StartGlimpse()
 		}
 		Glimpse = Actor;
 		GlimpseAge = GlimpseLookedAt = 0.0f;
-		UE_LOG(LogDimhallow, Log, TEXT("[Fear] %s glimpses a %s %.0f cm away"), *GetNameSafe(GetOwner()), *Class->GetName(), FVector::Dist(Eye, Ground.ImpactPoint));
+		// 그 괴물의 소리도 같이 들립니다. 나를 관전하는 사람도 같은 환각을 봅니다
+		if (Class) PlayLookalikeSound(Class, Actor->GetActorLocation());
+		ServerShareGlimpse(Class, Mate, Actor->GetActorLocation(), Facing.Yaw);
+		UE_LOG(LogDimhallow, Log, TEXT("[Fear] %s glimpses %s %.0f cm away"), *GetNameSafe(GetOwner()), Mate ? *FString::Printf(TEXT("player look-alike of %s"), *Mate->GetName()) : *Class->GetName(), FVector::Dist(Eye, Ground.ImpactPoint));
 		return true;
 	}
 	return false;
@@ -389,7 +418,9 @@ void UFearSymptomComponent::PlayPhantomStep()
 	const int32 Done = PhantomStepsTotal - PhantomStepsLeft;
 	const float Alpha = PhantomStepsTotal > 1 ? float(Done) / (PhantomStepsTotal - 1) : 1.0f;
 	const FVector At = FMath::Lerp(PhantomStepFrom, PhantomStepTo, Alpha);
-	USoundBase* Step = PhantomStepSounds[FMath::RandRange(0, PhantomStepSounds.Num() - 1)];
+	const int32 StepIndex = FMath::RandRange(0, PhantomStepSounds.Num() - 1);
+	USoundBase* Step = PhantomStepSounds[StepIndex];
+	ServerShareStep(At, StepIndex);
 	UGameplayStatics::PlaySoundAtLocation(this, Step, At, PhantomStepVolume * FMath::FRandRange(0.85f, 1.0f), FMath::FRandRange(0.92f, 1.05f), 0.0f, MakeAttenuation(2000.0f));
 	--PhantomStepsLeft;
 }
@@ -445,7 +476,9 @@ void UFearSymptomComponent::StartTeammateFlicker()
 	}
 
 	float HalfHeight = 0.0f;
-	AActor* Monster = SpawnLookalike(PickMonster(), Best->GetActorTransform(), HalfHeight, false);
+	FlickerClass = PickMonster();
+	bFlickerCried = false;
+	AActor* Monster = SpawnLookalike(FlickerClass, Best->GetActorTransform(), HalfHeight, false);
 	if (!Monster) return;
 	// 동료의 캡슐 바닥에 괴물 발을 맞춰 붙입니다
 	Monster->AttachToActor(Best, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
@@ -554,6 +587,7 @@ void UFearSymptomComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		{
 			Actor->Destroy();
 			Glimpse.Reset();
+			ServerShareGlimpse(nullptr, nullptr, FVector::ZeroVector, 0.0f);
 		}
 	}
 
@@ -562,11 +596,85 @@ void UFearSymptomComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	{
 		FlickerLeft -= DeltaTime;
 		FlickerPhaseLeft -= DeltaTime;
-		if (FlickerLeft <= 0.0f || !bCanPlay || !FlickerTeammate.IsValid()) StopTeammateFlicker();
+		if (FlickerLeft <= 0.0f || !bCanPlay || !FlickerTeammate.IsValid()) { StopTeammateFlicker(); ServerShareFlicker(nullptr, nullptr, 0); }
 		else if (FlickerPhaseLeft <= 0.0f)
 		{
 			SetTeammateAsMonster(!bFlickerShowingMonster);
+			ServerShareFlicker(FlickerTeammate.Get(), FlickerClass, bFlickerShowingMonster ? 2 : 1);
+			// 처음 괴물로 보일 때 그 괴물 소리가 한 번 납니다
+			if (bFlickerShowingMonster && !bFlickerCried && FlickerTeammate.IsValid()) { bFlickerCried = true; PlayLookalikeSound(FlickerClass, FlickerTeammate->GetActorLocation()); }
 			FlickerPhaseLeft = bFlickerShowingMonster ? FMath::FRandRange(FlickerMonsterMin, FlickerMonsterMax) : FMath::FRandRange(FlickerNormalMin, FlickerNormalMax);
 		}
 	}
+}
+
+bool UFearSymptomComponent::IsSpectatedHere() const
+{
+	const ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(GetOwner());
+	return Player && !Player->IsLocallyControlled() && Player->GetFirstPersonViewer();
+}
+
+void UFearSymptomComponent::PlayLookalikeSound(TSubclassOf<AMonsterBase> Class, const FVector& Location)
+{
+	if (USoundBase* Cry = AMonsterBase::GetLookalikeSound(Class))
+		UGameplayStatics::PlaySoundAtLocation(this, Cry, Location, LookalikeSoundVolume, FMath::FRandRange(0.94f, 1.04f), 0.0f, MakeAttenuation(2500.0f));
+}
+
+void UFearSymptomComponent::ServerShareGlimpse_Implementation(TSubclassOf<AMonsterBase> Class, ACharacter* Mate, FVector Location, float Yaw)
+{
+	MulticastShareGlimpse(Class, Mate, Location, Yaw);
+}
+
+void UFearSymptomComponent::MulticastShareGlimpse_Implementation(TSubclassOf<AMonsterBase> Class, ACharacter* Mate, FVector Location, float Yaw)
+{
+	// 관전하는 화면에서는 주인이 보낸 대로만 나타나고 사라집니다
+	if (AActor* Old = Glimpse.Get()) { if (!GetOwner<APawn>() || !GetOwner<APawn>()->IsLocallyControlled()) { Old->Destroy(); Glimpse.Reset(); } }
+	if ((!Class && !Mate) || !IsSpectatedHere()) return;
+	float HalfHeight = 0.0f;
+	if (AActor* Actor = SpawnLookalike(Class, FTransform(FRotator(0.0f, Yaw, 0.0f), Location), HalfHeight, true, Mate))
+	{
+		Actor->SetActorLocation(Location);
+		Glimpse = Actor;
+		if (Class) PlayLookalikeSound(Class, Location);
+	}
+}
+
+void UFearSymptomComponent::ServerShareFlicker_Implementation(APawn* Teammate, TSubclassOf<AMonsterBase> Class, uint8 Look)
+{
+	MulticastShareFlicker(Teammate, Class, Look);
+}
+
+void UFearSymptomComponent::MulticastShareFlicker_Implementation(APawn* Teammate, TSubclassOf<AMonsterBase> Class, uint8 Look)
+{
+	const APawn* Pawn = GetOwner<APawn>();
+	if (Pawn && Pawn->IsLocallyControlled()) return;
+	if (Look == 0 || !Teammate || !IsSpectatedHere()) { StopTeammateFlicker(); return; }
+	if (!FlickerMonster.IsValid() || FlickerTeammate.Get() != Teammate)
+	{
+		StopTeammateFlicker();
+		float HalfHeight = 0.0f;
+		AActor* Monster = SpawnLookalike(Class, Teammate->GetActorTransform(), HalfHeight, false);
+		if (!Monster) return;
+		Monster->AttachToActor(Teammate, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		Monster->SetActorRelativeLocation(FVector(0.0f, 0.0f, HalfHeight - Teammate->GetRootComponent()->Bounds.BoxExtent.Z));
+		Monster->SetActorHiddenInGame(true);
+		FlickerTeammate = Teammate;
+		FlickerMonster = Monster;
+		bFlickerShowingMonster = false;
+		bFlickerCried = false;
+	}
+	const bool bMonster = Look == 2;
+	if (bMonster != bFlickerShowingMonster) SetTeammateAsMonster(bMonster);
+	if (bMonster && !bFlickerCried) { bFlickerCried = true; PlayLookalikeSound(Class, Teammate->GetActorLocation()); }
+}
+
+void UFearSymptomComponent::ServerShareStep_Implementation(FVector At, int32 Index)
+{
+	MulticastShareStep(At, Index);
+}
+
+void UFearSymptomComponent::MulticastShareStep_Implementation(FVector At, int32 Index)
+{
+	if (!IsSpectatedHere() || !PhantomStepSounds.IsValidIndex(Index)) return;
+	UGameplayStatics::PlaySoundAtLocation(this, PhantomStepSounds[Index], At, PhantomStepVolume * 0.9f, 1.0f, 0.0f, MakeAttenuation(2000.0f));
 }

@@ -35,7 +35,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Battery", meta = (ClampMin = 0, Units = "cm"))
 	float DropNoiseRadius = 1500.0f;
 
-	/** Fastest the holder can move while carrying it: a walk, no running */
+	/** Fastest the holder can move while carrying it. 0 sets no limit: they walk and run as usual, only other items are off */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Battery", meta = (ClampMin = 0, Units = "cm/s"))
-	float CarryMoveSpeed = 250.0f;
+	float CarryMoveSpeed = 0.0f;
 };

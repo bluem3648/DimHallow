@@ -5,6 +5,7 @@
 #include "Monster/MonsterBase.h"
 #include "Monster/LightSourceComponent.h"
 #include "Monster/LightSourceSubsystem.h"
+#include "Monster/MonsterSafeZone.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
@@ -76,6 +77,8 @@ void UFearComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UFearComponent::ChangeFear(float Amount, const TCHAR* Reason)
 {
 	if (!GetOwner()->HasAuthority() || Amount == 0.0f) return;
+	// 오르는 쪽만 전체적으로 줄입니다(테스트 명령으로 직접 맞출 때는 그대로)
+	if (Amount > 0.0f && FCString::Strcmp(Reason, TEXT("test")) != 0) Amount *= FearGainScale;
 	const float Old = FearLevel;
 	FearLevel = FMath::Clamp(FearLevel + Amount, 0.0f, MaxFear);
 	if (FearLevel == Old) return;
@@ -107,11 +110,14 @@ void UFearComponent::Check()
 	const float MusicScale = GetNearMusicScale();
 	bLastNearMusic = MusicScale > 0.0f;
 	bLastLit = IsLitByOthers();
+	// 쉘터 안은 어두워도 차오르지 않고 천천히 가라앉습니다
+	const bool bInShelter = AMonsterSafeZone::IsActorSafe(Player);
 	float PerSecond = 0.0f;
 	if (bLastNearMusic) PerSecond -= MusicRecoveryPerSecond * MusicScale;
+	if (bInShelter) PerSecond -= ShelterRecoveryPerSecond;
 	if (bLastLit) PerSecond -= LightRecoveryPerSecond;
-	else if (!bLastNearMusic) PerSecond += DarkFearPerSecond * DarkSensitivity;
-	ChangeFear(PerSecond * CheckInterval, bLastLit ? TEXT("light") : bLastNearMusic ? TEXT("music") : TEXT("dark"));
+	else if (!bLastNearMusic && !bInShelter) PerSecond += DarkFearPerSecond * DarkSensitivity;
+	ChangeFear(PerSecond * CheckInterval, bInShelter ? TEXT("shelter") : bLastLit ? TEXT("light") : bLastNearMusic ? TEXT("music") : TEXT("dark"));
 
 	UpdateSymptoms();
 }
@@ -240,6 +246,22 @@ float UFearComponent::GetNearMusicScale() const
 		if (It->IsPlaying() && FVector::DistSquared(It->GetActorLocation(), Point) <= FMath::Square(MusicHearRadius)) Best = FMath::Max(Best, It->GetCalmScale());
 	}
 	return Best;
+}
+
+void UFearComponent::NotifyMonsterKilled(AActor* Monster, AController* Killer)
+{
+	if (!Monster || !Monster->HasAuthority()) return;
+	const APawn* KillerPawn = Killer ? Killer->GetPawn() : nullptr;
+	for (TActorIterator<ADimhallowCharacter> It(Monster->GetWorld()); It; ++It)
+	{
+		if (!It->CanPlay()) continue;
+		UFearComponent* Fear = It->FindComponentByClass<UFearComponent>();
+		if (!Fear) continue;
+		// 직접 잡은 사람은 크게, 쓰러지는 걸 본 동료는 조금 가라앉습니다
+		if (*It == KillerPawn) Fear->ChangeFear(-Fear->KillFearRelief, *FString::Printf(TEXT("killed %s"), *Monster->GetName()));
+		else if (Fear->CanSee(Monster->GetActorLocation(), Fear->WitnessDistance, Fear->WitnessAngle, Monster))
+			Fear->ChangeFear(-Fear->KillWitnessRelief, *FString::Printf(TEXT("saw %s die"), *Monster->GetName()));
+	}
 }
 
 void UFearComponent::NotifyExecution(ADimhallowCharacter* Victim)

@@ -5,6 +5,7 @@
 #include "Voice/MicrophoneIndicatorWidget.h"
 #include "Monster/MonsterSafeZone.h"
 #include "Shop/RoomBank.h"
+#include "Monster/HealthComponent.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Blueprint/WidgetTree.h"
@@ -35,7 +36,14 @@ TSharedRef<SWidget> USurvivalHUDWidget::RebuildWidget()
 		return TPair<UProgressBar*, USizeBox*>(Meter, Size);
 	};
 
-	// 체력 막대는 없습니다(맞으면 바로 기절). 기절·탈출 때만 왼쪽 위에 상태를 적습니다.
+	// 왼쪽 위에 체력 막대를 둡니다. 글자 없이 막대만 그립니다
+	const auto Health = Bar(HealthBarSize.X, HealthBarSize.Y);
+	HealthBar = Health.Key;
+	HealthBar->SetFillColorAndOpacity(HealthColor);
+	auto* HealthSlot = Root->AddChildToCanvas(Health.Value);
+	HealthSlot->SetPosition(FVector2D(32, 32)); HealthSlot->SetAutoSize(true);
+
+	// 기절·탈출 때만 왼쪽 위에 상태를 적습니다.
 	StatusText = WidgetTree->ConstructWidget<UTextBlock>();
 	StatusText->SetFont(SilentFog::Font(15)); StatusText->SetColorAndOpacity(SilentFog::Ivory);
 	StatusText->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.8f)); StatusText->SetShadowOffset(FVector2D(1, 1));
@@ -100,6 +108,10 @@ void USurvivalHUDWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	FString Status;
 	StatusText->SetText(FText::FromString(Status));
 	StatusText->SetVisibility(Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+
+	const UHealthComponent* Health = Character->FindComponentByClass<UHealthComponent>();
+	HealthBar->SetPercent(Health ? FMath::Clamp(Health->GetCurrentHealth() / FMath::Max(Health->GetMaxHealth(), 1.f), 0.f, 1.f) : 0.f);
+	HealthBar->SetVisibility(Health && !Character->IsOutOfPlay() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 
 	// 지구력은 달려서 줄어든 동안만 보이고, 다 차면 천천히 사라집니다.
 	const auto* Horror = Cast<AHorrorCharacter>(Character);

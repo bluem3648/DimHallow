@@ -8,7 +8,8 @@
  *  Red steel wrecking bar, held in one hand. Each click swings it once; the blow lands a moment into the swing on
  *  whatever is just in front of the holder's eyes. A monster it hits takes damage and is stunned for a while: it stands
  *  still and doesn't grab anyone who touches it, and one in the middle of an execution lets its victim go.
- *  The swing and the blow are heard by the players nearby, but monsters don't hear them. Never wears out
+ *  The swing and the blow are heard by the players nearby, but monsters don't hear them. Wears out after a number of
+ *  blows on monsters or players (walls and empty air don't count) that grows with each upgrade; fully upgraded it never breaks
  */
 UCLASS()
 class DIMHALLOW_API ACrowbarItem : public AItemBase
@@ -34,11 +35,51 @@ public:
 	UFUNCTION(BlueprintPure, Category="Item|Crowbar")
 	float GetSwingProgress() const;
 
+	/** Three levels: more blows before it breaks, then never; a little more damage to monsters */
+	virtual int32 GetMaxUpgradeLevel() const override { return 3; }
+
+	/** Shows the blows left in the inventory slot, or the name when it never breaks */
+	virtual FText GetSlotLabel() const override;
+
+	/** Blows it takes at this upgrade level before breaking, or 0 when it never breaks */
+	int32 GetMaxBlows() const;
+
+	/** Blows left before it breaks, or -1 when it never breaks */
+	UFUNCTION(BlueprintPure, Category="Item|Crowbar")
+	int32 GetBlowsLeft() const;
+
+	/** Blows already landed on monsters or players, kept with the item between rounds */
+	int32 GetBlowsUsed() const { return BlowsUsed; }
+
+	/** Server: sets the blows already landed, when the item comes back from the last round */
+	void SetBlowsUsed(int32 Used);
+
 protected:
 
-	/** Damage a blow deals to a monster */
+	/** Damage a blow deals to a monster, by upgrade level */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Crowbar", meta = (ClampMin = 0))
-	float Damage = 40.0f;
+	TArray<float> UpgradeDamage = { 40.0f, 45.0f, 50.0f };
+
+	/** Blows on monsters or players before it breaks, by upgrade level. 0 never breaks */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Crowbar", meta = (ClampMin = 0))
+	TArray<int32> UpgradeBlows = { 10, 20, 0 };
+
+	/** Blows landed on monsters or players so far */
+	UPROPERTY(Replicated)
+	int32 BlowsUsed = 0;
+
+	/** Delay after the breaking blow before the bar is gone, so the blow's sound and motion finish */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Crowbar", meta = (ClampMin = 0, Units = "s"))
+	float BreakDelay = 0.4f;
+
+	/** Counts one blow that landed, and breaks the bar when it was the last */
+	void CountBlow();
+
+	/** Takes the worn-out bar out of the holder's hands and removes it */
+	void BreakApart();
+
+	/** Timer for BreakApart */
+	FTimerHandle BreakTimer;
 
 	/** Damage a blow deals to another player */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Crowbar", meta = (ClampMin = 0))
@@ -147,9 +188,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Crowbar|Sound")
 	TObjectPtr<class USoundBase> HitSound;
 
-	/** Bar striking a wall, the ground or anything else hard */
+	/** Bar striking a wall, the ground or anything else that isn't metal: dirt, stone, wood and surfaces with no type */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Crowbar|Sound")
 	TObjectPtr<class USoundBase> HitHardSound;
+
+	/** Bar striking metal (Physical Surface named Metal) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Crowbar|Sound")
+	TObjectPtr<class USoundBase> HitMetalSound;
+
+	/** Without a Metal Physical Surface, a struck material or mesh whose name holds one of these words counts as metal */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Crowbar|Sound")
+	TArray<FString> MetalKeywords = { TEXT("Metal"), TEXT("Iron"), TEXT("Steel"), TEXT("Rust"), TEXT("Galv"), TEXT("Junk"), TEXT("Tin"), TEXT("Generator"), TEXT("Battery") };
+
+	/** Bar striking a dead monster's body */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Crowbar|Sound")
+	TObjectPtr<class USoundBase> HitCorpseSound;
 
 	/** Dust kicked off a hard surface the bar strikes */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Crowbar|Effects")
@@ -179,7 +232,10 @@ protected:
 
 	/** Shows where the bar struck a hard surface on every machine */
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastHitHard(FVector_NetQuantize Location, FVector_NetQuantizeNormal Normal);
+	void MulticastHitHard(FVector_NetQuantize Location, FVector_NetQuantizeNormal Normal, uint8 Surface);
+
+	/** What the bar struck, for its sound: 0 anything hard, 1 metal, 2 a dead body */
+	uint8 ClassifySurface(const FHitResult& Hit) const;
 
 	/** Returns the server's world time on this machine */
 	double GetServerTime() const;

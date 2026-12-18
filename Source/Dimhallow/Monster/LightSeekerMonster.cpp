@@ -95,6 +95,8 @@ ALightSeekerMonster::ALightSeekerMonster()
 	{
 		ExecuteAnimation = ExecuteAnim.Object;
 	}
+	// 한 대에 체력 전부: 맞으면 바로 처형입니다
+	AttackDamage = 100.0f;
 
 	BodyScale = 1.37f;
 

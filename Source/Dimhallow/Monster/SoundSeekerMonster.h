@@ -66,6 +66,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0))
 	float HearingScale = 1.0f;
 
+	/** A voice quieter than this on the microphone is ignored however close; louder, it is heard. 0 is the loudest the microphone takes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMax = 0))
+	float MinVoiceDecibels = -22.0f;
+
+	/** Other noises that carry less than this are too quiet to notice, however close, such as an item set down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "cm"))
+	float QuietestHeardRadius = 1000.0f;
+
 	/** How close to the noise we need to get before attacking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 0, Units = "cm"))
 	float SoundArrivalRadius = 120.0f;
@@ -618,6 +626,33 @@ protected:
 	virtual void OnGaveUpDoor() override;
 	/** Bends every wrist so a planted palm lies flat on the floor and a lifted hand hangs limp. Runs on every machine */
 	virtual void ApplyChasePose(TArray<FTransform>& Pose) override;
+	virtual void ApplyDeadPose(TArray<FTransform>& Pose) override;
+
+	/** The eight arms shudder and curl in under the body like a dead spider's before it goes limp */
+	virtual float GetDeathThrashTime() const override { return DeathThrashTime; }
+
+	/** Bends every arm in on itself and shakes it, for the death throes */
+	void ApplyDeathCurl(TArray<FTransform>& Pose);
+
+	/** How long the arms shudder and curl in when it dies, before the body goes limp */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Death", meta = (ClampMin = 0, Units = "s"))
+	float DeathThrashTime = 0.9f;
+
+	/** How far each joint of an arm folds in when curled up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Death", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float DeathCurlAngle = 38.0f;
+
+	/** How hard the arms shudder while curling */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Death", meta = (ClampMin = 0, ClampMax = 45, Units = "deg"))
+	float DeathShudderAngle = 9.0f;
+
+	/** Share of its height the body sinks towards the floor as the arms give way */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Death", meta = (ClampMin = 0, ClampMax = 1))
+	float DeathDropShare = 0.6f;
+
+		/** Joints above each wrist that fold, counting the wrist */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Death", meta = (ClampMin = 1, ClampMax = 6))
+	int32 DeathCurlJoints = 4;
 
 	/** Walks up and down the surface, idles while perched and scrabbles while falling */
 	virtual UAnimSequence* GetPostureAnimation(float& OutPlayRate) const override;

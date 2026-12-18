@@ -6,6 +6,7 @@
 #include "FearSymptomComponent.generated.h"
 
 class AMonsterBase;
+class ACharacter;
 class UAnimSequenceBase;
 class USkeletalMeshComponent;
 class USoundAttenuation;
@@ -99,6 +100,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Fear|Hallucination", meta = (ClampMin = 0, ClampMax = 1))
 	float PhantomStepChance = 0.4f;
 
+	/** Chance a glimpse shows a teammate (or the player's own look when alone) standing still instead of a monster */
+	UPROPERTY(EditAnywhere, Category="Fear|Hallucination", meta = (ClampMin = 0, ClampMax = 1))
+	float PlayerGlimpseChance = 0.35f;
+
 	/** Nearest and farthest a glimpsed monster stands */
 	UPROPERTY(EditAnywhere, Category="Fear|Hallucination", meta = (ClampMin = 0, Units = "cm"))
 	float GlimpseMinDistance = 700.0f;
@@ -160,6 +165,10 @@ protected:
 	/** Volume of the steps */
 	UPROPERTY(EditAnywhere, Category="Fear|Hallucination", meta = (ClampMin = 0))
 	float PhantomStepVolume = 1.0f;
+
+	/** How loud the cry of a hallucinated monster is */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Hallucination", meta = (ClampMin = 0))
+	float LookalikeSoundVolume = 0.8f;
 
 	// ---- Scream ----
 
@@ -285,6 +294,36 @@ protected:
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastScream(int32 Index);
 
+	/** Owner to server: a look-alike glimpse appeared (Class or Mate set) or went away (both null), so spectators see it too */
+	UFUNCTION(Server, Reliable)
+	void ServerShareGlimpse(TSubclassOf<AMonsterBase> Class, ACharacter* Mate, FVector Location, float Yaw);
+
+	/** Everyone: shows or removes the glimpse on the screen of whoever is spectating this player */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastShareGlimpse(TSubclassOf<AMonsterBase> Class, ACharacter* Mate, FVector Location, float Yaw);
+
+	/** Owner to server: the teammate flicker changed. Look 0 ends it, 1 is the teammate, 2 is the monster */
+	UFUNCTION(Server, Reliable)
+	void ServerShareFlicker(APawn* Teammate, TSubclassOf<AMonsterBase> Class, uint8 Look);
+
+	/** Everyone: mirrors the teammate flicker on the screen of whoever is spectating this player */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastShareFlicker(APawn* Teammate, TSubclassOf<AMonsterBase> Class, uint8 Look);
+
+	/** Owner to server: one phantom step was heard */
+	UFUNCTION(Server, Unreliable)
+	void ServerShareStep(FVector At, int32 Index);
+
+	/** Everyone: plays the phantom step for whoever is spectating this player */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastShareStep(FVector At, int32 Index);
+
+	/** True on a machine where somebody else is watching this player through their eyes */
+	bool IsSpectatedHere() const;
+
+	/** Plays the cry of the kind of monster a hallucination shows, where it stands, for this machine only */
+	void PlayLookalikeSound(TSubclassOf<AMonsterBase> Class, const FVector& Location);
+
 	/** Owner: runs whatever is going on */
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -316,7 +355,10 @@ protected:
 	void StopTeammateFlicker();
 
 	/** Spawns an actor on this machine only that looks like a monster of Class standing idle */
-	AActor* SpawnLookalike(TSubclassOf<AMonsterBase> Class, const FTransform& Transform, float& OutHalfHeight, bool bWithLight);
+	AActor* SpawnLookalike(TSubclassOf<AMonsterBase> Class, const FTransform& Transform, float& OutHalfHeight, bool bWithLight, const ACharacter* Mate = nullptr);
+
+	/** A player whose look a glimpse borrows: another player at random, or this player when alone */
+	ACharacter* PickGlimpseMate() const;
 
 	/** Returns the owner's eye position and view direction on this machine */
 	bool GetView(FVector& OutEye, FVector& OutForward) const;
@@ -350,6 +392,8 @@ protected:
 	/** Flicker: the teammate, the look-alike on them, time left in all and in the current look, and whether they look like a monster now */
 	TWeakObjectPtr<APawn> FlickerTeammate;
 	TWeakObjectPtr<AActor> FlickerMonster;
+	TSubclassOf<AMonsterBase> FlickerClass;
+	bool bFlickerCried = false;
 	float FlickerLeft = 0.0f;
 	float FlickerPhaseLeft = 0.0f;
 	bool bFlickerShowingMonster = false;

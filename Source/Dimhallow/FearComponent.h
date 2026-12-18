@@ -74,6 +74,9 @@ public:
 	/** Server: called when Victim is grabbed for an execution. Everyone else who can see it gains WitnessFear */
 	static void NotifyExecution(ADimhallowCharacter* Victim);
 
+	/** Server: called when a monster dies. The killer loses KillFearRelief, and everyone else who sees it KillWitnessRelief */
+	static void NotifyMonsterKilled(AActor* Monster, AController* Killer);
+
 	/** Returns fear on a 0 to 100 scale, 0 when calm and 100 at its worst. Symptom thresholds use this scale */
 	UFUNCTION(BlueprintPure, Category="Fear")
 	float GetFear() const { return GetFearRatio() * 100.0f; }
@@ -126,6 +129,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Monster", meta = (ClampMin = 0, Units = "s"))
 	float SeeMonsterCooldown = 20.0f;
 
+	/** Every rise in fear, from any cause, is scaled by this. Below 1 makes everybody calmer */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear", meta = (ClampMin = 0))
+	float FearGainScale = 0.7f;
+
+	/** Taken away from the player who lands the killing blow on a monster */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Relief", meta = (ClampMin = 0))
+	float KillFearRelief = 15.0f;
+
+	/** Taken away from every other player who sees a monster die */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Relief", meta = (ClampMin = 0))
+	float KillWitnessRelief = 8.0f;
+
 	/** Gained on seeing a teammate grabbed for an execution */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Witness", meta = (ClampMin = 0))
 	float WitnessFear = 20.0f;
@@ -145,6 +160,10 @@ protected:
 	/** Taken away every second in light that belongs to the map, such as a lamp or a running generator */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Light", meta = (ClampMin = 0))
 	float LightRecoveryPerSecond = 1.0f;
+
+	/** Taken away every second inside a shelter, lit or not. Darkness never adds fear there */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Shelter", meta = (ClampMin = 0))
+	float ShelterRecoveryPerSecond = 1.0f;
 
 	/** Taken away every second while a music box plays within MusicHearRadius */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fear|Music Box", meta = (ClampMin = 0))

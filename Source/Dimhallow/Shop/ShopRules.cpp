@@ -5,6 +5,7 @@
 #include "Shop/RoomBank.h"
 #include "Dimhallow.h"
 #include "Inventory/InventoryComponent.h"
+#include "Items/CrowbarItem.h"
 #include "Items/AmmoItem.h"
 #include "Items/RelicItem.h"
 #include "Items/KeycardItem.h"
@@ -348,6 +349,7 @@ TArray<FSavedItem> FShopRules::CaptureLoadout(const ADimhallowCharacter* Charact
 		Saved.Level = Item->GetUpgradeLevel();
 		if (const AAmmoItem* Ammo = Cast<AAmmoItem>(Item)) Saved.Shells = Ammo->GetShellCount();
 		Saved.Count = Item->GetStackCount();
+		if (const ACrowbarItem* Crowbar = Cast<ACrowbarItem>(Item)) Saved.Wear = Crowbar->GetBlowsUsed();
 	}
 	// 샷건 예비탄은 판마다 기본만큼 다시 받으므로, 그보다 많은 만큼만 총알 상자로 남깁니다
 	const int32 ExtraShells = Inventory->GetReserveShells() - Inventory->GetStartingReserveShells();
@@ -377,6 +379,7 @@ void FShopRules::RestoreLoadout(ADimhallowCharacter* Character, const TArray<FSa
 		Item->SetUpgradeLevel(Saved.Level);
 		if (AAmmoItem* Ammo = Cast<AAmmoItem>(Item); Ammo && Saved.Shells > 0) Ammo->SetShellCount(Saved.Shells);
 		if (Saved.Count > 1) Item->SetStackCount(Saved.Count);
+		if (ACrowbarItem* Crowbar = Cast<ACrowbarItem>(Item); Crowbar && Saved.Wear > 0) Crowbar->SetBlowsUsed(Saved.Wear);
 		if (!Character->GetInventory() || Character->GetInventory()->TryAddItem(Item) == INDEX_NONE) Dropped.Add(Item);
 	}
 	LayOutItemsInFront(World, Character->GetActorTransform(), Dropped);

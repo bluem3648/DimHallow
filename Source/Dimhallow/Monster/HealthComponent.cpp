@@ -46,8 +46,8 @@ void UHealthComponent::OnOwnerTakeAnyDamage(AActor* DamagedActor, float Damage, 
 	if (Player && !Player->CanPlay()) return;
 	// 로비에서는 아이템을 들고 다녀도 서로 다치지 않습니다
 	if (Player && UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName()) return;
-	// 기획: 플레이어 체력 100. 동료 총 등은 맞은 만큼 깎이고 0이면 기절, 괴물에게 맞으면 지금처럼 한 번에 기절합니다
-	const bool bFatal = bAnyHitIsFatal || Cast<AMonsterBase>(DamageCauser) || Cast<AMonsterBase>(InstigatedBy ? InstigatedBy->GetPawn() : nullptr);
+	// 기획: 플레이어 체력 100. 무엇에 맞든 맞은 만큼 깎이고 0이면 기절합니다. 괴물은 공격력으로 한 방 여부가 정해집니다(라이트 시커·사슴 100, 거미 30)
+	const bool bFatal = bAnyHitIsFatal;
 	CurrentHealth = bFatal ? 0.0f : FMath::Max(CurrentHealth - Damage, 0.0f);
 
 	OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);

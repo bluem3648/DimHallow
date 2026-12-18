@@ -80,7 +80,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Movement", meta = (ClampMin = 1))
 	int32 WanderPointTries = 8;
 
-	/** Damage dealt by each attack */
+	/** Damage dealt by each attack. For a monster with an execution, a hit the player survives only hurts them, and the hit that would bring them to 0 is the execution */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0))
 	float AttackDamage = 25.0f;
 
@@ -839,6 +839,9 @@ public:
 	 *  such as a fear hallucination. Target sits on a component at the capsule's center. Returns the capsule half height, or a negative value if Class has no body */
 	static float SetupLookalike(TSubclassOf<AMonsterBase> Class, USkeletalMeshComponent* Target);
 
+	/** The sound a look-alike of this kind makes when it shows itself: the monster's alert cry, else its moving sound */
+	static class USoundBase* GetLookalikeSound(TSubclassOf<AMonsterBase> Class);
+
 	/** Plays a sound on this machine where the monster is, fading out over the radius. Does nothing on a dedicated server */
 	void PlayMonsterSound(class USoundBase* Sound, float Radius, float Volume = 1.0f, FName Bone = NAME_None, float PitchVariation = 0.0f);
 
@@ -1071,6 +1074,21 @@ protected:
 
 	/** Extra pose on top of everything else while not executing, such as a monster that moves strangely while chasing. Runs on every machine */
 	virtual void ApplyChasePose(TArray<FTransform>& Pose) {}
+
+	/** Pose changes laid on a dead body in place of the living ones, such as arms curling as it dies */
+	virtual void ApplyDeadPose(TArray<FTransform>& Pose) {}
+
+	/** How long a freshly killed body thrashes before it goes limp. 0 goes limp at once */
+	virtual float GetDeathThrashTime() const { return 0.0f; }
+
+	/** World time this body died on this machine, or negative */
+	float DeathStartTime = -1.0f;
+
+	/** Waits out the death throes before the body goes limp */
+	FTimerHandle DeathRagdollTimer;
+
+	/** Lets the body go limp once the death throes are over */
+	void FinishDeathThrash() { StartRagdoll(); }
 
 	/** Every machine: bends the body forward at the waist so the head stays under a doorway or a low ceiling while squeezed */
 	virtual void ApplyDuckPose(TArray<FTransform>& Pose);
@@ -1525,7 +1543,7 @@ protected:
 
 	/** Walking speed of someone dragging the body alone */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
-	float DragMoveSpeed = 130.0f;
+	float DragMoveSpeed = 160.0f;
 
 	/** Extra walking speed for each player helping */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))

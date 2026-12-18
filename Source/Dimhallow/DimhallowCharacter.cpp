@@ -691,7 +691,18 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 	// 가면 괴물이 얼굴에 붙어 있는 동안 화면 가장자리 피가 계속 맥박치듯 번집니다
 	if (ClingingMask && GetFirstPersonViewer())
 		BloodTarget = FMath::Max(BloodTarget, ClingBlood * (0.85f + 0.15f * FMath::Sin(GetWorld()->GetTimeSeconds() * 3.0f)));
+	// 동료에게 맞아 쓰러지면 화면 가장자리에 피가 확 번지고, 일어나는 동안 서서히 걷힙니다
+	BloodTarget = FMath::Max(BloodTarget, PendingHitBlood);
+	PendingHitBlood = 0.0f;
+	if (IsKnockedDown() && GetFirstPersonViewer())
+		BloodTarget = FMath::Max(BloodTarget, KnockDownBlood * (1.0f - FMath::SmoothStep(GetKnockDownFallLength(), GetKnockDownTotalLength(), GetKnockDownElapsed())));
 	UpdateBlood(DeltaSeconds);
+	if (GiveUpHoldStart >= 0.0)
+	{
+		const APlayerController* DownedPC = Cast<APlayerController>(GetController());
+		if (!bDowned || bDead || Executor || !DownedPC || DownedPC->IsLookInputIgnored()) GiveUpHoldStart = -1.0;
+		else if (GetGiveUpProgress() >= 1.0f) { GiveUpHoldStart = -1.0; ServerGiveUp(); }
+	}
 	UpdateClingRed();
 	UpdateDownedDarkness();
 	UpdateMaskClaw(DeltaSeconds);
@@ -996,6 +1007,13 @@ void ADimhallowCharacter::SetItemOutline(AActor* Target, bool bOutlined) const
 
 void ADimhallowCharacter::InteractInput()
 {
+	// 기절해 있으면 E를 길게 눌러 바로 죽을 수 있습니다(구조를 기다리지 않고 관전으로)
+	if (bDowned && !bDead && !bEscaped && !Executor && IsLocallyControlled())
+	{
+		const APlayerController* DownedPC = Cast<APlayerController>(GetController());
+		if (DownedPC && !DownedPC->IsLookInputIgnored()) GiveUpHoldStart = GetWorld()->GetTimeSeconds();
+		return;
+	}
 	if (IsOutOfPlay() || IsKnockedDown()) return;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	// 내 캐릭터만 처리하며, 메뉴가 열려 시점 입력이 차단된 동안은 무시합니다.
@@ -1161,6 +1179,7 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 void ADimhallowCharacter::InteractReleased()
 {
 	if (!IsLocallyControlled()) return;
+	GiveUpHoldStart = -1.0;
 	if (bCrankingWinch)
 	{
 		bCrankingWinch = false;
@@ -2861,6 +2880,11 @@ void ADimhallowCharacter::BeginExecutionOnServer(AActor* Monster)
 	UFearComponent::NotifyExecution(this);
 }
 
+bool ADimhallowCharacter::IsGrabProtected() const
+{
+	return Executor || (ExecutionReleaseTime >= 0.0 && GetWorld() && GetWorld()->GetTimeSeconds() - ExecutionReleaseTime < ExecutionReleaseGrace);
+}
+
 void ADimhallowCharacter::EndExecutionOnServer()
 {
 	if (!HasAuthority() || !Executor) return;
@@ -3032,6 +3056,20 @@ void ADimhallowCharacter::HoldForRideOnServer()
 	// 처형처럼 서버가 몸을 옮기므로 스스로는 움직이지 못합니다
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
+}
+
+float ADimhallowCharacter::GetGiveUpProgress() const
+{
+	if (GiveUpHoldStart < 0.0 || !GetWorld()) return -1.0f;
+	return FMath::Clamp(static_cast<float>(GetWorld()->GetTimeSeconds() - GiveUpHoldStart) / FMath::Max(GiveUpHoldTime, 0.01f), 0.0f, 1.0f);
+}
+
+void ADimhallowCharacter::ServerGiveUp_Implementation()
+{
+	if (!bDowned || bDead || bEscaped || Executor) return;
+	UE_LOG(LogDimhallow, Log, TEXT("[Downed][Server] %s gave up"), *GetName());
+	GetWorldTimerManager().ClearTimer(BleedOutTimer);
+	DieOnServer();
 }
 
 void ADimhallowCharacter::DieOnServer()
@@ -3264,9 +3302,9 @@ void ADimhallowCharacter::UpdateDownedSounds()
 
 float ADimhallowCharacter::GetCarryMoveSpeed() const
 {
-	// 배터리를 두 팔로 안고 있으면 걷기만 됩니다. 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
+	// 배터리를 안고 있을 때 속도 상한(0이면 제한 없이 평소처럼 걷고 뜁니다). 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
 	const ABatteryItem* Battery = Cast<ABatteryItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
-	return Battery && !bDowned ? Battery->GetCarryMoveSpeed() : -1.0f;
+	return Battery && !bDowned && Battery->GetCarryMoveSpeed() > 0.0f ? Battery->GetCarryMoveSpeed() : -1.0f;
 }
 
 float ADimhallowCharacter::GetCorpseDragMoveSpeed() const
@@ -3941,7 +3979,17 @@ float ADimhallowCharacter::TakeDamage(float Damage, FDamageEvent const& DamageEv
 	{
 		StartKnockDown();
 	}
+	// 괴물에게 맞고 버티면 내 화면 가장자리에 피가 번집니다(사운드 시커가 처형 대신 때릴 때)
+	if (HasAuthority() && Health && Health->GetCurrentHealth() < Before && !Health->IsDead() && Cast<AMonsterBase>(DamageCauser) && !Executor)
+	{
+		ClientMonsterHitBlood();
+	}
 	return Actual;
+}
+
+void ADimhallowCharacter::ClientMonsterHitBlood_Implementation()
+{
+	PendingHitBlood = MonsterHitBlood;
 }
 
 void ADimhallowCharacter::StartKnockDown()
@@ -4039,7 +4087,19 @@ void ADimhallowCharacter::UpdateKnockDown(float DeltaSeconds)
 	if (bHideArms != bKnockDownHidArms && FirstPersonMesh)
 	{
 		bKnockDownHidArms = bHideArms;
-		FirstPersonMesh->SetVisibility(!bHideArms, true);
+		// 숨기기 직전에 보이던 것만 기억해 두었다가 그것만 다시 켭니다. 한꺼번에 켜면 원래 꺼져 있던 부품까지 켜져
+		// 손에 든 물건 옆에 같은 물건이 하나 더 떠 보입니다
+		if (bHideArms)
+		{
+			TArray<USceneComponent*> Parts; FirstPersonMesh->GetChildrenComponents(true, Parts); Parts.Add(FirstPersonMesh);
+			KnockDownHiddenParts.Reset();
+			for (USceneComponent* Part : Parts) if (Part && Part->GetVisibleFlag()) { KnockDownHiddenParts.Add(Part); Part->SetVisibility(false); }
+		}
+		else
+		{
+			for (const TWeakObjectPtr<USceneComponent>& Part : KnockDownHiddenParts) if (Part.IsValid()) Part->SetVisibility(true);
+			KnockDownHiddenParts.Reset();
+		}
 		// 3인칭 몸이 손에 든 물건도 쓰러져 있는 동안은 숨깁니다. 들고 있던 것은 그대로이고 일어나면 다시 보입니다.
 		// 다른 곳에서 켜고 끄는 보이기 설정과 겹치지 않게 게임 안 숨김으로 따로 처리합니다
 		if (ThirdPersonHeldMesh) ThirdPersonHeldMesh->SetHiddenInGame(bHideArms, true);

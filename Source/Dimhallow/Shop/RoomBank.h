@@ -45,6 +45,10 @@ struct FSavedItem
 	/** How many of the item one slot held, for stacking items such as sedatives. 1 for anything else */
 	UPROPERTY()
 	int32 Count = 1;
+
+	/** Blows already landed with it, for crowbars that wear out. 0 for anything else */
+	UPROPERTY()
+	int32 Wear = 0;
 };
 
 /** Items one player keeps between rounds and in the room save */

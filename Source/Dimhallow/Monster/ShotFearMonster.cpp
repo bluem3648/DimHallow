@@ -120,6 +120,8 @@ AShotFearMonster::AShotFearMonster()
 
 	// 처형: 같은 뿔 공격으로 들이받아 뿔이 가장 낮을 때 멈추고, 그 뒤 들어 올리기·흔들기·내던지기는 목과 머리를 돌려서 합니다
 	if (AttackAnim.Succeeded()) ExecuteAnimation = AttackAnim.Object;
+	// 한 대에 체력 전부: 맞으면 바로 처형입니다
+	AttackDamage = 100.0f;
 	ExecuteAnimationRate = 1.0f;
 	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> DeathAnim(TEXT("/Game/Monster/ShotFear/Anim/A_ShotFear_Death.A_ShotFear_Death"));

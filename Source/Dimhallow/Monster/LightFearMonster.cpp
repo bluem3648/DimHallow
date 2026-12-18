@@ -70,6 +70,8 @@ ALightFearMonster::ALightFearMonster()
 	HitStepTime = 0.8f;
 	if (AttackAnim.Succeeded()) AttackAnimation = AttackAnim.Object;
 	if (ExecuteAnim.Succeeded()) ExecuteAnimation = ExecuteAnim.Object;
+	// 한 대에 체력 전부: 맞으면 바로 처형입니다
+	AttackDamage = 100.0f;
 	if (Roar.Succeeded()) AlertSound = Roar.Object;
 
 	// sees players from further off than the others: it has to be found before it is right on them

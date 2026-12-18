@@ -4,6 +4,7 @@
 #include "NavigationInvokerComponent.h"
 #include "Components/PointLightComponent.h"
 #include "DimhallowCharacter.h"
+#include "FearComponent.h"
 #include "Match/RoundState.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/LightSourceComponent.h"
@@ -396,6 +397,7 @@ float AMonsterBase::TakeDamage(float Damage, const FDamageEvent& DamageEvent, AC
 	if (HitPoints <= 0.0f)
 	{
 		Die();
+		UFearComponent::NotifyMonsterKilled(this, EventInstigator);
 		return ActualDamage;
 	}
 
@@ -514,6 +516,15 @@ void AMonsterBase::OnRep_Dead()
 	if (DeathAnimation && HasAnimatedBody())
 	{
 		Body->PlayAnimation(DeathAnimation, false);
+		return;
+	}
+	// 죽은 몸에서 대기 동작(숨 쉬듯 부풀었다 가라앉는 움직임)이 계속 돌지 않게 지금 자세에서 멈춥니다
+	if (HasAnimatedBody()) Body->Stop();
+	DeathStartTime = GetWorld()->GetTimeSeconds();
+	// 몸부림치다 쓰러지는 괴물은 그동안 기다렸다가 힘이 빠집니다. 이미 죽어 있던 시체가 나중에 보이게 된 경우는 바로 눕습니다
+	if (GetDeathThrashTime() > 0.0f && HasAnimatedBody() && Body->GetPhysicsAsset() && GetWorld()->GetTimeSeconds() - CreationTime > 1.0f)
+	{
+		GetWorld()->GetTimerManager().SetTimer(DeathRagdollTimer, this, &AMonsterBase::FinishDeathThrash, GetDeathThrashTime(), false);
 		return;
 	}
 	if (StartRagdoll()) return;
@@ -1000,6 +1011,14 @@ void AMonsterBase::ApplyFacePose()
 	TRACE_CPUPROFILER_EVENT_SCOPE(MB_Pose);
 	// the engine hands these out read-only, but changing them right after the animation finishes still draws this frame
 	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(GetMesh()->GetComponentSpaceTransforms());
+
+	// 죽은 몸에는 살아 있을 때의 자세 보정(몸 들썩임, 고개, 입 벌렸다 닫기)을 얹지 않습니다. 숨 쉬듯 움직여 보였습니다
+	if (bDead)
+	{
+		ApplyDeadPose(Pose);
+		LastAnimatedPose = Pose;
+		return;
+	}
 
 	if (bPlayClipsAsMade)
 	{
@@ -2137,7 +2156,7 @@ void AMonsterBase::CheckTouchAttack()
 
 	// a monster mid-execution is busy; one without an execution waits for its attack to finish
 	// 맞아서 멈칫하는 동안은 닿아도 잡지 않습니다
-	if (!HasAuthority() || ExecuteVictim || IsStunned() || !ARoundState::IsPlaying(GetWorld()) || (bAttacking && !ExecuteAnimation) || !CanTouchAttack())
+	if (!HasAuthority() || ExecuteVictim || IsStunned() || !ARoundState::IsPlaying(GetWorld()) || bAttacking || !CanTouchAttack())
 	{
 		return;
 	}
@@ -2148,7 +2167,7 @@ void AMonsterBase::CheckTouchAttack()
 	{
 		ADimhallowCharacter* Player = *It;
 
-		if (!Player->CanPlay() || Player->IsBeingExecuted())
+		if (!Player->CanPlay() || Player->IsGrabProtected())
 		{
 			continue;
 		}
@@ -2164,23 +2183,10 @@ void AMonsterBase::CheckTouchAttack()
 			continue;
 		}
 
-		// touched: turn to them and attack at once, whatever we were doing. With an execution, grab them straight away
+		// 닿으면 하던 일을 멈추고 그 사람 쪽으로 돌아서 공격을 휘두릅니다. 바로 잡지 않고, 맞았는지는 공격 판정이 정합니다
 		AttackDirection = Offset.GetSafeNormal2D();
 		SetActorRotation(FRotator(0.0f, AttackDirection.Rotation().Yaw, 0.0f));
-
-		if (ExecuteAnimation && HasRoomToExecute(Player))
-		{
-			GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
-			SetState(EMonsterState::Attack);
-			bAttacking = true;
-			StartExecution(Player);
-		}
-		else if (!bAttacking)
-		{
-			// 처형할 자리가 없으면 휘두르는 공격으로 칩니다. 맞으면 그 자리에서 기절합니다
-			StartAttack(Player->GetActorLocation());
-		}
-
+		StartAttack(Player->GetActorLocation());
 		return;
 	}
 }
@@ -2235,6 +2241,8 @@ void AMonsterBase::ReleaseExecution()
 {
 	if (ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(ExecuteVictim))
 	{
+		// 처형 도중에 풀려난 사람은 경직이 끝나자마자 다시 잡히지 않게 잠깐 보호합니다
+		Player->ExecutionReleaseTime = GetWorld()->GetTimeSeconds();
 		OnExecutionRelease(Player);
 		Player->EndExecutionOnServer();
 	}
@@ -2632,7 +2640,14 @@ void AMonsterBase::DealAttackDamage()
 		// with an execution, the closest player caught is grabbed and nobody else is hurt
 		if (ExecuteAnimation && Player)
 		{
-			if (Player->IsBeingExecuted()) continue;
+			if (Player->IsGrabProtected()) continue;
+			// 한 대 버틸 체력이 남아 있으면 처형하지 않고 공격력만큼 피해만 줍니다. 0이 되는 한 대에서 처형합니다
+			const UHealthComponent* PlayerHealth = Player->FindComponentByClass<UHealthComponent>();
+			if (PlayerHealth && PlayerHealth->GetCurrentHealth() > AttackDamage)
+			{
+				UGameplayStatics::ApplyDamage(HitActor, AttackDamage, GetController(), this, UDamageType::StaticClass());
+				continue;
+			}
 			const float Distance = FVector::DistSquared(Player->GetActorLocation(), GetActorLocation());
 			if (Distance < ClosestDistance) { ClosestDistance = Distance; ClosestVictim = const_cast<ADimhallowCharacter*>(Player); }
 			continue;
@@ -3356,4 +3371,11 @@ void AMonsterBase::TickCorpse(float DeltaTime)
 			Next.Z = Floor.ImpactPoint.Z + GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		SetActorLocation(Next);
 	}
+}
+
+USoundBase* AMonsterBase::GetLookalikeSound(TSubclassOf<AMonsterBase> Class)
+{
+	const AMonsterBase* Defaults = Class ? Class->GetDefaultObject<AMonsterBase>() : nullptr;
+	if (!Defaults) return nullptr;
+	return Defaults->AlertSound ? Defaults->AlertSound.Get() : Defaults->MoveSound.Get();
 }

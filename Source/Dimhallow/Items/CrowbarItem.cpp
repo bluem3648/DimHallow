@@ -1,6 +1,10 @@
 #include "Items/CrowbarItem.h"
 #include "Animation/AnimSequenceBase.h"
 #include "DimhallowCharacter.h"
+#include "Materials/MaterialInterface.h"
+#include "PhysicsEngine/PhysicsSettings.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Inventory/InventoryComponent.h"
 #include "FearComponent.h"
 #include "Monster/MonsterBase.h"
 #include "Monster/SoundSourceSubsystem.h"
@@ -38,6 +42,10 @@ ACrowbarItem::ACrowbarItem()
 	if (Hit.Succeeded()) HitSound = Hit.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> HitHard(TEXT("/Game/Audio/Items/Crowbar_HitHard.Crowbar_HitHard"));
 	if (HitHard.Succeeded()) HitHardSound = HitHard.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> HitMetal(TEXT("/Game/Audio/Items/Crowbar_HitMetal.Crowbar_HitMetal"));
+	if (HitMetal.Succeeded()) HitMetalSound = HitMetal.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> HitCorpse(TEXT("/Game/Audio/Items/Crowbar_HitCorpse.Crowbar_HitCorpse"));
+	if (HitCorpse.Succeeded()) HitCorpseSound = HitCorpse.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Dust(TEXT("/Game/NiagaraExamples/FX_Weapons/Impacts/NS_Impact_Concrete.NS_Impact_Concrete"));
 	if (Dust.Succeeded()) HitHardEffect = Dust.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> SwingMotion(TEXT("/Game/Characters/Player/Anims/A_Player_CrowbarSwing.A_Player_CrowbarSwing"));
@@ -62,6 +70,7 @@ void ACrowbarItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ACrowbarItem, SwingStartTime);
+	DOREPLIFETIME(ACrowbarItem, BlowsUsed);
 }
 
 double ACrowbarItem::GetServerTime() const
@@ -163,6 +172,8 @@ AActor* ACrowbarItem::LandBlow()
 	const FVector Direction = Player->GetBaseAimRotation().Vector();
 	const FVector End = Start + Direction * Reach;
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(CrowbarBlow), false, Player);
+	// 맞은 곳의 재질에 따라 소리를 고릅니다
+	Query.bReturnPhysicalMaterial = true;
 	Query.AddIgnoredActor(this);
 	TArray<AActor*> Attached;
 	Player->GetAttachedActors(Attached, true, true);
@@ -193,10 +204,12 @@ AActor* ACrowbarItem::LandBlow()
 	if (AMonsterBase* Monster = Cast<AMonsterBase>(Target))
 	{
 		// 데미지로 처형이 풀리고(붙잡힌 사람은 체력을 잃고 풀려남) 잠깐 멈칫합니다. 그 뒤 길게 기절시킵니다
+		const float Damage = ForUpgrade(UpgradeDamage);
 		UGameplayStatics::ApplyPointDamage(Monster, Damage, Direction, TargetHit, Player->GetController(), this, UDamageType::StaticClass());
 		const bool bStunned = Monster->TryLongStun(StunDuration);
 		PlayItemSound(HitSound);
 		UE_LOG(LogDimhallow, Log, TEXT("[Crowbar][Server] %s hit %s: %.0f damage, stunned %d"), *GetNameSafe(Player), *Monster->GetName(), Damage, bStunned);
+		CountBlow();
 	}
 	else if (Target)
 	{
@@ -206,11 +219,12 @@ AActor* ACrowbarItem::LandBlow()
 			if (UFearComponent* Fear = Mate->GetFear()) Fear->ChangeFear(-PlayerFearRelief, TEXT("hit by a teammate's crowbar"));
 		PlayItemSound(HitSound);
 		UE_LOG(LogDimhallow, Log, TEXT("[Crowbar][Server] %s hit %s: %.0f damage"), *GetNameSafe(Player), *Target->GetName(), PlayerDamage);
+		CountBlow();
 	}
 	else if (bWall)
 	{
-		MulticastHitHard(Wall.ImpactPoint, Wall.ImpactNormal);
-		UE_LOG(LogDimhallow, Log, TEXT("[Crowbar][Server] %s struck %s"), *GetNameSafe(Player), *GetNameSafe(Wall.GetActor()));
+		MulticastHitHard(Wall.ImpactPoint, Wall.ImpactNormal, ClassifySurface(Wall));
+		UE_LOG(LogDimhallow, Log, TEXT("[Crowbar][Server] %s struck %s (surface %d, %s)"), *GetNameSafe(Player), *GetNameSafe(Wall.GetActor()), ClassifySurface(Wall), *GetNameSafe(Wall.GetComponent() ? Wall.GetComponent()->GetMaterial(0) : nullptr));
 	}
 	else
 	{
@@ -219,21 +233,94 @@ AActor* ACrowbarItem::LandBlow()
 	return Target;
 }
 
-void ACrowbarItem::MulticastHitHard_Implementation(FVector_NetQuantize Location, FVector_NetQuantizeNormal Normal)
+uint8 ACrowbarItem::ClassifySurface(const FHitResult& Hit) const
+{
+	// 죽은 괴물의 몸
+	if (const AMonsterBase* Monster = Cast<AMonsterBase>(Hit.GetActor()); Monster && Monster->IsDead()) return 2;
+	// 금속: 발소리와 같은 Physical Surface 이름(Metal), 없으면 물리 재질 이름으로 봅니다
+	const UPhysicalMaterial* Physical = Hit.PhysMaterial.Get();
+	if (Physical && Physical->SurfaceType != SurfaceType_Default)
+		for (const FPhysicalSurfaceName& Named : UPhysicsSettings::Get()->PhysicalSurfaces)
+			if (Named.Type == Physical->SurfaceType) return Named.Name.ToString().Contains(TEXT("Metal")) ? 1 : 0;
+	// 재질이 지정되지 않았으면 맞은 곳의 머티리얼·메시 이름으로 봅니다(발소리와 같은 방식)
+	auto IsMetal = [this](const FString& Name) { for (const FString& Word : MetalKeywords) if (!Word.IsEmpty() && Name.Contains(Word)) return true; return false; };
+	if (const UPrimitiveComponent* Component = Hit.GetComponent())
+	{
+		int32 Section = 0;
+		const UMaterialInterface* Material = Hit.FaceIndex != INDEX_NONE ? Component->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section) : nullptr;
+		if (!Material) Material = Component->GetMaterial(0);
+		if (Material && IsMetal(Material->GetName())) return 1;
+		if (const UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Component); Mesh && Mesh->GetStaticMesh() && IsMetal(Mesh->GetStaticMesh()->GetName())) return 1;
+	}
+	if (Physical && Physical != GEngine->DefaultPhysMaterial && IsMetal(Physical->GetName())) return 1;
+	// 발전기·배터리 상자처럼 코드로 만든 쇠 물건은 액터 종류 이름으로 봅니다
+	if (const AActor* Actor = Hit.GetActor(); Actor && IsMetal(Actor->GetClass()->GetName())) return 1;
+	return 0;
+}
+
+void ACrowbarItem::MulticastHitHard_Implementation(FVector_NetQuantize Location, FVector_NetQuantizeNormal Normal, uint8 Surface)
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
-	if (HitHardSound)
+	// 금속은 쇳소리, 죽은 몸은 질척한 소리, 그 밖의 흙·돌·나무·재질 없는 곳은 탁 소리입니다
+	USoundBase* Sound = Surface == 1 && HitMetalSound ? HitMetalSound.Get() : Surface == 2 && HitCorpseSound ? HitCorpseSound.Get() : HitHardSound.Get();
+	if (Sound)
 	{
 		// 사람만 듣는 소리라 괴물에게 알리지 않습니다. 아이템 소리와 같은 거리까지 들립니다
 		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
 		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ItemSoundRadius);
-		UGameplayStatics::PlaySoundAtLocation(this, HitHardSound, Location, FRotator::ZeroRotator, 1.0f, FMath::FRandRange(0.92f, 1.08f), 0.0f, Attenuation);
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, FRotator::ZeroRotator, 1.0f, FMath::FRandRange(0.92f, 1.08f), 0.0f, Attenuation);
 	}
-	if (HitHardEffect) UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, HitHardEffect, Location, Normal.Rotation(), FVector(0.4f));
+	// 죽은 몸에는 먼지가 일지 않습니다
+	if (HitHardEffect && Surface != 2) UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, HitHardEffect, Location, Normal.Rotation(), FVector(0.4f));
 }
 
 void ACrowbarItem::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorld()->GetTimerManager().ClearTimer(HitTimer);
 	Super::EndPlay(EndPlayReason);
+}
+
+int32 ACrowbarItem::GetMaxBlows() const
+{
+	return UpgradeBlows.IsEmpty() ? 0 : UpgradeBlows[FMath::Clamp(GetUpgradeLevel() - 1, 0, UpgradeBlows.Num() - 1)];
+}
+
+int32 ACrowbarItem::GetBlowsLeft() const
+{
+	const int32 Max = GetMaxBlows();
+	return Max > 0 ? FMath::Max(Max - BlowsUsed, 0) : -1;
+}
+
+void ACrowbarItem::SetBlowsUsed(int32 Used)
+{
+	if (!HasAuthority()) return;
+	BlowsUsed = FMath::Max(Used, 0);
+	ForceNetUpdate();
+}
+
+FText ACrowbarItem::GetSlotLabel() const
+{
+	// 남은 횟수 / 이 단계의 최대 횟수. 부서지지 않으면 이름을 그대로 둡니다
+	const int32 Left = GetBlowsLeft();
+	return Left >= 0 ? FText::FromString(FString::Printf(TEXT("%d / %d"), Left, GetMaxBlows())) : Super::GetSlotLabel();
+}
+
+void ACrowbarItem::CountBlow()
+{
+	if (!HasAuthority() || GetMaxBlows() <= 0) return;
+	++BlowsUsed;
+	ForceNetUpdate();
+	UE_LOG(LogDimhallow, Log, TEXT("[Crowbar][Server] %s blows left %d / %d"), *GetName(), GetBlowsLeft(), GetMaxBlows());
+	if (GetBlowsLeft() == 0) GetWorldTimerManager().SetTimer(BreakTimer, this, &ACrowbarItem::BreakApart, FMath::Max(BreakDelay, 0.01f), false);
+}
+
+void ACrowbarItem::BreakApart()
+{
+	if (!HasAuthority()) return;
+	ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(Holder);
+	UE_LOG(LogDimhallow, Log, TEXT("[Crowbar][Server] %s broke in %s's hands"), *GetName(), *GetNameSafe(Player));
+	// 다 닳은 쇠지렛대는 부딪히는 소리를 내며 손에서 사라집니다
+	MulticastHitHard(GetActorLocation(), FVector::UpVector, 1);
+	if (UInventoryComponent* Inventory = Player ? Player->GetInventory() : nullptr) Inventory->RemoveItem(this);
+	Destroy();
 }

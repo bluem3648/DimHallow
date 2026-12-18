@@ -352,7 +352,8 @@ void UVoiceChatComponent::ReportNoise()
 		const ADimhallowCharacter* Speaker = Cast<ADimhallowCharacter>(GetOwner());
 		const ARadioItem* Radio = Speaker && Speaker->GetInventory() ? Cast<ARadioItem>(Speaker->GetInventory()->GetEquippedItem()) : nullptr;
 		if (Radio && Radio->IsTransmitting()) Scale = Radio->GetTransmitNoiseScale();
-		Subsystem->ReportSound(GetOwner()->GetActorLocation(), GetNoiseRadiusForLevel(Level) * Scale, GetOwner(), EMonsterSoundKind::Voice);
+		Subsystem->ReportSound(GetOwner()->GetActorLocation(), GetNoiseRadiusForLevel(Level) * Scale, GetOwner(), EMonsterSoundKind::Voice,
+			Level > 0.0f ? 20.0f * FMath::LogX(10.0f, Level) : 1.0f);
 	}
 
 	// 일정 데시벨을 넘게 크게 소리치면 근처 사슴이 놀라 도망갑니다

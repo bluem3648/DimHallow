@@ -45,6 +45,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 0.1))
 	float ShelterMoneyFadeSpeed = 6.0f;
 
+	/** Fill color of the health bar in the top left corner */
+	UPROPERTY(EditDefaultsOnly, Category="HUD")
+	FLinearColor HealthColor = FLinearColor(0.62f, 0.07f, 0.06f, 0.9f);
+
+	/** Width and height of the health bar */
+	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 2))
+	FVector2D HealthBarSize = FVector2D(220.0f, 8.0f);
+
 protected:
 	/** Creates the state line and the stamina bar with the microphone indicator. */
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -52,6 +60,8 @@ protected:
 	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 	/** Shown in the top left corner while the player is downed or has escaped. */
 	UPROPERTY(Transient) TObjectPtr<class UTextBlock> StatusText;
+	/** The player's health in the top left corner, hidden while out of play */
+	UPROPERTY(Transient) TObjectPtr<class UProgressBar> HealthBar;
 	/** Stamina comes from the horror character's replicated meter. */
 	UPROPERTY(Transient) TObjectPtr<class UProgressBar> StaminaBar;
 	/** Holds the stamina bar so it can fade without moving the microphone indicator. */

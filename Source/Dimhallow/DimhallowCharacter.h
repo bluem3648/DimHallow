@@ -120,6 +120,8 @@ public:
 	float GetBleedOutRemaining() const;
 	/** How long a downed player can wait for a medkit before dying */
 	float GetBleedOutTime() const { return BleedOutTime; }
+	/** How far the downed player has held E to give up, 0 to 1, or -1 when not holding */
+	float GetGiveUpProgress() const;
 	/** Whether the right arm should hold the equipped item forward instead of swinging. */
 	bool ShouldHoldItemForward() const;
 	// 정상 플레이 제한 상태입니다. 기절 시 느린 이동만 별도로 허용합니다.
@@ -200,6 +202,15 @@ public:
 
 	/** Returns true while a monster is executing this player */
 	bool IsBeingExecuted() const { return Executor != nullptr; }
+	/** Held by a monster, or let go a moment ago: no monster grabs them now */
+	bool IsGrabProtected() const;
+
+	/** After a monster lets go (hit mid-execution), how long no monster can grab this player again */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0, Units = "s"))
+	float ExecutionReleaseGrace = 3.0f;
+
+	/** Server world time a monster last let go of this player, or negative */
+	double ExecutionReleaseTime = -1.0;
 
 	/** Monster holding this player right now, or null */
 	AActor* GetCaptor() const { return Executor; }
@@ -228,6 +239,17 @@ public:
 	/** Owner: plays the stagger the server started, so the player's own movement doesn't fight it */
 	UFUNCTION(Client, Reliable)
 	void ClientStaggerBack(FVector Launch);
+
+	/** Owner: blood floods in from the screen edges after a monster's hit the player lived through, then fades */
+	UFUNCTION(Client, Reliable)
+	void ClientMonsterHitBlood();
+
+	/** How far blood creeps in from the screen edges when a monster hits you and you live */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Hurt", meta = (ClampMin = 0, ClampMax = 1))
+	float MonsterHitBlood = 0.7f;
+
+	/** Blood still to be shown from a monster's hit, taken up on the next tick */
+	float PendingHitBlood = 0.0f;
 
 	/** The face clinger on this player's face, on every machine, or nullptr */
 	AActor* GetClingingMask() const { return ClingingMask; }
@@ -261,6 +283,10 @@ public:
 	/** How strong the blood at the edges of the view is while a face clinger is on, pulsing a little around it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, ClampMax = 1))
 	float ClingBlood = 0.55f;
+
+	/** How far blood creeps in from the screen edges when a teammate knocks you over; it fades while you get back up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta = (ClampMin = 0, ClampMax = 1))
+	float KnockDownBlood = 0.6f;
 
 	/** Share of the time to going down, with a face clinger on, after which the victim's own view starts to turn red */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, ClampMax = 1))
@@ -469,6 +495,16 @@ protected:
 	UPROPERTY(ReplicatedUsing=OnRep_PunchCount) uint8 PunchCount = 0;
 	UFUNCTION() void OnRep_PunchCount();
 	UFUNCTION(Server, Reliable) void ServerPunch();
+
+	/** Downed and held E long enough: dies right away instead of waiting out the bleed-out */
+	UFUNCTION(Server, Reliable) void ServerGiveUp();
+
+	/** How long a downed player holds E to give up and die at once */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0.2, Units = "s"))
+	float GiveUpHoldTime = 2.0f;
+
+	/** When this player started holding E to give up, or -1 */
+	double GiveUpHoldStart = -1.0;
 	UFUNCTION(NetMulticast, Unreliable) void MulticastPunchHit(FVector_NetQuantize Where);
 
 	/** Tells the punched player's machine to jerk their view along the blow and flash the screen white. Direction is where the fist was going */
@@ -593,6 +629,8 @@ protected:
 	bool bKnockDownGetUpDone = false;
 	/** Whether the first person arms were hidden for the knockdown */
 	bool bKnockDownHidArms = false;
+	/** The first-person arms and the parts on them that were showing when the knockdown hid them; only these come back */
+	TArray<TWeakObjectPtr<USceneComponent>> KnockDownHiddenParts;
 	/** Hidden copies of the body holding the fall and the get-up poses, read by ApplyKnockDownPose */
 	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> KnockDownPoseMesh;
 	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> GetUpPoseMesh;

@@ -489,6 +489,8 @@ void AGeneratorActor::GatherPoweredLights()
 	// 이 발전기가 있는 모듈 안에서 태그가 붙은 액터의 조명(마당 가로등 등)을 찾아, 꺼진 동안 어둡게 둡니다.
 	PoweredLights.Reset();
 	PoweredLightIntensities.Reset();
+	if (!bPoweredLightsBounce)
+		for (USpotLightComponent* Beam : BeaconLights) if (Beam) Beam->SetAffectGlobalIllumination(false);
 	const ULevel* Level = GetLevel();
 	if (!Level || PoweredLightTag.IsNone()) return;
 	for (AActor* Actor : Level->Actors)
@@ -498,6 +500,8 @@ void AGeneratorActor::GatherPoweredLights()
 		Actor->GetComponents(Lights);
 		for (ULightComponent* Light : Lights)
 		{
+			// 켜지는 순간 간접광을 다시 계산하느라 끊기지 않게, 반사광은 기본으로 끕니다
+			if (!bPoweredLightsBounce) Light->SetAffectGlobalIllumination(false);
 			PoweredLights.Add(Light);
 			PoweredLightIntensities.Add(Light->Intensity);
 			if (!IsPowered()) Light->SetVisibility(false);
