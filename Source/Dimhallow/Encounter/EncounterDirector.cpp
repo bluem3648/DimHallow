@@ -1,4 +1,5 @@
 #include "EncounterDirector.h"
+#include "MonsterManager.h"
 
 #include "ItemBase.h"
 #include "LightSourceComponent.h"
@@ -68,8 +69,36 @@ void AEncounterDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+const UMonsterManager& AEncounterDirector::Tuning() const
+{
+	return Manager ? *Manager : *UMonsterManager::Get();
+}
+
+bool AEncounterDirector::IsSpawning() const
+{
+	return SpawningOverride.Get(Tuning().bSpawning);
+}
+
+bool AEncounterDirector::IsForwardArc() const
+{
+	return ForwardArcOverride.Get(Tuning().bForwardArc);
+}
+
+float AEncounterDirector::GetForwardArcHalfAngle() const
+{
+	return ForwardArcHalfAngleOverride.Get(Tuning().ForwardArcHalfAngle);
+}
+
+int32 AEncounterDirector::GetCap() const
+{
+	return CapOverride.Get(Tuning().MonsterCap);
+}
+
 void AEncounterDirector::StartDirecting()
 {
+	// held for the round so it is never collected halfway, and read live so edits show up at once
+	Manager = UMonsterManager::Get();
+
 	Zones.BuildGrid(GetActorLocation(), GridColumns, GridRows, ZoneSize);
 
 	MonsterStates.Reset();
@@ -78,10 +107,10 @@ void AEncounterDirector::StartDirecting()
 	RefreshTracking();
 
 	UE_LOG(LogDimhallow, Log, TEXT("[Encounter] directing: cap %d, ring %.0f~%.0f m, drought %.0f s, %d monsters already here"),
-		MonsterCap, SpawnRange.X / 100.0f, SpawnRange.Y / 100.0f, DroughtTime, MonsterStates.Num());
+		GetCap(), Tuning().SpawnRange.X / 100.0f, Tuning().SpawnRange.Y / 100.0f, Tuning().DroughtTime, MonsterStates.Num());
 
-	UE_LOG(LogDimhallow, Log, TEXT("[Encounter] ring is %s"), bForwardArc
-		? *FString::Printf(TEXT("the forward arc, half angle %.0f deg"), ForwardArcHalfAngle)
+	UE_LOG(LogDimhallow, Log, TEXT("[Encounter] ring is %s"), IsForwardArc()
+		? *FString::Printf(TEXT("the forward arc, half angle %.0f deg"), GetForwardArcHalfAngle())
 		: TEXT("the whole way round"));
 }
 
@@ -230,17 +259,17 @@ bool AEncounterDirector::CanSeeMonster(const ADimhallowCharacter* Player, const 
 	const FVector ToTarget = Target - Eyes;
 	const float Distance = ToTarget.Size();
 
-	if (Distance > SightRange || Distance <= KINDA_SMALL_NUMBER)
+	if (Distance > Tuning().SightRange || Distance <= KINDA_SMALL_NUMBER)
 	{
 		return false;
 	}
 
-	if (FVector::DotProduct(View.Vector(), ToTarget / Distance) < FMath::Cos(FMath::DegreesToRadians(SightHalfAngle)))
+	if (FVector::DotProduct(View.Vector(), ToTarget / Distance) < FMath::Cos(FMath::DegreesToRadians(Tuning().SightHalfAngle)))
 	{
 		return false;
 	}
 
-	if (bRequireLight)
+	if (Tuning().bRequireLight)
 	{
 		// hunting monsters light themselves up with glowing eyes, so they read in the dark
 		const EMonsterState State = Monster->GetState();
@@ -270,7 +299,7 @@ void AEncounterDirector::RecordEncounter(FEncounterPlayerState& Seer, AMonsterBa
 {
 	const float* LastSeen = Seer.LastSeenTime.Find(Monster);
 
-	if (LastSeen && Now - *LastSeen < SameMonsterCooldown)
+	if (LastSeen && Now - *LastSeen < Tuning().SameMonsterCooldown)
 	{
 		return;
 	}
@@ -380,11 +409,11 @@ void AEncounterDirector::UpdateEncounters(float DeltaTime)
 			else
 			{
 				// seen through gaps in the trees still adds up, so this drains rather than resets
-				Exposure = FMath::Max(Exposure - DeltaTime * ExposureForgetRate, 0.0f);
+				Exposure = FMath::Max(Exposure - DeltaTime * Tuning().ExposureForgetRate, 0.0f);
 				continue;
 			}
 
-			if (Exposure < ExposureTime)
+			if (Exposure < Tuning().ExposureTime)
 			{
 				continue;
 			}
@@ -410,7 +439,7 @@ void AEncounterDirector::UpdateLinger()
 
 		// a chase is the encounter carrying on, so the window opens where the chase ended
 		State.bLingerPending = false;
-		State.LingerUntil = Now + FMath::FRandRange(LingerTime.X, LingerTime.Y);
+		State.LingerUntil = Now + FMath::FRandRange(Tuning().LingerTime.X, Tuning().LingerTime.Y);
 		State.Anchor = Monster->GetActorLocation();
 		Monster->SetWanderAnchor(State.Anchor);
 		++LingersStarted;
@@ -424,7 +453,7 @@ void AEncounterDirector::BuildGroups()
 	Groups.Reset();
 
 	const float Now = GetWorld()->GetTimeSeconds();
-	const float JoinSq = FMath::Square(GroupDistance);
+	const float JoinSq = FMath::Square(Tuning().GroupDistance);
 
 	TArray<int32> Pending;
 
@@ -502,7 +531,7 @@ void AEncounterDirector::BuildGroups()
 		// hungriest would make a starved player joining a group that just had its scare trigger a
 		// spawn on the spot, which is "more people, more monsters" — exactly what 원칙 3 forbids
 		Group.Drought = Latest >= 0.0f ? Now - Latest : Now;
-		Group.Nearby = CountMonstersNear(Group.Centre, DensityRange);
+		Group.Nearby = CountMonstersNear(Group.Centre, Tuning().DensityRange);
 	}
 }
 
@@ -510,24 +539,24 @@ void AEncounterDirector::BuildGroups()
 
 void AEncounterDirector::UpdateSpawning()
 {
-	if (!bSpawning)
+	if (!IsSpawning())
 	{
 		return;
 	}
 
-	const float Ramp = FMath::Max(DroughtFullTime - DroughtTime, KINDA_SMALL_NUMBER);
+	const float Ramp = FMath::Max(Tuning().DroughtFullTime - Tuning().DroughtTime, KINDA_SMALL_NUMBER);
 
 	for (const FEncounterGroup& Group : Groups)
 	{
-		if (Group.Members.Num() == 0 || Group.Drought < DroughtTime)
+		if (Group.Members.Num() == 0 || Group.Drought < Tuning().DroughtTime)
 		{
 			continue;
 		}
 
 		// 7절: how much crowding they will put up with grows with the drought, so a group that
 		// keeps walking past monsters is delayed rather than cut off
-		const float Alpha = FMath::Clamp((Group.Drought - DroughtTime) / Ramp, 0.0f, 1.0f);
-		const int32 Allowance = FMath::RoundToInt(FMath::Lerp(DensityAllowance.X, DensityAllowance.Y, Alpha));
+		const float Alpha = FMath::Clamp((Group.Drought - Tuning().DroughtTime) / Ramp, 0.0f, 1.0f);
+		const int32 Allowance = FMath::RoundToInt(FMath::Lerp(Tuning().DensityAllowance.X, Tuning().DensityAllowance.Y, Alpha));
 
 		if (Group.Nearby >= Allowance)
 		{
@@ -565,7 +594,7 @@ void AEncounterDirector::UpdateSpawning()
 		// can only be broken here — checking first means it never is, and no second pass is needed
 		int32 Doomed = INDEX_NONE;
 
-		if (MonsterStates.Num() >= MonsterCap)
+		if (MonsterStates.Num() >= GetCap())
 		{
 			Doomed = FindMonsterToRemove();
 
@@ -614,7 +643,7 @@ void AEncounterDirector::UpdateNavigationSleep()
 		}
 
 		// busy monsters are always near somebody, and their gimmick may need to walk
-		if (!bSleepDistantNavigation || !Monster->CanRoam())
+		if (!Tuning().bSleepDistantNavigation || !Monster->CanRoam())
 		{
 			Monster->SetNavigationBuilding(true);
 			continue;
@@ -623,11 +652,11 @@ void AEncounterDirector::UpdateNavigationSleep()
 		const float Distance = DistanceToNearestPlayer(Monster->GetActorLocation());
 
 		// two thresholds, so a player walking along the edge does not rebuild the tiles every cycle
-		if (Distance > NavSleepDistance)
+		if (Distance > Tuning().NavSleepDistance)
 		{
 			Monster->SetNavigationBuilding(false);
 		}
-		else if (Distance < NavWakeDistance)
+		else if (Distance < Tuning().NavWakeDistance)
 		{
 			Monster->SetNavigationBuilding(true);
 		}
@@ -649,17 +678,17 @@ bool AEncounterDirector::FindSpawnPoint(const FEncounterGroup& Group, FVector& O
 	}
 
 	const FVector Area = GetActorLocation();
-	const bool bArc = bForwardArc && !Group.Heading.IsNearlyZero();
-	const float ArcHalf = FMath::DegreesToRadians(ForwardArcHalfAngle);
+	const bool bArc = IsForwardArc() && !Group.Heading.IsNearlyZero();
+	const float ArcHalf = FMath::DegreesToRadians(GetForwardArcHalfAngle());
 	const float Base = bArc ? FMath::Atan2(Group.Heading.Y, Group.Heading.X) : 0.0f;
 
-	const float Near = FMath::Min(SpawnRange.X, SpawnRange.Y);
-	const float Far = FMath::Max(SpawnRange.X, SpawnRange.Y);
+	const float Near = FMath::Min(Tuning().SpawnRange.X, Tuning().SpawnRange.Y);
+	const float Far = FMath::Max(Tuning().SpawnRange.X, Tuning().SpawnRange.Y);
 
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(EncounterSpawnPoint), false, this);
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World);
 
-	for (int32 Try = 0; Try < SpawnTries; ++Try)
+	for (int32 Try = 0; Try < Tuning().SpawnTries; ++Try)
 	{
 		const float Angle = bArc ? Base + FMath::FRandRange(-ArcHalf, ArcHalf) : FMath::FRandRange(0.0f, 2.0f * PI);
 		const FVector Flat = Group.Centre + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * FMath::FRandRange(Near, Far);
@@ -672,7 +701,7 @@ bool AEncounterDirector::FindSpawnPoint(const FEncounterGroup& Group, FVector& O
 			continue;
 		}
 
-		if (DistanceToNearestPlayer(Flat) < MinPlayerDistance)
+		if (DistanceToNearestPlayer(Flat) < Tuning().MinPlayerDistance)
 		{
 			continue;
 		}
@@ -696,7 +725,7 @@ bool AEncounterDirector::FindSpawnPoint(const FEncounterGroup& Group, FVector& O
 
 		// the landscape and nothing else. This is the strong half of "no interiors, no roofs":
 		// a building floor or a prop is not landscape, so it is simply not a candidate
-		if (bLandscapeOnly && !Cast<ALandscapeProxy>(Ground.GetActor()))
+		if (Tuning().bLandscapeOnly && !Cast<ALandscapeProxy>(Ground.GetActor()))
 		{
 			continue;
 		}
@@ -725,11 +754,11 @@ bool AEncounterDirector::FindSpawnPoint(const FEncounterGroup& Group, FVector& O
 		}
 
 		// open sky above, which catches what is left: under a roof, under an overhang. One short ray
-		if (SkyCheckHeight > 0.0f)
+		if (Tuning().SkyCheckHeight > 0.0f)
 		{
 			FHitResult Ceiling;
 
-			if (World->LineTraceSingleByChannel(Ceiling, Location, Location + FVector(0.0f, 0.0f, SkyCheckHeight), ECC_Visibility, Query))
+			if (World->LineTraceSingleByChannel(Ceiling, Location, Location + FVector(0.0f, 0.0f, Tuning().SkyCheckHeight), ECC_Visibility, Query))
 			{
 				continue;
 			}
@@ -755,7 +784,7 @@ bool AEncounterDirector::FindSpawnPoint(const FEncounterGroup& Group, FVector& O
 
 		for (int32 Dir = 0; Dir < Directions && Blocked <= MaxBlocked; ++Dir)
 		{
-			const FVector Out = FVector(1.0f, 0.0f, 0.0f).RotateAngleAxis(Dir * (360.0f / Directions), FVector::UpVector) * SpawnClearance;
+			const FVector Out = FVector(1.0f, 0.0f, 0.0f).RotateAngleAxis(Dir * (360.0f / Directions), FVector::UpVector) * Tuning().SpawnClearance;
 			FHitResult Block;
 
 			if (World->SweepSingleByChannel(Block, Location, Location + Out, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight * 0.8f), Query))
@@ -890,7 +919,7 @@ int32 AEncounterDirector::FindMonsterToRemove() const
 	int32 Best = INDEX_NONE;
 
 	// anything nearer than this is never the one, however far it is compared to the rest
-	float BestDistance = RemoveMinDistance;
+	float BestDistance = Tuning().RemoveMinDistance;
 
 	for (int32 Index = 0; Index < MonsterStates.Num(); ++Index)
 	{
@@ -947,7 +976,7 @@ TSubclassOf<AMonsterBase> AEncounterDirector::PickMonsterClass() const
 	// 16절: no rules per kind yet. Falling back to the generator's list keeps one place to edit
 	auto Valid = [](const TSubclassOf<AMonsterBase>& Kind) { return Kind != nullptr; };
 
-	TArray<TSubclassOf<AMonsterBase>> Kinds = MonsterClasses.FilterByPredicate(Valid);
+	TArray<TSubclassOf<AMonsterBase>> Kinds = Tuning().MonsterClasses.FilterByPredicate(Valid);
 
 	if (Kinds.Num() == 0)
 	{
@@ -1232,8 +1261,8 @@ void AEncounterDirector::DrawDebugView() const
 		FVector Eyes;
 		FRotator View;
 		Player->GetActorEyesViewPoint(Eyes, View);
-		DrawDebugCone(World, Player->GetActorLocation() + Lift, View.Vector(), SightRange,
-			FMath::DegreesToRadians(SightHalfAngle), FMath::DegreesToRadians(5.0f), 12, FColor(40, 80, 160), false, -1.0f, 0, 6.0f);
+		DrawDebugCone(World, Player->GetActorLocation() + Lift, View.Vector(), Tuning().SightRange,
+			FMath::DegreesToRadians(Tuning().SightHalfAngle), FMath::DegreesToRadians(5.0f), 12, FColor(40, 80, 160), false, -1.0f, 0, 6.0f);
 	}
 
 	// one ring per group: where the next monster could come from, and how crowded they already are
@@ -1241,16 +1270,16 @@ void AEncounterDirector::DrawDebugView() const
 	{
 		const FVector Centre = Group.Centre + Lift;
 
-		DrawDebugCircle(World, Centre, SpawnRange.X, 48, FColor(90, 200, 140), false, -1.0f, 0, 10.0f,
+		DrawDebugCircle(World, Centre, Tuning().SpawnRange.X, 48, FColor(90, 200, 140), false, -1.0f, 0, 10.0f,
 			FVector(1.0f, 0.0f, 0.0f), FVector(0.0f, 1.0f, 0.0f), false);
-		DrawDebugCircle(World, Centre, SpawnRange.Y, 48, FColor(90, 200, 140), false, -1.0f, 0, 10.0f,
+		DrawDebugCircle(World, Centre, Tuning().SpawnRange.Y, 48, FColor(90, 200, 140), false, -1.0f, 0, 10.0f,
 			FVector(1.0f, 0.0f, 0.0f), FVector(0.0f, 1.0f, 0.0f), false);
-		DrawDebugCircle(World, Centre, DensityRange, 48, FColor(70, 90, 110), false, -1.0f, 0, 6.0f,
+		DrawDebugCircle(World, Centre, Tuning().DensityRange, 48, FColor(70, 90, 110), false, -1.0f, 0, 6.0f,
 			FVector(1.0f, 0.0f, 0.0f), FVector(0.0f, 1.0f, 0.0f), false);
 
-		if (bForwardArc && !Group.Heading.IsNearlyZero())
+		if (IsForwardArc() && !Group.Heading.IsNearlyZero())
 		{
-			DrawDebugLine(World, Centre, Centre + Group.Heading * SpawnRange.Y, FColor(140, 230, 170), false, -1.0f, 0, 12.0f);
+			DrawDebugLine(World, Centre, Centre + Group.Heading * Tuning().SpawnRange.Y, FColor(140, 230, 170), false, -1.0f, 0, 12.0f);
 		}
 
 		if (bShowLabels)
@@ -1270,8 +1299,8 @@ void AEncounterDirector::DrawDebugView() const
 
 	GEngine->AddOnScreenDebugMessage(Key++, OperateInterval * 2.0f, FColor::White,
 		FString::Printf(TEXT("[Encounter] monsters %d/%d (nav asleep %d)  groups %d  placed %d  removed %d  no spot %d  ring %s"),
-			MonsterStates.Num(), MonsterCap, NavSleeping, Groups.Num(), RingSpawns, Removals, SkippedNoSpot,
-			bForwardArc ? *FString::Printf(TEXT("arc +-%.0f"), ForwardArcHalfAngle) : TEXT("full")));
+			MonsterStates.Num(), GetCap(), NavSleeping, Groups.Num(), RingSpawns, Removals, SkippedNoSpot,
+			IsForwardArc() ? *FString::Printf(TEXT("arc +-%.0f"), GetForwardArcHalfAngle()) : TEXT("full")));
 
 	for (const FEncounterGroup& Group : Groups)
 	{

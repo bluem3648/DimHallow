@@ -3,6 +3,7 @@
 
 #include "MapGen/MapGenDirector.h"
 #include "Encounter/EncounterDirector.h"
+#include "Encounter/MonsterManager.h"
 #include "MapGen/MapGenAnchorSlot.h"
 #include "MapGen/MapGenItemArea.h"
 #include "MapGen/MapGenStartPoint.h"
@@ -394,7 +395,7 @@ void AMapGenDirector::CheckReady()
 	{
 		SpawnItems();
 
-		if (bSpawnInitialMonsters)
+		if (UMonsterManager::Get()->bSpawnInitialMonsters)
 		{
 			SpawnMonsters();
 		}
@@ -706,7 +707,7 @@ void AMapGenDirector::SpawnEncounterDirector()
 	UWorld* World = GetWorld();
 	UClass* Class = EncounterDirectorClass ? EncounterDirectorClass.Get() : AEncounterDirector::StaticClass();
 
-	if (!bEncounterDirector || !World || !Class)
+	if (!UMonsterManager::Get()->bEncounterDirector || !World || !Class)
 	{
 		return;
 	}
@@ -732,12 +733,14 @@ void AMapGenDirector::SpawnEncounterDirector()
 	Director->FinishSpawning(Where);
 
 	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: 조우 디렉터를 세웠습니다 (초기 배치 %s)"),
-		bSpawnInitialMonsters ? TEXT("켬") : TEXT("끔"));
+		UMonsterManager::Get()->bSpawnInitialMonsters ? TEXT("켬") : TEXT("끔"));
 }
 
 void AMapGenDirector::SpawnMonsters()
 {
 	UWorld* World = GetWorld();
+	// 판 시작 괴물 수는 몬스터 매니저 에셋에서 정합니다
+	const int32 MonsterCount = UMonsterManager::Get()->InitialMonsterCount;
 	TArray<TSubclassOf<AMonsterBase>> Kinds = MonsterClasses.FilterByPredicate([](const TSubclassOf<AMonsterBase>& Kind) { return Kind != nullptr; });
 	if (!World || Kinds.Num() == 0 || MonsterCount <= 0)
 	{

@@ -8,6 +8,7 @@
 class AMonsterBase;
 class ADimhallowCharacter;
 class ACameraActor;
+class UMonsterManager;
 
 /**
  *  What the director remembers about one monster.
@@ -124,29 +125,36 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Encounter")
 	void SetPlayArea(const FVector2D& HalfSize);
 
-	/** Turns the ring on or off. Off leaves everything already on the map alone */
-	UFUNCTION(BlueprintCallable, Category="Encounter")
-	void SetSpawning(bool bEnable) { bSpawning = bEnable; }
+	/** The numbers this round runs on: the monster manager asset, held for as long as the director lives */
+	const UMonsterManager& Tuning() const;
 
-	/** Spawn only in the arc the group is walking into, instead of all the way round */
+	/** Turns the ring on or off for this round, over the monster manager. Off leaves everything already on the map alone */
 	UFUNCTION(BlueprintCallable, Category="Encounter")
-	void SetForwardArc(bool bEnable) { bForwardArc = bEnable; }
+	void SetSpawning(bool bEnable) { SpawningOverride = bEnable; }
 
-	/** Half the arc used while the forward arc is on. Narrow is nearly certain but reads as placed,
-	 *  wide is a passing chance. Which one feels right is a question for play, so it is settable here.
-	 *  Plain accessors rather than UFUNCTIONs: the console is the only caller, and reflection changes
-	 *  mean the editor has to be closed for a full build */
-	void SetForwardArcHalfAngle(float Degrees) { ForwardArcHalfAngle = FMath::Clamp(Degrees, 5.0f, 180.0f); }
+	/** Spawn only in the arc the group is walking into, instead of all the way round. For this round, over the monster manager */
+	UFUNCTION(BlueprintCallable, Category="Encounter")
+	void SetForwardArc(bool bEnable) { ForwardArcOverride = bEnable; }
+
+	/** Half the arc used while the forward arc is on, for this round. Narrow is nearly certain but
+	 *  reads as placed, wide is a passing chance */
+	void SetForwardArcHalfAngle(float Degrees) { ForwardArcHalfAngleOverride = FMath::Clamp(Degrees, 5.0f, 180.0f); }
+
+	/** How many monsters the map holds at once, for this round, over the monster manager */
+	UFUNCTION(BlueprintCallable, Category="Encounter")
+	void SetCap(int32 Count) { CapOverride = FMath::Max(Count, 0); }
+
+	/** Whether the ring places monsters: the console's word if it had one, otherwise the monster manager's */
+	bool IsSpawning() const;
 
 	/** Whether monsters are placed only in the arc the group is walking into */
-	bool IsForwardArc() const { return bForwardArc; }
+	bool IsForwardArc() const;
 
 	/** Half the arc used while the forward arc is on */
-	float GetForwardArcHalfAngle() const { return ForwardArcHalfAngle; }
+	float GetForwardArcHalfAngle() const;
 
 	/** How many monsters the map holds at once */
-	UFUNCTION(BlueprintCallable, Category="Encounter")
-	void SetCap(int32 Count) { MonsterCap = FMath::Max(Count, 0); }
+	int32 GetCap() const;
 
 	/** Draw the groups, the rings and the numbers */
 	UFUNCTION(BlueprintCallable, Category="Encounter")
@@ -168,135 +176,6 @@ public:
 	const FEncounterZoneGraph& GetZones() const { return Zones; }
 
 protected:
-	// ---------------------------------------------------------------- grouping
-
-	/** Players this close to each other count as being in the same place and share one ring */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Grouping", meta = (ClampMin = 0, Units = "cm"))
-	float GroupDistance = 3500.0f;
-
-	// ---------------------------------------------------------------- sighting
-
-	/** A monster further than this is never seen, whatever the light. The flashlight only reaches 18 m */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Sighting", meta = (ClampMin = 0, Units = "cm"))
-	float SightRange = 2000.0f;
-
-	/** Half the angle of the player's view used for sighting */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Sighting", meta = (ClampMin = 1, ClampMax = 90, Units = "deg"))
-	float SightHalfAngle = 50.0f;
-
-	/** Time in view that makes an encounter. Short, because walking past one counts */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Sighting", meta = (ClampMin = 0, Units = "s"))
-	float ExposureTime = 0.4f;
-
-	/** How fast time in view drains once the monster is out of sight again */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Sighting", meta = (ClampMin = 0))
-	float ExposureForgetRate = 0.5f;
-
-	/** Require the monster to be lit (or glowing while hunting) to be seen. The dark forest makes this the deciding condition */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Sighting")
-	bool bRequireLight = true;
-
-	/** The same monster is not counted again within this time */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Sighting", meta = (ClampMin = 0, Units = "s"))
-	float SameMonsterCooldown = 20.0f;
-
-	// ---------------------------------------------------------------- when to send one
-
-	/** A group that has gone this long without meeting anything may be sent a monster */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0, Units = "s"))
-	float DroughtTime = 120.0f;
-
-	/** The crowding a group puts up with reaches its maximum at this drought */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0, Units = "s"))
-	float DroughtFullTime = 300.0f;
-
-	/** Monsters this close to a group count as supply that could still deliver the encounter */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0, Units = "cm"))
-	float DensityRange = 5500.0f;
-
-	/** How many nearby monsters a group tolerates, at DroughtTime and at DroughtFullTime.
-	 *  A ramp rather than a limit: without it a group with monsters around it that it keeps
-	 *  missing would be cut off from new ones for good */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Pacing", meta = (ClampMin = 0))
-	FVector2D DensityAllowance = FVector2D(2.0f, 3.0f);
-
-	// ---------------------------------------------------------------- the ring
-
-	/** Whether the ring places monsters at all */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring")
-	bool bSpawning = true;
-
-	/** Nearest and furthest the ring places a monster. Above the 30 m senses, within a short walk */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 0, Units = "cm"))
-	FVector2D SpawnRange = FVector2D(4000.0f, 5000.0f);
-
-	/** No monster is ever placed closer than this to anybody, group or not. Must stay above the flashlight's reach */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 0, Units = "cm"))
-	float MinPlayerDistance = 3000.0f;
-
-	/** Points tried on the ring before giving up for this cycle */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 1))
-	int32 SpawnTries = 24;
-
-	/** How far up the sky has to be clear above a spawn point. This is what keeps monsters out of
-	 *  module interiors and off roofs; too high and the forest canopy rejects everything */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 0, Units = "cm"))
-	float SkyCheckHeight = 2000.0f;
-
-	/** Place monsters on the landscape only, never on a building or a prop */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring")
-	bool bLandscapeOnly = true;
-
-	/** How far the body is pushed in eight directions to check it is not wedged between trees */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 0, Units = "cm"))
-	float SpawnClearance = 200.0f;
-
-	/** Spawn only in the arc the group is walking into. Off by default: a miss is not wasted, it
-	 *  stays on the map and becomes the danger behind them when they come back this way */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring")
-	bool bForwardArc = false;
-
-	/** Half the arc used when bForwardArc is on */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring", meta = (ClampMin = 5, ClampMax = 180, Units = "deg"))
-	float ForwardArcHalfAngle = 90.0f;
-
-	/** Kinds the ring picks from. Empty takes the map generator's list */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Ring")
-	TArray<TSubclassOf<AMonsterBase>> MonsterClasses;
-
-	// ---------------------------------------------------------------- population
-
-	/** How many monsters the map holds at once. Not scaled by how many players there are */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Population", meta = (ClampMin = 0))
-	int32 MonsterCap = 50;
-
-	/** Nothing closer than this to a player is ever removed, even if it is the furthest one there is */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Population", meta = (ClampMin = 0, Units = "cm"))
-	float RemoveMinDistance = 9000.0f;
-
-	/** How long a monster somebody met stays protected from being removed. This is how long
-	 *  "something was over there" keeps being true */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Population", meta = (ClampMin = 0, Units = "s"))
-	FVector2D LingerTime = FVector2D(90.0f, 180.0f);
-
-	// ---------------------------------------------------------------- cost
-
-	/** Stop building navmesh around roaming monsters nobody is near. Every monster is a navigation
-	 *  invoker, so with the cap raised most of the navmesh being built is around monsters nobody can see */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cost")
-	bool bSleepDistantNavigation = true;
-
-	/** A roaming monster further than this from every player stops building navmesh, and so stands
-	 *  still where it is. Busy monsters always keep theirs */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cost", meta = (ClampMin = 0, Units = "cm"))
-	float NavSleepDistance = 10000.0f;
-
-	/** A sleeping monster starts building navmesh again once a player is this close. Kept below
-	 *  NavSleepDistance so a player at the edge does not flip it every cycle, and well above the 30 m
-	 *  senses so the tiles are built before the monster could notice anybody */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Encounter|Cost", meta = (ClampMin = 0, Units = "cm"))
-	float NavWakeDistance = 8000.0f;
-
 	// ---------------------------------------------------------------- think rates
 
 	/** How often sighting is worked out. Cheap: a dot product per monster per player */
@@ -367,6 +246,17 @@ protected:
 	virtual void Tick(float DeltaTime) override;
 
 private:
+	/** The monster manager asset, kept alive for the round. The numbers are read from it every cycle,
+	 *  so editing the asset during play in the editor takes effect straight away */
+	UPROPERTY(Transient)
+	TObjectPtr<UMonsterManager> Manager;
+
+	/** Console settings for this round, over the monster manager's. Unset follows the asset */
+	TOptional<bool> SpawningOverride;
+	TOptional<bool> ForwardArcOverride;
+	TOptional<float> ForwardArcHalfAngleOverride;
+	TOptional<int32> CapOverride;
+
 	/** The measuring grid this round */
 	FEncounterZoneGraph Zones;
 
