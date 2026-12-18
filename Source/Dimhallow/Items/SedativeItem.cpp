@@ -17,6 +17,8 @@ ASedativeItem::ASedativeItem()
 {
 	InteractionText = NSLOCTEXT("Item", "PickupSedative", "진정제 줍기");
 	DisplayName = NSLOCTEXT("Item", "Sedative", "진정제");
+	// 샷건 탄처럼 여러 통이 한 칸에 겹칩니다
+	MaxStack = 99;
 
 	// 약통은 +Z로 세워져 있고 피벗이 가운데입니다
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Game/Items/Meshes/Sedative/SM_Item_Sedative.SM_Item_Sedative"));
@@ -48,7 +50,7 @@ void ASedativeItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 
 FText ASedativeItem::GetSlotLabel() const
 {
-	return bTaking ? FText::Format(NSLOCTEXT("Item", "SedativeTaking", "{0} (먹는 중)"), DisplayName) : DisplayName;
+	return bTaking ? FText::Format(NSLOCTEXT("Item", "SedativeTaking", "{0} (먹는 중)"), WithStackLabel(DisplayName)) : WithStackLabel(DisplayName);
 }
 
 void ASedativeItem::StartUse()
@@ -108,7 +110,8 @@ void ASedativeItem::FinishTake()
 	if (!Fear || !CanHolderUse()) return;
 	Fear->ChangeFear(-Fear->GetSedativeRecovery(), TEXT("took a sedative"));
 	UE_LOG(LogDimhallow, Log, TEXT("[Sedative][Server] %s took a sedative"), *Player->GetName());
-	// 한 통에 한 번. 슬롯을 비운 뒤 액터를 제거합니다
+	// 한 통에 한 번. 겹쳐 있으면 하나만 줄고, 마지막 한 통이면 슬롯을 비운 뒤 액터를 제거합니다
+	if (ConsumeOneFromStack()) return;
 	if (UInventoryComponent* Inventory = Player->GetInventory()) Inventory->RemoveItem(this);
 	Destroy();
 }

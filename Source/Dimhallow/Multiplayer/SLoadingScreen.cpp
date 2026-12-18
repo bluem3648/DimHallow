@@ -15,12 +15,10 @@
 
 namespace
 {
-	/** Latin serif used by the DimHallow wordmark on the title screen. */
+	/** Latin text of the loading screen (the DimHallow name, MAP 01, the percentage), in the shared UI font. */
 	FSlateFontInfo WordmarkFont(int32 Size)
 	{
-		static TSharedPtr<const FCompositeFont> Typeface = MakeShared<FCompositeFont>(FName(TEXT("Regular")),
-			FPaths::ProjectContentDir() / TEXT("UI/Fonts/CormorantGaramond.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
-		return FSlateFontInfo(Typeface, Size);
+		return SilentFog::LatinFont(Size);
 	}
 
 	/** How quickly the estimate approaches its upper end during a blocking map load. About two thirds of the way after this long */

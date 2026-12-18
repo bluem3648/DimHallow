@@ -1091,41 +1091,6 @@ void ADimhallowPlayerController::ServerTestFailGenerator_Implementation()
 #endif
 }
 
-void ADimhallowPlayerController::TestSellBack(const FString& ItemName)
-{
-#if !UE_BUILD_SHIPPING
-	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
-	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn);
-	if (!ItemClass) ItemClass = LoadClass<AItemBase>(nullptr, *FString::Printf(TEXT("/Script/Dimhallow.%sItem"), *ItemName), nullptr, LOAD_Quiet | LOAD_NoWarn);
-	if (ItemClass) RequestSellBack(ItemClass);
-	else UE_LOG(LogDimhallow, Warning, TEXT("[Test] TestSellBack: %s not found"), *ItemName);
-#endif
-}
-
-void ADimhallowPlayerController::RequestSellBack(TSubclassOf<AItemBase> ItemClass)
-{
-	if (IsLocalPlayerController() && ItemClass) ServerSellBackPurchase(ItemClass);
-}
-
-void ADimhallowPlayerController::ServerSellBackPurchase_Implementation(TSubclassOf<AItemBase> ItemClass)
-{
-	// 로비에서만, 팀이 산 것이면 누가 샀든, 그 물건을 파는 자판기 가격 그대로 방 돈에 돌려줍니다.
-	const auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
-	ARoomBank* Bank = ARoomBank::Get(this);
-	if (!Sessions || !Sessions->IsLobbyWorld() || !Bank || !ItemClass) return;
-	int32 Price = -1;
-	for (TActorIterator<AVendingMachineActor> It(GetWorld()); It; ++It)
-		if (It->GetItemClass() == ItemClass) { Price = It->GetPrice(); break; }
-	if (Price < 0 || !Bank->RemovePurchase(ItemClass, 1))
-	{
-		UE_LOG(LogDimhallow, Warning, TEXT("[Shop][Server] Sell back refused: %s"), *GetNameSafe(ItemClass));
-		return;
-	}
-	Bank->AddMoney(Price);
-	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] %s sold back %s for %d / Room money: %d"),
-		*GetNameSafe(PlayerState), *GetNameSafe(ItemClass), Price, Bank->GetMoney());
-}
-
 void ADimhallowPlayerController::TestEscape()
 {
 #if !UE_BUILD_SHIPPING

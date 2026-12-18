@@ -230,6 +230,19 @@ public:
 	/** Server: sets the upgrade level, clamped to what the item allows. Used by the station and when restoring saved items */
 	void SetUpgradeLevel(int32 NewLevel);
 
+	/** Returns how many of this item the one actor stands for, like a slot of shells. 1 for most items */
+	UFUNCTION(BlueprintPure, Category="Item|Stack")
+	int32 GetStackCount() const { return StackCount; }
+
+	/** Returns how many of this item one inventory slot may hold. 1 means it never stacks */
+	int32 GetMaxStack() const { return MaxStack; }
+
+	/** Server: sets how many items the actor stands for, from 1 to MaxStack */
+	void SetStackCount(int32 Count);
+
+	/** Server: uses up one of the stack. Returns true if some are left and the item stays in the slot */
+	bool ConsumeOneFromStack();
+
 	/** Fastest the holder may move while using this item, such as while wrapping a bandage. Negative when it doesn't slow them. Must only depend on replicated state */
 	virtual float GetUseMoveSpeed() const { return -1.0f; }
 
@@ -383,6 +396,21 @@ protected:
 
 	/** Adds the shorted state to a slot label */
 	FText WithShockLabel(const FText& Label) const;
+
+	/** How many of this item one inventory slot may hold, so a slot keeps several like shotgun shells. 1 means it never stacks */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Stack", meta = (ClampMin = 1))
+	int32 MaxStack = 1;
+
+	/** How many items this actor stands for. Synced so the slot label shows the count */
+	UPROPERTY(ReplicatedUsing = OnRep_StackCount)
+	int32 StackCount = 1;
+
+	/** Redraws the holder's slot label when the count changes */
+	UFUNCTION()
+	void OnRep_StackCount();
+
+	/** Adds the count to a label when the actor stands for more than one, such as "진정제 (3)" */
+	FText WithStackLabel(const FText& Label) const;
 
 	/** Upgrade level, 1 when never upgraded. Kept by this one item only */
 	UPROPERTY(ReplicatedUsing = OnRep_UpgradeLevel)

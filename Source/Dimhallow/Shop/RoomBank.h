@@ -41,6 +41,10 @@ struct FSavedItem
 	/** Shells in it, for ammo boxes. 0 for anything else */
 	UPROPERTY()
 	int32 Shells = 0;
+
+	/** How many of the item one slot held, for stacking items such as sedatives. 1 for anything else */
+	UPROPERTY()
+	int32 Count = 1;
 };
 
 /** Items one player keeps between rounds and in the room save */

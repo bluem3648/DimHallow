@@ -21,6 +21,8 @@ ABandageItem::ABandageItem()
 {
 	InteractionText = NSLOCTEXT("Item", "PickupBandage", "붕대 줍기");
 	DisplayName = NSLOCTEXT("Item", "Bandage", "붕대");
+	// 샷건 탄처럼 여러 개가 한 칸에 겹칩니다
+	MaxStack = 99;
 
 	// 둥글게 말린 붕대. 롤의 축이 Z이고 피벗이 가운데입니다
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Game/Items/Meshes/Bandage/SM_Item_Bandage.SM_Item_Bandage"));
@@ -53,7 +55,7 @@ void ABandageItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 
 FText ABandageItem::GetSlotLabel() const
 {
-	return bWrapping ? FText::Format(NSLOCTEXT("Item", "BandageWrapping", "{0} (감는 중)"), DisplayName) : DisplayName;
+	return bWrapping ? FText::Format(NSLOCTEXT("Item", "BandageWrapping", "{0} (감는 중)"), WithStackLabel(DisplayName)) : WithStackLabel(DisplayName);
 }
 
 double ABandageItem::GetServerTime() const
@@ -116,6 +118,8 @@ void ABandageItem::FinishWrap()
 		return;
 	}
 	UE_LOG(LogDimhallow, Log, TEXT("[Bandage][Server] %s healed to %.0f"), *Player->GetName(), Health->GetCurrentHealth());
+	// 겹쳐 있으면 하나만 줄고, 마지막 하나면 슬롯을 비운 뒤 액터를 제거합니다
+	if (ConsumeOneFromStack()) { ForceNetUpdate(); return; }
 	if (UInventoryComponent* Inventory = Player->GetInventory()) Inventory->RemoveItem(this);
 	Destroy();
 }

@@ -62,9 +62,9 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_EquippedItem)
 	TObjectPtr<AItemBase> EquippedItem;
 
-	/** Spare shotgun shells. The value set here is what the player starts with. Only the server changes it */
+	/** Spare shotgun shells. The value set here is what the player starts with (2 here + 2 in the gun = 4). Only the server changes it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, ReplicatedUsing = OnRep_Slots, Category="Inventory|Ammo", meta = (ClampMin = 0))
-	int32 ReserveShells = 10;
+	int32 ReserveShells = 2;
 
 	/** Server only. While locked, client requests are rejected (escaped or leaving the game) */
 	bool bLocked = false;
