@@ -595,6 +595,13 @@ void ADimhallowPlayerController::TestUseItem()
 #endif
 }
 
+void ADimhallowPlayerController::TestClick()
+{
+#if !UE_BUILD_SHIPPING
+	if (ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) { PlayerPawn->UseItemPressed(); PlayerPawn->UseItemReleased(); }
+#endif
+}
+
 void ADimhallowPlayerController::TestHoldUse(float Seconds)
 {
 #if !UE_BUILD_SHIPPING

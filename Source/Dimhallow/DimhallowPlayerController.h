@@ -39,6 +39,8 @@ public:
 	UFUNCTION(Exec) void TestReload();
 	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
 	UFUNCTION(Exec) void TestUseItem();
+	/** Development only: presses the use button through the real input path, with all its checks (lobby, knocked down, ...) */
+	UFUNCTION(Exec) void TestClick();
 
 	/** Development only: holds this player's punch pose Seconds in (negative lets it play) */
 	UFUNCTION(Exec)

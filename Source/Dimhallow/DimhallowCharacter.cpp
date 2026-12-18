@@ -1095,6 +1095,9 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 
 	/** The repair panel already shows controls while repairing. */
 	if (RepairGenerator) return FText::GetEmpty();
+	// 로비에서 아이템을 쓰려고 누르면 잠깐 안내합니다
+	if (LobbyUseRefusedTime >= 0.0 && GetWorld()->GetTimeSeconds() - LobbyUseRefusedTime < LobbyUseHintTime)
+		return NSLOCTEXT("Interaction", "LobbyItemUse", "로비에서는 쓸 수 없습니다");
 	if (const ADimhallowCharacter* Victim = FindClingedTeammate())
 	{
 		const AFaceClingerMonster* Mask = Cast<AFaceClingerMonster>(Victim->GetClingingMask());
@@ -1470,7 +1473,8 @@ void ADimhallowCharacter::UseItemPressed()
 	// 발전기 수리 중에는 손이 묶여 있으므로 아이템을 사용하지 않습니다.
 	AItemBase* Item = Inventory->GetEquippedItem();
 	// 로비에서는 아이템을 쓰지 않습니다(들고 다니기만 합니다). 맨손 주먹질은 됩니다
-	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && !IsInLobbyLevel()) Item->RequestStartUse();
+	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && IsInLobbyLevel()) LobbyUseRefusedTime = GetWorld()->GetTimeSeconds();
+	else if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()) Item->RequestStartUse();
 	// 맨손이면 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다
 	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && PunchAnimation) ServerPunch();
 }
@@ -4169,10 +4173,13 @@ void ADimhallowCharacter::LandPunch()
 		// 괴물은 주먹에 꿈쩍도 하지 않습니다. 막지 않고 지나쳐 뒤의 동료를 찾지도 않습니다
 		if (Cast<AMonsterBase>(Hit.GetActor())) break;
 		if (!Mate || Mate == this || !Mate->CanPlay()) continue;
-		// 맞은 쪽으로 살짝 밀려나며 쓰러집니다
-		const FVector Push = FVector(Direction.X, Direction.Y, 0.0f).GetSafeNormal() * PunchKnockback;
-		Mate->LaunchCharacter(Push + FVector(0.0f, 0.0f, PunchKnockbackLift), true, false);
 		UGameplayStatics::ApplyPointDamage(Mate, PunchDamage, Direction, Hit, GetController(), this, UDamageType::StaticClass());
+		// 맞은 쪽으로 살짝 밀려나며 쓰러집니다. 누워 있을 때 맞아도 밀립니다(쓰러지는 모션만 다시 나오지 않음). 이 주먹에 기절했으면 밀지 않습니다
+		if (!Mate->IsDowned() && !Mate->IsDead())
+		{
+			const FVector Push = FVector(Direction.X, Direction.Y, 0.0f).GetSafeNormal() * PunchKnockback;
+			Mate->LaunchCharacter(Push + FVector(0.0f, 0.0f, PunchKnockbackLift), true, false);
+		}
 		// 정신을 차리게 하는 건 겁에 질린 사람(공포심이 높을 때)에게만 통합니다
 		if (UFearComponent* MateFear = Mate->GetFear(); MateFear && MateFear->GetFear() >= PunchFearReliefMinFear)
 			MateFear->ChangeFear(-PunchFearRelief, TEXT("punched by a teammate"));

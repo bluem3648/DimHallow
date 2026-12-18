@@ -573,6 +573,14 @@ protected:
 
 	/** True in the lobby level, where held items can't be used */
 	bool IsInLobbyLevel() const;
+
+	/** How long "can't use it here" stays on screen after clicking with an item in the lobby */
+	UPROPERTY(EditAnywhere, Category="Player|Lobby", meta = (ClampMin = 0, Units = "s"))
+	float LobbyUseHintTime = 1.5f;
+
+	/** Local: world time of the last item click refused in the lobby, or negative */
+	double LobbyUseRefusedTime = -1.0;
+
 	/** Weight of the punch over the normal pose this frame, and how much of the legs it takes (1 standing still, 0 walking) */
 	float PunchAlpha = 0.0f;
 	float PunchLegAlpha = 1.0f;
