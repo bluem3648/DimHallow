@@ -47,6 +47,7 @@ public class Dimhallow : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[] {
 			"Dimhallow",
+			"Dimhallow/Encounter",
 			"Dimhallow/Interaction",
 			"Dimhallow/Inventory",
 			"Dimhallow/Items",

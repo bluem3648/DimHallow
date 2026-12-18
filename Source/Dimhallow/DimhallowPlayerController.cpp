@@ -21,6 +21,7 @@
 #include "Items/RadioItem.h"
 #include "Multiplayer/PlayerOptions.h"
 #include "EngineUtils.h"
+#include "Encounter/EncounterDirector.h"
 #include "Match/RoundState.h"
 #include "Interaction/GeneratorRepairWidget.h"
 #include "EnhancedInputSubsystems.h"
@@ -1224,6 +1225,79 @@ void ADimhallowPlayerController::ServerTestGoToExit_Implementation()
 	ClientSetRotation(View);
 	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestGoToExit: %s %s, unlocked %d, on lift %d"), *Gate->GetName(), bMoved ? TEXT("moved") : TEXT("blocked"),
 		Gate->IsUnlocked(), Gate->IsOnLift(PlayerPawn));
+#endif
+}
+
+void ADimhallowPlayerController::TestEncounter(int32 Dummies)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestEncounter(Dummies);
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestEncounter_Implementation(int32 Dummies)
+{
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	AEncounterDirector* Director = nullptr;
+
+	for (TActorIterator<AEncounterDirector> It(World); It; ++It)
+	{
+		Director = *It;
+		break;
+	}
+
+	// -1 puts the level back the way it was
+	if (Dummies < 0)
+	{
+		if (Director)
+		{
+			Director->Destroy();
+		}
+
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] TestEncounter: director off"));
+		return;
+	}
+
+	// 맵 생성기가 이미 세워 둔 디렉터가 있으면 그것을 보기만 합니다. 없으면(테스트 레벨)
+	// 생성기 자리에 세워서 플레이 영역이 실제 괴물 배치 영역과 같게 맞춥니다
+	const AMapGenDirector* Generator = AMapGenDirector::Find(World);
+
+	if (!Director)
+	{
+		Director = World->SpawnActor<AEncounterDirector>(AEncounterDirector::StaticClass(),
+			Generator ? Generator->GetActorLocation() : FVector::ZeroVector, FRotator::ZeroRotator);
+	}
+
+	if (!Director)
+	{
+		UE_LOG(LogDimhallow, Warning, TEXT("[Test] TestEncounter: could not spawn the director"));
+		return;
+	}
+
+	if (Generator)
+	{
+		Director->SetPlayArea(FVector2D(Generator->MonsterAreaHalfSize, Generator->MonsterAreaHalfSize));
+	}
+
+	Director->StartDirecting();
+	Director->SetShowDebug(true);
+	Director->SpawnDummies(Dummies);
+	Director->SetTopDownView(true);
+#endif
+}
+
+void ADimhallowPlayerController::TestEncounterTopDown(float WidthMetres)
+{
+#if !UE_BUILD_SHIPPING
+	// the director only exists on the server, so this is for the host's own screen
+	for (TActorIterator<AEncounterDirector> It(GetWorld()); It; ++It)
+	{
+		It->SetTopDownView(WidthMetres > 0.0f, WidthMetres);
+		return;
+	}
+
+	UE_LOG(LogDimhallow, Warning, TEXT("[Test] TestEncounterTopDown: no director here. Run TestEncounter on the host first"));
 #endif
 }
 

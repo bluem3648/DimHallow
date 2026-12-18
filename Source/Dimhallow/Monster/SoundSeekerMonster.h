@@ -628,6 +628,9 @@ protected:
 	/** Up on a trunk, wall or roof it has no business with doors: walking to one would drag the capsule away from under the body */
 	virtual bool IgnoresDoors() const override { return Perch != ESoundSeekerPerch::None; }
 
+	/** Hanging from a tree owns the spider's position, so the encounter director leaves it alone until it comes down */
+	virtual bool CanRoam() const override { return Perch == ESoundSeekerPerch::None && Super::CanRoam(); }
+
 	/** Wraps the arms round the caught player one by one, pulls them against the flesh, then a hand covers their eyes */
 	virtual void ApplyExecutionPose(TArray<FTransform>& Pose) override;
 	virtual void UpdateExecutionHold() override;

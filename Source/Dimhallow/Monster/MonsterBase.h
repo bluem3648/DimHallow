@@ -770,6 +770,12 @@ private:
 	/** World time at which the next wander move may start */
 	float NextWanderTime = 0.0f;
 
+	/** Point wandering is centred on while the encounter director steers this monster between zones */
+	FVector WanderAnchor = FVector::ZeroVector;
+
+	/** If true, WanderAnchor is used instead of the body's position */
+	bool bHasWanderAnchor = false;
+
 	/** If true, LastMoveGoal holds the destination of the current move */
 	bool bHasMoveGoal = false;
 
@@ -1248,6 +1254,27 @@ public:
 	/** Returns the current behavior state */
 	UFUNCTION(BlueprintPure, Category="Monster")
 	EMonsterState GetState() const { return State; }
+
+	/** Server: wander around this point instead of the body. The encounter director slides it from zone to zone,
+	 *  so travel is just wandering whose centre moved and never looks like a monster marching to a destination */
+	void SetWanderAnchor(const FVector& Anchor) { WanderAnchor = Anchor; bHasWanderAnchor = true; }
+
+	/** Server: wander around the body again */
+	void ClearWanderAnchor() { bHasWanderAnchor = false; }
+
+	/** The point wandering is centred on right now */
+	FVector GetWanderCentre() const { return bHasWanderAnchor ? WanderAnchor : GetActorLocation(); }
+
+	/** True while the monster may be walked between zones: wandering or lingering, and not busy with its own gimmick.
+	 *  Monsters with a gimmick that owns their position (hanging, carrying someone, clinging to a face) override this */
+	virtual bool CanRoam() const { return State == EMonsterState::Wander || State == EMonsterState::Linger; }
+
+	/** Server: builds the navmesh around the monster, or stops. Without it the monster cannot walk, so
+	 *  the encounter director only turns it off for monsters nobody is near enough to see */
+	void SetNavigationBuilding(bool bBuild);
+
+	/** True while the navmesh is being built around the monster */
+	bool IsNavigationBuilding() const;
 
 protected:
 

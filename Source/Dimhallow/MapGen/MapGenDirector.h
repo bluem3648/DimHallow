@@ -165,6 +165,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
 	int32 MonsterCount = 25;
 
+	/** 판 시작에 괴물을 뿌릴지. 끄면 빈 맵에서 시작하고 조우 디렉터의 링이 인구를 만듭니다
+	 *  ([MonsterEncounter.md](../../../Docs/MonsterEncounter.md) 13절의 초기 배치 토글) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters")
+	bool bSpawnInitialMonsters = true;
+
+	/** 맵에 조우 디렉터를 세울지. 판이 돌아가는 동안 괴물을 놓고 지우는 쪽입니다 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters")
+	bool bEncounterDirector = true;
+
+	/** 세울 조우 디렉터 클래스. 생성자에서 기본값을 넣습니다 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters")
+	TSubclassOf<class AEncounterDirector> EncounterDirectorClass;
+
 	/** Monsters of every kind always placed; the rest of MonsterCount are random kinds */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
 	int32 MonsterMinPerKind = 3;
@@ -355,6 +368,9 @@ protected:
 
 	/** Server: puts MonsterCount monsters on the map, ModuleMonsterCount of them near placed modules, none near the start */
 	void SpawnMonsters();
+
+	/** 서버: 괴물 배치가 끝난 뒤 조우 디렉터를 세우고 괴물을 놓을 수 있는 영역을 넘깁니다 */
+	void SpawnEncounterDirector();
 
 	/** Server: lays out StartingItems over the bStartingItems areas */
 	void SpawnStartingItems(const TArray<class AMapGenItemArea*>& Areas);

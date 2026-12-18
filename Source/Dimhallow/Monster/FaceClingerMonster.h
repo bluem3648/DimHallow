@@ -45,6 +45,9 @@ public:
 	/** Player whose face the mask is on, on every machine */
 	ADimhallowCharacter* GetClingVictim() const { return ClingVictim; }
 
+	/** On someone's face or in a teammate's hands: the encounter director leaves it alone until it is off */
+	virtual bool CanRoam() const override { return ClingVictim == nullptr && Super::CanRoam(); }
+
 	/** Teammate pulling the mask off right now, on every machine */
 	ADimhallowCharacter* GetPuller() const { return Puller; }
 

@@ -1632,7 +1632,7 @@ void AMonsterBase::ApplyMouthPose(TArray<FTransform>& Pose)
 
 void AMonsterBase::TickWander()
 {
-	TickWanderAround(GetActorLocation(), WanderRadius);
+	TickWanderAround(GetWanderCentre(), WanderRadius);
 }
 
 void AMonsterBase::TickWanderAround(const FVector& Origin, float Radius)
@@ -1669,6 +1669,30 @@ void AMonsterBase::TickWanderAround(const FVector& Origin, float Radius)
 		// nowhere to go right now, try again shortly
 		NextWanderTime = Now + 1.0f;
 	}
+}
+
+void AMonsterBase::SetNavigationBuilding(bool bBuild)
+{
+	if (!NavInvoker || NavInvoker->IsActive() == bBuild)
+	{
+		return;
+	}
+
+	// the component registers with the navigation system on Activate and unregisters on Deactivate,
+	// so its tiles are built again or dropped once nothing else needs them
+	if (bBuild)
+	{
+		NavInvoker->Activate();
+	}
+	else
+	{
+		NavInvoker->Deactivate();
+	}
+}
+
+bool AMonsterBase::IsNavigationBuilding() const
+{
+	return NavInvoker && NavInvoker->IsActive();
 }
 
 bool AMonsterBase::PickWanderPoint(const FVector& Origin, float Radius, FVector& OutPoint) const
