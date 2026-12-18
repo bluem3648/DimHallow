@@ -107,7 +107,7 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 	if (KnockDown.Succeeded()) KnockDownAnimation = KnockDown.Object;
 	if (GetUp.Succeeded()) GetUpAnimation = GetUp.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Punch(TEXT("/Game/Characters/Player/Anims/A_Player_Punch.A_Player_Punch"));
-	static ConstructorHelpers::FObjectFinder<USoundBase> PunchSwing(TEXT("/Game/Audio/Items/Crowbar_Swing.Crowbar_Swing"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> PunchSwing(TEXT("/Game/Audio/Player/Player_PunchSwing.Player_PunchSwing"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> PunchHit(TEXT("/Game/Audio/Player/Player_PunchHit.Player_PunchHit"));
 	if (Punch.Succeeded()) PunchAnimation = Punch.Object;
 	if (PunchSwing.Succeeded()) PunchSwingSound = PunchSwing.Object;
@@ -4140,14 +4140,14 @@ void ADimhallowCharacter::OnRep_PunchCount()
 {
 	PunchStart = GetWorld()->GetTimeSeconds();
 	if (GetNetMode() == NM_DedicatedServer || !PunchSwingSound) return;
-	// 휙 소리는 주먹을 내지르기 시작할 때 냅니다. 모션에서 주먹이 다 뻗는 순간(맞는 소리)보다 조금 앞입니다
+	// 휙 소리는 맞든 빗나가든 주먹을 내지르기 시작할 때 냅니다. 모션에서 주먹이 다 뻗는 순간(맞는 소리)보다 조금 앞입니다
 	const float Lead = FMath::Max(GetPunchHitDelay() - PunchFirstPersonOutTime - 0.05f, KINDA_SMALL_NUMBER);
 	FTimerHandle Swing;
 	GetWorldTimerManager().SetTimer(Swing, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
 		USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
 		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(KnockDownSoundRadius * 0.6f);
-		UGameplayStatics::PlaySoundAtLocation(this, PunchSwingSound, GetActorLocation(), FRotator::ZeroRotator, 0.6f, FMath::FRandRange(1.15f, 1.3f), 0.f, Attenuation);
+		UGameplayStatics::PlaySoundAtLocation(this, PunchSwingSound, GetActorLocation(), FRotator::ZeroRotator, 0.6f, FMath::FRandRange(0.95f, 1.08f), 0.f, Attenuation);
 	}), Lead, false);
 }
 
