@@ -1,7 +1,7 @@
 ﻿---,ItemClass,Price,Note
-Coin,/Game/Items/BP_Item_Valuable_Coin.BP_Item_Valuable_Coin_C,100,동전 (판매품)
-Totem,/Game/Items/BP_Item_Valuable_Totem.BP_Item_Valuable_Totem_C,300,옥 토템 (판매품)
-Relic,/Script/Dimhallow.RelicItem,100,유골함
+Coin,/Game/Items/BP_Item_Valuable_Coin.BP_Item_Valuable_Coin_C,150,동전 (판매품)
+Totem,/Game/Items/BP_Item_Valuable_Totem.BP_Item_Valuable_Totem_C,400,옥 토템 (판매품)
+Relic,/Script/Dimhallow.RelicItem,200,유골함
 Battery,/Script/Dimhallow.BatteryItem,35,배터리 (창구 90~160)
 Ammo,/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C,15,샷건탄 1발 (창구 40~75)
 Medkit,/Game/Items/BP_Item_Medkit.BP_Item_Medkit_C,50,구급상자 (창구 120~210)
