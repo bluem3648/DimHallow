@@ -86,7 +86,7 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 		const float Fill = Mission.Target > 0 ? FMath::Clamp(float(Mission.Progress) / Mission.Target, 0.0f, 1.0f) : 0.0f;
 		Box(FVector2D(50, 316), FVector2D(924, 40), PhosphorDim * FLinearColor(1, 1, 1, 0.6f));
 		Box(FVector2D(57, 323), FVector2D(910 * Fill, 26), Phosphor);
-		Text(TEXT("보상 +") + Money(Mission.Reward) + TEXT("  (할당량에 추가)"), FVector2D(50, 380), 38, PhosphorDim);
+		Text(TEXT("보상 +") + Money(Mission.Reward) + TEXT("  (방 금고·할당량)"), FVector2D(50, 380), 38, PhosphorDim);
 		return L + 2;
 	}
 
@@ -120,7 +120,7 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 	}
 	Text(Status, FVector2D(50, 372), 64, Phosphor);
 	Text(Detail, FVector2D(50, 458), 42, Phosphor);
-	Text(FString::Printf(TEXT("초과 판매 → 방 금고  +%s"), *Money(Round->SurplusPaid)), FVector2D(50, 522), 38, PhosphorDim);
+	Text(FString::Printf(TEXT("이번 판 수입 → 방 금고  +%s"), *Money(Round->EarnedPaid)), FVector2D(50, 522), 38, PhosphorDim);
 
 	// 시간 제한
 	Box(FVector2D(50, 592), FVector2D(924, 4), PhosphorDim);

@@ -69,7 +69,7 @@ struct FSubMissionStatus
 
 /**
  *  One commission of a round. Each round offers a few at random on the shelter's commission terminal; the team takes one at a time
- *  and completing it pays Reward towards the quota, like a sale (the part past the quota goes to the room money).
+ *  and completing it pays Reward into the room money at once, like a sale (it counts towards the quota too).
  *  To add a mission: make a subclass that sets Title, Description, Target and Reward and calls AddProgress when its condition happens
  *  (from OnEvent, TickMission or anything set up in Begin), then add the class to the list under Project Settings > Game > Shop > Sub Missions.
  *  Missions only run on the server
@@ -93,7 +93,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sub Mission", meta = (ClampMin = 1))
 	int32 Target = 1;
 
-	/** Money it pays towards the quota when completed */
+	/** Money it pays into the room (and towards the quota) when completed */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sub Mission", meta = (ClampMin = 0))
 	int32 Reward = 50;
 

@@ -60,15 +60,15 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") double RoundStartServerTime = -1.0;
     /** Takings the team must hand to the sell lift (or earn otherwise) this round before the escape keycard comes up */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 Quota = 0;
-    /** How much of the quota is filled. Never more than Quota: the rest went to the room money */
+    /** How much of the quota is filled. Never more than Quota. The money itself is in the room money */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 QuotaProgress = 0;
-    /** Money paid into the room this round because it was earned past the quota */
-    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 SurplusPaid = 0;
+    /** Money paid into the room this round by sales and commissions. Everything earned goes in at once */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 EarnedPaid = 0;
     /** Where the escape keycard is */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") EKeycardState KeycardState = EKeycardState::Waiting;
     /**
-     *  Server: counts money earned this round towards the quota, from a sale or a commission. Whatever does not fit
-     *  under the quota goes into the room money. Filling the quota readies the escape keycard at the shelter's dispenser
+     *  Server: money earned this round, from a sale or a commission. All of it goes into the room money at once, and it also counts
+     *  towards the quota (up to the quota). Filling the quota readies the escape keycard at the shelter's dispenser
      */
     void AddQuotaProgress(int32 Amount);
     /** This round's commissions (sub-missions) on the terminal's list and where each stands, for the terminal and the monitors */

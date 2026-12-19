@@ -264,7 +264,7 @@ void UCommissionScreenWidget::RefreshDetails()
 	{
 		const FText State = StateText(Shown->State);
 		StatusText->SetText(State.IsEmpty()
-			? FText::Format(NSLOCTEXT("Commission", "Reward", "보상 {0} (할당량에 추가)"), Money(Shown->Reward))
+			? FText::Format(NSLOCTEXT("Commission", "Reward", "보상 {0} (방 금고에 바로, 할당량에도 셈)"), Money(Shown->Reward))
 			: FText::Format(NSLOCTEXT("Commission", "RewardState", "보상 {0} · {1}"), Money(Shown->Reward), State));
 		ProgressText->SetText(Shown->State == ESubMissionState::Offered ? FText::GetEmpty()
 			: FText::Format(NSLOCTEXT("Commission", "Progress", "진행 {0} / {1}"), FText::AsNumber(Shown->Progress), FText::AsNumber(Shown->Target)));

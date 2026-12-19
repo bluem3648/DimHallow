@@ -35,7 +35,7 @@ struct FRoundSummary
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 SoldValue = 0;
 	/** Money the room got for winning: the base reward and a share for each player who escaped. Zero for a lost round. */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 VictoryReward = 0;
-	/** Money the sell lift paid into the room during the round: only what was sold past the quota. It went in as each item was sold. */
+	/** Money sales and commissions paid into the room during the round. It went in as it was earned. */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 SaleReward = 0;
 	/** The round's quota and how much of it was filled */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 Quota = 0;

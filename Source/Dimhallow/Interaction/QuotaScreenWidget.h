@@ -5,7 +5,7 @@
 
 /**
  *  Screen of the quota monitor (AQuotaMonitor), drawn in code in the same phosphor green as the lobby's map monitor:
- *  the quota and how much of it is filled, where the keycard is, money paid into the room past the quota, and the time limit
+ *  the quota and how much of it is filled, where the keycard is, money the round has paid into the room, and the time limit
  */
 UCLASS()
 class DIMHALLOW_API UQuotaScreenWidget : public UUserWidget

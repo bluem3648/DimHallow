@@ -70,7 +70,8 @@ bool FCommissionTest::RunTest(const FString& Parameters)
 	Dead->DebugInstallBattery();
 	Dead->DebugSetProgress(1.0f);
 	TestTrue(TEXT("The generator commission is done"), Round->SubMissions[GeneratorIndex].IsDone());
-	TestEqual(TEXT("Its reward fills the quota"), Round->QuotaProgress, GetDefault<URepairGeneratorsMission>()->Reward);
+	TestEqual(TEXT("Its reward counts towards the quota"), Round->QuotaProgress, GetDefault<URepairGeneratorsMission>()->Reward);
+	TestEqual(TEXT("Its reward goes into the room money at once"), Round->EarnedPaid, GetDefault<URepairGeneratorsMission>()->Reward);
 	TestEqual(TEXT("Nothing in progress after it is done"), Round->ActiveSubMission, static_cast<int32>(INDEX_NONE));
 	TestFalse(TEXT("A done commission cannot be taken again"), Round->AcceptSubMission(GeneratorIndex));
 

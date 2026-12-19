@@ -144,7 +144,7 @@ void URoundResultsWidget::SetSummary(const FRoundSummary& Summary)
 		AddRow(MoneyList, TEXT("승리 보상"), FormatMoney(Summary.VictoryReward, true), SilentFog::Ember);
 	else
 		AddRow(MoneyList, TEXT("전멸해 승리 보상 없음"), FormatMoney(0, true), SilentFog::Muted);
-	AddRow(MoneyList, TEXT("할당량 초과 판매"), FormatMoney(Summary.SaleReward, true), Summary.SaleReward > 0 ? SilentFog::Ember : SilentFog::Muted);
+	AddRow(MoneyList, TEXT("판매·의뢰 수입"), FormatMoney(Summary.SaleReward, true), Summary.SaleReward > 0 ? SilentFog::Ember : SilentFog::Muted);
 	AddRow(MoneyList, TEXT("방 잔액"), FormatMoney(Summary.RoomMoney, false), SilentFog::Ivory, true);
 
 	// 기록: 진행 시간, 켠 발전기, 판 물건
