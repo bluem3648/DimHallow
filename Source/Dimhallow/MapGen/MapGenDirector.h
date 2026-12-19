@@ -88,16 +88,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
 	int32 GeneratorCount = 3;
 
-	/** Number of start modules to place. The players are moved onto its AMapGenStartPoint actors once the map is ready */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, ClampMax = 1))
-	int32 StartCount = 1;
-
-	/** The start module avoids slots closer than this to an exit. If no slot is far enough, the farthest one is used */
+	/**
+	 *  The first shelter is where the round starts (its start lift carries the players up), so it avoids slots closer than
+	 *  this to an exit. If no slot is far enough, the farthest one is used. The separate start module went into the shelter on 12/19
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
 	float StartMinExitDistance = 40000.0f;
 
-	/** Number of shelters to place. They go in after the generators, one at a time, each kept away from the others. One per map since the 12/15 meeting */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
+	/**
+	 *  Number of shelters to place. They go in after the generators, one at a time, each kept away from the others. One per map since the 12/15 meeting.
+	 *  At most one: every shelter carries the start lift, its start points and the starting item chests, so a second one would split the players
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, ClampMax = 1))
 	int32 ShelterCount = 1;
 
 	/**

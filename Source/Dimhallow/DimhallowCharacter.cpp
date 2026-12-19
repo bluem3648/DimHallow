@@ -10,6 +10,7 @@
 #include "Engine/DamageEvents.h"
 #include "Interaction/ExitGateActor.h"
 #include "Interaction/ChurchAltarActor.h"
+#include "Interaction/ReviveTerminalActor.h"
 #include "Interaction/TrashPileActor.h"
 #include "Interaction/WellWinchActor.h"
 #include "Items/RelicItem.h"
@@ -1085,6 +1086,13 @@ void ADimhallowCharacter::InteractInput()
 		Altar->GetPromptFor(this, bActionable);
 		if (!bActionable) return;
 	}
+	// 보충 요청 단말기는 죽은 동료가 없거나 방 돈이 모자라 보이면 요청을 보내지 않습니다
+	if (const AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target))
+	{
+		bool bActionable = false;
+		Terminal->GetPromptFor(this, bActionable);
+		if (!bActionable) return;
+	}
 	// 키카드 없이 카드 슬롯을 누르면 아무 일도 없습니다
 	if (const AExitKeySlot* Slot = Cast<AExitKeySlot>(Target))
 	{
@@ -1147,6 +1155,13 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		bool bActionable = false;
 		const FText AltarText = Altar->GetPromptFor(this, bActionable);
 		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), AltarText) : AltarText;
+	}
+	// 보충 요청 단말기: 부를 수 있을 때만 E가 붙고, 아니면 왜 안 되는지와 올라오기까지 남은 시간을 보여 줍니다
+	if (const AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target))
+	{
+		bool bActionable = false;
+		const FText TerminalText = Terminal->GetPromptFor(this, bActionable);
+		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), TerminalText) : TerminalText;
 	}
 	// 배터리를 안고 있는 동안은 다른 것을 주울 수 없습니다
 	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem())
@@ -1335,6 +1350,8 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (AMonsterBase* Corpse = Cast<AMonsterBase>(Target)) return Corpse->HandleDragRequest(this);
 	// 시체 리프트도 판이 넓어 중심까지 선을 긋지 않고 리프트가 거리를 직접 검사합니다
 	if (ACorpseLiftActor* CorpseLift = Cast<ACorpseLiftActor>(Target)) return CorpseLift->HandleInteractionRequest(this);
+	// 보충 요청 단말기는 시선과 거리, 방 돈을 직접 검사합니다
+	if (AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target)) return Terminal->HandleInteractionRequest(this);
 	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop)
 		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar) && !IsValid(KeySlot) && !IsValid(UpgradeStation))
 	{
