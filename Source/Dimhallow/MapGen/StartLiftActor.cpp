@@ -12,6 +12,7 @@
 #include "Items/KeycardItem.h"
 #include "Items/ValuableItem.h"
 #include "Shop/RoomBank.h"
+#include "Shop/ShopRules.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/HitResult.h"
 #include "GameFramework/Pawn.h"
@@ -244,7 +245,12 @@ bool AStartLiftActor::CallOnServer()
 	Riders.Reset();
 	TArray<AItemBase*> Items;
 	FindItemsOnDeck(Items);
-	for (AItemBase* Item : Items) Riders.Add(Item);
+	// 리프트가 직접 옮기는 동안은 물리를 멈춥니다. 다 올라와서 놓아주면 다시 물리로 자리 잡습니다
+	for (AItemBase* Item : Items)
+	{
+		Item->SetFloorPhysicsFrozen(true);
+		Riders.Add(Item);
+	}
 	UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift called down for %.1f s with %d item(s)"), GetCallTime(), Riders.Num());
 	return true;
 }
@@ -334,6 +340,8 @@ void AStartLiftActor::UpdateCallOnServer(double Now)
 			// 다 올라왔습니다. 남은 물건은 놓아주고, 키카드를 싣고 왔으면 이제 누구든 집어 갈 수 있습니다
 			CarryRiders(LiftTravel - CarryHeight);
 			CarryHeight = LiftTravel;
+			for (AItemBase* Rider : Riders)
+				if (IsValid(Rider) && !Rider->GetHolder()) Rider->SetFloorPhysicsFrozen(false);
 			Riders.Reset();
 			bCallOpen = false;
 			if (IsValid(KeycardRider))
@@ -383,6 +391,7 @@ void AStartLiftActor::GatherNewRiders()
 	for (AItemBase* Item : Items)
 	{
 		if (Riders.Contains(Item)) continue;
+		Item->SetFloorPhysicsFrozen(true);
 		Riders.Add(Item);
 		UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift picked up %s on the way"), *GetNameSafe(Item));
 	}
@@ -404,6 +413,7 @@ void AStartLiftActor::SettleBottom()
 	for (AItemBase* Item : Items)
 	{
 		if (Sell(Item)) continue;
+		Item->SetFloorPhysicsFrozen(true);
 		Riders.Add(Item);
 		bKept = true;
 	}
@@ -423,6 +433,7 @@ void AStartLiftActor::SettleBottom()
 			if (!FindFreeSpot(Card, Bounds.BoxExtent, Rotation, CardCentre))
 				CardCentre = LiftActor->GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, DeckTop + Bounds.BoxExtent.Z + 0.5f));
 			Card->OnDropped(CardCentre - Rotation.RotateVector(Bounds.Origin), Rotation);
+			Card->SetFloorPhysicsFrozen(true);
 			Riders.Add(Card);
 			KeycardRider = Card;
 			bKeycardPending = false;
@@ -436,12 +447,12 @@ bool AStartLiftActor::Sell(AItemBase* Item)
 {
 	if (!CanSell(Item)) return false;
 
-	AValuableItem* Valuable = Cast<AValuableItem>(Item);
 	ARoundState* Round = ARoundState::Find(GetWorld());
 	// 내려가는 사이에 판이 끝났으면 팔지 않고 도로 올려 보냅니다.
-	if (!Valuable || !Round || Round->Outcome != ERoundOutcome::Playing) return false;
+	if (!Round || Round->Outcome != ERoundOutcome::Playing) return false;
 
-	const int32 Price = Valuable->GetPrice();
+	// 값은 판매 가격표에서 정합니다(Project Settings > Game > Shop > Selling)
+	const int32 Price = FShopRules::GetSellPrice(Item);
 	const FString ItemName = GetNameSafe(Item->GetClass());
 	Item->Destroy();
 	// 판 값은 먼저 이번 판 할당량을 채우고, 넘친 만큼만 방 돈에 들어갑니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
@@ -461,7 +472,8 @@ bool AStartLiftActor::CanSell(const AItemBase* Item) const
 	// 중요 아이템으로 지정해 둔 것은 값이 매겨져 있어도 팔지 않습니다.
 	for (const TSubclassOf<AItemBase>& Important : ImportantItemClasses)
 		if (*Important && Item->IsA(*Important)) return false;
-	return Item->IsA<AValuableItem>();
+	// 판매품이 아니어도 가격표에 값이 있으면 팝니다. 값이 0인 것은 팔지 않습니다
+	return FShopRules::GetSellPrice(Item) > 0;
 }
 
 FText AStartLiftActor::GetInteractionText_Implementation() const
@@ -499,23 +511,26 @@ FText AStartLiftActor::GetPromptFor(const ADimhallowCharacter* Player, bool& bAc
 	FindItemsOnDeck(Items);
 	if (Items.Num() == 0) return NSLOCTEXT("Shop", "StartLiftEmpty", "팔 물건을 리프트에 올려놓으세요");
 	int32 Value = 0;
+	int32 Selling = 0;
 	for (const AItemBase* Item : Items)
 	{
-		const AValuableItem* Valuable = Cast<AValuableItem>(Item);
-		if (Valuable && CanSell(Item)) Value += Valuable->GetPrice();
+		if (!CanSell(Item)) continue;
+		Value += FShopRules::GetSellPrice(Item);
+		++Selling;
 	}
+	if (Selling == 0) return NSLOCTEXT("Shop", "StartLiftNothingToSell", "리프트 위에 팔 수 있는 물건이 없습니다");
 	bActionable = true;
 	// 판 값은 할당량을 먼저 채우고 넘친 만큼만 방 돈이 됩니다
 	const ARoundState* Round = ARoundState::Find(GetWorld());
 	const int32 ToQuota = Round ? FMath::Clamp(Round->Quota - Round->QuotaProgress, 0, Value) : 0;
 	if (ToQuota <= 0)
 		return FText::Format(NSLOCTEXT("Shop", "StartLiftSell", "리프트를 내려 {0}개 판매\n방 돈 +${1}"),
-			FText::AsNumber(Items.Num()), FText::AsNumber(Value));
+			FText::AsNumber(Selling), FText::AsNumber(Value));
 	if (ToQuota >= Value)
 		return FText::Format(NSLOCTEXT("Shop", "StartLiftSellQuota", "리프트를 내려 {0}개 판매\n할당량 +${1}"),
-			FText::AsNumber(Items.Num()), FText::AsNumber(Value));
+			FText::AsNumber(Selling), FText::AsNumber(Value));
 	return FText::Format(NSLOCTEXT("Shop", "StartLiftSellSplit", "리프트를 내려 {0}개 판매\n할당량 +${1}, 방 돈 +${2}"),
-		FText::AsNumber(Items.Num()), FText::AsNumber(ToQuota), FText::AsNumber(Value - ToQuota));
+		FText::AsNumber(Selling), FText::AsNumber(ToQuota), FText::AsNumber(Value - ToQuota));
 }
 
 bool AStartLiftActor::HandleInteractionRequest(ADimhallowCharacter* Player)

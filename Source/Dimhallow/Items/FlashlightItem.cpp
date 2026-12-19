@@ -9,6 +9,8 @@
 
 AFlashlightItem::AFlashlightItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(손전등)
+	ItemMassKg = 1.2f;
 	SpotLight = CreateDefaultSubobject<USpotLightComponent>(TEXT("SpotLight"));
 	SpotLight->SetupAttachment(ItemMesh);
 

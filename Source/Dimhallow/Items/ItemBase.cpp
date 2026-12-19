@@ -12,6 +12,8 @@
 #include "TimerManager.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Kismet/GameplayStatics.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Engine/StaticMesh.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundAttenuation.h"
 #include "UObject/ConstructorHelpers.h"
@@ -30,10 +32,20 @@ AItemBase::AItemBase()
 	ItemMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ItemMesh"));
 	SetRootComponent(ItemMesh);
 
-	// 물리 시뮬레이션 없이 Visibility 광선 검사만 막습니다. 캐릭터 이동은 막지 않습니다.
-	ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	// 바닥에서는 물리로 떨어지고 굴러서 땅·구조물·다른 아이템에 부딪힙니다. 줍기 시선(Visibility)도 막습니다.
+	// 캐릭터 이동은 막지 않고 겹치기만 해서, 걸어가는 사람이 발로 차서 밀어냅니다.
+	// 물체 종류가 PhysicsBody라 WorldStatic만 찾는 바닥·벽 검사에는 걸리지 않습니다.
+	ItemMesh->SetCollisionObjectType(ECC_PhysicsBody);
+	ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	ItemMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 	ItemMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	ItemMesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	ItemMesh->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+	ItemMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+	ItemMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	ItemMesh->SetGenerateOverlapEvents(true);
+	// 열쇠 카드·동전처럼 얇은 것이 떨어지면서 바닥을 뚫지 않게 합니다
+	ItemMesh->BodyInstance.bUseCCD = true;
 	// 바닥 자갈·흙 데칼이 위에서 투사되므로, 바닥에 놓인 아이템에 바닥 무늬가 찍히지 않게 데칼을 받지 않습니다
 	ItemMesh->SetReceivesDecals(false);
 
@@ -208,6 +220,66 @@ void AItemBase::BeginPlay()
 	// 블루프린트에서 붙인 부품(샷건 총열 등)까지 바닥 데칼 무늬를 받지 않게 합니다
 	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
 	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
+	ItemMesh->OnComponentBeginOverlap.AddDynamic(this, &AItemBase::OnFloorOverlap);
+	// 맵에 놓인 아이템은 잠든 채로 시작해, 누가 차거나 부딪힐 때까지 놓인 자리 그대로 있습니다
+	if (!Holder) StartFloorPhysics(false);
+}
+
+void AItemBase::StartFloorPhysics(bool bAwake)
+{
+	if (!HasAuthority() || !bSimulateOnFloor || Holder || !ItemMesh->GetStaticMesh() || !ItemMesh->GetBodySetup()) return;
+	if (!FloorSurface)
+	{
+		// 탱탱볼처럼 튀지 않게, 바닥에 닿으면 거의 튀지 않고 금방 멈추게 합니다
+		FloorSurface = NewObject<UPhysicalMaterial>(this);
+		FloorSurface->Restitution = FloorBounciness;
+		FloorSurface->Friction = FloorFriction;
+		FloorSurface->bOverrideRestitutionCombineMode = true;
+		FloorSurface->RestitutionCombineMode = EFrictionCombineMode::Min;
+	}
+	ItemMesh->SetPhysMaterialOverride(FloorSurface);
+	ItemMesh->SetAngularDamping(FloorRollDamping);
+	ItemMesh->SetLinearDamping(FloorSlideDamping);
+	ItemMesh->SetMassOverrideInKg(NAME_None, GetItemMassKg(), true);
+	// 서버만 시뮬레이션합니다. 클라이언트는 복제된 이동(물리 상태 포함)을 따라갑니다
+	ItemMesh->SetSimulatePhysics(true);
+	if (bAwake) ItemMesh->WakeRigidBody();
+	else ItemMesh->PutRigidBodyToSleep();
+}
+
+void AItemBase::SetFloorPhysicsFrozen(bool bFrozen)
+{
+	if (!HasAuthority() || Holder) return;
+	if (bFrozen) ItemMesh->SetSimulatePhysics(false);
+	else StartFloorPhysics(true);
+	ForceNetUpdate();
+}
+
+void AItemBase::OnFloorOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
+	// 캐릭터·괴물의 몸통(캡슐)이 걸어 들어오면, 걷는 방향으로 살짝 튀어 오르며 밀려납니다
+	const APawn* Walker = Cast<APawn>(OtherActor);
+	if (!HasAuthority() || Holder || GrabbedBy.IsValid() || !Walker || OtherComp != Walker->GetRootComponent() || !ItemMesh->IsSimulatingPhysics()) return;
+	const FVector WalkVelocity = Walker->GetVelocity() * FVector(1.0f, 1.0f, 0.0f);
+	if (WalkVelocity.Size() < KickMinWalkSpeed) return;
+	// 무거울수록 발에 덜 밀립니다. KickFullSpeedMassKg까지는 그대로, 그보다 무거우면 무게에 반비례해 줄어듭니다
+	const float Share = FMath::Clamp(KickFullSpeedMassKg / FMath::Max(GetItemMassKg(), 0.01f), 0.12f, 1.0f);
+	ItemMesh->AddImpulse((WalkVelocity * KickSpeedScale + FVector(0.0f, 0.0f, KickLift)) * Share, NAME_None, true);
+}
+
+float AItemBase::GetItemMassKg() const
+{
+	if (ItemMassKg > 0.0f) return ItemMassKg;
+	// 따로 정하지 않았으면 크기로 어림합니다: 1리터에 2kg, 0.3~10kg
+	const UStaticMesh* Mesh = ItemMesh->GetStaticMesh();
+	if (!Mesh) return 1.0f;
+	const FVector Size = Mesh->GetBounds().BoxExtent * 2.0f * GetActorScale3D().GetAbs();
+	return FMath::Clamp(Size.X * Size.Y * Size.Z * 0.002f, 0.3f, 10.0f);
+}
+
+bool AItemBase::CanBeGrabbed() const
+{
+	return !Holder && !IsActorBeingDestroyed() && ItemMesh->IsSimulatingPhysics();
 }
 
 void AItemBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -249,10 +321,13 @@ void AItemBase::OnDropped(const FVector& Location, const FRotator& Rotation)
 	if (!HasAuthority()) return;
 
 	SetEquipped(false);
+	GrabbedBy = nullptr;
 	Holder = nullptr;
 	SetOwner(nullptr);
 	ApplyHeldState();
-	SetActorLocationAndRotation(Location, Rotation);
+	SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+	// 놓인 자리에서 물리로 떨어져 바닥에 자리 잡습니다
+	StartFloorPhysics(true);
 	// 지직거릴 때 손에서 놓으면 먹통이 되지 않습니다
 	if (IsAboutToShort())
 	{
@@ -289,6 +364,8 @@ void AItemBase::ApplyHeldState()
 
 	if (bHeld)
 	{
+		// 물리로 움직이는 몸체는 붙일 수 없으므로 먼저 멈춥니다
+		ItemMesh->SetSimulatePhysics(false);
 		// 서버의 빛·소리 판정이 소유자 시선을 따르도록 모든 컴퓨터에서 카메라에 붙입니다.
 		USceneComponent* AttachParent = Holder->FindComponentByClass<UCameraComponent>();
 		if (!AttachParent) AttachParent = Holder->GetRootComponent();

@@ -1,10 +1,33 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/DataTable.h"
 #include "Engine/DeveloperSettings.h"
 #include "ShopSettings.generated.h"
 
 class AItemBase;
+
+/**
+ *  One row of the sell price table: what the start lift pays for an item kind.
+ *  A row for a parent class covers every child that has no row of its own. Price 0 means the lift won't buy it
+ */
+USTRUCT(BlueprintType)
+struct FItemSellPriceRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** Item kind this row prices */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Selling")
+	TSoftClassPtr<AItemBase> ItemClass;
+
+	/** Money one of the item brings. A stack, such as shells, is worth this times how many there are. 0 is never sold */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Selling", meta = (ClampMin = 0))
+	int32 Price = 0;
+
+	/** Free note for whoever edits the sheet, such as the item's name */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Selling")
+	FString Note;
+};
 
 /** An item kind and how many of it */
 USTRUCT(BlueprintType)
@@ -142,4 +165,15 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Shelter Shop", meta = (ClampMin = 1))
 	int32 MaxSameItemPerBooth = 2;
+
+	/**
+	 *  What the start lift pays for each item kind (rows of FItemSellPriceRow). Its source sheet is
+	 *  SourceArt/Shop/ItemSellPrice.csv: edit it and reimport the table, or edit the table in the editor
+	 */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Selling", meta = (RequiredAssetDataTags = "RowStructure=/Script/Dimhallow.ItemSellPriceRow"))
+	TSoftObjectPtr<UDataTable> SellPriceTable;
+
+	/** What the lift pays for an item kind missing from the table. Valuables missing from it keep their own price */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Selling", meta = (ClampMin = 0))
+	int32 UnlistedSellPrice = 10;
 };

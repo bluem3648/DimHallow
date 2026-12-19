@@ -8,6 +8,8 @@
 
 ABatteryItem::ABatteryItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(큰 배터리)
+	ItemMassKg = 4.0f;
 	InteractionText = NSLOCTEXT("Item", "PickupBattery", "배터리 들기");
 	DisplayName = NSLOCTEXT("Item", "Battery", "배터리");
 	bMetal = true;

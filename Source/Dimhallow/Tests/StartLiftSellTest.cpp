@@ -3,6 +3,8 @@
 #include "DimhallowCharacter.h"
 #include "DimhallowPlayerState.h"
 #include "Shop/RoomBank.h"
+#include "Shop/ShopRules.h"
+#include "Shop/ShopSettings.h"
 #include "Inventory/InventoryComponent.h"
 #include "MapGen/StartLiftActor.h"
 #include "Items/KeycardItem.h"
@@ -81,7 +83,7 @@ bool FStartLiftSellTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Flare goes into the selected slot"), Inventory->TryAddItem(Flare), 0);
 	TestEqual(TEXT("Coin goes into the other slot"), Inventory->TryAddItem(Coin), 1);
 
-	// 팔 수 없는 물건도 발판에는 올라갑니다. 같이 내려갔다가 그대로 다시 올라옵니다.
+	// 판매품이 아닌 조명탄도 가격표의 값으로 팝니다.
 	TestTrue(TEXT("Flare in hand is laid on the deck"), Lift->TryPlace(Character));
 	TestNull(TEXT("Flare's slot is empty"), Inventory->GetSlotItem(0));
 	TestNull(TEXT("Laid down item has no holder"), Flare->GetHolder());
@@ -90,7 +92,11 @@ bool FStartLiftSellTest::RunTest(const FString& Parameters)
 	const FVector FlarePlaced = Flare->GetActorLocation();
 	TestTrue(TEXT("Laid down items lie on the deck"), FMath::Abs(FlarePlaced.X - 400.0) < 190.0 && FlarePlaced.Z > 0.0 && FlarePlaced.Z < 60.0);
 
-	const int32 CoinPrice = Coin->GetPrice();
+	const int32 CoinPrice = FShopRules::GetSellPrice(Coin);
+	const int32 FlarePrice = FShopRules::GetSellPrice(Flare);
+	TestNotNull(TEXT("The sell price table is set and loads"), UShopSettings::Get()->SellPriceTable.LoadSynchronous());
+	TestTrue(TEXT("A flare, not a valuable, has a sell price"), FlarePrice > 0);
+	const int32 Takings = CoinPrice + FlarePrice;
 	// 판 값은 이번 판 정산에 들어가므로, 판이 없으면 버튼이 듣지 않습니다.
 	TestFalse(TEXT("Button does nothing outside a round"), Lift->TryPressButton(Character));
 
@@ -107,11 +113,10 @@ bool FStartLiftSellTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The lift comes back up"), Lift->IsReadyForCall(World->TimeSeconds));
 
 	TestTrue(TEXT("Sold coin is gone"), !IsValid(Coin) || Coin->IsActorBeingDestroyed());
-	TestEqual(TEXT("Coin's price goes to the round's takings"), Round->SoldValue, CoinPrice);
-	TestEqual(TEXT("The price fills the quota first"), Round->QuotaProgress, FMath::Min(CoinPrice, Round->Quota));
-	TestEqual(TEXT("Only the part past the quota goes into the room money"), Bank->GetMoney(), StartMoney + FMath::Max(0, CoinPrice - Round->Quota));
-	TestTrue(TEXT("Flare is not sold, it rides back up"), IsValid(Flare) && !Flare->IsActorBeingDestroyed());
-	TestTrue(TEXT("Flare is back where it was laid down"), FVector::Dist(Flare->GetActorLocation(), FlarePlaced) < 1.0f);
+	TestTrue(TEXT("Sold flare is gone"), !IsValid(Flare) || Flare->IsActorBeingDestroyed());
+	TestEqual(TEXT("Both prices go to the round's takings"), Round->SoldValue, Takings);
+	TestEqual(TEXT("The price fills the quota first"), Round->QuotaProgress, FMath::Min(Takings, Round->Quota));
+	TestEqual(TEXT("Only the part past the quota goes into the room money"), Bank->GetMoney(), StartMoney + FMath::Max(0, Takings - Round->Quota));
 
 	// 중요 아이템으로 지정한 것은 값이 매겨져 있어도 팔지 않고 도로 올려 보냅니다.
 	Lift->ImportantItemClasses.Add(TotemClass);
@@ -122,7 +127,8 @@ bool FStartLiftSellTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Button sends the lift down again"), Lift->TryPressButton(Character));
 	RunLift(World, Lift);
 	TestTrue(TEXT("Important item is not sold"), IsValid(Totem) && !Totem->IsActorBeingDestroyed());
-	TestEqual(TEXT("Important item adds nothing to the takings"), Round->SoldValue, CoinPrice);
+	TestEqual(TEXT("Important item adds nothing to the takings"), Round->SoldValue, Takings);
+	TestEqual(TEXT("The keycard is priced 0 so it's never sold"), FShopRules::GetSellPrice(GetDefault<AKeycardItem>()), 0);
 
 	// 할당량을 채우면 리프트가 혼자 내려갔다가 키카드를 싣고 올라옵니다
 	TestTrue(TEXT("The lift takes the keycard request"), Lift->RequestKeycard());

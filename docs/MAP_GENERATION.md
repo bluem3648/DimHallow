@@ -446,6 +446,7 @@
 > **이 절은 기록용이다.** 2026-12-19에 판매 리프트 클래스(`SellMachineActor.h/.cpp`)와 테스트를 지우고, 쉘터의 **시작 리프트 `AStartLiftActor`가 판매 리프트를 겸하게** 했다. 지금 규칙은 아래와 같다.
 > - 리프트 발판(4m 짜리 시작 리프트)을 보고 E: 손에 든 것을 발판에 올려놓는다. 가운데부터 45cm 격자로 빈자리를 찾는다. 올려둔 것은 평범한 아이템처럼 다시 주울 수 있다.
 > - 발판 뒤쪽(−X) 난간 기둥의 **빨간 버튼**을 보고 E: 리프트가 갱도 바닥까지 내려갔다 올라오며 실린 물건을 판다. 판이 진행 중이고(라운드가 있고 `Playing`) 발판에 물건이 있을 때만 듣는다. 값은 할당량을 먼저 채우고 넘친 만큼 방 돈에 들어간다(예전과 같음).
+> - **무엇이든 판다** (2026-12-19): 판매품이 아니어도 판매가 표 `/Game/Shop/DT_ItemSellPrice`(원본 시트 `SourceArt/Shop/ItemSellPrice.csv`, 행 구조 `FItemSellPriceRow`)에 값이 있으면 판다. 값 0은 팔지 않음(키카드). 표에 없는 판매품은 자기 `Price`, 그 밖은 `UnlistedSellPrice`(10). 겹친 아이템은 1개 값 × 개수. 계산은 `FShopRules::GetSellPrice`, 설정은 Project Settings → Game → Shop → Selling. 첫 값은 쉘터 창구 구매가의 약 40%라 사서 되팔면 손해다.
 > - **왕복할 때마다** 판다: 판매 버튼, 보충 요청 단말기, 키카드 모두 같은 왕복(`CallOnServer`)이다. 팔지 않는 것(값 없는 물건, `ImportantItemClasses`)은 발판에 그대로 실려 다시 올라온다.
 > - 탄 사람은 다치지 않고 같이 돌아온다(갱도 3.5m). 예전의 "6m 아래는 죽음" 규칙은 없어졌다.
 > - 왕복 시간은 판매·보충 요청 모두 약 5초: `CallDownTime` 2 + `CallWaitTime` 0.5 + `CallRiseTime` 2.5.

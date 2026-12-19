@@ -32,6 +32,7 @@ class ADimhallowCharacter : public ACharacter
 {
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
+	friend class FItemPhysicsTest;
 	friend class FHolsterTest;
 	friend class FGeneratorInteractionTest;
 	friend class FItemUseTest;
@@ -495,6 +496,63 @@ protected:
 	UPROPERTY(ReplicatedUsing=OnRep_PunchCount) uint8 PunchCount = 0;
 	UFUNCTION() void OnRep_PunchCount();
 	UFUNCTION(Server, Reliable) void ServerPunch();
+
+	/** Bare hand held on a floor item: grabs it and drags it along where the player looks */
+	UFUNCTION(Server, Reliable) void ServerStartGrab(AItemBase* Item);
+
+	/** Lets go of the item dragged by hand */
+	UFUNCTION(Server, Reliable) void ServerStopGrab();
+
+	/** Server: lets go of the dragged item, if any */
+	void StopGrabOnServer();
+
+	/** Server: moves the dragged item's target along the look direction and lets go when it can't follow */
+	void UpdateGrabOnServer();
+
+	/** Pulls the item dragged by hand towards a point in front of the eyes */
+	UPROPERTY(VisibleAnywhere, Category="Player|Grab")
+	TObjectPtr<class UPhysicsHandleComponent> GrabHandle;
+
+	/** Item dragged by hand on the server, or null */
+	UPROPERTY(Transient)
+	TObjectPtr<AItemBase> GrabbedItem;
+
+	/** True on the owning machine while the bare-hand button holds a grab, so letting go releases it instead of punching */
+	bool bGrabInputHeld = false;
+
+	/** How far from the eyes the dragged item is held, picked when it's grabbed */
+	float GrabHoldDistance = 0.0f;
+
+	/** Turn of the dragged item relative to the player's facing when it was grabbed */
+	FQuat GrabTurnFromFacing = FQuat::Identity;
+
+	/** Nearest the dragged item is held to the eyes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 20, Units = "cm"))
+	float GrabMinHoldDistance = 70.0f;
+
+	/** Farthest the dragged item is held from the eyes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 20, Units = "cm"))
+	float GrabMaxHoldDistance = 160.0f;
+
+	/** How far the dragged item may lag behind where it's held, such as when it's stuck behind a wall, before the hand lets go */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm"))
+	float GrabBreakDistance = 110.0f;
+
+	/** Heaviest item a bare hand can drag */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "kg"))
+	float GrabMaxMassKg = 15.0f;
+
+	/** How fast a light item follows the hand. Heavier items follow slower */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.1))
+	float GrabFollowSpeed = 14.0f;
+
+	/** Weight up to which items follow the hand at full GrabFollowSpeed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.01, Units = "kg"))
+	float GrabLightMassKg = 1.0f;
+
+	/** Share of GrabFollowSpeed the heaviest items still get */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.05, ClampMax = 1))
+	float GrabHeavyFollowShare = 0.3f;
 
 	/** Downed and held Space (or E) long enough: dies right away instead of waiting out the bleed-out */
 	UFUNCTION(Server, Reliable) void ServerGiveUp();

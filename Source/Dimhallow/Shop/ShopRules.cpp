@@ -8,6 +8,8 @@
 #include "Items/CrowbarItem.h"
 #include "Items/AmmoItem.h"
 #include "Items/RelicItem.h"
+#include "Items/ValuableItem.h"
+#include "Engine/DataTable.h"
 #include "Items/KeycardItem.h"
 #include "Items/ItemBase.h"
 #include "Components/StaticMeshComponent.h"
@@ -404,4 +406,23 @@ void FShopRules::RecordLoadouts(UWorld* World, const TSet<TWeakObjectPtr<APlayer
 		const bool bKeeps = Character && (!bEscapedOnly || Character->HasEscaped());
 		Ledger->SetLoadout(GetPlayerKey(State), bKeeps ? CaptureLoadout(Character) : TArray<FSavedItem>());
 	}
+}
+
+int32 FShopRules::GetSellPrice(const AItemBase* Item)
+{
+	if (!Item) return 0;
+	const UShopSettings* Settings = UShopSettings::Get();
+	// 판매 가격표에서 아이템 클래스에 가장 가까운 행을 찾습니다. 블루프린트 자식은 부모 클래스의 행을 물려받습니다
+	if (const UDataTable* Table = Settings->SellPriceTable.LoadSynchronous())
+	{
+		TArray<FItemSellPriceRow*> Rows;
+		Table->GetAllRows<FItemSellPriceRow>(TEXT("SellPrice"), Rows);
+		for (const UClass* Class = Item->GetClass(); Class && Class != AItemBase::StaticClass()->GetSuperClass(); Class = Class->GetSuperClass())
+			for (const FItemSellPriceRow* Row : Rows)
+				if (Row && Row->ItemClass.ToSoftObjectPath() == FSoftObjectPath(Class))
+					return Row->Price * FMath::Max(Item->GetStackCount(), 1);
+	}
+	// 표에 없는 판매품은 자기 값을, 그 밖의 물건은 기본값을 받습니다
+	if (const AValuableItem* Valuable = Cast<AValuableItem>(Item)) return Valuable->GetPrice();
+	return Settings->UnlistedSellPrice * FMath::Max(Item->GetStackCount(), 1);
 }

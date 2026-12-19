@@ -5,6 +5,7 @@
 UShopSettings::UShopSettings()
 {
 	CategoryName = TEXT("Game");
+	SellPriceTable = TSoftObjectPtr<UDataTable>(FSoftObjectPath(TEXT("/Game/Shop/DT_ItemSellPrice.DT_ItemSellPrice")));
 
 	// 서브 미션 항목은 나중에 추가합니다. 지금은 기능 확인용 임시 미션 하나뿐입니다
 	SubMissions.Add(USellValuablesMission::StaticClass());

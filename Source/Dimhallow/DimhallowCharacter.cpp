@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DimhallowCharacter.h"
+#include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Interaction/GeneratorBatteryBox.h"
 #include "Interaction/ExitKeySlot.h"
 #include "Interaction/DoorActor.h"
@@ -81,6 +82,8 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 	bAlwaysRelevant = true;
 	// 슬롯 변경은 서버의 인벤토리 컴포넌트만 수행합니다.
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
+	// 맨손으로 바닥 아이템을 잡아 끄는 손. 서버에서만 씁니다
+	GrabHandle = CreateDefaultSubobject<UPhysicsHandleComponent>(TEXT("GrabHandle"));
 	// 숨겨진 공포 수치. 서버에서 보고 듣는 것에 따라 오르내립니다
 	Fear = CreateDefaultSubobject<UFearComponent>(TEXT("Fear"));
 	// 공포에 질리면 이 플레이어가 했던 말을 동료에게 다시 내뱉습니다
@@ -697,6 +700,7 @@ void ADimhallowCharacter::UpdateBlood(float DeltaSeconds)
 void ADimhallowCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+	if (GrabbedItem && HasAuthority()) UpdateGrabOnServer();
 	UpdateExecutionWake();
 	// 가면 괴물이 얼굴에 붙어 있는 동안 화면 가장자리 피가 계속 맥박치듯 번집니다
 	if (ClingingMask && GetFirstPersonViewer())
@@ -1532,12 +1536,90 @@ void ADimhallowCharacter::UseItemPressed()
 	// 로비에서는 아이템을 쓰지 않습니다(들고 다니기만 합니다). 맨손 주먹질은 됩니다
 	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && IsInLobbyLevel()) LobbyUseRefusedTime = GetWorld()->GetTimeSeconds();
 	else if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()) Item->RequestStartUse();
-	// 맨손이면 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다
-	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && PunchAnimation) ServerPunch();
+	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown())
+	{
+		// 맨손으로 바닥 아이템을 보고 누르면 잡아서, 누르고 있는 동안 끌고 다닙니다
+		AItemBase* FloorItem = Cast<AItemBase>(FocusedInteractable.Get());
+		if (FloorItem && FloorItem->CanBeGrabbed())
+		{
+			bGrabInputHeld = true;
+			ServerStartGrab(FloorItem);
+		}
+		// 그 밖에는 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다
+		else if (PunchAnimation) ServerPunch();
+	}
+}
+
+void ADimhallowCharacter::ServerStartGrab_Implementation(AItemBase* Item)
+{
+	StopGrabOnServer();
+	if (!IsValid(Item) || !Item->CanBeGrabbed() || Item->GetGrabbedBy() || Inventory->GetEquippedItem()
+		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || Item->GetItemMassKg() > GrabMaxMassKg) return;
+	FVector Eyes;
+	FRotator View;
+	GetActorEyesViewPoint(Eyes, View);
+	UStaticMeshComponent* Body = Item->GetFloorBody();
+	const FVector Centre = Body->Bounds.Origin;
+	// 손이 닿는 거리에 있어야 잡습니다(시선 검사보다 조금 여유를 둡니다)
+	const float Distance = FVector::Dist(Eyes, Centre);
+	if (Distance > InteractionDistance + 60.0f) return;
+	GrabHoldDistance = FMath::Clamp(Distance, GrabMinHoldDistance, GrabMaxHoldDistance);
+	// 잡은 순간의 방향을 기억해, 몸을 돌리면 아이템도 같이 돕니다
+	const FQuat Facing = FRotator(0.0f, View.Yaw, 0.0f).Quaternion();
+	GrabTurnFromFacing = Facing.Inverse() * Body->GetComponentQuat();
+	// 무거울수록 손을 늦게 따라옵니다
+	const float Share = FMath::Clamp(GrabLightMassKg / FMath::Max(Item->GetItemMassKg(), 0.01f), GrabHeavyFollowShare, 1.0f);
+	GrabHandle->InterpolationSpeed = GrabFollowSpeed * Share;
+	GrabHandle->GrabComponentAtLocationWithRotation(Body, NAME_None, Centre, Body->GetComponentRotation());
+	Body->WakeRigidBody();
+	GrabbedItem = Item;
+	Item->SetGrabbedBy(this);
+	UE_LOG(LogDimhallow, Log, TEXT("[Grab][Server] %s grabbed %s (%.1f kg)"), *GetName(), *Item->GetName(), Item->GetItemMassKg());
+}
+
+void ADimhallowCharacter::ServerStopGrab_Implementation()
+{
+	StopGrabOnServer();
+}
+
+void ADimhallowCharacter::StopGrabOnServer()
+{
+	if (GrabHandle && GrabHandle->GetGrabbedComponent()) GrabHandle->ReleaseComponent();
+	if (GrabbedItem && GrabbedItem->GetGrabbedBy() == this) GrabbedItem->SetGrabbedBy(nullptr);
+	GrabbedItem = nullptr;
+}
+
+void ADimhallowCharacter::UpdateGrabOnServer()
+{
+	// 누가 집어 갔거나, 리프트에 실렸거나, 손에 다른 것을 들었거나, 쓰러지면 놓칩니다
+	if (!IsValid(GrabbedItem) || !GrabbedItem->CanBeGrabbed() || GrabbedItem->GetGrabbedBy() != this || Inventory->GetEquippedItem()
+		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || GrabHandle->GetGrabbedComponent() != GrabbedItem->GetFloorBody())
+	{
+		StopGrabOnServer();
+		return;
+	}
+	FVector Eyes;
+	FRotator View;
+	GetActorEyesViewPoint(Eyes, View);
+	const FVector Target = Eyes + View.Vector() * GrabHoldDistance;
+	// 벽 뒤에 걸려 손을 따라오지 못하면 놓칩니다
+	if (FVector::Dist(GrabbedItem->GetFloorBody()->Bounds.Origin, Target) > GrabBreakDistance)
+	{
+		StopGrabOnServer();
+		return;
+	}
+	const FQuat Facing = FRotator(0.0f, View.Yaw, 0.0f).Quaternion();
+	GrabHandle->SetTargetLocationAndRotation(Target, (Facing * GrabTurnFromFacing).Rotator());
 }
 
 void ADimhallowCharacter::UseItemReleased()
 {
+	// 잡고 있던 아이템을 놓습니다. 끌던 속도 그대로 조금 날아갑니다
+	if (bGrabInputHeld && IsLocallyControlled())
+	{
+		bGrabInputHeld = false;
+		ServerStopGrab();
+	}
 	// 메뉴가 열렸더라도 뗀 입력은 보내서 오르골 같은 유지형 사용이 계속되지 않게 합니다.
 	AItemBase* Item = Inventory->GetEquippedItem();
 	if (Item && IsLocallyControlled()) Item->RequestStopUse();

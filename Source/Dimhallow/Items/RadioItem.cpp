@@ -14,6 +14,8 @@
 
 ARadioItem::ARadioItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(무전기)
+	ItemMassKg = 1.8f;
 	InteractionText = NSLOCTEXT("Item", "PickupRadio", "무전기 줍기");
 	DisplayName = NSLOCTEXT("Item", "Radio", "무전기");
 	bMetal = true;

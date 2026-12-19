@@ -34,6 +34,7 @@ class DIMHALLOW_API AItemBase : public AActor, public IInteractable
 	GENERATED_BODY()
 	friend class FItemUseTest;
 	friend class FMedkitTest;
+	friend class FItemPhysicsTest;
 
 protected:
 
@@ -155,6 +156,46 @@ protected:
 	/** How far the item's own sounds, such as switching on or reloading, carry */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 0, Units = "cm"))
 	float ItemSoundRadius = 1500.0f;
+
+	/** Weight of the item lying in the world. 0 works it out from the item's size. Heavier items are kicked less far and drag slower */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, Units = "kg"))
+	float ItemMassKg = 0.0f;
+
+	/** Heaviest weight a kick still sends at full speed. Heavier items take a smaller share of the kick */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0.01, Units = "kg"))
+	float KickFullSpeedMassKg = 0.5f;
+
+	/** How quickly the item slows down while sliding or flying */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0))
+	float FloorSlideDamping = 0.4f;
+
+	/** If true, the item falls, tumbles and can be kicked while it lies in the world. Needs simple collision on the mesh */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics")
+	bool bSimulateOnFloor = true;
+
+	/** How much the item bounces when it lands. 0 doesn't bounce at all */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, ClampMax = 1))
+	float FloorBounciness = 0.1f;
+
+	/** How hard the item grips the ground it slides on */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, ClampMax = 2))
+	float FloorFriction = 0.8f;
+
+	/** How quickly a rolling or spinning item slows down */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0))
+	float FloorRollDamping = 2.0f;
+
+	/** Share of a walker's speed the item takes when it's kicked */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, ClampMax = 2))
+	float KickSpeedScale = 0.6f;
+
+	/** Upward speed a kick adds, so the item hops instead of scraping along */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, Units = "cm/s"))
+	float KickLift = 60.0f;
+
+	/** Slowest a walker can move and still kick the item. Slower walkers step over it */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, Units = "cm/s"))
+	float KickMinWalkSpeed = 80.0f;
 
 	/** If true, the item is metal and the fallen pylon's stray current can short it out for a while */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Shock")
@@ -328,8 +369,26 @@ public:
 	/** Server: hands the item to a pawn. The item stays alive and hidden */
 	virtual void OnPickedUp(APawn* NewHolder);
 
-	/** Server: puts the item back into the world at the given location, turned to the given rotation */
+	/** Server: puts the item back into the world at the given location, turned to the given rotation. It then falls into place */
 	virtual void OnDropped(const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator);
+
+	/** Server: stops the item's physics while something else carries it, such as the start lift, and lets it fall again when released */
+	void SetFloorPhysicsFrozen(bool bFrozen);
+
+	/** Weight of the item, from ItemMassKg or worked out from its size */
+	float GetItemMassKg() const;
+
+	/** Returns true if the item lies in the world moving by physics, so a bare hand can grab and drag it */
+	bool CanBeGrabbed() const;
+
+	/** Server: marks who drags the item by hand, or null when let go. Walkers don't kick a dragged item */
+	void SetGrabbedBy(APawn* Grabber) { GrabbedBy = Grabber; }
+
+	/** Returns the pawn dragging this item by hand, or null */
+	APawn* GetGrabbedBy() const { return GrabbedBy.Get(); }
+
+	/** Returns the floor mesh that physics moves */
+	UStaticMeshComponent* GetFloorBody() const { return ItemMesh; }
 
 	/** Server: puts the item in or out of the holder's hands */
 	void SetEquipped(bool bNewEquipped);
@@ -443,6 +502,20 @@ protected:
 	bool CanHolderUse() const;
 
 private:
+
+	/** Server: lets the item lying in the world fall and tumble. Asleep, it stays put until something knocks it */
+	void StartFloorPhysics(bool bAwake);
+
+	/** Server: a walker running into the item kicks it along */
+	UFUNCTION()
+	void OnFloorOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+
+	/** Pawn dragging this item by hand */
+	TWeakObjectPtr<APawn> GrabbedBy;
+
+	/** Surface made from FloorBounciness and FloorFriction, shared by every time the item lies down */
+	UPROPERTY(Transient)
+	TObjectPtr<class UPhysicalMaterial> FloorSurface;
 
 	/** Server: changes what stray current is doing */
 	void SetShock(EItemShock NewShock);

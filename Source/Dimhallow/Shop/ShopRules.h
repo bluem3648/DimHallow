@@ -31,6 +31,13 @@ struct FRoundCarry
 struct DIMHALLOW_API FShopRules
 {
 	/**
+	 *  Money the start lift pays for the item, stack included, from the sell price table (Project Settings > Game > Shop).
+	 *  The closest row up the item's class tree wins. Missing from the table: a valuable keeps its own price, anything else
+	 *  gets UnlistedSellPrice. 0 means it isn't sold
+	 */
+	static int32 GetSellPrice(const AItemBase* Item);
+
+	/**
 	 *  Works out each player's bought items for the next round, in the same order as Players.
 	 *  Defeat: everyone loses every bought item.
 	 *  Victory: players who did not escape lose everything. For each item kind, the team's starting count is taken
