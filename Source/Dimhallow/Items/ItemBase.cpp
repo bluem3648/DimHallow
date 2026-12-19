@@ -44,6 +44,8 @@ AItemBase::AItemBase()
 	ItemMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 	ItemMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	ItemMesh->SetGenerateOverlapEvents(true);
+	// 잠든 몸이 차이거나 부딪혀 깨어나는 것을 알아야 네트워크 휴면을 풀 수 있습니다
+	ItemMesh->BodyInstance.bGenerateWakeEvents = true;
 	// 열쇠 카드·동전처럼 얇은 것이 떨어지면서 바닥을 뚫지 않게 합니다
 	ItemMesh->BodyInstance.bUseCCD = true;
 	// 바닥 자갈·흙 데칼이 위에서 투사되므로, 바닥에 놓인 아이템에 바닥 무늬가 찍히지 않게 데칼을 받지 않습니다
@@ -222,7 +224,10 @@ void AItemBase::BeginPlay()
 	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
 	ItemMesh->OnComponentBeginOverlap.AddDynamic(this, &AItemBase::OnFloorOverlap);
 	// 맵에 놓인 아이템은 잠든 채로 시작해, 누가 차거나 부딪힐 때까지 놓인 자리 그대로 있습니다
+	ItemMesh->OnComponentWake.AddDynamic(this, &AItemBase::OnFloorWake);
 	if (!Holder) StartFloorPhysics(false);
+	// 자리를 잡은 뒤에는 네트워크에서도 잠들게 합니다
+	if (!Holder) ScheduleFloorRest();
 }
 
 void AItemBase::StartFloorPhysics(bool bAwake)
@@ -250,8 +255,18 @@ void AItemBase::StartFloorPhysics(bool bAwake)
 void AItemBase::SetFloorPhysicsFrozen(bool bFrozen)
 {
 	if (!HasAuthority() || Holder) return;
-	if (bFrozen) ItemMesh->SetSimulatePhysics(false);
-	else StartFloorPhysics(true);
+	if (bFrozen)
+	{
+		// 리프트가 직접 옮기는 동안은 위치가 계속 바뀌므로 네트워크에서 깨워 둡니다
+		GetWorldTimerManager().ClearTimer(FloorRestTimer);
+		SetNetDormancy(DORM_Awake);
+		ItemMesh->SetSimulatePhysics(false);
+	}
+	else
+	{
+		StartFloorPhysics(true);
+		ScheduleFloorRest();
+	}
 	ForceNetUpdate();
 }
 
@@ -282,6 +297,34 @@ bool AItemBase::CanBeGrabbed() const
 	return !Holder && !IsActorBeingDestroyed() && ItemMesh->IsSimulatingPhysics();
 }
 
+void AItemBase::ScheduleFloorRest()
+{
+	if (!HasAuthority()) return;
+	GetWorldTimerManager().SetTimer(FloorRestTimer, this, &AItemBase::RestOnFloor, FMath::Max(FloorRestDelay, 0.1f), false);
+}
+
+void AItemBase::RestOnFloor()
+{
+	if (!HasAuthority() || Holder) return;
+	// 바닥에서 켜진 조명탄처럼 스스로 상태가 바뀌는 동안, 손에 끌려가거나 아직 구르는 동안은 깨어 있다가 나중에 다시 봅니다
+	if (IsBusyOnFloor() || GrabbedBy.IsValid() || (ItemMesh->IsSimulatingPhysics() && ItemMesh->RigidBodyIsAwake()))
+	{
+		ScheduleFloorRest();
+		return;
+	}
+	// 바닥에 가만히 놓인 아이템은 서버가 매 네트워크 갱신마다 바뀐 것이 있는지 비교하지 않게 합니다.
+	// 바뀔 때는 ForceNetUpdate가 한 번 보내고, 주우거나 물리로 깨어나면 다시 깨어납니다
+	SetNetDormancy(DORM_DormantAll);
+}
+
+void AItemBase::OnFloorWake(UPrimitiveComponent* WakingComponent, FName BoneName)
+{
+	// 잠든 아이템을 차거나 무언가 부딪혀 깨어나면, 다시 멈출 때까지 움직임을 보내야 하므로 휴면을 풀었다가 나중에 다시 재웁니다
+	if (!HasAuthority() || Holder) return;
+	SetNetDormancy(DORM_Awake);
+	ScheduleFloorRest();
+}
+
 void AItemBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -308,6 +351,8 @@ void AItemBase::OnPickedUp(APawn* NewHolder)
 	if (!HasAuthority() || !NewHolder) return;
 
 	// 소유자를 플레이어로 바꿔야 이 액터를 통해 사용 요청 RPC를 보낼 수 있습니다.
+	GetWorldTimerManager().ClearTimer(FloorRestTimer);
+	SetNetDormancy(DORM_Awake);
 	Holder = NewHolder;
 	bEquipped = false;
 	SetOwner(NewHolder);
@@ -335,6 +380,7 @@ void AItemBase::OnDropped(const FVector& Location, const FRotator& Rotation)
 		SetShock(EItemShock::None);
 	}
 	ForceNetUpdate();
+	ScheduleFloorRest();
 }
 
 void AItemBase::SetEquipped(bool bNewEquipped)

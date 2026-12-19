@@ -54,6 +54,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	TObjectPtr<UTexture2D> Icon;
 
+	/**
+	 *  How long an item lies untouched on the floor before the server stops checking it for changes every network update (net dormancy).
+	 *  Any change still reaches every machine: picking it up wakes it, and ForceNetUpdate sends a change made while it rests
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Network", meta = (ClampMin = 0, Units = "s"))
+	float FloorRestDelay = 2.0f;
+
 	/** Held with both hands, like the shotgun: the left hand supports the front of the item. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item")
 	bool bHeldWithBothHands = false;
@@ -501,6 +508,12 @@ protected:
 	/** Returns true on the server if the holder may use the item right now */
 	bool CanHolderUse() const;
 
+	/** Returns true while the item does something on the floor that changes its replicated state over time, like a burning flare. It doesn't rest then */
+	virtual bool IsBusyOnFloor() const { return false; }
+
+	/** Server: lets the item rest after FloorRestDelay if it is still on the floor */
+	void ScheduleFloorRest();
+
 private:
 
 	/** Server: lets the item lying in the world fall and tumble. Asleep, it stays put until something knocks it */
@@ -516,6 +529,17 @@ private:
 	/** Surface made from FloorBounciness and FloorFriction, shared by every time the item lies down */
 	UPROPERTY(Transient)
 	TObjectPtr<class UPhysicalMaterial> FloorSurface;
+
+	/** Server: the body woke up (kicked, knocked, grabbed), so the item must send its movement again until it lies still */
+	UFUNCTION()
+	void OnFloorWake(UPrimitiveComponent* WakingComponent, FName BoneName);
+
+
+	/** Server: stops checking the item for changes while it lies on the floor, or tries again later while it is busy */
+	void RestOnFloor();
+
+	/** Server: timer for resting on the floor */
+	FTimerHandle FloorRestTimer;
 
 	/** Server: changes what stray current is doing */
 	void SetShock(EItemShock NewShock);

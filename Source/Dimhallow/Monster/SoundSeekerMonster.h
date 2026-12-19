@@ -622,6 +622,9 @@ protected:
 	//~Begin AMonsterBase interface
 	virtual void UpdateState() override;
 
+	/** Not while clinging to a trunk or wall, or climbing on or off one: it only swings back from the ground */
+	virtual bool CanSwingBack() const override;
+
 	/** Forgets the noise that led us to the door, so we don't come straight back to it */
 	virtual void OnGaveUpDoor() override;
 	/** Bends every wrist so a planted palm lies flat on the floor and a lifted hand hangs limp. Runs on every machine */

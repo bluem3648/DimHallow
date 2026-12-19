@@ -36,6 +36,7 @@ class DIMHALLOW_API AMonsterBase : public ACharacter, public IInteractable
 {
 	GENERATED_BODY()
 	friend class FMonsterCombatSafetyTest;
+	friend class FMonsterSwingBackTest;
 	friend class FDeerExecutionTest;
 	friend class FSpiderExecutionTest;
 
@@ -91,6 +92,10 @@ protected:
 	/** How long a hit that doesn't kill stops the monster in its tracks, for monsters without a flinch clip. With one, it stops for the clip's length instead */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "s"))
 	float ShotStunDuration = 0.6f;
+
+	/** Whether a hit taken while just wandering makes the monster swing once towards where the blow came from as soon as the flinch is over, then wander on without giving chase. A monster already hunting just keeps hunting */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health")
+	bool bSwingBackWhenHit = true;
 
 	/** Share of their maximum health a player loses when a hit makes the monster let go of them mid-execution.
 	 *  If they have no more than that left, they are downed */
@@ -159,6 +164,17 @@ protected:
 	/** Time interval between sight, light and state updates */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
 	float PerceptionInterval = 0.15f;
+
+	/**
+	 *  A monster wandering, calm or lingering farther than this from every player updates only every FarThinkInterval, to spare the host.
+	 *  Keep it beyond the longest sight range (a light seeker sees lights 90 m away), so nothing a player does is noticed later
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "cm"))
+	float FarThinkDistance = 10000.0f;
+
+	/** Time interval between state updates of a calm monster farther than FarThinkDistance from every player */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
+	float FarThinkInterval = 0.6f;
 
 	/** Size of the monster compared to its model. Scales the body and the collision capsule together */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Body", meta = (ClampMin = 0.1, ClampMax = 5))
@@ -784,6 +800,12 @@ private:
 
 	/** Perception update timer */
 	FTimerHandle PerceptionTimer;
+
+	/** Time of the last state update, used to slow down calm monsters far from every player */
+	double LastThinkTime = -1.0;
+
+	/** Returns true if the monster is calm and farther than FarThinkDistance from every player */
+	bool IsCalmAndFar() const;
 
 	/** Attack windup and cooldown timer */
 	FTimerHandle AttackTimer;
@@ -1464,6 +1486,9 @@ protected:
 	/** Called on the server when anything other than a monster damages us, such as a gunshot. Subclasses react here. Not called for hits while already stunned */
 	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) {}
 
+	/** Whether a hit right now may be answered with one swing back once the flinch is over (bSwingBackWhenHit). Only while wandering or lingering, not executing. Subclasses add their own reasons not to */
+	virtual bool CanSwingBack() const;
+
 public:
 
 	/** Returns true if a player who sees this monster right now gets frightened (UFearComponent). Dead ones and invisible ones don't frighten */
@@ -1645,6 +1670,15 @@ protected:
 
 	/** Server: world time of the hit that started the current stun. Hits during it neither restart the flinch nor lengthen the stun */
 	float StunHitTime = -1.0f;
+
+	/** Server: where the blow came from that the monster swings back at once its flinch is over. Zero when there is none to make */
+	FVector SwingBackAim = FVector::ZeroVector;
+
+	/** Server: the swing under way answers a hit, so the monster goes back to wandering when it is over */
+	bool bSwingingBack = false;
+
+	/** Server: swings once towards SwingBackAim if one is waiting and the monster is still calm. Returns true if the swing started */
+	bool TrySwingBack();
 
 	/** World time the body started tipping over on this machine, or negative */
 	float TipOverStartTime = -1.0f;

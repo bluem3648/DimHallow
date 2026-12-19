@@ -102,6 +102,8 @@ private:
     FString ExpectedMap;
     /** Map this start travels to, fixed when the host starts the game: the room's picked map, else the default one */
     FString StartMapPath;
+    /** Temporary: this start opens the default map in the map debug mode */
+    bool bStartDebugMode = false;
     ENetMode ExpectedNetMode = NM_Standalone;
     TSet<FString> TravellingPlayers;
     IOnlineSessionPtr SessionInterface;

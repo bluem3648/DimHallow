@@ -85,6 +85,9 @@ public:
 
 protected:
 
+	/** A flashlight left on can still change on the floor, so it stays awake on the network while it is on */
+	virtual bool IsBusyOnFloor() const override { return bOn; }
+
 	/** Toggles the flashlight */
 	virtual void StartUse() override;
 

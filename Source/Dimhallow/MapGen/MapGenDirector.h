@@ -38,6 +38,21 @@ struct FMapGenSlotAssignment
 	int32 ModuleIndex = INDEX_NONE;
 };
 
+/** Debug: a module forced into one slot, or the slot forced empty when ModuleId is None */
+USTRUCT(BlueprintType)
+struct FMapGenSlotOverride
+{
+	GENERATED_BODY()
+
+	/** SlotIndex of the anchor slot */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	int32 SlotIndex = 0;
+
+	/** Id of the module to put there, or None to leave the slot empty */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	FName ModuleId;
+};
+
 /** One row of the item table used by AMapGenItemArea */
 USTRUCT(BlueprintType)
 struct FMapGenItemEntry
@@ -116,6 +131,24 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
 	float ShelterMaxGeneratorDistance = 30000.0f;
+
+	/** Number of corpse lift modules placed while the room has them turned on in the lobby. They go in after the shelters, into slots of their own grade */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Corpse Lifts", meta = (ClampMin = 0, ClampMax = 4))
+	int32 CorpseLiftCount = 2;
+
+	/**
+	 *  How far from the best a set of corpse lift slots may fall and still be drawn. A set scores the shortest of its distances to the
+	 *  shelters and between its own slots; every set scoring at least this share of the best scoring one is drawn from by the seed,
+	 *  so the lifts are always far out but not in the same spots every time
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Corpse Lifts", meta = (ClampMin = 0, ClampMax = 1))
+	float CorpseLiftScoreShare = 0.8f;
+
+	/** Returns true if this layout places corpse lift modules */
+	bool HasCorpseLiftModules() const { return bCorpseLiftModules; }
+
+	/** Server, before BeginPlay: overrides the lobby setting for corpse lift modules, such as in tests */
+	void SetCorpseLiftModules(bool bOn) { bCorpseLiftModules = bOn; }
 
 	/** Half size of the whole play area around the director, edge field included. The field map draws this area */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Field Map", meta = (Units = "cm"))
@@ -231,7 +264,40 @@ public:
 	/** Server: adds one monster near a random player right away, as the time limit does. Returns false if no spot was found */
 	bool SpawnOvertimeMonster();
 
+	/**
+	 *  Server, debug: call before BeginPlay. Generates with InSeed (0 random), puts the overridden modules in their slots,
+	 *  shows each slot's name and module above it on every machine, and optionally places no monsters
+	 */
+	void SetDebugLayout(int32 InSeed, const TArray<FMapGenSlotOverride>& Overrides, bool bInNoMonsters);
+
+	/** Debug: modules forced into slots */
+	const TArray<FMapGenSlotOverride>& GetSlotOverrides() const { return SlotOverrides; }
+
 protected:
+
+	/** Debug: modules forced into slots, applied on top of the seeded layout. Replicated so clients build the same map */
+	UPROPERTY(Replicated)
+	TArray<FMapGenSlotOverride> SlotOverrides;
+
+	/** Debug: shows each slot's name and module above it once the map is ready */
+	UPROPERTY(Replicated)
+	bool bShowSlotLabels = false;
+
+	/** Debug, server: places no monsters and no encounter director */
+	bool bDebugNoMonsters = false;
+
+	/** Whether this layout places CorpseLiftCount corpse lift modules. The server takes it from the room's lobby setting; replicated so clients build the same map */
+	UPROPERTY(Replicated)
+	bool bCorpseLiftModules = false;
+
+	/** Server: whether the open room has corpse lift modules turned on, or the -CorpseLiftModules=0/1 command line in development builds */
+	bool ReadCorpseLiftSetting() const;
+
+	/** Debug: replaces the seeded choice of every overridden slot in Result */
+	void ApplySlotOverrides(TArray<FMapGenSlotAssignment>& Result, const TArray<class AMapGenAnchorSlot*>& Slots) const;
+
+	/** Debug: turns the slot labels on, standing up high above each slot, with the module placed there */
+	void ShowSlotLabels();
 
 	/** Monsters the time limit has added so far */
 	int32 OvertimeSpawned = 0;
