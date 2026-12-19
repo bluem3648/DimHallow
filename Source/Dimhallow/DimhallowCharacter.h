@@ -496,14 +496,14 @@ protected:
 	UFUNCTION() void OnRep_PunchCount();
 	UFUNCTION(Server, Reliable) void ServerPunch();
 
-	/** Downed and held E long enough: dies right away instead of waiting out the bleed-out */
+	/** Downed and held Space (or E) long enough: dies right away instead of waiting out the bleed-out */
 	UFUNCTION(Server, Reliable) void ServerGiveUp();
 
-	/** How long a downed player holds E to give up and die at once */
+	/** How long a downed player holds Space (or E) to give up and die at once */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0.2, Units = "s"))
 	float GiveUpHoldTime = 2.0f;
 
-	/** When this player started holding E to give up, or -1 */
+	/** When this player started holding Space or E to give up, or -1 */
 	double GiveUpHoldStart = -1.0;
 	UFUNCTION(NetMulticast, Unreliable) void MulticastPunchHit(FVector_NetQuantize Where);
 

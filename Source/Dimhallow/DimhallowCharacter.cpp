@@ -478,6 +478,13 @@ void ADimhallowCharacter::DoMove(float Right, float Forward)
 
 void ADimhallowCharacter::DoJumpStart()
 {
+	// 기절해 있으면 스페이스바를 길게 눌러 바로 죽을 수 있습니다(E도 같습니다). 구조를 기다리지 않고 관전으로 넘어갑니다
+	if (bDowned && !bDead && !bEscaped && !Executor && IsLocallyControlled())
+	{
+		const APlayerController* DownedPC = Cast<APlayerController>(GetController());
+		if (DownedPC && !DownedPC->IsLookInputIgnored() && GiveUpHoldStart < 0.0) GiveUpHoldStart = GetWorld()->GetTimeSeconds();
+		return;
+	}
 	if (IsOutOfPlay()) return;
 	if (RepairGenerator)
 	{
@@ -495,6 +502,8 @@ void ADimhallowCharacter::DoJumpStart()
 
 void ADimhallowCharacter::DoJumpEnd()
 {
+	// 기절해 있는 동안 스페이스바를 떼면 포기를 취소합니다
+	if (bDowned && IsLocallyControlled()) GiveUpHoldStart = -1.0;
 	// pass StopJumping to the character
 	StopJumping();
 }
@@ -1008,7 +1017,7 @@ void ADimhallowCharacter::SetItemOutline(AActor* Target, bool bOutlined) const
 
 void ADimhallowCharacter::InteractInput()
 {
-	// 기절해 있으면 E를 길게 눌러 바로 죽을 수 있습니다(구조를 기다리지 않고 관전으로)
+	// 기절해 있으면 E(또는 스페이스바)를 길게 눌러 바로 죽을 수 있습니다(구조를 기다리지 않고 관전으로)
 	if (bDowned && !bDead && !bEscaped && !Executor && IsLocallyControlled())
 	{
 		const APlayerController* DownedPC = Cast<APlayerController>(GetController());

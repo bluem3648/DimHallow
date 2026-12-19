@@ -150,7 +150,7 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 			PanelProgress = FMath::Clamp(Remaining / FMath::Max(Character->GetBleedOutTime(), 0.01f), 0.f, 0.999f);
 		}
 		if (!bWiped) Keys.Add({ TEXT("WASD"), TEXT("느리게 기어가기") });
-		// E를 누르고 있는 동안 판 아래 막대가 포기 진행도로 바뀝니다
+		// 스페이스바(또는 E)를 누르고 있는 동안 판 아래 막대가 포기 진행도로 바뀝니다
 		const float GiveUp = Character->GetGiveUpProgress();
 		if (GiveUp >= 0.f)
 		{
@@ -158,7 +158,7 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 			LineColor = SilentFog::RedInk;
 			PanelProgress = FMath::Min(GiveUp, 0.999f);
 		}
-		Keys.Add({ TEXT("E 길게"), TEXT("포기하기 (바로 사망)") });
+		Keys.Add({ TEXT("SPACE 길게"), TEXT("포기하기 (바로 사망)") });
 		Keys.Add({ TEXT("TAB"), TEXT("메뉴") });
 		return;
 	}
