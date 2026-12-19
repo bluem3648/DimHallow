@@ -13,8 +13,8 @@ AQuotaMonitor::AQuotaMonitor()
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	RootComponent = Root;
 
-	// 로비 맵 선택 모니터와 같은 낡은 CRT
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> MonitorMesh(TEXT("/Game/MapGen/Lobby/MapMonitor/SM_MapMonitor.SM_MapMonitor"));
+	// 쉘터 전용 낡은 제어 콘솔 (로비 맵 모니터와는 다른 메시)
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> MonitorMesh(TEXT("/Game/Interaction/QuotaTerminal/SM_QuotaTerminal.SM_QuotaTerminal"));
 	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
 	Body->SetupAttachment(Root);
 	if (MonitorMesh.Succeeded()) Body->SetStaticMesh(MonitorMesh.Object);
@@ -38,16 +38,17 @@ AQuotaMonitor::AQuotaMonitor()
 void AQuotaMonitor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	// 모델은 가운데가 원점이라 받침 위로 반 키만큼 올립니다
-	const FBoxSphereBounds Bounds = Body->GetStaticMesh() ? Body->GetStaticMesh()->GetBounds() : FBoxSphereBounds(FVector::ZeroVector, FVector(40.0f), 40.0f);
-	const FVector Centre(0.0f, 0.0f, StandHeight + (Bounds.BoxExtent.Z - Bounds.Origin.Z) * MonitorScale);
-	Body->SetRelativeTransform(FTransform(FRotator(0.0f, MonitorYaw, 0.0f), Centre, FVector(MonitorScale)));
-	// 위젯 판은 +X를 보므로 유리 바로 앞에 세웁니다
-	const FVector Glass = Centre + ScreenOffset * MonitorScale;
-	Screen->SetRelativeLocationAndRotation(Glass, FRotator::ZeroRotator);
+	// 모델은 받침 바닥이 원점이라 작업대 윗면에 그대로 올립니다
+	const FVector Foot(0.0f, 0.0f, StandHeight);
+	const FRotator Turn(0.0f, MonitorYaw, 0.0f);
+	Body->SetRelativeTransform(FTransform(Turn, Foot, FVector(MonitorScale)));
+	// 위젯 판은 +X를 보므로 뒤로 기운 유리 바로 앞에 같은 각도로 세웁니다
+	const FVector Glass = Foot + Turn.RotateVector(ScreenOffset * MonitorScale);
+	const FRotator GlassRotation(ScreenPitch, MonitorYaw, 0.0f);
+	Screen->SetRelativeLocationAndRotation(Glass, GlassRotation);
 	Screen->SetRelativeScale3D(FVector(1.0f, ScreenSize.X * MonitorScale / UQuotaScreenWidget::DrawSize.X, ScreenSize.Y * MonitorScale / UQuotaScreenWidget::DrawSize.Y));
 	Screen->SetTintColorAndOpacity(FLinearColor(ScreenBrightness, ScreenBrightness, ScreenBrightness, 1.0f));
-	Glow->SetRelativeLocation(Glass + FVector(30.0f, 0.0f, 0.0f));
+	Glow->SetRelativeLocation(Glass + GlassRotation.Vector() * 30.0f);
 	Glow->SetIntensity(GlowIntensity);
 	Glow->SetAttenuationRadius(GlowRadius);
 }
