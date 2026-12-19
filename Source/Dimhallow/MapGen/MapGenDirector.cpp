@@ -699,8 +699,9 @@ void AMapGenDirector::SpawnItems()
 	}
 	SpawnStartingItems(StartAreas);
 
-	// 발전기마다 배터리 하나 + 여분을 먼저 아무 아이템 자리에 놓습니다. 그 자리는 아래 일반 뽑기에서 빠집니다
-	if (BatteryItemClass && Areas.Num() > 0)
+	// 발전기마다 배터리 하나 + 여분을 먼저 아무 아이템 자리에 놓습니다. 그 자리는 아래 일반 뽑기에서 빠집니다.
+	// 기본은 꺼져 있습니다. 발전기 의뢰를 받으면 배터리가 시작 리프트로 올라옵니다
+	if (bScatterBatteries && BatteryItemClass && Areas.Num() > 0)
 	{
 		Areas.Sort([](const AMapGenItemArea& A, const AMapGenItemArea& B) { return A.GetSeedKey() < B.GetSeedKey(); });
 		const FRandomStream BatteryRng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(FString(TEXT("Battery")))));

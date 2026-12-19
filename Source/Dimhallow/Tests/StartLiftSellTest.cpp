@@ -8,6 +8,7 @@
 #include "Inventory/InventoryComponent.h"
 #include "MapGen/StartLiftActor.h"
 #include "Items/KeycardItem.h"
+#include "Items/BatteryItem.h"
 #include "Items/ValuableItem.h"
 #include "Match/RoundState.h"
 #include "Components/StaticMeshComponent.h"
@@ -130,18 +131,18 @@ bool FStartLiftSellTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Important item adds nothing to the takings"), Round->SoldValue, Takings);
 	TestEqual(TEXT("The keycard is priced 0 so it's never sold"), FShopRules::GetSellPrice(GetDefault<AKeycardItem>()), 0);
 
-	// 할당량을 채우면 리프트가 혼자 내려갔다가 키카드를 싣고 올라옵니다
-	TestTrue(TEXT("The lift takes the keycard request"), Lift->RequestKeycard());
+	// 의뢰가 물건을 주문하면 리프트가 혼자 내려갔다가 싣고 올라옵니다(발전기 의뢰의 배터리)
+	TestTrue(TEXT("The lift takes a delivery"), Lift->RequestDelivery(ABatteryItem::StaticClass(), 2));
 	RunLift(World, Lift);
-	TestEqual(TEXT("The keycard is delivered"), Round->KeycardState, EKeycardState::Delivered);
-	int32 Cards = 0;
-	for (TActorIterator<AKeycardItem> It(World); It; ++It)
+	int32 Batteries = 0;
+	for (TActorIterator<ABatteryItem> It(World); It; ++It)
 	{
-		++Cards;
-		TestTrue(TEXT("The keycard lies on the deck at the top"), FVector::Dist2D(It->GetActorLocation(), Platform->GetActorLocation()) < 190.0
+		++Batteries;
+		TestTrue(TEXT("The delivery lies on the deck at the top"), FVector::Dist2D(It->GetActorLocation(), Platform->GetActorLocation()) < 190.0
 			&& It->GetActorLocation().Z > Platform->GetActorLocation().Z);
 	}
-	TestEqual(TEXT("One keycard comes up"), Cards, 1);
+	TestEqual(TEXT("Both batteries come up"), Batteries, 2);
+	TestTrue(TEXT("The lift has nothing left to fetch"), Lift->PendingDeliveries.IsEmpty());
 	TestFalse(TEXT("Standing clear of the lift is never touched"), Character->IsDead());
 
 	GEngine->DestroyWorldContext(World);

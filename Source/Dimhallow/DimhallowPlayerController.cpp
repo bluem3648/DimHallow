@@ -37,6 +37,7 @@
 #include "Multiplayer/LobbyHUDWidget.h"
 #include "Shop/ShopStatusWidget.h"
 #include "Interaction/SurvivalHUDWidget.h"
+#include "Interaction/CommissionTerminal.h"
 #include "Inventory/InventoryWidget.h"
 #include "Inventory/ShellDropWidget.h"
 #include "Variant_Horror/UI/CarriedBarWidget.h"
@@ -955,10 +956,52 @@ void ADimhallowPlayerController::ServerTestSubMission_Implementation(FName Event
 	if (const ARoundState* Round = ARoundState::Find(GetWorld()))
 	{
 		for (const FSubMissionStatus& Mission : Round->SubMissions)
-			UE_LOG(LogDimhallow, Log, TEXT("[Test] SubMission %s %d/%d reward %d done %d"), *Mission.Title, Mission.Progress, Mission.Target, Mission.Reward, Mission.bDone);
+			UE_LOG(LogDimhallow, Log, TEXT("[Test] SubMission %s %d/%d reward %d state %s"), *Mission.Title, Mission.Progress, Mission.Target, Mission.Reward, *UEnum::GetValueAsString(Mission.State));
 		UE_LOG(LogDimhallow, Log, TEXT("[Test] Quota %d/%d"), Round->QuotaProgress, Round->Quota);
 	}
 #endif
+}
+
+void ADimhallowPlayerController::TestCommission(int32 Index)
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Index]() { ServerTestCommission(Index); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestCommission_Implementation(int32 Index)
+{
+#if !UE_BUILD_SHIPPING
+	ARoundState* Round = ARoundState::Find(GetWorld());
+	if (!Round) return;
+	const bool bOk = Index < 0 ? Round->AbandonSubMission() : Round->AcceptSubMission(Index);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Commission %d: %s"), Index, bOk ? TEXT("ok") : TEXT("refused"));
+	ServerTestSubMission_Implementation(NAME_None, 0);
+#endif
+}
+
+bool ADimhallowPlayerController::CanUseCommissionTerminal() const
+{
+	const ADimhallowCharacter* User = Cast<ADimhallowCharacter>(GetPawn());
+	if (!User || !User->CanPlay()) return false;
+	// 클라이언트의 화면 조작만 믿지 않고, 서버에서 단말기 가까이 서 있는지 봅니다
+	for (TActorIterator<ACommissionTerminal> It(GetWorld()); It; ++It)
+		if (FVector::Dist(It->GetActorLocation(), User->GetActorLocation()) <= It->UseRange) return true;
+	return false;
+}
+
+void ADimhallowPlayerController::ServerAcceptSubMission_Implementation(int32 Index)
+{
+	ARoundState* Round = ARoundState::Find(GetWorld());
+	if (!Round || !CanUseCommissionTerminal()) return;
+	if (Round->AcceptSubMission(Index)) UE_LOG(LogDimhallow, Log, TEXT("[Commission][Server] %s took commission %d"), *GetNameSafe(GetPawn()), Index);
+}
+
+void ADimhallowPlayerController::ServerAbandonSubMission_Implementation()
+{
+	ARoundState* Round = ARoundState::Find(GetWorld());
+	if (!Round || !CanUseCommissionTerminal()) return;
+	if (Round->AbandonSubMission()) UE_LOG(LogDimhallow, Log, TEXT("[Commission][Server] %s gave up the commission"), *GetNameSafe(GetPawn()));
 }
 
 void ADimhallowPlayerController::TestGrabbed(float Seconds)

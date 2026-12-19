@@ -10,6 +10,7 @@
 #include "Shop/RoomBank.h"
 #include "MapGen/StartLiftActor.h"
 #include "Items/KeycardItem.h"
+#include "Interaction/KeycardDispenserActor.h"
 #include "Dimhallow.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
@@ -69,35 +70,86 @@ void ARoundState::AddQuotaProgress(int32 Amount)
 }
 void ARoundState::StartSubMissions()
 {
-    if (!HasAuthority() || ActiveSubMissions.Num() > 0) return;
-    // 목록에서 겹치지 않게 무작위로 몇 개 고릅니다
+    if (!HasAuthority() || OfferedSubMissions.Num() > 0) return;
+    // 목록에서 겹치지 않게 무작위로 몇 개 골라 의뢰 단말기에 올립니다. 이 맵에서 할 수 없는 의뢰는 건너뜁니다
     TArray<UClass*> Pool;
     for (const TSoftClassPtr<USubMission>& Soft : UShopSettings::Get()->SubMissions)
         if (UClass* Class = Soft.LoadSynchronous(); Class && !Class->HasAnyClassFlags(CLASS_Abstract)) Pool.AddUnique(Class);
-    const int32 Count = FMath::Min(Pool.Num(), UShopSettings::Get()->SubMissionsPerRound);
-    for (int32 I = 0; I < Count; ++I)
+    const int32 Wanted = UShopSettings::Get()->SubMissionOffers;
+    while (Pool.Num() > 0 && OfferedSubMissions.Num() < Wanted)
     {
         UClass* Class = Pool[FMath::RandRange(0, Pool.Num() - 1)];
         Pool.Remove(Class);
         USubMission* Mission = NewObject<USubMission>(this, Class);
-        Mission->Setup(this, ActiveSubMissions.Num());
-        ActiveSubMissions.Add(Mission);
+        Mission->Setup(this, OfferedSubMissions.Num());
+        if (!Mission->PrepareOffer())
+        {
+            UE_LOG(LogDimhallow, Log, TEXT("[SubMission][Server] Skipped %s: nothing for it on this map"), *Class->GetName());
+            continue;
+        }
+        OfferedSubMissions.Add(Mission);
         SubMissions.Add(Mission->MakeStatus());
-        UE_LOG(LogDimhallow, Log, TEXT("[SubMission][Server] Picked %s (%s, reward %d)"), *Class->GetName(), *Mission->Title, Mission->Reward);
+        UE_LOG(LogDimhallow, Log, TEXT("[SubMission][Server] Offered %s (%s, reward %d)"), *Class->GetName(), *Mission->Title, Mission->Reward);
     }
-    for (USubMission* Mission : ActiveSubMissions) Mission->Begin();
     ForceNetUpdate();
+}
+bool ARoundState::AcceptSubMission(int32 Index)
+{
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing || ActiveSubMission != INDEX_NONE) return false;
+    if (!OfferedSubMissions.IsValidIndex(Index) || !OfferedSubMissions[Index] || OfferedSubMissions[Index]->GetState() != ESubMissionState::Offered) return false;
+    ActiveSubMission = Index;
+    UE_LOG(LogDimhallow, Log, TEXT("[SubMission][Server] Took %s"), *OfferedSubMissions[Index]->GetClass()->GetName());
+    // 수주하자마자 끝날 수도 있으므로(Begin에서 완료) 진행 칸은 OnSubMissionChanged가 비웁니다
+    OfferedSubMissions[Index]->Accept();
+    ForceNetUpdate();
+    return true;
+}
+bool ARoundState::AbandonSubMission()
+{
+    if (!HasAuthority() || !OfferedSubMissions.IsValidIndex(ActiveSubMission) || !OfferedSubMissions[ActiveSubMission]) return false;
+    UE_LOG(LogDimhallow, Log, TEXT("[SubMission][Server] Gave up %s"), *OfferedSubMissions[ActiveSubMission]->GetClass()->GetName());
+    OfferedSubMissions[ActiveSubMission]->Abandon();
+    return true;
+}
+void ARoundState::SetGeneratorsOnMap(bool bShow)
+{
+    if (!HasAuthority() || bGeneratorsOnMap == bShow) return;
+    bGeneratorsOnMap = bShow;
+    ForceNetUpdate();
+}
+TArray<AItemBase*> ARoundState::DeliverItems(TSubclassOf<AItemBase> Class, int32 Count)
+{
+    TArray<AItemBase*> Laid;
+    if (!HasAuthority() || !Class || Count <= 0) return Laid;
+    // 쉘터의 시작 리프트가 혼자 내려갔다가 싣고 올라옵니다
+    for (TActorIterator<AStartLiftActor> It(GetWorld()); It; ++It)
+        if (It->RequestDelivery(Class, Count)) return Laid;
+    // 리프트가 없는 맵(시험 맵): 살아 있는 첫 사람 앞에 둡니다
+    for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+    {
+        if (It->IsOutOfPlay()) continue;
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        for (int32 I = 0; I < Count; ++I)
+            if (AItemBase* Item = GetWorld()->SpawnActor<AItemBase>(Class, It->GetActorTransform(), Params)) Laid.Add(Item);
+        FShopRules::LayOutItemsInFront(GetWorld(), It->GetActorTransform(), Laid);
+        break;
+    }
+    UE_LOG(LogDimhallow, Log, TEXT("[SubMission][Server] %d %s laid by a player (no start lift)"), Laid.Num(), *Class->GetName());
+    return Laid;
 }
 void ARoundState::NotifySubMissions(FName Event, AActor* Source, int32 Amount)
 {
-    if (!HasAuthority() || Outcome != ERoundOutcome::Playing) return;
-    for (USubMission* Mission : ActiveSubMissions)
-        if (Mission && !Mission->IsDone()) Mission->OnEvent(Event, Source, Amount);
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing || !OfferedSubMissions.IsValidIndex(ActiveSubMission)) return;
+    // 수주한 의뢰 하나만 셉니다
+    if (USubMission* Mission = OfferedSubMissions[ActiveSubMission]; Mission && Mission->IsActive()) Mission->OnEvent(Event, Source, Amount);
 }
 void ARoundState::OnSubMissionChanged(int32 Index, const FSubMissionStatus& Status)
 {
     if (!SubMissions.IsValidIndex(Index)) return;
     SubMissions[Index] = Status;
+    // 끝났거나 포기한 의뢰는 진행 칸을 비워 다음 의뢰를 받을 수 있게 합니다
+    if (Index == ActiveSubMission && Status.State != ESubMissionState::Active) ActiveSubMission = INDEX_NONE;
     ForceNetUpdate();
 }
 void ARoundState::SetKeycardState(EKeycardState State)
@@ -110,11 +162,11 @@ void ARoundState::SetKeycardState(EKeycardState State)
 void ARoundState::DeliverKeycard()
 {
     if (KeycardState != EKeycardState::Waiting) return;
-    SetKeycardState(EKeycardState::Coming);
-    // 쉘터의 시작 리프트(판매 리프트 겸)가 혼자 내려갔다가 키카드를 싣고 올라옵니다
-    for (TActorIterator<AStartLiftActor> It(GetWorld()); It; ++It)
+    // 쉘터의 키카드 발권기에서 버튼을 누르면 뽑혀 나옵니다
+    if (TActorIterator<AKeycardDispenserActor>(GetWorld()))
     {
-        if (It->RequestKeycard()) return;
+        SetKeycardState(EKeycardState::Ready);
+        return;
     }
     // 리프트가 없는 맵(시험 맵): 살아 있는 첫 사람 발밑에 둡니다
     for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
@@ -223,8 +275,8 @@ void ARoundState::Tick(float DeltaSeconds)
     StartupSeconds += DeltaSeconds;
     UpdatePlayersLoaded();
     if (Outcome == ERoundOutcome::Playing)
-        for (USubMission* Mission : ActiveSubMissions)
-            if (Mission && !Mission->IsDone()) Mission->TickMission(DeltaSeconds);
+        if (OfferedSubMissions.IsValidIndex(ActiveSubMission))
+            if (USubMission* Mission = OfferedSubMissions[ActiveSubMission]; Mission && Mission->IsActive()) Mission->TickMission(DeltaSeconds);
     auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
     // 맵 이동 중 아직 도착하지 않은 동료 때문에 결과가 조기 확정되지 않게 합니다.
     if (StartupSeconds >= 3 && (!Sessions || !Sessions->IsAwaitingPlayers() || StartupSeconds >= 60)) Evaluate();
@@ -266,4 +318,6 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, SurplusPaid);
     DOREPLIFETIME(ARoundState, KeycardState);
     DOREPLIFETIME(ARoundState, SubMissions);
+    DOREPLIFETIME(ARoundState, ActiveSubMission);
+    DOREPLIFETIME(ARoundState, bGeneratorsOnMap);
 }

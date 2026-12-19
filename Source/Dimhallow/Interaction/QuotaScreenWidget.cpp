@@ -67,20 +67,26 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 		return L + 2;
 	}
 
-	// 서브 미션이 있으면 할당량 화면 10초, 미션 화면 6초를 번갈아 보여 줍니다
+	// 의뢰가 있으면 할당량 화면 10초, 의뢰 화면 6초를 번갈아 보여 줍니다
 	if (Round->SubMissions.Num() > 0 && FMath::Fmod(Round->GetElapsedSeconds(), 16.0f) >= 10.0f)
 	{
-		Text(TEXT("SUB MISSIONS  /  서브 미션"), FVector2D(50, 132), 52, Phosphor);
-		float Y = 222.0f;
-		for (const FSubMissionStatus& Mission : Round->SubMissions)
+		Text(TEXT("COMMISSION  /  의뢰"), FVector2D(50, 132), 52, Phosphor);
+		if (!Round->SubMissions.IsValidIndex(Round->ActiveSubMission))
 		{
-			const FLinearColor Color = Mission.bDone ? PhosphorDim : Phosphor;
-			Text(Mission.bDone ? TEXT("[완료]") : TEXT("[    ]"), FVector2D(50, Y), 44, Color);
-			Text(Mission.Title, FVector2D(200, Y), 44, Color);
-			Text(FString::Printf(TEXT("%d / %d"), Mission.Progress, Mission.Target), FVector2D(974, Y), 44, Color, 1.0f, true);
-			Text(TEXT("보상 +") + Money(Mission.Reward) + TEXT("  (할당량에 추가)"), FVector2D(200, Y + 58), 32, PhosphorDim);
-			Y += 140.0f;
+			Text(TEXT("진행 중인 의뢰 없음"), FVector2D(50, 232), 52, Phosphor);
+			Text(TEXT("쉘터의 의뢰 단말기에서 의뢰를 받으세요"), FVector2D(50, 312), 40, PhosphorDim);
+			int32 Done = 0;
+			for (const FSubMissionStatus& Mission : Round->SubMissions) Done += Mission.IsDone() ? 1 : 0;
+			Text(FString::Printf(TEXT("완료한 의뢰 %d / %d"), Done, Round->SubMissions.Num()), FVector2D(50, 392), 40, PhosphorDim);
+			return L + 2;
 		}
+		const FSubMissionStatus& Mission = Round->SubMissions[Round->ActiveSubMission];
+		Text(Mission.Title, FVector2D(50, 232), 52, Phosphor);
+		Text(FString::Printf(TEXT("%d / %d"), Mission.Progress, Mission.Target), FVector2D(974, 232), 52, Phosphor, 1.0f, true);
+		const float Fill = Mission.Target > 0 ? FMath::Clamp(float(Mission.Progress) / Mission.Target, 0.0f, 1.0f) : 0.0f;
+		Box(FVector2D(50, 316), FVector2D(924, 40), PhosphorDim * FLinearColor(1, 1, 1, 0.6f));
+		Box(FVector2D(57, 323), FVector2D(910 * Fill, 26), Phosphor);
+		Text(TEXT("보상 +") + Money(Mission.Reward) + TEXT("  (할당량에 추가)"), FVector2D(50, 380), 38, PhosphorDim);
 		return L + 2;
 	}
 
@@ -99,9 +105,9 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 		Status = FString::Printf(TEXT("남은 할당량 %s"), *Money(FMath::Max(0, Round->Quota - Round->QuotaProgress)));
 		Detail = TEXT("판매 리프트로 보물을 내려보내세요");
 		break;
-	case EKeycardState::Coming:
+	case EKeycardState::Ready:
 		Status = TEXT("할당량 달성");
-		Detail = TEXT("키카드가 판매 리프트로 올라옵니다");
+		Detail = TEXT("발권기에서 키카드를 뽑으세요");
 		break;
 	case EKeycardState::Delivered:
 		Status = TEXT("키카드 지급됨");
@@ -109,7 +115,7 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 		break;
 	case EKeycardState::Inserted:
 		Status = TEXT("키카드 꽂힘");
-		Detail = TEXT("발전기를 모두 켜면 탈출구가 열립니다");
+		Detail = TEXT("탈출구가 열렸습니다");
 		break;
 	}
 	Text(Status, FVector2D(50, 372), 64, Phosphor);

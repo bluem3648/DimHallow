@@ -11,7 +11,7 @@ enum class EFieldMapMarkerKind : uint8
 {
 	/** Generator; Progress 0 to 1, powered at 1 */
 	Generator,
-	/** Escape exit; bOpen once every generator is on */
+	/** Escape exit; bOpen once the keycard is in */
 	Exit,
 	/** Where the team began the round */
 	Start,

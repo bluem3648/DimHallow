@@ -3,6 +3,7 @@
 #include "MapGen/MapGenDirector.h"
 #include "Interaction/GeneratorActor.h"
 #include "Interaction/ExitGateActor.h"
+#include "Match/RoundState.h"
 #include "Monster/MonsterBase.h"
 #include "Monster/LightSeekerMonster.h"
 #include "Monster/LightFearMonster.h"
@@ -60,7 +61,10 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 	const FName UnknownIcon(TEXT("Unknown"));
 
 	// 발전기와 탈출구는 실제 위치와 상태를 씁니다. 둘 다 거리와 상관없이 모두에게 복제됩니다.
-	for (TActorIterator<AGeneratorActor> It(World); It; ++It)
+	// 발전기는 발전기 의뢰를 받은 뒤에만 보입니다
+	const ARoundState* Round = ARoundState::Find(World);
+	const bool bShowGenerators = Round && Round->bGeneratorsOnMap;
+	for (TActorIterator<AGeneratorActor> It(World); It && bShowGenerators; ++It)
 	{
 		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
 		Marker.Kind = EFieldMapMarkerKind::Generator;

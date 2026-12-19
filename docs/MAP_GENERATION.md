@@ -457,14 +457,28 @@
 - **아이템 끌기 보강** (2026-12-20)
   - 달릴 때 놓치던 것: 손잡이(`UPhysicsHandleComponent`)는 목표를 `InterpolationSpeed`만큼 늦게 따라가서, 달리면 `속도 ÷ 따라가는 빠르기`만큼 뒤처졌다(5kg짜리는 약 140cm). 이게 놓치는 거리 `GrabBreakDistance`(110)를 넘어 바로 놓쳤다. 이제 그만큼 앞을 잡고(`GrabMaxLead` 최대 120cm), 놓치는 거리에 `움직이는 속도 × GrabBreakSpeedSlack`(0.25초)을 더하며, `GrabBreakGraceTime`(0.4초) 동안 계속 멀어야 놓친다
   - 무거운 물건 끌기: `GrabMaxMassKg`(15kg)보다 무거운 아이템과 두 팔로 안는 배터리는 우클릭하면 손잡이 없이 **바닥을 따라 끈다**. 발 앞 `GrabDragDistance`(110cm)로 수평으로만 당기고(높이는 중력에 맡김), 미는 힘은 `GrabDragMaxAccel`(1600cm/s²)까지라 땅의 마찰이 그만큼 깎는다. 끄는 동안 걸음은 무게에 따라 `GrabDragMoveSpeedLight` 200(15kg) ~ `GrabDragMoveSpeedHeavy` 90(`GrabDragMaxMassKg` 60kg) cm/s. 발 앞에서 `GrabDragBreakDistance`(220cm)보다 처지면 놓친다
-> - **왕복할 때마다** 판다: 판매 버튼, 보충 요청 단말기, 키카드 모두 같은 왕복(`CallOnServer`)이다. 팔지 않는 것(값 없는 물건, `ImportantItemClasses`)은 발판에 그대로 실려 다시 올라온다.
+> - **왕복할 때마다** 판다: 판매 버튼, 보충 요청 단말기, 의뢰 배송 모두 같은 왕복(`CallOnServer`)이다. 팔지 않는 것(값 없는 물건, `ImportantItemClasses`)은 발판에 그대로 실려 다시 올라온다.
 > - 탄 사람은 다치지 않고 같이 돌아온다(갱도 3.5m). 예전의 "6m 아래는 죽음" 규칙은 없어졌다.
 > - 왕복 시간은 판매·보충 요청 모두 약 5초: `CallDownTime` 2 + `CallWaitTime` 0.5 + `CallRiseTime` 2.5.
-> - 할당량을 채우면(`ARoundState::DeliverKeycard` → `AStartLiftActor::RequestKeycard`) 리프트가 비는 대로 혼자 내려가 바닥에서 키카드를 싣고 올라온다. 이미 내려가는 중이면 그 바닥에서 싣는다.
+> - **배송** (2026-12-19): 의뢰가 물건을 보내면(`ARoundState::DeliverItems` → `AStartLiftActor::RequestDelivery`) 리프트가 비는 대로 혼자 내려가 바닥에서 싣고 올라온다. 이미 내려가는 중이면 그 바닥에서 싣는다. 리프트가 없는 맵에서는 살아 있는 첫 사람 앞 바닥에 놓는다. 지금은 발전기 의뢰의 배터리만 이 길로 온다.
+> - 키카드는 2026-12-19부터 리프트로 오지 않는다. 아래 "키카드 발권기와 의뢰 단말기" 참고.
 > - 버튼과 발판은 이 액터의 시선 전용 상자(`ButtonHit`, `DeckHit`, Visibility만 막음)로 겨눈다. 캐릭터의 요청 전 검사와 안내 문구는 단말기처럼 `GetPromptFor`를 쓴다.
 > - 할당량 모니터는 시작 리프트가 `QuotaMonitorOffset`(−300, 0, 0)에 세운다. 쉘터에서는 리프트 서쪽(버튼 기둥 뒤)에 옮겨 둔 작업대(`Workbench`, (−755, 0), yaw −90으로 앞면이 리프트를 본다) 위다.
 > - 쉘터 바닥의 판매 갱도 구멍(`LIFT_HOLE`)은 메웠다. `SM_Prop_SellLift`/`SM_Prop_SellLiftPlate` 메시는 레벨에서 쓰이지 않지만 시체 리프트가 판매 리프트 메시를 참고했던 기록이 있어 지우지 않았다.
 > - 테스트: `Dimhallow.Interaction.StartLiftSell`(예전 `Dimhallow.Interaction.SellMachine` 대신).
+
+### 키카드 발권기와 의뢰 단말기 (2026-12-19)
+
+- **탈출 조건**: 탈출구는 **키카드만** 꽂으면 열린다(`AExitGateActor::RefreshObjectives`). 발전기는 더 이상 탈출 조건이 아니고 돈을 버는 의뢰 하나다. 제어함이 없는 시험 맵의 출구는 처음부터 열려 있다. 탈출구 표시등은 키카드를 꽂으면 모두 켜지고, 위 표지판과 안내는 "키카드 필요"만 말한다. 발전기 수(`PoweredCount`/`RequiredCount`)는 결산 화면용으로 계속 센다.
+- **키카드 발권기 `AKeycardDispenserActor`**: 쉘터 상점 창구 남쪽, 예전 판매 리프트 자리(`Shop_KeycardDispenser`, (−1368, −400), 앞면 +X). 할당량을 채우면 `KeycardState`가 `Ready`가 되고, 발권기를 보고 E를 누르면 앞쪽 받침(`TrayOffset` (25, 0, 74))에 키카드가 한 장 나온다(`Delivered`). 판마다 한 장. 지붕 등은 할당량을 채우는 중이면 붉게, 키카드가 기다리면 호박색으로 깜빡이고, 뽑으면 꺼진다. 발권기가 없는 맵에서는 할당량을 채우는 즉시 살아 있는 첫 사람 앞에 키카드를 놓는다.
+  - 메시 `/Game/MapGen/Modules/Shelter/Meshes/SM_Shelter_KeycardDispenser`(원본 `SourceArt/MapGen/Shelter/build_keycard_dispenser.py` → `run_keycard_dispenser.py`). 재질은 보충 요청 단말기와 같다. 충돌은 상자 7개(받침 포함, FBX의 UCX가 안 들어와서 직접 넣었다).
+- **의뢰 단말기 `ACommissionTerminal`**: 쉘터 남쪽 벽, 상점 쪽(`Shop_CommissionTerminal`, (−1150, −668), 화면 +Y). 로비 행선지 모니터처럼 나무 상자 위 CRT이고, E로 화면 안을 들여다보며 마우스로 고른다(`UCommissionScreenWidget`). 누구나 수주·포기할 수 있고 요청은 `ADimhallowPlayerController::ServerAcceptSubMission`/`ServerAbandonSubMission`으로 간다(서버에서 단말기 `UseRange` 400cm 안인지 확인).
+  - 판마다 `UShopSettings::SubMissions`에서 `SubMissionOffers`(5)개까지 무작위로 올라온다(목록이 짧으면 전부). 그 맵에서 할 수 없는 의뢰(`PrepareOffer`가 false, 예: 발전기가 없는 맵의 발전기 의뢰)는 빠진다.
+  - **한 번에 하나**만 진행한다(`ARoundState::ActiveSubMission`). 진행 중인 의뢰만 일을 센다. 끝나면 보상이 할당량에 들어가고(넘치면 방 금고) 다음 의뢰를 받을 수 있다. 포기는 두 번 눌러야 하고, 포기한 의뢰는 그 판에 다시 받을 수 없다.
+  - 할당량 모니터는 할당량 10초, 진행 중인 의뢰 6초를 번갈아 보여 준다.
+- **발전기 돌리기 의뢰 `URepairGeneratorsMission`**: 맵의 발전기를 모두 켜기, 보상 300. 수주하면 지도에 발전기가 보이고(`ARoundState::bGeneratorsOnMap`, 그 전에는 지도에 없음) 배터리가 없는 발전기 수만큼 배터리가 시작 리프트로 올라온다(`BatteriesPerGenerator` 1, `SpareBatteries` 0). 이미 켜 둔 발전기도 센다. 맵 생성 때 배터리를 아이템 자리에 깔던 것은 `AMapGenDirector::bScatterBatteries`(기본 꺼짐)로 막았다.
+- 개발용 명령: `TestCommission 번호`(어디서든 수주, −1은 포기), `TestSubMission 이벤트 개수`.
+- 테스트: `Dimhallow.Match.Commission`(목록, 수주·포기, 발전기 의뢰, 발권기), `Dimhallow.Escape.Exit`(키카드만으로 열림).
 
 
 - 쉘터 바닥의 판매기(`Source/Dimhallow/Interaction/SellMachineActor.h/.cpp`). 손에 든 것을 E로 승강판 위에 **올려놓고**, 올려둔 것은 평범한 아이템처럼 E로 다시 주워 갈 수 있다. 조작대의 **빨간 버튼**을 E로 눌러야 판이 내려간다(판이 진행 중일 때만).
@@ -1136,7 +1150,7 @@
   - 전기 모양은 `UElectricArcComponent`(재질 `M_ElectricArc`). 각 컴퓨터가 따로 그린다
   - 탑에서 튀는 전기는 푸른빛(`ArcLightIntensity` 60, `ArcLightRadius` 12m)으로 주변 철골과 땅을 번쩍 비춘다. 26m 밖에서도 탑 모양이 잠깐 드러난다
   - 전기가 닿는 자리에서 용접하듯 불꽃이 쏟아진다(`USparkShowerComponent`, 한 번에 1~3덩이, 덩이마다 25~40개). 흰 노랑으로 튀어 주황으로 식으며 떨어진다. 수치는 `Pylon|Arcs`의 `SparkShower`. 나이아가라 없이 `M_ElectricArc`에 색만 바꿔 그린다
-  - `DA_MapGen_Modules`의 `bAlwaysHasBattery`가 켜진 모듈(송전탑)에는 발전기 배터리 하나가 꼭 놓인다(전체 배터리 수는 그대로)
+  - `DA_MapGen_Modules`의 `bAlwaysHasBattery`가 켜진 모듈(송전탑)에는 발전기 배터리 하나가 꼭 놓인다(전체 배터리 수는 그대로). 2026-12-19부터 배터리를 맵에 깔지 않으므로(`bScatterBatteries` 꺼짐) 지금은 효과가 없다
 - **쓰레기장 `ATrashPileActor`**: `Lv_Junkyard_M01`의 `Search` 폴더에 자리 10곳. 판마다 4~6곳만 무작위로 나타나고 생김새 5종을 섞는다. E를 5초 누르면 한 번 뒤질 수 있다(한 명씩, 손을 떼거나 눈을 돌리면 처음부터)
   - 결과: 아이템 45 / 없음 25 / 깡통 13 / 쥐 12 / 가면 괴물 5 (모두 `Trash|Chance`). 깡통은 반경 50m 괴물에게 들린다. 쥐는 놀라게만 한다. 아이템 종류는 `Items` 표
   - 위에 얹힌 잡동사니와 깡통은 각 컴퓨터가 따로 물리로 떨어뜨리고 6초 뒤 멈춘다. 사람과 괴물을 막지 않는다
