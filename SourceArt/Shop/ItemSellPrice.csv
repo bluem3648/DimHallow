@@ -14,3 +14,4 @@ MusicBox,/Game/Items/BP_Item_MusicBox.BP_Item_MusicBox_C,100,오르골 (창구 2
 Shotgun,/Game/Items/BP_Item_Shotgun.BP_Item_Shotgun_C,160,샷건 (창구 400)
 Crowbar,/Script/Dimhallow.CrowbarItem,70,쇠지렛대 (창구 180~280)
 Keycard,/Script/Dimhallow.KeycardItem,0,탈출구 키카드: 0이라 팔지 않음
+Waste,/Script/Dimhallow.WasteItem,0,매립지 의뢰 폐기물: 0이라 팔지 않음

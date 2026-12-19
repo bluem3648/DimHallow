@@ -65,6 +65,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item")
 	bool bHeldWithBothHands = false;
 
+	/**
+	 *  Carried in both arms like the generator battery: picking it up puts it straight into the arms (not a pocket), and while it is held
+	 *  the holder cannot switch to or use another item or pick anything up until they put it down (G). It falls when they go down
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy")
+	bool bHeavyCarry = false;
+
+	/** Fastest the holder can move while carrying it in both arms. 0 sets no limit */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (ClampMin = 0, Units = "cm/s", EditCondition = "bHeavyCarry"))
+	float CarryMoveSpeed = 0.0f;
+
 	/** Point on the item, from its pivot, that sits in the holder's palm. Item axes: X points away from the holder, Z up */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
 	FVector HandGripPoint = FVector::ZeroVector;
@@ -301,6 +312,12 @@ public:
 	virtual FQuat GetMovingPartTurn(int32 PartIndex) const { return FQuat::Identity; }
 	/** Whether the holder supports this item with the left hand too. */
 	bool IsHeldWithBothHands() const { return bHeldWithBothHands; }
+
+	/** Whether it is carried in both arms, blocking every other item while held (see bHeavyCarry) */
+	bool IsHeavyCarry() const { return bHeavyCarry; }
+
+	/** Fastest the holder can move while carrying it. 0 when it sets no limit */
+	float GetCarryMoveSpeed() const { return bHeavyCarry ? CarryMoveSpeed : 0.0f; }
 
 	/** Returns the point on the item that sits in the holder's palm */
 	FVector GetHandGripPoint() const { return HandGripPoint; }

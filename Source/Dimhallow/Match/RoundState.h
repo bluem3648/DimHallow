@@ -77,6 +77,8 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") int32 ActiveSubMission = INDEX_NONE;
     /** If true, the field map shows where the generators are. Set while the generator commission is taken */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") bool bGeneratorsOnMap = false;
+    /** True while a landfill commission is taken: the field map marks the landfill pits */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") bool bLandfillOnMap = false;
     /** Server: passes Event to the commission in progress. Use USubMission::Notify */
     void NotifySubMissions(FName Event, AActor* Source, int32 Amount);
     /** Server: a commission moved along, was taken or was given up */
@@ -89,6 +91,8 @@ public:
     bool AbandonSubMission();
     /** Server: sets whether the field map shows the generators */
     void SetGeneratorsOnMap(bool bShow);
+    /** Server: shows or hides the landfill pits on the field map */
+    void SetLandfillOnMap(bool bShow);
     /**
      *  Server: sends Count items of Class to the team: up the shelter's start lift, or laid in front of the first player standing
      *  on maps without one. Returns the items laid at once (none when the lift brings them)

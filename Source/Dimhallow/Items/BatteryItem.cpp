@@ -14,6 +14,8 @@ ABatteryItem::ABatteryItem()
 	DisplayName = NSLOCTEXT("Item", "Battery", "배터리");
 	bMetal = true;
 	bHeldWithBothHands = true;
+	// 두 팔로 안고 다닙니다. 걸음은 평소와 같습니다(CarryMoveSpeed 0)
+	bHeavyCarry = true;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Game/Items/Meshes/SM_Item_Battery.SM_Item_Battery"));
 	if (Mesh.Succeeded()) ItemMesh->SetStaticMesh(Mesh.Object);

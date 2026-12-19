@@ -9,6 +9,7 @@ namespace SubMissionEvents
 	const FName CorpseSold(TEXT("CorpseSold"));
 	const FName MonsterKilled(TEXT("MonsterKilled"));
 	const FName GeneratorRepaired(TEXT("GeneratorRepaired"));
+	const FName WasteDumped(TEXT("WasteDumped"));
 }
 
 void USubMission::Notify(const UObject* WorldContext, FName Event, AActor* Source, int32 Amount)

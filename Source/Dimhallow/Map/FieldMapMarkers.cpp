@@ -3,6 +3,7 @@
 #include "MapGen/MapGenDirector.h"
 #include "Interaction/GeneratorActor.h"
 #include "Interaction/ExitGateActor.h"
+#include "Interaction/LandfillPitActor.h"
 #include "Match/RoundState.h"
 #include "Monster/MonsterBase.h"
 #include "Monster/LightSeekerMonster.h"
@@ -71,6 +72,14 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 		Marker.Location = It->GetActorLocation();
 		Marker.Progress = It->GetRepairProgress();
 		if (bHidePlaces) Marker.IconKey = UnknownIcon;
+	}
+	// 매립지 구덩이는 폐기물 의뢰를 받은 동안만 따로 표시합니다(의뢰 정보라 괴물 표시 설정과 상관없이 보입니다)
+	const bool bShowLandfill = Round && Round->bLandfillOnMap;
+	for (TActorIterator<ALandfillPitActor> It(World); It && bShowLandfill; ++It)
+	{
+		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
+		Marker.Kind = EFieldMapMarkerKind::Landfill;
+		Marker.Location = It->GetActorLocation();
 	}
 	for (TActorIterator<AExitGateActor> It(World); It; ++It)
 	{

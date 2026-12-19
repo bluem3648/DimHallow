@@ -24,7 +24,9 @@ enum class EFieldMapMarkerKind : uint8
 	/** Another player down, waiting for a medkit */
 	DownedTeammate,
 	/** Development only: a monster */
-	Monster
+	Monster,
+	/** Landfill pit to bury waste in, while a landfill commission is taken */
+	Landfill
 };
 
 /** One mark on the field map, in world space */

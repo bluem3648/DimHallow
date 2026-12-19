@@ -1,6 +1,7 @@
 #include "Shop/ShopSettings.h"
 #include "Match/SubMission.h"
 #include "Match/RepairGeneratorsMission.h"
+#include "Match/DumpWasteMission.h"
 #include "Items/ItemBase.h"
 
 UShopSettings::UShopSettings()
@@ -11,6 +12,9 @@ UShopSettings::UShopSettings()
 	// 의뢰는 모듈 기능을 늘리면서 더 추가합니다. 판매 의뢰는 기능 확인용 임시 의뢰입니다
 	SubMissions.Add(URepairGeneratorsMission::StaticClass());
 	SubMissions.Add(USellValuablesMission::StaticClass());
+	SubMissions.Add(UDumpWasteEasyMission::StaticClass());
+	SubMissions.Add(UDumpWasteNormalMission::StaticClass());
+	SubMissions.Add(UDumpWasteHardMission::StaticClass());
 
 	// 판마다 기본으로 주는 것은 사람마다 손전등 하나뿐입니다(12/15 회의). 팀 공용 기본 세트는 비워 둡니다.
 	// 생성 맵에서는 맵 생성기의 StartingItems가 팀 공용 세트입니다(FShopRules::GetTeamStartingItems(World)).
