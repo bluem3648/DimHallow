@@ -40,7 +40,7 @@ namespace
 	{
 		switch (State)
 		{
-		case ESubMissionState::Active: return NSLOCTEXT("Commission", "StateActive", "진행 중");
+		case ESubMissionState::Active: return NSLOCTEXT("Commission", "StateActive", "수주 중");
 		case ESubMissionState::Done: return NSLOCTEXT("Commission", "StateDone", "완료");
 		case ESubMissionState::Abandoned: return NSLOCTEXT("Commission", "StateAbandoned", "포기함");
 		default: return FText::GetEmpty();
@@ -193,8 +193,8 @@ void UCommissionScreenWidget::Refresh()
 	const TArray<FSubMissionStatus> Missions = Round ? Round->SubMissions : TArray<FSubMissionStatus>();
 	const int32 Active = Round ? Round->ActiveSubMission : INDEX_NONE;
 	ActiveText->SetText(Missions.IsValidIndex(Active)
-		? FText::Format(NSLOCTEXT("Commission", "Running", "진행 중  {0}  {1}/{2}"), FText::FromString(Missions[Active].Title), FText::AsNumber(Missions[Active].Progress), FText::AsNumber(Missions[Active].Target))
-		: NSLOCTEXT("Commission", "NoneRunning", "진행 중인 의뢰 없음"));
+		? FText::Format(NSLOCTEXT("Commission", "Running", "수주 중  {0}  {1}/{2}"), FText::FromString(Missions[Active].Title), FText::AsNumber(Missions[Active].Progress), FText::AsNumber(Missions[Active].Target))
+		: FText::GetEmpty());
 
 	if (!Missions.IsValidIndex(ShownIndex)) ShownIndex = Missions.IsValidIndex(Active) ? Active : (Missions.Num() > 0 ? 0 : INDEX_NONE);
 	List->ClearChildren();
@@ -258,32 +258,21 @@ void UCommissionScreenWidget::RefreshDetails()
 	const FSubMissionStatus* Shown = Round && Round->SubMissions.IsValidIndex(ShownIndex) ? &Round->SubMissions[ShownIndex] : nullptr;
 	const bool bAnyActive = Round && Round->ActiveSubMission != INDEX_NONE;
 
+	// 글은 이름과 상태(수주하기 · 수주 중 · 완료)만 둡니다. 설명은 나중에 그림으로 대신합니다(2026-12-20)
 	NameText->SetText(Shown ? FText::FromString(Shown->Title) : FText::GetEmpty());
-	DescriptionText->SetText(Shown ? FText::FromString(Shown->Description) : FText::GetEmpty());
-	if (Shown)
-	{
-		const FText State = CrtStateText(Shown->State);
-		StatusText->SetText(State.IsEmpty()
-			? FText::Format(NSLOCTEXT("Commission", "Reward", "보상 {0} (방 금고에 바로, 할당량에도 셈)"), CrtMoney(Shown->Reward))
-			: FText::Format(NSLOCTEXT("Commission", "RewardState", "보상 {0} · {1}"), CrtMoney(Shown->Reward), State));
-		ProgressText->SetText(Shown->State == ESubMissionState::Offered ? FText::GetEmpty()
-			: FText::Format(NSLOCTEXT("Commission", "Progress", "진행 {0} / {1}"), FText::AsNumber(Shown->Progress), FText::AsNumber(Shown->Target)));
-	}
-	else
-	{
-		StatusText->SetText(FText::GetEmpty());
-		ProgressText->SetText(FText::GetEmpty());
-	}
+	DescriptionText->SetText(FText::GetEmpty());
+	StatusText->SetText(FText::GetEmpty());
+	ProgressText->SetText(FText::GetEmpty());
 
 	// 버튼: 받을 수 있는 의뢰는 수주, 진행 중인 의뢰는 포기(두 번 눌러야 합니다)
 	if (Shown && Shown->State == ESubMissionState::Active)
 	{
-		ActionText->SetText(bConfirmAbandon ? NSLOCTEXT("Commission", "ConfirmAbandon", "한 번 더 눌러 포기 (다시 받을 수 없음)") : NSLOCTEXT("Commission", "Abandon", "의뢰 포기하기"));
+		ActionText->SetText(bConfirmAbandon ? NSLOCTEXT("Commission", "ConfirmAbandon", "한 번 더 눌러 포기 (다시 받을 수 없음)") : NSLOCTEXT("Commission", "Abandon", "수주 중"));
 		ActionButton->SetIsEnabled(bInteractive && bPlaying);
 	}
 	else if (Shown && Shown->State == ESubMissionState::Offered)
 	{
-		ActionText->SetText(bAnyActive ? NSLOCTEXT("Commission", "Busy", "진행 중인 의뢰를 먼저 끝내세요") : NSLOCTEXT("Commission", "Accept", "이 의뢰 수주하기"));
+		ActionText->SetText(NSLOCTEXT("Commission", "Accept", "수주하기"));
 		ActionButton->SetIsEnabled(bInteractive && bPlaying && !bAnyActive);
 	}
 	else
@@ -293,9 +282,7 @@ void UCommissionScreenWidget::RefreshDetails()
 	}
 	ActionButton->SetVisibility(bInteractive && Shown ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 
-	if (!bPlaying) HintText->SetText(NSLOCTEXT("Commission", "HintClosed", "판이 진행 중일 때만 의뢰를 받을 수 있습니다"));
-	else if (!bInteractive) HintText->SetText(NSLOCTEXT("Commission", "HintWorld", "의뢰는 한 번에 하나씩 받을 수 있습니다"));
-	else HintText->SetText(NSLOCTEXT("Commission", "HintUse", "클릭: 고르기      ESC · E: 나가기"));
+	HintText->SetText(FText::GetEmpty());
 }
 
 void UCommissionScreenWidget::ClickRow(int32 Index)

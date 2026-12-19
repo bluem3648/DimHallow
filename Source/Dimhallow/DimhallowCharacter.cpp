@@ -1735,8 +1735,7 @@ void ADimhallowCharacter::StopGrabOnServer()
 
 bool ADimhallowCharacter::IsDraggedAlongGround(const AItemBase* Item) const
 {
-	// 두 팔로 안는 배터리도 끌기로 옮깁니다
-	return Item && (Item->IsA<ABatteryItem>() || Item->GetItemMassKg() > GrabMaxMassKg);
+	return Item && (Item->IsHeavyCarry() || Item->GetItemMassKg() > GrabMaxMassKg);
 }
 
 float ADimhallowCharacter::GetGrabDragMoveSpeed() const
@@ -2423,7 +2422,8 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	// 화면에 고정된 아이템은 그 자리에 두고, 손이 아이템의 손잡이를 찾아갑니다.
 	if (HeldDefaults && HeldDefaults->IsFixedInView())
 	{
-		const FTransform Hand = HeldDefaults->GetHandInItem() * HeldDefaults->GetHeldViewTransform();
+		// 큰 물건은 아주 아래를 보면 따라 내려가지 않고 그 자리에 있습니다. 따라가면 몸 쪽으로 돌아 들어와 가슴에 박힙니다
+		const FTransform Hand = HeldDefaults->GetHandInItem() * HeldDefaults->GetHeldViewTransformAt(Pitch);
 		Right.HandOffset = Hand.GetLocation();
 		Right.HandRotation = Hand.GetRotation();
 		if (bReloading)
@@ -2486,7 +2486,7 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		// 화면에 고정된 양손 아이템(배터리)은 아이템 자리를 몸 쪽으로 줄이고, 손은 아이템에서 같은 거리에 둡니다. 손만 줄이면 큰 아이템이 한쪽으로 쏠립니다
 		if (HeldDefaults && HeldDefaults->IsFixedInView() && HeldDefaults->IsHeldWithBothHands())
 		{
-			const FVector ItemCentre = HeldDefaults->GetHeldViewTransform().GetLocation();
+			const FVector ItemCentre = HeldDefaults->GetHeldViewTransformAt(Pitch).GetLocation();
 			Right.HandOffset = ToThirdPerson(ItemCentre) + (Right.HandOffset - ItemCentre);
 		}
 		else Right.HandOffset = ToThirdPerson(Right.HandOffset);

@@ -43,6 +43,8 @@
 #include "Variant_Horror/UI/CarriedBarWidget.h"
 #include "Voice/MicrophoneIndicatorWidget.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
+#include "Engine/LevelStreaming.h"
+#include "TimerManager.h"
 #include "Multiplayer/GameSettingsWidget.h"
 #include "Multiplayer/EscapeMenuWidget.h"
 #include "Engine/GameInstance.h"
@@ -197,6 +199,23 @@ void ADimhallowPlayerController::BeginPlay()
 		FRoundSummary Summary;
 		auto* Results = GetGameInstance()->GetSubsystem<URoundSummarySubsystem>();
 		if (Sessions->IsLobbyWorld() && Results && Results->TakePending(Summary)) ShowRoundResults(Summary);
+		// 맵 이동 없이 에디터에서 바로 띄운 맵(시험 레벨 PIE)은 로딩 화면이 없어 준비 완료를 알릴 곳이 없습니다.
+		// 그대로 두면 서버가 MaxPlayerWait(60초)를 다 기다린 뒤에야 판을 시작해 의뢰가 그동안 비어 있으므로,
+		// 레벨 인스턴스(모듈)가 다 불려 오기를 기다렸다가 알립니다. 의뢰는 맵에 목적지가 있는지 보고 고르기 때문입니다
+		const auto* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>();
+		if (!Loading || !Loading->IsShowing())
+		{
+			TSharedRef<FTimerHandle> Poll = MakeShared<FTimerHandle>();
+			GetWorldTimerManager().SetTimer(*Poll, FTimerDelegate::CreateWeakLambda(this, [this, Poll]()
+			{
+				const UWorld* World = GetWorld();
+				if (World->IsVisibilityRequestPending() || !World->AreAlwaysLoadedLevelsLoaded()) return;
+				for (const ULevelStreaming* Streaming : World->GetStreamingLevels())
+					if (Streaming && Streaming->ShouldBeLoaded() && !Streaming->IsLevelVisible()) return;
+				GetWorldTimerManager().ClearTimer(*Poll);
+				ReportLoadingReady();
+			}), 0.1f, true);
+		}
 	}
 
 	

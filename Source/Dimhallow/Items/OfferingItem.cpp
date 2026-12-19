@@ -22,13 +22,16 @@ AOfferingItem::AOfferingItem()
 	static ConstructorHelpers::FObjectFinder<USoundBase> Drop(TEXT("/Game/Audio/Items/Battery_Drop.Battery_Drop"));
 	if (Drop.Succeeded()) DropSound = Drop.Object;
 
-	// 드럼통처럼 몸 앞 아래에 안습니다. 메시는 몸통이 X로 길어서 90° 돌리면 가슴 앞을 가로지르고, 두 손이 앞뒤 다리 묶은 곳 아래를 받칩니다
-	HeldOffset = FTransform(FRotator(0.0f, 90.0f, 0.0f), FVector(50.0f, 0.0f, -36.0f));
+	// 드럼통처럼 몸 앞 아래에 안습니다. 메시는 몸통이 X로 길어서 90° 돌리면 가슴 앞을 가로지르고, 묶은 다리(-Y)는 앞으로 나갑니다.
+	// 등 쪽(+Y 15)이 눈에서 40cm 앞에 오게 해서 가슴에 박혀 보이지 않게 합니다
+	HeldOffset = FTransform(FRotator(0.0f, 90.0f, 0.0f), FVector(55.0f, 0.0f, -32.0f));
 	bFixedInView = true;
 	HeldViewTransform = HeldOffset;
+	// 크고 낮게 안으므로 발밑을 내려다봐도 따라 내려가지 않습니다
+	HeldViewMinPitch = -20.0f;
 	HandGripRotation = (FRotator(0.0f, -90.0f, 0.0f).Quaternion() * FRotator(0.0f, 180.0f, -90.0f).Quaternion()).Rotator();
-	HandGripPoint = FVector(24.0f, 4.0f, -12.0f);
-	SupportHandPoint = FVector(-24.0f, 3.0f, -12.0f);
+	HandGripPoint = FVector(24.0f, 2.0f, -13.0f);
+	SupportHandPoint = FVector(-24.0f, 2.0f, -13.0f);
 	bTurnSupportHand = true;
 	SupportHandRotation = (FQuat(FMatrix(FVector(0, 0, 1), FVector(0, -1, 0), FVector(1, 0, 0), FVector::ZeroVector)) * FRotator(0.0f, 90.0f, 0.0f).Quaternion()).Rotator();
 	HandFingerCurl = 35.0f;

@@ -6,7 +6,7 @@
 Writes the FBX next to this file. Origin at the middle of the body. Set OF_PREVIEW_DIR to also render review stills.
 Material slots (UE):  M_Hide -> MI_Hunter_Hide   M_Dark -> MI_Hunter_Smoked (hooves, nose)
                       M_Belly -> MI_Ritual_Wax (pale belly and throat)   M_Rope -> MI_Lib_Rope
-Axes (UE cm): spine along X, head at +X, back toward -Y, belly and legs toward +Y, lying on its left side (Z up).
+Axes (UE cm): spine along X, head at +X, back toward +Y, belly and legs toward -Y (mirrored at the end), lying on its left side (Z up).
 """
 import math
 import os
@@ -90,14 +90,15 @@ def build():
     sag = (a + c) / 2 + Vector((0, 4, 0))
     b.tube([tuple(a), tuple(sag), tuple(c)], [0.8, 0.8, 0.8], "M_Rope", seg=5)
     b.torus((10, 0, 0), 17.2, 0.9, "M_Rope", seg=18, ring=5, rot=(90, 0, 0))
-    bmesh.ops.scale(b.bm, vec=(S, S, S), verts=b.bm.verts)
+    # 다리를 -Y로 뒤집습니다: 들 때 yaw 90이면 -Y가 몸 바깥(앞)이 되어, 묶은 다리가 가슴을 파고들지 않습니다(2026-12-20)
+    bmesh.ops.scale(b.bm, vec=(S, -S, S), verts=b.bm.verts)
     o = b.finish(smooth=40)
     # squash the hull pieces a touch at random so the coat is not perfectly smooth
     for v in o.data.vertices:
         v.co.z += 0.004 * math.sin(v.co.x * 60) * math.sin(v.co.y * 40)
     # collision: chest-and-head box and legs box
-    ucx(NAME, 0, (0, 2 * S, 0), (100 * S, 40 * S, 30 * S))
-    ucx(NAME, 1, (6 * S, 32 * S, 0), (80 * S, 26 * S, 16 * S))
+    ucx(NAME, 0, (0, -2 * S, 0), (100 * S, 40 * S, 30 * S))
+    ucx(NAME, 1, (6 * S, -32 * S, 0), (80 * S, 26 * S, 16 * S))
     return o
 
 

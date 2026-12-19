@@ -53,6 +53,8 @@ AHeavyWasteItem::AHeavyWasteItem()
 	HeldOffset = FTransform(FRotator(0.0f, 90.0f, 0.0f), FVector(52.0f, 0.0f, -38.0f));
 	bFixedInView = true;
 	HeldViewTransform = HeldOffset;
+	// 낮게 안으므로 발밑을 내려다봐도 따라 내려가지 않습니다(따라가면 가슴으로 들어옵니다)
+	HeldViewMinPitch = -25.0f;
 	HandGripRotation = (FRotator(0.0f, -90.0f, 0.0f).Quaternion() * FRotator(0.0f, 180.0f, -90.0f).Quaternion()).Rotator();
 	HandGripPoint = FVector(17.0f, 5.0f, -14.0f);
 	SupportHandPoint = FVector(-17.0f, 3.0f, -13.0f);
