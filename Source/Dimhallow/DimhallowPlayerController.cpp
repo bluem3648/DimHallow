@@ -5,7 +5,6 @@
 #include "Voice/VoiceMimicRecorder.h"
 #include "Match/SubMission.h"
 #include "Match/RoundState.h"
-#include "Interaction/CorpseLiftActor.h"
 #include "Multiplayer/LobbyNameTagsWidget.h"
 #include "NavigationSystem.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
@@ -622,39 +621,10 @@ void ADimhallowPlayerController::TestEscapeMenu()
 	HandleEscapePressed();
 #endif
 }
-void ADimhallowPlayerController::TestDragCorpse()
-{
-#if !UE_BUILD_SHIPPING
-	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
-	if (!PlayerPawn || !HasAuthority()) return;
-	AMonsterBase* Best = nullptr;
-	for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It)
-		if (It->CanBeSoldAsCorpse() && (!Best || FVector::Dist(It->GetCorpseLocation(), PlayerPawn->GetActorLocation()) < FVector::Dist(Best->GetCorpseLocation(), PlayerPawn->GetActorLocation())))
-			Best = *It;
-	const bool bDone = Best && Best->HandleDragRequest(PlayerPawn);
-	UE_LOG(LogDimhallow, Log, TEXT("[Test] Drag corpse %s: %s"), *GetNameSafe(Best), bDone ? TEXT("ok") : TEXT("refused"));
-#endif
-}
-
 void ADimhallowPlayerController::TestGripShift(float X, float Y, float Z)
 {
 #if !UE_BUILD_SHIPPING
 	if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) PlayerPawn->DebugThirdPersonGripShift = FVector(X, Y, Z);
-#endif
-}
-
-void ADimhallowPlayerController::TestCorpseLift()
-{
-#if !UE_BUILD_SHIPPING
-	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
-	if (!PlayerPawn || !HasAuthority()) return;
-	for (TActorIterator<ACorpseLiftActor> It(GetWorld()); It; ++It)
-	{
-		const bool bDone = It->HandleInteractionRequest(PlayerPawn);
-		UE_LOG(LogDimhallow, Log, TEXT("[Test] Corpse lift %s: %s"), *It->GetName(), bDone ? TEXT("ok") : TEXT("refused"));
-		return;
-	}
-	UE_LOG(LogDimhallow, Log, TEXT("[Test] No corpse lift on this map"));
 #endif
 }
 

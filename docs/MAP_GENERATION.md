@@ -455,7 +455,7 @@
 > - 할당량을 채우면(`ARoundState::DeliverKeycard` → `AStartLiftActor::RequestKeycard`) 리프트가 비는 대로 혼자 내려가 바닥에서 키카드를 싣고 올라온다. 이미 내려가는 중이면 그 바닥에서 싣는다.
 > - 버튼과 발판은 이 액터의 시선 전용 상자(`ButtonHit`, `DeckHit`, Visibility만 막음)로 겨눈다. 캐릭터의 요청 전 검사와 안내 문구는 단말기처럼 `GetPromptFor`를 쓴다.
 > - 할당량 모니터는 시작 리프트가 `QuotaMonitorOffset`(−300, 0, 0)에 세운다. 쉘터에서는 리프트 서쪽(버튼 기둥 뒤)에 옮겨 둔 작업대(`Workbench`, (−755, 0), yaw −90으로 앞면이 리프트를 본다) 위다.
-> - 쉘터 바닥의 판매 갱도 구멍(`LIFT_HOLE`)은 메웠다. `SM_Prop_SellLift`/`SM_Prop_SellLiftPlate` 메시는 레벨에서 쓰이지 않지만 시체 리프트가 판매 리프트 메시를 참고했던 기록이 있어 지우지 않았다.
+> - 쉘터 바닥의 판매 갱도 구멍(`LIFT_HOLE`)은 메웠다. `SM_Prop_SellLift`/`SM_Prop_SellLiftPlate` 메시는 레벨에서 쓰이지 않지만 시체 리프트가 판매 리프트 메시를 참고했던 기록이 있어 지우지 않았다. 시체 리프트(`ACorpseLiftActor`)도 2026-12-19에 없앴다(괴물은 이제 시체 대신 잔해를 떨어뜨린다. `Docs/MonsterPart.md`의 "시체와 잔해" 참고).
 > - 테스트: `Dimhallow.Interaction.StartLiftSell`(예전 `Dimhallow.Interaction.SellMachine` 대신).
 
 

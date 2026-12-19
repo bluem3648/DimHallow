@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MapGen/StartLiftActor.h"
+#include "Items/MonsterRemainsItem.h"
 #include "Dimhallow.h"
 #include "DimhallowCharacter.h"
 #include "Match/RoundState.h"
@@ -560,12 +561,15 @@ bool AStartLiftActor::Sell(AItemBase* Item)
 	// 값은 판매 가격표에서 정합니다(Project Settings > Game > Shop > Selling)
 	const int32 Price = FShopRules::GetSellPrice(Item);
 	const FString ItemName = GetNameSafe(Item->GetClass());
+	// 괴물 잔해는 예전 시체 판매처럼 "시체 판매" 부임무로도 셉니다
+	const bool bRemains = Item->IsA<AMonsterRemainsItem>();
 	Item->Destroy();
 	// 판 값은 먼저 이번 판 할당량을 채우고, 넘친 만큼만 방 돈에 들어갑니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
 	ARoomBank* Bank = ARoomBank::Get(this);
 	Round->AddSoldValue(Price);
 	Round->AddQuotaProgress(Price);
 	USubMission::Notify(this, SubMissionEvents::ItemSold, this);
+	if (bRemains) USubMission::Notify(this, SubMissionEvents::CorpseSold, this);
 	MulticastPlaySound(SellSound);
 	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Sold at the bottom of the start lift: %s / Price: %d / Round takings: %d / Room money: %d"),
 		*ItemName, Price, Round->SoldValue, Bank ? Bank->GetMoney() : 0);

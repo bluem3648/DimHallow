@@ -54,12 +54,8 @@ public:
 	UFUNCTION(Exec) void TestLookAtPlayer();
 	/** Development only: interacts with whatever you are looking at, like pressing E. */
 	UFUNCTION(Exec) void TestInteract();
-	/** Development only: grabs or lets go of the nearest monster body, like pressing E on it (host only) */
-	UFUNCTION(Exec) void TestDragCorpse();
 	/** Development only: moves the held item in the third-person hand by this much in item space, on top of its own setting */
 	UFUNCTION(Exec) void TestGripShift(float X, float Y, float Z);
-	/** Development only: walks the player to the corpse lift and presses it, like pressing E on it (host only) */
-	UFUNCTION(Exec) void TestCorpseLift();
 	/** Development only: fills the haunt gauge of the well nearest you, so its ghost wakes now. With no well left to wake, winds the nearest rope all the way up instead, to test saving a hanging player. Host only */
 	UFUNCTION(Exec) void TestWellGhost();
 	/** Development only: sets how far the rope of the well nearest you hangs. 0 winds it all the way up, so its treasure crate drops and opens. Host only */

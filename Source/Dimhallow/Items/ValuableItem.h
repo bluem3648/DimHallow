@@ -16,14 +16,17 @@ class DIMHALLOW_API AValuableItem : public AItemBase
 
 protected:
 
-	/** Money this valuable is worth when the sell price table (Project Settings > Game > Shop) has no row for it */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Valuable", meta = (ClampMin = 0))
+	/** Money this valuable is worth when the sell price table (Project Settings > Game > Shop) has no row for it. Replicated, since some valuables (monster remains) get theirs when they are made */
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadOnly, Category="Item|Valuable", meta = (ClampMin = 0))
 	int32 Price = 100;
 
 public:
 
 	/** Constructor */
 	AValuableItem();
+
+	/** Replicates the price */
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** Returns the money this valuable is worth */
 	UFUNCTION(BlueprintPure, Category="Item|Valuable")

@@ -348,13 +348,12 @@
 - **주의:** 시작 리프트처럼 높은 곳이나 구조물 안에 있는 플레이어는 시야선이 막혀 쫓다가 놓칠 수 있습니다(정상 동작).
 
 
-## 시체 끌기·판매
+## 시체와 잔해
 
-- 죽은 괴물(가면·우물 귀신 제외)은 E로 끌 수 있음. 처음 누른 사람이 끄는 사람(가장 가까운 뼈를 잡음), 다음 사람부터는 "같이 끌기"로 속도만 올림
-  - 끄는 속도 `DragMoveSpeed` 130, 거드는 사람마다 +`DragHelperSpeedBonus` 60, 최대 `DragMaxMoveSpeed` 260 (cm/s), 거드는 사람 최대 3명
-  - 몸에서 `DragBreakDistance` 450cm 넘게 떨어지면 끄는 사람은 손을 놓치고, 거드는 사람은 자동으로 빠짐. 끄는 사람이 놓으면 거드는 사람이 이어서 끔
-  - 래그돌이 있는 몸은 잡은 뼈만 당기고 나머지는 흐느적 따라옴(`DragBodyFollow`로 무거운 몸이 따라오는 정도). 죽는 동작을 하던 몸(사슴)은 잡는 순간 래그돌로 바뀜. 물리 뼈대가 없는 몸은 서버가 바닥을 따라 미끄러뜨림
-  - 다른 컴퓨터의 몸은 각자 물리로 움직이고, 서버 위치(`CorpseAnchor`)에서 `CorpseDriftTolerance` 넘게 벗어나면 끌어다 맞춤
-- 값(`CorpseValue`): 사슴 450, 산타 350, 거미 300, 빛 겁쟁이 250, 빛 추적자 200, 가면 0(못 죽임)
-- 쉘터 입구 옆 `ACorpseLiftActor`(판매 리프트 메시를 2.8배로 넓힌 약 4m 판): 시체를 판 위에 올리고 E → 판이 300cm 내려가 팔고 다시 올라옴. 판 값은 아이템 판매처럼 할당량부터 채움
-- 테스트 명령: `TestDragCorpse`(가장 가까운 시체 잡기/놓기), `TestCorpseLift`(시체 리프트 누르기)
+- 2026-12-19부터 시체는 끌지 않는다. 죽은 몸은 `CorpseLifetime`(3초) 동안 쓰러진 채 누워 있다가 사라지고, 그 자리 바닥에 **괴물 잔해**(`AMonsterRemainsItem`)를 하나 떨어뜨린다(`AMonsterBase::VanishCorpse`, 서버)
+  - 잔해는 `AValuableItem`이라 평범한 판매품처럼 주워 들고 다니며, 쉘터 시작 리프트에 올려 판다. 판매가는 떨어뜨린 괴물의 `CorpseValue`(복제되는 `Price`)이고, 판매가 표 `DT_ItemSellPrice`에는 **행을 넣지 않는다**(행이 있으면 모든 괴물의 잔해가 같은 값이 된다). 팔리면 `ItemSold`와 함께 `CorpseSold` 부임무 이벤트도 보낸다
+  - 아직 모양이 없어 지름 30cm 공이다(`/Game/Items/Meshes/MonsterRemains/SM_Item_MonsterRemains`, 재질 `MI_Field_VoidFlesh`, 구 충돌 하나, 원본 `SourceArt/Items/MonsterRemains/build_remains.py`). 무게 6kg
+  - 괴물마다 `RemainsClass`로 다른 잔해 클래스를 줄 수 있다. 기본은 `AMonsterRemainsItem`
+- 값(`CorpseValue`): 사슴 450, 산타 350, 거미 300, 빛 겁쟁이 250, 빛 추적자 200, 가면 0. 0이면 잔해 없이 사라지기만 한다
+- 없앤 것: 시체 끌기(`HandleDragRequest`, `Drag*` 수치, 플레이어 `DraggingCorpse`·끄는 속도), 쉘터 입구 옆 시체 리프트 `ACorpseLiftActor`(클래스와 `Lv_Shelter_L01`의 `CorpseLift` 액터), 테스트 명령 `TestDragCorpse`·`TestCorpseLift`. 괴물은 더 이상 `IInteractable`이 아니다
+- 테스트: `Dimhallow.Monster.Remains`

@@ -74,7 +74,6 @@
 #include "Voice/VoiceMimicComponent.h"
 #include "FearSymptomComponent.h"
 #include "Interaction/UpgradeStationActor.h"
-#include "Interaction/CorpseLiftActor.h"
 
 ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -950,11 +949,6 @@ void ADimhallowCharacter::UpdateInteractionTarget()
             {
                 NewTarget = HitActor;
             }
-            // 살아 있는 괴물이나 팔 수 없는 시체는 대상이 아닙니다
-            if (const AMonsterBase* Monster = Cast<AMonsterBase>(NewTarget); Monster && !Monster->CanBeSoldAsCorpse())
-            {
-                NewTarget = nullptr;
-            }
         }
     }
 
@@ -1379,10 +1373,6 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target);
 	AExitKeySlot* KeySlot = Cast<AExitKeySlot>(Target);
 	AUpgradeStationActor* UpgradeStation = Cast<AUpgradeStationActor>(Target);
-	// 죽은 괴물의 몸은 끌거나 놓거나 거듭니다. 거리는 몸이 직접 검사합니다(배우 위치는 죽은 자리라 몸과 떨어져 있을 수 있습니다)
-	if (AMonsterBase* Corpse = Cast<AMonsterBase>(Target)) return Corpse->HandleDragRequest(this);
-	// 시체 리프트도 판이 넓어 중심까지 선을 긋지 않고 리프트가 거리를 직접 검사합니다
-	if (ACorpseLiftActor* CorpseLift = Cast<ACorpseLiftActor>(Target)) return CorpseLift->HandleInteractionRequest(this);
 	// 보충 요청 단말기는 시선과 거리, 방 돈을 직접 검사합니다
 	if (AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target)) return Terminal->HandleInteractionRequest(this);
 	// 시작 리프트는 판매 리프트를 겸합니다. 발판 위 물건이 선을 막으므로 겨누는 부위(버튼·발판)를 리프트가 직접 검사합니다
@@ -1720,7 +1710,6 @@ void ADimhallowCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(ADimhallowCharacter, KnockDownCount);
 	DOREPLIFETIME(ADimhallowCharacter, KnockDownYaw);
 	DOREPLIFETIME(ADimhallowCharacter, PunchCount);
-	DOREPLIFETIME(ADimhallowCharacter, DraggingCorpse);
 	DOREPLIFETIME(ADimhallowCharacter, PushingCart);
 	DOREPLIFETIME(ADimhallowCharacter, GrabbedItem);
 	DOREPLIFETIME(ADimhallowCharacter, bReadingMap);
@@ -3486,13 +3475,6 @@ float ADimhallowCharacter::GetCarryMoveSpeed() const
 	// 배터리를 안고 있을 때 속도 상한(0이면 제한 없이 평소처럼 걷고 뜁니다). 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
 	const ABatteryItem* Battery = Cast<ABatteryItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
 	return Battery && !bDowned && Battery->GetCarryMoveSpeed() > 0.0f ? Battery->GetCarryMoveSpeed() : -1.0f;
-}
-
-float ADimhallowCharacter::GetCorpseDragMoveSpeed() const
-{
-	// 시체를 끄는 사람과 거드는 사람 모두 시체가 정한 빠르기로만 걷습니다. 거드는 사람이 많을수록 빨라집니다
-	const AMonsterBase* Corpse = DraggingCorpse.Get();
-	return Corpse && !bDowned ? Corpse->GetDragMoveSpeed() : -1.0f;
 }
 
 float ADimhallowCharacter::GetItemUseMoveSpeed() const
