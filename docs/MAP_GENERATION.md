@@ -453,6 +453,10 @@
 > - **할당량·환금 값 조정** (2026-12-19): 할당량 첫 판 $1000, 클리어마다 +$300(`UShopSettings::FirstQuota`/`QuotaIncrease`, 예전 300/+150). 환금 값은 동전 100→**150**, 옥 토템 300→**400**, 유골함 100→**200**(표와 `ARelicItem` 기본값). 괴물 잔해(200~450)와 발전기 의뢰 보상(300)은 그대로라, 보물만으로는 못 채우고 괴물 사냥이나 의뢰를 해야 키카드가 나온다.
 > - **올라오는 동안 버린 물건** (2026-12-19): 리프트는 매 프레임 자리를 옮길 뿐 물리로 밀어 올리지 않으므로, 판 시작 연출로 올라오는 동안 발판에 떨어진 물건은 발판에 파묻혀 갱도로 빠졌다. 이제 올라오는 동안에도 판매 왕복처럼 발판 위 물건과 카트를 붙잡아 같이 올리고 다 올라오면 놓는다(`UpdateRiseOnServer`, 테스트 `Dimhallow.Interaction.StartLiftRise`).
 - **쇼핑 카트** (2026-12-19): 판이 진행되는 맵이면 시작 리프트(`AStartLiftActor`)가 BeginPlay에서 옆에 카트(`AShoppingCartActor`)를 한 대 세운다. 자리는 `CartOffset`(330, 150, 2), 방향 `CartYaw` 180이라 코가 리프트를 향한다. 맨손으로 카트를 보고 우클릭을 누르고 있으면 몸 앞(`PushHoldDistance` 105cm)에 두고 밀며, 걷는 속도는 `PushMoveSpeed` 300으로 묶인다. 바구니 속 물건은 물리로 같이 실려 가고 급히 꺾으면 쏟아질 수 있다. 안내 문구는 띄우지 않고(아이템 끌기도 마찬가지), 잡고 있는 동안만 화면 가운데 조준점 자리에 작은 손(`/Game/UI/SilentFog/T_Icon_grab_hand`, 원본 `SourceArt/UI/make_grab_hand.py`)이 뜬다. 시선을 빨리 돌려도 놓치지 않고, 사람과 `PushHoldDistance + PushBreakDistance`(215cm)보다 멀어질 때만 놓친다. 카트째 리프트 발판에 올리고 버튼을 누르면 카트도 같이 내려갔다 오고, 안의 물건만 팔린다. 메시 `/Game/Items/ShoppingCart/SM_ShoppingCart`(원본 `SourceArt/Items/ShoppingCart/build_cart.py` → `blender -b --python`), 충돌은 속이 빈 바구니 7조각.
+
+- **아이템 끌기 보강** (2026-12-20)
+  - 달릴 때 놓치던 것: 손잡이(`UPhysicsHandleComponent`)는 목표를 `InterpolationSpeed`만큼 늦게 따라가서, 달리면 `속도 ÷ 따라가는 빠르기`만큼 뒤처졌다(5kg 자루는 약 140cm). 이게 놓치는 거리 `GrabBreakDistance`(110)를 넘어 바로 놓쳤다. 이제 그만큼 앞을 잡고(`GrabMaxLead` 최대 120cm), 놓치는 거리에 `움직이는 속도 × GrabBreakSpeedSlack`(0.25초)을 더하며, `GrabBreakGraceTime`(0.4초) 동안 계속 멀어야 놓친다
+  - 무거운 물건 끌기: `GrabMaxMassKg`(15kg)보다 무겁거나 두 팔로 안는 아이템(배터리·드럼통·재물)은 우클릭하면 손잡이 없이 **바닥을 따라 끈다**. 발 앞 `GrabDragDistance`(110cm)로 수평으로만 당기고(높이는 중력에 맡김), 미는 힘은 `GrabDragMaxAccel`(1600cm/s²)까지라 땅의 마찰이 그만큼 깎는다. 끄는 동안 걸음은 무게에 따라 `GrabDragMoveSpeedLight` 200(15kg) ~ `GrabDragMoveSpeedHeavy` 90(`GrabDragMaxMassKg` 60kg) cm/s. 드럼통(30kg)은 약 170, 재물(40kg)은 약 140. 발 앞에서 `GrabDragBreakDistance`(220cm)보다 처지면 놓친다
 > - **왕복할 때마다** 판다: 판매 버튼, 보충 요청 단말기, 의뢰 배송 모두 같은 왕복(`CallOnServer`)이다. 팔지 않는 것(값 없는 물건, `ImportantItemClasses`)은 발판에 그대로 실려 다시 올라온다.
 > - 탄 사람은 다치지 않고 같이 돌아온다(갱도 3.5m). 예전의 "6m 아래는 죽음" 규칙은 없어졌다.
 > - 왕복 시간은 판매·보충 요청 모두 약 5초: `CallDownTime` 2 + `CallWaitTime` 0.5 + `CallRiseTime` 2.5.
@@ -464,6 +468,7 @@
 > - 테스트: `Dimhallow.Interaction.StartLiftSell`(예전 `Dimhallow.Interaction.SellMachine` 대신).
 
 ### 키카드 발권기와 의뢰 단말기 (2026-12-19)
+- 단말기 화면 글은 2026-12-20에 줄였다: 목록(이름 + 보상 또는 "수주 중"·"완료")과 고른 의뢰의 이름, 버튼 "수주하기" / "수주 중"(한 번 더 누르면 포기) / "완료"만 둔다. 설명·보상 설명·안내 문구는 뺐고(진행 수는 맨 위 "수주 중 이름 2/3" 줄에만 남김), 나중에 그림으로 채울 예정이다
 
 - **탈출 조건**: 탈출구는 **키카드만** 꽂으면 열린다(`AExitGateActor::RefreshObjectives`). 발전기는 더 이상 탈출 조건이 아니고 돈을 버는 의뢰 하나다. 제어함이 없는 시험 맵의 출구는 처음부터 열려 있다. 탈출구 표시등은 키카드를 꽂으면 모두 켜지고, 위 표지판과 안내는 "키카드 필요"만 말한다. 발전기 수(`PoweredCount`/`RequiredCount`)는 결산 화면용으로 계속 센다.
 - **키카드 발권기 `AKeycardDispenserActor`**: 쉘터 상점 창구 남쪽, 예전 판매 리프트 자리(`Shop_KeycardDispenser`, (−1368, −400), 앞면 +X). 할당량을 채우면 `KeycardState`가 `Ready`가 되고, 발권기를 보고 E를 누르면 앞쪽 받침(`TrayOffset` (25, 0, 74))에 키카드가 한 장 나온다(`Delivered`). 판마다 한 장. 지붕 등은 할당량을 채우는 중이면 붉게, 키카드가 기다리면 호박색으로 깜빡이고, 뽑으면 꺼진다. 발권기가 없는 맵에서는 할당량을 채우는 즉시 살아 있는 첫 사람 앞에 키카드를 놓는다.
@@ -526,7 +531,8 @@
 | `/Game/Levels/Commission_Waste_test` | `LI_Landfill_M01` | (5000, 0), yaw 180 — 경사로가 쉘터 쪽 | 폐기물 묻기 쉬움·보통·어려움 |
 | `/Game/Levels/Commission_Ritual_test` | `LI_Altar_S01` | (3500, 0), yaw 180 — 제단 앞이 쉘터 쪽 | 제단에서 의식 치르기 |
 
-- 확인: `-game -nullrhi`로 각 레벨을 띄워 위 의뢰가 뜨는 것까지 로그로 봤다. 화면으로 걸어 다니며 해 보는 것은 아직 하지 않았다
+- 에디터에서 바로 띄운 맵에는 로딩 화면이 없어, 예전에는 서버가 `MaxPlayerWait`(60초)를 다 기다린 뒤에야 의뢰를 만들었다(그 전에는 단말기가 비어 있음). 2026-12-20부터 로딩 화면 없이 시작하면 레벨 인스턴스가 다 보일 때 바로 준비 완료를 알린다(`ADimhallowPlayerController::BeginPlay`). 모듈이 불려 오기 전에 알리면 그 모듈의 의뢰가 빠진다
+- 확인: `-game -nullrhi`로 각 레벨을 띄워 0.2초 만에 위 의뢰가 뜨는 것까지 로그로 봤다. 화면으로 걸어 다니며 해 보는 것은 아직 하지 않았다
 
 ### 모듈 제작 규칙
 
@@ -1031,6 +1037,7 @@
 - 재물을 안고 제단을 보며 E → 재물이 제단 위로 옮겨진다(손에서 사라짐, 12m 안 괴물이 들음). 그다음 제단 앞 2.8m(`ChantReach`) 안에서 **E를 꾹 누르면** 의식이 진행된다(`RitualSeconds` 20초). 여럿이 눌러도 빨라지지 않는다. 손을 떼거나 기절하거나 멀어지면 멈추고, 한 만큼은 남는다
 - 의식 중 위험: 촛불이 빛 미끼가 되고 소리가 60m까지 퍼져 주변 괴물을 부른다. 의식 전용 괴물은 나중에 만들 예정. 주문 소리 에셋(`ChantSound`)은 아직 없어 귀에는 들리지 않는다
 - 아이템 `AOfferingItem` 재물(묶인 짐승): 두 팔, 40kg, 들고 있으면 최고 160cm/s, 내려놓으면 15m 안 괴물이 들음. 메시 `/Game/Items/Meshes/Offering/SM_Item_Offering`(옆으로 누운 어린 사슴, 앞다리·뒷다리를 밧줄로 묶음, 약 94×57×31cm, 박스 충돌 2). 원본 `SourceArt/Items/Offering/build_offering.py`. 재질 `M_Hide`→`MI_Hunter_Hide`, `M_Dark`→`MI_Hunter_Smoked`, `M_Belly`→`MI_Ritual_Wax`, `M_Rope`→`MI_Lib_Rope`. 판매가 표에 `Offering` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
+- 드는 자세(2026-12-20): 처음에는 묶은 다리(+Y)가 플레이어 쪽을 향해 가슴에 박혀 보였다. 메시를 Y로 뒤집어 다리를 -Y(들면 앞쪽)로 돌리고, `HeldOffset` (55, 0, −32)로 등 쪽이 눈에서 40cm 앞에 오게 했다. 아래를 보면 화면에 고정된 물건이 몸 쪽으로 돌아 들어와서, `AItemBase::HeldViewMinPitch`(재물 −20°, 드럼통 −25°)보다 더 숙여도 따라 내려가지 않게 했다
 - 테스트 `Dimhallow.Match.Ritual`
 
 ### 숲 나무 에셋 (잎 없음)

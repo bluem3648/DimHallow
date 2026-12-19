@@ -116,6 +116,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (EditCondition = "bFixedInView"))
 	FTransform HeldViewTransform;
 
+	/** Lowest look pitch the item follows while fixed in view. Looking further down leaves it where it was, so a big item held low
+	 *  does not swing back into the chest. -90 follows the view all the way */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -90, ClampMax = 0, Units = "deg", EditCondition = "bFixedInView"))
+	float HeldViewMinPitch = -90.0f;
+
 	/** Animation whose hands hold this item, such as a gun stance. Only the hands' grip on the item is used: their angles, fingers and spacing along the line from the right hand to the left. None places the hands in code */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
 	TObjectPtr<UAnimSequence> HoldPoseAnimation;
@@ -340,6 +345,12 @@ public:
 
 	/** Returns where the item sits in the holder's view while fixed there */
 	const FTransform& GetHeldViewTransform() const { return HeldViewTransform; }
+
+	/** Returns where the item sits in the holder's view at this look pitch: below HeldViewMinPitch it is turned back up so it stays put */
+	FTransform GetHeldViewTransformAt(float ViewPitch) const
+	{
+		return ViewPitch < HeldViewMinPitch ? HeldViewTransform * FTransform(FRotator(HeldViewMinPitch - ViewPitch, 0.0f, 0.0f).Quaternion()) : HeldViewTransform;
+	}
 
 	/** Returns where the hand bone sits on the item while it's fixed in the holder's view, in item space */
 	FTransform GetHandInItem() const { return FTransform(HandGripRotation, HandGripPoint); }
