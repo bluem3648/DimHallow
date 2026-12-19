@@ -1,0 +1,270 @@
+#include "RoundState.h"
+#include "DimhallowCharacter.h"
+#include "Inventory/InventoryComponent.h"
+#include "Items/ItemBase.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Multiplayer/LoadingScreenSubsystem.h"
+#include "DimhallowPlayerController.h"
+#include "Shop/ShopRules.h"
+#include "Shop/ShopSettings.h"
+#include "Shop/RoomBank.h"
+#include "Interaction/SellMachineActor.h"
+#include "Items/KeycardItem.h"
+#include "Dimhallow.h"
+#include "EngineUtils.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/GameStateBase.h"
+#include "Net/UnrealNetwork.h"
+#include "Camera/PlayerCameraManager.h"
+
+ARoundState::ARoundState()
+{
+    bReplicates = true;
+    bAlwaysRelevant = true;
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.TickInterval = 0.2f;
+}
+ARoundState* ARoundState::Find(const UWorld* World)
+{
+    if (!World) return nullptr;
+    // 괴물과 캐릭터가 매 프레임 물어보므로, 한 번 찾은 것은 기억해 두고 다시 훑지 않습니다. 에디터에서는 월드가 여럿일 수 있어 월드마다 기억합니다.
+    static TArray<TWeakObjectPtr<ARoundState>> Known;
+    for (int32 Index = Known.Num() - 1; Index >= 0; --Index)
+    {
+        ARoundState* Round = Known[Index].Get();
+        if (!Round || Round->IsActorBeingDestroyed()) Known.RemoveAtSwap(Index);
+        else if (Round->GetWorld() == World) return Round;
+    }
+    for (TActorIterator<ARoundState> It(World); It; ++It)
+    {
+        Known.Add(*It);
+        return *It;
+    }
+    return nullptr;
+}
+void ARoundState::BeginPlay()
+{
+    Super::BeginPlay();
+    if (!HasAuthority()) return;
+    // 이번 판 할당량은 이 방이 지금까지 클리어한 판 수로 정합니다
+    const ARoomBank* Bank = ARoomBank::Get(this);
+    Quota = FShopRules::GetQuota(Bank ? Bank->GetClearedRounds() : 0);
+    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round quota: %d (cleared %d)"), Quota, Bank ? Bank->GetClearedRounds() : 0);
+}
+void ARoundState::AddQuotaProgress(int32 Amount)
+{
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing || Amount <= 0) return;
+    const bool bWasMet = IsQuotaMet();
+    const int32 Surplus = FShopRules::SplitTakings(Amount, Quota, QuotaProgress);
+    if (Surplus > 0)
+        if (ARoomBank* Bank = ARoomBank::Get(this))
+        {
+            Bank->AddMoney(Surplus);
+            SurplusPaid += Surplus;
+        }
+    ForceNetUpdate();
+    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] +%d: quota %d/%d, surplus to the room %d"), Amount, QuotaProgress, Quota, Surplus);
+    if (!bWasMet && IsQuotaMet()) DeliverKeycard();
+}
+void ARoundState::StartSubMissions()
+{
+    if (!HasAuthority() || ActiveSubMissions.Num() > 0) return;
+    // 목록에서 겹치지 않게 무작위로 몇 개 고릅니다
+    TArray<UClass*> Pool;
+    for (const TSoftClassPtr<USubMission>& Soft : UShopSettings::Get()->SubMissions)
+        if (UClass* Class = Soft.LoadSynchronous(); Class && !Class->HasAnyClassFlags(CLASS_Abstract)) Pool.AddUnique(Class);
+    const int32 Count = FMath::Min(Pool.Num(), UShopSettings::Get()->SubMissionsPerRound);
+    for (int32 I = 0; I < Count; ++I)
+    {
+        UClass* Class = Pool[FMath::RandRange(0, Pool.Num() - 1)];
+        Pool.Remove(Class);
+        USubMission* Mission = NewObject<USubMission>(this, Class);
+        Mission->Setup(this, ActiveSubMissions.Num());
+        ActiveSubMissions.Add(Mission);
+        SubMissions.Add(Mission->MakeStatus());
+        UE_LOG(LogDimhallow, Log, TEXT("[SubMission][Server] Picked %s (%s, reward %d)"), *Class->GetName(), *Mission->Title, Mission->Reward);
+    }
+    for (USubMission* Mission : ActiveSubMissions) Mission->Begin();
+    ForceNetUpdate();
+}
+void ARoundState::NotifySubMissions(FName Event, AActor* Source, int32 Amount)
+{
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing) return;
+    for (USubMission* Mission : ActiveSubMissions)
+        if (Mission && !Mission->IsDone()) Mission->OnEvent(Event, Source, Amount);
+}
+void ARoundState::OnSubMissionChanged(int32 Index, const FSubMissionStatus& Status)
+{
+    if (!SubMissions.IsValidIndex(Index)) return;
+    SubMissions[Index] = Status;
+    ForceNetUpdate();
+}
+void ARoundState::SetKeycardState(EKeycardState State)
+{
+    if (!HasAuthority() || KeycardState == State) return;
+    KeycardState = State;
+    ForceNetUpdate();
+    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Keycard: %s"), *UEnum::GetValueAsString(State));
+}
+void ARoundState::DeliverKeycard()
+{
+    if (KeycardState != EKeycardState::Waiting) return;
+    SetKeycardState(EKeycardState::Coming);
+    // 쉘터의 판매 리프트가 혼자 내려갔다가 키카드를 싣고 올라옵니다
+    for (TActorIterator<ASellMachineActor> It(GetWorld()); It; ++It)
+    {
+        It->RequestKeycard();
+        return;
+    }
+    // 판매 리프트가 없는 맵(시험 맵): 살아 있는 첫 사람 발밑에 둡니다
+    for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+    {
+        if (It->IsOutOfPlay()) continue;
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        if (AKeycardItem* Card = GetWorld()->SpawnActor<AKeycardItem>(AKeycardItem::StaticClass(), It->GetActorTransform(), Params))
+            FShopRules::LayOutItemsInFront(GetWorld(), It->GetActorTransform(), { Card });
+        SetKeycardState(EKeycardState::Delivered);
+        return;
+    }
+}
+float ARoundState::GetElapsedSeconds() const
+{
+    if (RoundStartServerTime < 0.0) return 0.0f;
+    const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+    const double Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    return float(FMath::Max(0.0, Now - RoundStartServerTime));
+}
+void ARoundState::AddSoldValue(int32 Amount)
+{
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing || Amount <= 0) return;
+    SoldValue += Amount;
+    ++SoldCount;
+    ForceNetUpdate();
+}
+bool ARoundState::IsPlaying(const UWorld* World)
+{
+    const auto* Round = Find(World);
+    return !Round || Round->Outcome == ERoundOutcome::Playing;
+}
+bool ARoundState::AreAllPlayersLoaded(const UWorld* World)
+{
+    const auto* Round = Find(World);
+    return Round && Round->bAllPlayersLoaded;
+}
+void ARoundState::UpdatePlayersLoaded()
+{
+    if (bAllPlayersLoaded) return;
+    auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
+    // 아직 맵에 도착하지 않은 인원 + 도착한 인원이 이번 판의 전체 인원입니다.
+    int32 Arrived = 0, Loaded = 0;
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        if (const auto* PC = Cast<ADimhallowPlayerController>(It->Get()))
+        {
+            ++Arrived;
+            if (PC->IsLoadingReady()) ++Loaded;
+        }
+    LoadedPlayers = Loaded;
+    ExpectedPlayers = Arrived + (Sessions ? Sessions->GetAwaitingPlayerCount() : 0);
+    const bool bAllReady = ExpectedPlayers > 0 && Loaded == ExpectedPlayers;
+    // 응답이 없는 플레이어 때문에 모두의 로딩 화면이 멈추지 않게 합니다.
+    const bool bTimedOut = StartupSeconds >= GetDefault<ULoadingScreenSettings>()->MaxPlayerWait;
+    if (!bAllReady && !bTimedOut) return;
+    bAllPlayersLoaded = true;
+    RoundStartTime = GetWorld()->GetTimeSeconds();
+    {
+        const AGameStateBase* GameState = GetWorld()->GetGameState();
+        RoundStartServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : RoundStartTime;
+    }
+    LoadedPlayers = ExpectedPlayers;
+    StartSubMissions();
+    ForceNetUpdate();
+    UE_LOG(LogTemp, Display, TEXT("[Loading][Server] All players loaded after %.1f s%s"), StartupSeconds, bAllReady ? TEXT("") : TEXT(" (gave up waiting)"));
+}
+void ARoundState::Evaluate()
+{
+    if (!HasAuthority() || Outcome != ERoundOutcome::Playing) return;
+    int32 Active = 0;
+    PlayerCount = EscapedCount = 0;
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+    {
+        const auto* PC = It->Get();
+        const auto* Player = PC ? Cast<ADimhallowCharacter>(PC->GetPawn()) : nullptr;
+        if (!IsValid(Player) || Player->IsActorBeingDestroyed()) continue;
+        ++PlayerCount;
+        if (Player->HasEscaped()) ++EscapedCount;
+        else if (!Player->IsDowned()) ++Active;
+    }
+    if (PlayerCount == 0) return;
+    // 남은 사람이 모두 탈출하거나 쓰러졌을 때 결과를 냅니다. 한 명이라도 탈출했으면 승리입니다.
+    if (Active == 0) Outcome = EscapedCount > 0 ? ERoundOutcome::Victory : ERoundOutcome::Defeat;
+    if (Outcome == ERoundOutcome::Playing) return;
+    // 결과 문구를 오래 띄우지 않고, 화면이 까맣게 사라지면 바로 로비(결산 화면)로 갑니다.
+    ReturnAt = GetWorld()->GetTimeSeconds() + ReturnFadeTime;
+    OnRep_Outcome();
+    for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+    {
+        It->StopRepairOnServer();
+        if (auto* Inventory = It->GetInventory())
+        {
+            if (auto* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+            Inventory->SetLocked(true);
+        }
+    }
+    ForceNetUpdate();
+    UE_LOG(LogTemp, Log, TEXT("[Round][Server] Result=%s Escaped=%d/%d"), Outcome == ERoundOutcome::Victory ? TEXT("Victory") : TEXT("Defeat"), EscapedCount, PlayerCount);
+    // 구매 아이템을 다음 판 몫으로 바꾸고, 승리면 탈출한 사람에게 상금을 보냅니다.
+    FShopRules::SettleRound(GetWorld(), Outcome);
+}
+void ARoundState::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (!HasAuthority()) return;
+    StartupSeconds += DeltaSeconds;
+    UpdatePlayersLoaded();
+    if (Outcome == ERoundOutcome::Playing)
+        for (USubMission* Mission : ActiveSubMissions)
+            if (Mission && !Mission->IsDone()) Mission->TickMission(DeltaSeconds);
+    auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
+    // 맵 이동 중 아직 도착하지 않은 동료 때문에 결과가 조기 확정되지 않게 합니다.
+    if (StartupSeconds >= 3 && (!Sessions || !Sessions->IsAwaitingPlayers() || StartupSeconds >= 60)) Evaluate();
+    if (Outcome != ERoundOutcome::Playing && !bReturnRequested && GetWorld()->GetTimeSeconds() >= ReturnAt)
+    {
+        // A busy session has not accepted the request; retry next tick instead of getting stuck.
+        if (Sessions) bReturnRequested = Sessions->ReturnPartyToLobby();
+    }
+}
+void ARoundState::OnRep_Outcome()
+{
+    if (Outcome == ERoundOutcome::Playing || GetNetMode() == NM_DedicatedServer) return;
+    // 소리까지 함께 줄이며 까맣게 두고, 로비로 넘어갈 때 로딩 화면이 이어받습니다.
+    for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+        if (APlayerController* PC = It->Get(); PC && PC->IsLocalController() && PC->PlayerCameraManager)
+        {
+            // 이미 까매진 화면(리프트를 타고 떠난 사람)은 지금 어두운 정도에서 이어 가야 합니다. 0부터 다시 시작하면
+            // 잠깐 화면이 밝아져 내려가는 리프트가 보였다가 다시 까매집니다.
+            const float From = FMath::Clamp(PC->PlayerCameraManager->FadeAmount, 0.f, 1.f);
+            PC->PlayerCameraManager->StartCameraFade(From, 1.f, ReturnFadeTime * (1.f - From), FLinearColor::Black, true, true);
+        }
+}
+
+void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARoundState, Outcome);
+    DOREPLIFETIME(ARoundState, ReturnAt);
+    DOREPLIFETIME(ARoundState, EscapedCount);
+    DOREPLIFETIME(ARoundState, PlayerCount);
+    DOREPLIFETIME(ARoundState, bAllPlayersLoaded);
+    DOREPLIFETIME(ARoundState, LoadedPlayers);
+    DOREPLIFETIME(ARoundState, ExpectedPlayers);
+    DOREPLIFETIME(ARoundState, SoldValue);
+    DOREPLIFETIME(ARoundState, SoldCount);
+    DOREPLIFETIME(ARoundState, RoundStartServerTime);
+    DOREPLIFETIME(ARoundState, Quota);
+    DOREPLIFETIME(ARoundState, QuotaProgress);
+    DOREPLIFETIME(ARoundState, SurplusPaid);
+    DOREPLIFETIME(ARoundState, KeycardState);
+    DOREPLIFETIME(ARoundState, SubMissions);
+}

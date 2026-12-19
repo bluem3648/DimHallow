@@ -68,7 +68,7 @@
 - `BP_FirstPersonCharacter` 클래스 디폴트 → `Inventory > Equipment`의 `Held Item Socket/Offset`, `Third Person Held Item Socket/Offset`에서 각각 부착 위치·회전·크기를 조절할 수 있습니다. 기본 소켓은 `hand_r`입니다. 1인칭 소켓이 없으면 카메라 기준 `(40, 20, -20)`으로 대체합니다. 3인칭 소켓이 없으면 외형을 숨기고 `missing third-person socket` 경고를 출력합니다. 실제 손 위치는 플레이 검증이 필요합니다.
 - 선택 인덱스와 아이템 클래스는 별도 속성으로 복제됩니다. 외형은 인벤토리 수신 순서에 의존하지 않고 `EquippedItemClass`만 사용합니다. 네트워크 수신 시점에 따라 UI와 외형 갱신 사이에 짧은 차이가 있을 수 있습니다.
 
-변경 파일: `Source/gogameso/gogamesoCharacter.h/.cpp`, `Source/gogameso/Interaction/InteractionTestActor.h`.
+변경 파일: `Source/Dimhallow/DimhallowCharacter.h/.cpp`, `Source/Dimhallow/Interaction/InteractionTestActor.h`.
 
 검증: Windows Editor Development 빌드 성공, `git diff --check` 통과. 사용자가 2인 장착·해제·슬롯 전환을 양방향으로 확인했습니다. 늦은 접속 테스트는 별도 확인이 필요합니다.
 
@@ -91,7 +91,7 @@
 - 아이템 클래스 기본 메시의 크기와 원점을 사용해 바닥 위 위치를 계산합니다. 현재 테스트 아이템의 기본 메시 기준이며, 생성 스크립트가 외형·충돌을 바꾸는 아이템은 별도 확장이 필요합니다.
 - 서버 월드 액터 생성 성공 후에만 슬롯을 비우고 장착 상태·소유자 UI를 갱신합니다. 실패하면 아이템은 인벤토리에 남습니다. 새 월드 액터는 기존 복제 설정으로 다른 클라이언트에도 생성됩니다.
 - 선택 슬롯 번호는 유지합니다. 빈 슬롯·반복 입력은 추가 아이템을 생성하지 않습니다. 메뉴가 열려 있으면 로컬 입력을 막고, 서버에서도 컨트롤러·폰·슬롯·입력 차단 상태를 검사합니다.
-- 변경 파일: `Source/gogameso/gogamesoCharacter.h/.cpp`. Windows Editor Development 빌드와 `git diff --check` 통과. 플레이 검증 대기.
+- 변경 파일: `Source/Dimhallow/DimhallowCharacter.h/.cpp`. Windows Editor Development 빌드와 `git diff --check` 통과. 플레이 검증 대기.
 
 ### 3-5 사용자 테스트
 
@@ -144,24 +144,24 @@
 | 날짜 | 단계 | 변경 파일·에셋 / 구현 내용 | 빌드·플레이 검증 결과 | 남은 작업 |
 | --- | --- | --- | --- | --- |
 | 2026-10-08 | 계획 | 단계별 구현 계획 작성 | 미실시 | 3-1 상호작용 기반부터 시작 |
-| 2026-10-08 | 3-1 | `Source/gogameso/Interaction/Interactable.h`, `InteractionTestActor.h/.cpp`, `Source/gogameso/gogamesoCharacter.h/.cpp`: 인터페이스, 테스트 액터, 로컬 시선 탐지 | 사용자 대상 탐지 로그 출력 확인 | 안내 위젯, E키 연결, 거리·장애물·메뉴 입력 차단 검증 |
+| 2026-10-08 | 3-1 | `Source/Dimhallow/Interaction/Interactable.h`, `InteractionTestActor.h/.cpp`, `Source/Dimhallow/DimhallowCharacter.h/.cpp`: 인터페이스, 테스트 액터, 로컬 시선 탐지 | 사용자 대상 탐지 로그 출력 확인 | 안내 위젯, E키 연결, 거리·장애물·메뉴 입력 차단 검증 |
 | 2026-10-08 | 3-1 UI 수정 | `WBP_InteractionPrompt`의 함수 시작을 캐스트로 연결하고 빈 즉시 반환 제거. `BP_FirstPersonPlayerController`의 Create Widget Owning Player에 Self 연결 | 블루프린트 컴파일·저장, 실행 선과 반환값 연결 확인 | 게임 내 안내 표시 재검증, E키 연결 |
-| 2026-10-08 | 3-1 입력 | `gogamesoCharacter.h/.cpp`: E키, 로컬·메뉴 검사, 입력 순간 대상 재검사, 확인 로그 | 사용자 UI 표시 성공 보고. Windows Editor Development 빌드 성공 | E키 로그, 거리 밖·장애물·메뉴 차단 실제 검증 |
+| 2026-10-08 | 3-1 입력 | `DimhallowCharacter.h/.cpp`: E키, 로컬·메뉴 검사, 입력 순간 대상 재검사, 확인 로그 | 사용자 UI 표시 성공 보고. Windows Editor Development 빌드 성공 | E키 로그, 거리 밖·장애물·메뉴 차단 실제 검증 |
 | 2026-10-08 | 3-1 검증 완료 | 시선 탐지·안내 UI·E키 입력 기반 | 사용자 검증 완료 보고: 대상 E키 로그, 대상 없음·거리 밖·메뉴 입력 차단 | 3-2 구현. 장애물·다중 PC 검증 결과는 별도 기록 필요 |
-| 2026-10-08 | 3-2 획득 | `gogamesoCharacter.h/.cpp`: 최소 2슬롯, 소유자 복제, 서버 보관·제거·실패 복구 | Windows Editor Development 빌드 성공. 요청에 따라 플레이 테스트 미실시 | 사용자 획득·가득 참·동시 요청 검증 |
-| 2026-10-08 15:49~15:50 KST | 3-2 사용자 테스트 로그 확인 | `Saved/Logs/gogameso.log`: 2인 PIE에서 서로 다른 아이템 4개를 슬롯 1·2로 획득, 슬롯 값 로그 2세트, 세 번째 대상은 inventory full로 3회 거부 | 기본 획득·슬롯 갱신·가득 참 처리 확인. 해당 실행 구간에 관련 오류 없음 | 로그에 플레이어 식별자가 없어 소유자별 복제 엄밀 확인은 제한됨. 양쪽 화면 제거 및 동일 아이템 동시 요청은 별도 확인 필요 |
+| 2026-10-08 | 3-2 획득 | `DimhallowCharacter.h/.cpp`: 최소 2슬롯, 소유자 복제, 서버 보관·제거·실패 복구 | Windows Editor Development 빌드 성공. 요청에 따라 플레이 테스트 미실시 | 사용자 획득·가득 참·동시 요청 검증 |
+| 2026-10-08 15:49~15:50 KST | 3-2 사용자 테스트 로그 확인 | `Saved/Logs/Dimhallow.log`: 2인 PIE에서 서로 다른 아이템 4개를 슬롯 1·2로 획득, 슬롯 값 로그 2세트, 세 번째 대상은 inventory full로 3회 거부 | 기본 획득·슬롯 갱신·가득 참 처리 확인. 해당 실행 구간에 관련 오류 없음 | 로그에 플레이어 식별자가 없어 소유자별 복제 엄밀 확인은 제한됨. 양쪽 화면 제거 및 동일 아이템 동시 요청은 별도 확인 필요 |
 
 ## 3-7 이탈 시 인벤토리 처리
 
-- 서버 `AgogamesoPlayerController::PawnLeavingGame`에서 폰이 제거되기 전에 두 슬롯 모두 내려놓습니다. 메뉴 나가기와 비정상 연결 종료 모두 서버가 이탈을 감지한 시점에 처리합니다. 연결 타임아웃 전까지는 즉시 떨어지지 않을 수 있습니다.
+- 서버 `ADimhallowPlayerController::PawnLeavingGame`에서 폰이 제거되기 전에 두 슬롯 모두 내려놓습니다. 메뉴 나가기와 비정상 연결 종료 모두 서버가 이탈을 감지한 시점에 처리합니다. 연결 타임아웃 전까지는 즉시 떨어지지 않을 수 있습니다.
 - 선택 슬롯과 관계없이 캐릭터 바로 아래에 생성합니다. 두 아이템이 겹치지 않도록 이탈 처리에 한해서 기존 아이템 위에 차례로 쌓습니다. 다른 플레이어가 E로 다시 주울 수 있습니다.
 - 성공한 슬롯만 비우므로 반복 호출과 재시도에서 중복 생성되지 않습니다. G키 버리기도 같은 서버 배치 함수를 사용하지만 기존 아이템 위 쌓기는 이탈 처리만 허용합니다.
 - 바닥 없음·막힌 공간·생성 실패 시 슬롯을 버리지 않습니다. 폰을 숨기고 충돌·이동을 끈 뒤 컨트롤러와 분리하여 1초마다 재시도합니다. 모든 슬롯을 내려놓으면 남은 폰을 제거합니다. 배치 조건이 계속 충족되지 않으면 현재 월드에서 보관 상태가 유지됩니다.
 - 맵 이동·월드 종료 중에는 드롭을 생성하지 않습니다. 맵 간 인벤토리 저장은 아직 없으며, 방장이 나가 서버 자체가 종료되면 월드의 아이템도 사라집니다. 호스트 이전 기능은 포함하지 않습니다.
-- 자동 테스트 `gogameso.Inventory.DisconnectDrop`: 실제 프로젝트 BP 기본값을 사용해 두 슬롯 생성, 중복 호출 방지, 실패 시 슬롯 보존, 재시도, 월드 종료 시 생성 방지를 검사합니다.
+- 자동 테스트 `Dimhallow.Inventory.DisconnectDrop`: 실제 프로젝트 BP 기본값을 사용해 두 슬롯 생성, 중복 호출 방지, 실패 시 슬롯 보존, 재시도, 월드 종료 시 생성 방지를 검사합니다.
 
 실제 2인 테스트: 참가자가 아이템 2개를 들고 Tab 메뉴에서 나가기 → 방장이 발밑의 2개를 다시 줍기. 참가자 프로세스 종료도 반복하고, 빈 인벤토리 이탈과 G 직후 이탈에서 중복 생성이 없는지 확인합니다. 이 네트워크 통합 테스트는 사용자 검증 대기입니다.
 
-검증 결과: Windows Editor Development 빌드 성공, 자동 테스트 gogameso.Inventory.DisconnectDrop 성공(2026-10-08), git diff --check 통과. 실제 Steam 참가자 이탈·재획득은 아직 미실시.
+검증 결과: Windows Editor Development 빌드 성공, 자동 테스트 Dimhallow.Inventory.DisconnectDrop 성공(2026-10-08), git diff --check 통과. 실제 Steam 참가자 이탈·재획득은 아직 미실시.
 
 2026-10-09: 사용자가 참가자 이탈 후 아이템 드롭·재획득 테스트 완료를 보고했습니다. 3-6 사용은 계속 보류하고 페이즈 4로 진행합니다.

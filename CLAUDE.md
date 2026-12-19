@@ -1,10 +1,10 @@
-# gogameso
+# Dimhallow
 
 최대 4인 1인칭 협동 공포 게임 (캡스톤). 기획 요약과 미합의 항목은 [README.md](README.md) 참고 — 기획이 상충하는 부분은 임의로 정하지 말고 먼저 물어볼 것.
 
 ## 환경
 
-- Unreal Engine 5.8 (런처 빌드), C++ 모듈 하나: `Source/gogameso`
+- Unreal Engine 5.8 (런처 빌드), C++ 모듈 하나: `Source/Dimhallow`
 - 에디터가 켜져 있으면 `unreal-mcp` (`.mcp.json`, `localhost:8000`)로 에디터를 직접 조작할 수 있음. 연결이 안 되면 에디터가 꺼져 있는 것
 - 에디터 MCP 서버는 기본으로 꺼져 있음. 에디터 콘솔에서 `ModelContextProtocol.StartServer`를 실행하거나 Editor Preferences → Model Context Protocol → Auto Start Server를 켤 것
 - `meshy` MCP(3D 모델 생성)는 각자 사용자 환경 변수 `MESHY_API_KEY`에 Meshy API 키를 넣어야 동작함. 키는 커밋하지 않음
@@ -13,18 +13,18 @@
 ## 빌드
 
 ```powershell
-& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" gogamesoEditor Win64 Development -Project="$PWD\gogameso.uproject" -WaitMutex
+& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" DimhallowEditor Win64 Development -Project="$PWD\Dimhallow.uproject" -WaitMutex
 ```
 
 - 엔진 경로는 PC마다 다를 수 있음
 - 에디터가 켜진 상태에서는 위 명령이 실패함. 이때는 에디터의 라이브 코딩(Ctrl+Alt+F11)으로 컴파일하고, `EditorToolset.LogsToolset`으로 결과 로그를 확인
 - 헤더에서 `UPROPERTY`/`UFUNCTION`/클래스 구조를 바꾼 경우에는 라이브 코딩 대신 에디터를 끄고 전체 빌드
-- 새 폴더를 만들면 `gogameso.Build.cs`의 `PublicIncludePaths`에 추가
+- 새 폴더를 만들면 `Dimhallow.Build.cs`의 `PublicIncludePaths`에 추가
 
 ## 코드 구조
 
 - `Monster/` — 괴물. `AMonsterBase`의 서버 FSM(`UpdateState`)을 상속해서 종류별로 구현. 빛 감지는 `LightSourceComponent` + `LightSourceSubsystem`, 소리 감지는 `SoundSourceComponent` + `SoundSourceSubsystem`. 괴물별 동작과 다른 파트 연동 방법은 [Docs/MonsterPart.md](Docs/MonsterPart.md)
-- `Shop/` — 돈과 상점 규칙. 돈은 각자 PC에 Steam ID별로 저장(`UWalletSubsystem`), 구매 목록은 방이 유지되는 동안 `AgogamesoPlayerState`에 보관. 판 정산·지급 규칙은 `FShopRules`, 수치는 Project Settings → Game → Shop. 서버에서 플레이어에게 돈을 줄 때는 `AgogamesoPlayerState::GiveMoneyOnServer`
+- `Shop/` — 돈과 상점 규칙. 돈과 구매 목록은 방마다 팀 공용(`ARoomBank`, 서버 권한·복제), 세이브는 방장 PC의 슬롯 3개(`URoomSaveSubsystem`, `Room_1~3`). 판 도중 변화는 정산 때만 저장되고 도중에 나가면 판 시작 전으로 되돌아감. 판 정산·지급 규칙은 `FShopRules`, 수치는 Project Settings → Game → Shop. 서버에서 방에 돈을 넣을 때는 `ARoomBank::Get(this)->AddMoney(Price)`
 - `Variant_Horror/` — 실제 게임에 쓰는 캐릭터·게임모드·UI
 - `Variant_Shooter/` — 엔진 템플릿 코드. 참고용이며 게임 기능을 여기에 추가하지 않음
 - `Content/`의 `.uasset`/`.umap`은 바이너리라 직접 편집 불가 — unreal-mcp로만 수정
