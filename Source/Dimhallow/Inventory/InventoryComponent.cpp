@@ -196,6 +196,20 @@ void UInventoryComponent::RequestSelectSlot(int32 SlotIndex)
 	ServerSelectSlot(SlotIndex);
 }
 
+void UInventoryComponent::RequestToggleSlot(int32 SlotIndex)
+{
+	const APawn* Pawn = GetOwnerPawn();
+	if (!Pawn || !Pawn->IsLocallyControlled() || !CanOwnerUseInventory() || !Slots.IsValidIndex(SlotIndex)) return;
+	ServerToggleSlot(SlotIndex);
+}
+
+void UInventoryComponent::ServerToggleSlot_Implementation(int32 SlotIndex)
+{
+	// 이미 손에 든 칸의 숫자 키를 다시 누르면 넣고 맨손이 됩니다. 빈 칸이거나 다른 칸이면 그 칸을 고릅니다
+	const bool bPutAway = Slots.IsValidIndex(SlotIndex) && SlotIndex == SelectedSlotIndex && Slots[SlotIndex];
+	ServerSelectSlot_Implementation(bPutAway ? INDEX_NONE : SlotIndex);
+}
+
 void UInventoryComponent::RequestCycleSlot(int32 Step)
 {
 	const APawn* Pawn = GetOwnerPawn();

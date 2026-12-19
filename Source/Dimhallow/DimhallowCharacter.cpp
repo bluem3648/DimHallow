@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DimhallowCharacter.h"
+#include "Interaction/ShoppingCartActor.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Interaction/GeneratorBatteryBox.h"
 #include "Interaction/ExitKeySlot.h"
@@ -703,6 +704,7 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 	if (GrabbedItem && HasAuthority()) UpdateGrabOnServer();
+	if (PushingCart && HasAuthority()) UpdateCartPushOnServer(DeltaSeconds);
 	UpdateExecutionWake();
 	// 가면 괴물이 얼굴에 붙어 있는 동안 화면 가장자리 피가 계속 맥박치듯 번집니다
 	if (ClingingMask && GetFirstPersonViewer())
@@ -726,6 +728,7 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 	UpdateKnockDown(DeltaSeconds);
 	UpdatePunch(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
+	GrabPoseAlpha = FMath::FInterpConstantTo(GrabPoseAlpha, IsGrabbing() && !IsOutOfPlay() && !IsKnockedDown() ? 1.0f : 0.0f, DeltaSeconds, GrabPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
@@ -1192,6 +1195,8 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		const FText LiftText = StartLift->GetPromptFor(this, bActionable);
 		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), LiftText) : LiftText;
 	}
+	// 카트: 안내 없이 우클릭으로 밉니다
+	if (Cast<AShoppingCartActor>(Target)) return FText::GetEmpty();
 	// 배터리를 안고 있는 동안은 다른 것을 주울 수 없습니다
 	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem())
 		return NSLOCTEXT("Interaction", "HandsFull", "배터리를 들고 있어 주울 수 없습니다");
@@ -1211,15 +1216,6 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 	if (ActionText.IsEmpty())
 	{
 		return FText::GetEmpty();
-	}
-
-	// 맨손이면 바닥 아이템을 우클릭으로 끌 수 있다는 것도 같이 알려 줍니다
-	if (CanGrabFocusedItem())
-	{
-		return FText::Format(
-			NSLOCTEXT("Interaction", "KeyboardPromptWithGrab", "E: {0} · 우클릭 유지: 끌기"),
-			ActionText
-		);
 	}
 
 	// 예: "줍기" → "E: 줍기"
@@ -1391,6 +1387,8 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target)) return Terminal->HandleInteractionRequest(this);
 	// 시작 리프트는 판매 리프트를 겸합니다. 발판 위 물건이 선을 막으므로 겨누는 부위(버튼·발판)를 리프트가 직접 검사합니다
 	if (AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target)) return StartLift->HandleInteractionRequest(this);
+	// 카트는 E가 아니라 우클릭으로 밉니다
+	if (Cast<AShoppingCartActor>(Target)) return false;
 	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop)
 		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar) && !IsValid(KeySlot) && !IsValid(UpgradeStation))
 	{
@@ -1547,8 +1545,8 @@ void ADimhallowCharacter::UseItemPressed()
 	// 로비에서는 아이템을 쓰지 않습니다(들고 다니기만 합니다). 맨손 주먹질은 됩니다
 	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && IsInLobbyLevel()) LobbyUseRefusedTime = GetWorld()->GetTimeSeconds();
 	else if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()) Item->RequestStartUse();
-	// 맨손이면 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다. 바닥 아이템 잡기는 우클릭입니다
-	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && PunchAnimation) ServerPunch();
+	// 맨손이면 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다. 바닥 아이템 잡기는 우클릭이고, 잡고 있는 동안은 주먹이 나가지 않습니다
+	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && PunchAnimation && !bGrabInputHeld && !IsGrabbing()) ServerPunch();
 }
 
 bool ADimhallowCharacter::CanGrabFocusedItem() const
@@ -1558,12 +1556,48 @@ bool ADimhallowCharacter::CanGrabFocusedItem() const
 		&& CanUseItemInput() && !RepairGenerator && !IsKnockedDown();
 }
 
+AShoppingCartActor* ADimhallowCharacter::GetPushableFocusedCart() const
+{
+	AShoppingCartActor* Cart = Cast<AShoppingCartActor>(FocusedInteractable.Get());
+	return Cart && Cart->CanBePushed() && !Inventory->GetEquippedItem() && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() ? Cart : nullptr;
+}
+
 void ADimhallowCharacter::GrabPressed()
 {
+	if (!IsLocallyControlled()) return;
+	// 맨손으로 카트를 보고 우클릭하면 손잡이를 잡고, 누르고 있는 동안 앞에 두고 밉니다
+	if (AShoppingCartActor* Cart = GetPushableFocusedCart())
+	{
+		bGrabInputHeld = true;
+		ServerStartPushCart(Cart);
+		return;
+	}
 	// 맨손으로 바닥 아이템을 보고 우클릭하면 잡아서, 누르고 있는 동안 끌고 다닙니다
-	if (!IsLocallyControlled() || !CanGrabFocusedItem()) return;
+	if (!CanGrabFocusedItem()) return;
 	bGrabInputHeld = true;
 	ServerStartGrab(Cast<AItemBase>(FocusedInteractable.Get()));
+}
+
+void ADimhallowCharacter::ServerStartPushCart_Implementation(AShoppingCartActor* Cart)
+{
+	StopGrabOnServer();
+	if (!IsValid(Cart) || Inventory->GetEquippedItem() || IsOutOfPlay() || IsKnockedDown() || RepairGenerator) return;
+	if (Cart->StartPush(this)) PushingCart = Cart;
+}
+
+void ADimhallowCharacter::UpdateCartPushOnServer(float DeltaSeconds)
+{
+	// 손에 다른 것을 들었거나, 쓰러지거나, 수리를 시작하거나, 카트가 벽에 걸려 따라오지 못하면 놓칩니다
+	if (!IsValid(PushingCart) || PushingCart->GetPushedBy() != this || Inventory->GetEquippedItem()
+		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || !PushingCart->UpdatePush(DeltaSeconds))
+	{
+		StopGrabOnServer();
+	}
+}
+
+float ADimhallowCharacter::GetCartPushMoveSpeed() const
+{
+	return PushingCart && !bDowned ? PushingCart->GetPushMoveSpeed() : -1.0f;
 }
 
 void ADimhallowCharacter::GrabReleased()
@@ -1611,6 +1645,8 @@ void ADimhallowCharacter::StopGrabOnServer()
 	if (GrabHandle && GrabHandle->GetGrabbedComponent()) GrabHandle->ReleaseComponent();
 	if (GrabbedItem && GrabbedItem->GetGrabbedBy() == this) GrabbedItem->SetGrabbedBy(nullptr);
 	GrabbedItem = nullptr;
+	if (PushingCart && PushingCart->GetPushedBy() == this) PushingCart->StopPush();
+	PushingCart = nullptr;
 }
 
 void ADimhallowCharacter::UpdateGrabOnServer()
@@ -1685,6 +1721,8 @@ void ADimhallowCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(ADimhallowCharacter, KnockDownYaw);
 	DOREPLIFETIME(ADimhallowCharacter, PunchCount);
 	DOREPLIFETIME(ADimhallowCharacter, DraggingCorpse);
+	DOREPLIFETIME(ADimhallowCharacter, PushingCart);
+	DOREPLIFETIME(ADimhallowCharacter, GrabbedItem);
 	DOREPLIFETIME(ADimhallowCharacter, bReadingMap);
 	DOREPLIFETIME(ADimhallowCharacter, bDead);
 	DOREPLIFETIME(ADimhallowCharacter, DownedServerTime);
@@ -1747,7 +1785,9 @@ void ADimhallowCharacter::SelectPreviousSlot() { if (!AdjustShellDrop(1)) Invent
 
 void ADimhallowCharacter::SelectInventorySlot(int32 SlotIndex)
 {
-	Inventory->RequestSelectSlot(SlotIndex);
+	// 숫자 키는 누를 때마다 그 칸을 들고 넣기를 오갑니다. X(맨손)는 언제나 넣기만 합니다
+	if (SlotIndex == INDEX_NONE) Inventory->RequestSelectSlot(INDEX_NONE);
+	else Inventory->RequestToggleSlot(SlotIndex);
 }
 
 void ADimhallowCharacter::RefreshLocalHeldItem()
@@ -2212,6 +2252,9 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 			}
 		}
 	}
+
+	// 아이템을 끌거나 카트를 미는 동안은 오른손을 앞으로 뻗어 잡고 있습니다
+	if (GrabPoseAlpha > 0.0f) ApplyGrabArm(PoseMesh, Look, GrabPoseAlpha);
 
 	if (HoldPoseAlpha <= 0.0f) return;
 	// 카메라는 1인칭 팔의 머리뼈에 붙어 있고, 몸 메시도 같은 뼈대라 같은 눈 위치를 씁니다.
@@ -4325,7 +4368,7 @@ void ADimhallowCharacter::ApplyKnockDownPose(USkeletalMeshComponent* PoseMesh)
 void ADimhallowCharacter::ServerPunch_Implementation()
 {
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (!PunchAnimation || Now - LastPunchServerTime < PunchInterval || !CanPlay() || IsKnockedDown() || RepairGenerator || Executor) return;
+	if (!PunchAnimation || Now - LastPunchServerTime < PunchInterval || !CanPlay() || IsKnockedDown() || RepairGenerator || Executor || IsGrabbing()) return;
 	if (Inventory && Inventory->GetEquippedItem()) return;
 	LastPunchServerTime = Now;
 	++PunchCount;
@@ -4499,6 +4542,22 @@ void ADimhallowCharacter::ApplyPunchPose(USkeletalMeshComponent* PoseMesh, bool 
 	{
 		if (IsUnder(Bone, Upper)) Blend(Bone, Source[Bone] * ToBody, PunchAlpha);
 	}
+}
+
+void ADimhallowCharacter::ApplyGrabArm(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha)
+{
+	// 오른팔을 IK로 눈앞 조금 아래로 뻗습니다. 손은 팔뚝 방향을 그대로 이어 손목이 꺾이지 않게 하고, 손가락은 살짝 오므려 쥔 모양입니다
+	PlayerBodyPose::FArmSettings Arm;
+	Arm.EyeOffset = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetRelativeLocation() : FVector::ZeroVector;
+	Arm.HandOffset = GrabHandOffset;
+	Arm.ElbowHint = RepairElbowHintRight;
+	const FVector Reach = GrabHandOffset - RepairShoulderOffset;
+	const FRotator Along(FMath::RadiansToDegrees(FMath::Atan2(Reach.Z, Reach.Size2D())), FMath::RadiansToDegrees(FMath::Atan2(Reach.Y, Reach.X)), 0.0f);
+	Arm.HandRotation = Along.Quaternion() * RepairHandRotationRight.Quaternion();
+	Arm.FingerCurl = GrabFingerCurl;
+	Arm.ThumbCurl = GrabThumbCurl;
+	Arm.MaxStretch = 1.1f;
+	PlayerBodyPose::ApplyArm(PoseMesh, Look, Arm, FMath::SmoothStep(0.0f, 1.0f, Alpha));
 }
 
 float ADimhallowCharacter::GetPunchHitDelay() const

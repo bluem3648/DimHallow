@@ -335,7 +335,7 @@
 - 메시를 다시 가져왔다(같은 경로, 슬롯 재질·충돌 설정 복원): `SM_Shelter_Mound` 7,470삼각형, `SM_Shelter_Shell` 1,680삼각형·UCX 59개, `SM_Shelter_Pipes` 2,512삼각형(충돌 지움). 덮어 가져오기가 안 되어 `__NEW`로 가져와 레벨 액터를 옮겨 꽂고, 옛 메시를 지운 뒤 이름을 바꿨다. 같은 폴더에 `*__NEW` 리다이렉터 3개가 남는다(정리하려면 에디터에서 Fix Up Redirectors).
 - 바닥판은 시작 리프트 구멍(`START_HOLE`)을 피해 격자로 자른다(`floor_holes`). 판매 리프트 구멍(`LIFT_HOLE`)은 판매 리프트를 없애면서 메웠다(2026-12-19). 시작 리프트 아래에는 깊이 3.95m 갱도(`build_start_shaft`: 바닥, 30cm 벽 4면·UCX, 귀퉁이 레일, 15cm 철 테두리, 40cm 노랑·검정 경고 띠)가 있다.
 - 시작 리프트 (`Start` 폴더)
-  - `Start_LiftPlatform`: `SM_Exit_LiftPlatform` (−450, 0, **−350**), yaw 0이라 트인 쪽(+X)이 문을 본다. `MI_Start_PaintFaded` 덮어쓰기, `bReceivesDecals` 끔.
+  - `Start_LiftPlatform`: `SM_Shelter_StartLift` (−450, 0, **−350**), yaw 0이라 앞쪽(+X)이 문을 본다. 2026-12-19에 `SM_Exit_LiftPlatform`에서 바꿨다: 앞쪽 쇠줄을 없애고 앞에도 난간을 둘렀으며, 가운데 130cm만 걸어 들어가는 통로로 뚫었다. 버튼은 안쪽 기둥 대신 통로 옆(−Y쪽) 앞 난간 위 상자에 밖을 보고 붙어 있다(발판 원점에서 (201, −87, 124)). 그래서 물건만 올려 두고 밖에서 눌러 팔 수 있다. 원본 `SourceArt/MapGen/Shelter/run_start_lift.py`(`build_exit.py`의 `build_lift_platform`에 `front_gap`·`front_button`), 충돌은 상자 6개(바닥, 난간 3면, 앞 난간 두 쪽). `AStartLiftActor`는 두 메시를 다 찾고, 메시에 따라 버튼 자리를 고른다. 버튼과 같이 내려가므로 리프트가 움직이는 동안은 누를 수 없다. `MI_Start_PaintFaded` 덮어쓰기, `bReceivesDecals` 끔.
   - `Start_LiftDriver`: `AStartLiftActor`, `LiftTravel` 350, `RiseTime` 9. 로딩이 끝나면 화면이 밝아지면서 플랫폼이 방 바닥(z 0)까지 올라온다.
   - `StartPoint_0~3`: 플랫폼 위 (−545/−415, ±75, −350), yaw 0.
   - 보급 상자 `Start_SupplyChest_01`(−560, −440, yaw 180)·`_02`(−380, −445, yaw 173)와 그 위 기본 아이템 영역 `ItemArea_Start_01~03`(z 63, 값은 시작 모듈과 같다).
@@ -445,8 +445,10 @@
 
 > **이 절은 기록용이다.** 2026-12-19에 판매 리프트 클래스(`SellMachineActor.h/.cpp`)와 테스트를 지우고, 쉘터의 **시작 리프트 `AStartLiftActor`가 판매 리프트를 겸하게** 했다. 지금 규칙은 아래와 같다.
 > - 리프트 발판(4m 짜리 시작 리프트)을 보고 E: 손에 든 것을 발판에 올려놓는다. 가운데부터 45cm 격자로 빈자리를 찾는다. 올려둔 것은 평범한 아이템처럼 다시 주울 수 있다.
-> - 발판 뒤쪽(−X) 난간 기둥의 **빨간 버튼**을 보고 E: 리프트가 갱도 바닥까지 내려갔다 올라오며 실린 물건을 판다. 판이 진행 중이고(라운드가 있고 `Playing`) 발판에 물건이 있을 때만 듣는다. 값은 할당량을 먼저 채우고 넘친 만큼 방 돈에 들어간다(예전과 같음).
+> - 앞 난간 통로 옆 상자의 **빨간 버튼**을 보고 E(리프트 밖에서 누른다, 2026-12-19까지는 발판 뒤쪽 난간 기둥에 있었다): 리프트가 갱도 바닥까지 내려갔다 올라오며 실린 물건을 판다. 판이 진행 중이고(라운드가 있고 `Playing`) 발판에 물건이 있을 때만 듣는다. 값은 할당량을 먼저 채우고 넘친 만큼 방 돈에 들어간다(예전과 같음).
 > - **무엇이든 판다** (2026-12-19): 판매품이 아니어도 판매가 표 `/Game/Shop/DT_ItemSellPrice`(원본 시트 `SourceArt/Shop/ItemSellPrice.csv`, 행 구조 `FItemSellPriceRow`)에 값이 있으면 판다. 값 0은 팔지 않음(키카드). 표에 없는 판매품은 자기 `Price`, 그 밖은 `UnlistedSellPrice`(10). 겹친 아이템은 1개 값 × 개수. 계산은 `FShopRules::GetSellPrice`, 설정은 Project Settings → Game → Shop → Selling. 첫 값은 쉘터 창구 구매가의 약 40%라 사서 되팔면 손해다.
+> - **올라오는 동안 버린 물건** (2026-12-19): 리프트는 매 프레임 자리를 옮길 뿐 물리로 밀어 올리지 않으므로, 판 시작 연출로 올라오는 동안 발판에 떨어진 물건은 발판에 파묻혀 갱도로 빠졌다. 이제 올라오는 동안에도 판매 왕복처럼 발판 위 물건과 카트를 붙잡아 같이 올리고 다 올라오면 놓는다(`UpdateRiseOnServer`, 테스트 `Dimhallow.Interaction.StartLiftRise`).
+- **쇼핑 카트** (2026-12-19): 판이 진행되는 맵이면 시작 리프트(`AStartLiftActor`)가 BeginPlay에서 옆에 카트(`AShoppingCartActor`)를 한 대 세운다. 자리는 `CartOffset`(330, 150, 2), 방향 `CartYaw` 180이라 코가 리프트를 향한다. 맨손으로 카트를 보고 우클릭을 누르고 있으면 몸 앞(`PushHoldDistance` 105cm)에 두고 밀며, 걷는 속도는 `PushMoveSpeed` 300으로 묶인다. 바구니 속 물건은 물리로 같이 실려 가고 급히 꺾으면 쏟아질 수 있다. 안내 문구는 띄우지 않고(아이템 끌기도 마찬가지), 잡고 있는 동안만 화면 가운데 조준점 자리에 작은 손(`/Game/UI/SilentFog/T_Icon_grab_hand`, 원본 `SourceArt/UI/make_grab_hand.py`)이 뜬다. 시선을 빨리 돌려도 놓치지 않고, 사람과 `PushHoldDistance + PushBreakDistance`(215cm)보다 멀어질 때만 놓친다. 카트째 리프트 발판에 올리고 버튼을 누르면 카트도 같이 내려갔다 오고, 안의 물건만 팔린다. 메시 `/Game/Items/ShoppingCart/SM_ShoppingCart`(원본 `SourceArt/Items/ShoppingCart/build_cart.py` → `blender -b --python`), 충돌은 속이 빈 바구니 7조각.
 > - **왕복할 때마다** 판다: 판매 버튼, 보충 요청 단말기, 키카드 모두 같은 왕복(`CallOnServer`)이다. 팔지 않는 것(값 없는 물건, `ImportantItemClasses`)은 발판에 그대로 실려 다시 올라온다.
 > - 탄 사람은 다치지 않고 같이 돌아온다(갱도 3.5m). 예전의 "6m 아래는 죽음" 규칙은 없어졌다.
 > - 왕복 시간은 판매·보충 요청 모두 약 5초: `CallDownTime` 2 + `CallWaitTime` 0.5 + `CallRiseTime` 2.5.

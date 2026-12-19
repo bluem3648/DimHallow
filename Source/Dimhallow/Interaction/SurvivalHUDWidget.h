@@ -41,6 +41,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="HUD")
 	FLinearColor CrosshairColor = FLinearColor(0.92f, 0.92f, 0.87f, 0.8f);
 
+	/** Grab hand shown in place of the ring crosshair while the player drags an item or pushes a cart */
+	UPROPERTY(EditDefaultsOnly, Category="HUD")
+	TSoftObjectPtr<class UTexture2D> GrabHandIcon = TSoftObjectPtr<class UTexture2D>(FSoftObjectPath(TEXT("/Game/UI/SilentFog/T_Icon_grab_hand.T_Icon_grab_hand")));
+
+	/** How see-through the grab hand is, 0 invisible to 1 solid */
+	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 0, ClampMax = 1))
+	float GrabHandOpacity = 0.5f;
+
+	/** Size of the grab hand in the middle of the screen, in screen pixels */
+	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 4))
+	float GrabHandSize = 26.0f;
+
 	/** How fast the room money fades in and out when walking into or out of a shelter. Higher is faster */
 	UPROPERTY(EditDefaultsOnly, Category="HUD", meta = (ClampMin = 0.1))
 	float ShelterMoneyFadeSpeed = 6.0f;
@@ -68,6 +80,10 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UWidget> StaminaGroup;
 	/** Current opacity of the stamina bar, from 0 to 1. */
 	float StaminaOpacity = 0.f;
+	/** The ring crosshair in the middle of the screen */
+	UPROPERTY(Transient) TObjectPtr<class UImage> CrosshairImage;
+	/** The grab hand, in the same place as the ring, shown while grabbing */
+	UPROPERTY(Transient) TObjectPtr<class UImage> GrabHandImage;
 	/** Room money in the top right corner, shown while the player stands in a shelter where the shop is. */
 	UPROPERTY(Transient) TObjectPtr<class UWidget> ShelterMoneyGroup;
 	UPROPERTY(Transient) TObjectPtr<class UTextBlock> ShelterMoneyText;

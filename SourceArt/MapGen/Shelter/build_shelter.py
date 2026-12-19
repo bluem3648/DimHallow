@@ -62,7 +62,7 @@ SHOP_PLUG = 6.0                 # the outside of each opening is plugged, or the
 # the shop booth by 22 cm, and the post's button clears the workbench by 7 cm
 LIFT_HOLE = (-1381.0, -1237.0, -428.0, -284.0)   # moved 440 cm west with the far wall (2026-12-19)
 
-# Start lift (SM_Exit_LiftPlatform driven by AStartLiftActor): a 4.2 m opening, the same as the exit's shaft, with
+# Start lift (SM_Shelter_StartLift from run_start_lift.py, driven by AStartLiftActor): a 4.2 m opening, the same as the exit's shaft, with
 # the deck waiting START_TRAVEL below the floor while the round loads. The deck's frame hangs 41 cm under its top,
 # so the pit floor is 4 cm below that. Open side (+X) faces the door.
 START_LIFT = (-450.0, 0.0)

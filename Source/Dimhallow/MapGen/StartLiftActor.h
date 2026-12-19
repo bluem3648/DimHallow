@@ -10,6 +10,7 @@
 
 class ADimhallowCharacter;
 class AItemBase;
+class AShoppingCartActor;
 class AStaticMeshActor;
 class UBoxComponent;
 class UStaticMeshComponent;
@@ -21,7 +22,7 @@ class UStaticMeshComponent;
  *  what they want to sell on the deck with E and press the red button on its post; the revive terminal calls it for a teammate.
  *  Every trip sells what rides it at the bottom and brings back up whatever the shop would not buy, and once the quota is filled it
  *  goes down on its own to fetch the escape keycard. People riding it come back up unhurt.
- *  Drives the SM_Exit_LiftPlatform placed in the same level; the lift and the start points are placed lowered.
+ *  Drives the SM_Shelter_StartLift (or an older SM_Exit_LiftPlatform) placed in the same level; the lift and the start points are placed lowered.
  *  Selling runs on the server: the item is destroyed and its price fills the round's quota first, then goes into the room money
  */
 UCLASS()
@@ -30,6 +31,9 @@ class DIMHALLOW_API AStartLiftActor : public AActor, public IInteractable
 	GENERATED_BODY()
 
 	friend class FStartLiftSellTest;
+	friend class FShoppingCartTest;
+	friend class FStartLiftRiseTest;
+	friend class FStartLiftRailButtonTest;
 
 public:
 
@@ -136,6 +140,18 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Start|Call", meta = (ClampMin = 0.5, Units = "s"))
 	float CallRiseTime = 2.5f;
 
+	/** Shopping cart left beside the lift at the start of a round (server). None for no cart */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start|Cart")
+	TSubclassOf<AShoppingCartActor> CartClass;
+
+	/** Where the cart stands, from this actor: in the shelter, on the blast door side of the lift with its nose to the deck */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start|Cart", meta = (Units = "cm"))
+	FVector CartOffset = FVector(330.0f, 150.0f, 2.0f);
+
+	/** Which way the cart's nose points, from this actor's +X. 180 points it at the lift so it can be pushed straight on */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start|Cart", meta = (Units = "deg"))
+	float CartYaw = 180.0f;
+
 	/** Quota monitor put up beside the lift. Placed by QuotaMonitorOffset and QuotaMonitorYaw, in this actor's space */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start|Quota")
 	TSubclassOf<class AQuotaMonitor> QuotaMonitorClass;
@@ -212,6 +228,9 @@ private:
 	/** Placed (lowered) transform of the lift. */
 	FTransform LiftStart;
 
+	/** Where the button sits, from the lift's origin: in the call box on the front railing of SM_Shelter_StartLift (pressed from outside), or on the post inside an SM_Exit_LiftPlatform */
+	FVector ButtonLocal = FVector::ZeroVector;
+
 	/** Server time the lift starts rising; negative until every player finished loading. */
 	UPROPERTY(Replicated)
 	double RiseStartTime = -1.0;
@@ -256,6 +275,10 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<AItemBase>> Riders;
 
+	/** Server: carts riding the deck on this call, moved with it and kept (only what's inside is sold) */
+	UPROPERTY()
+	TArray<TObjectPtr<AShoppingCartActor>> CartRiders;
+
 	/** Server: the keycard rides the deck on its way up */
 	UPROPERTY()
 	TObjectPtr<AItemBase> KeycardRider;
@@ -274,6 +297,15 @@ private:
 
 	/** Server: carries the riders, sells at the bottom, lets go of the riders and fetches the keycard */
 	void UpdateCallOnServer(double Now);
+
+	/** Server: the opening rise is carrying what lands on the deck */
+	bool bRiseCarrying = false;
+
+	/** Server: the opening rise is over and what it carried has been let go */
+	bool bRiseCarryDone = false;
+
+	/** Server: during the opening rise, carries whatever is dropped on the deck (it would sink through the rising deck otherwise) and lets go at the top */
+	void UpdateRiseOnServer(double Now);
 
 	/** Server: moves what rides the deck by the same height the lift moved */
 	void CarryRiders(float DeltaHeight);
@@ -295,6 +327,12 @@ private:
 
 	/** Returns the items lying on the deck, wherever the lift is */
 	void FindItemsOnDeck(TArray<AItemBase*>& OutItems) const;
+
+	/** Server: carts standing on the deck (their centre over it) */
+	void FindCartsOnDeck(TArray<AShoppingCartActor*>& OutCarts) const;
+
+	/** Server: freezes the carts on the deck and adds them to CartRiders */
+	void GatherCarts();
 
 	/** Returns a free spot on the deck for an item of this size, in world space, or false if the deck is full */
 	bool FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre) const;

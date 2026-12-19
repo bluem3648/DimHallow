@@ -122,6 +122,9 @@ public:
 	/** Local: asks the server to select a slot */
 	void RequestSelectSlot(int32 SlotIndex);
 
+	/** Local: a slot's number key. Selects that slot, or puts the item away (bare hands) if it is already in hand */
+	void RequestToggleSlot(int32 SlotIndex);
+
 	/** Local: asks the server to move the selection by Step slots, wrapping around at either end */
 	void RequestCycleSlot(int32 Step);
 
@@ -183,6 +186,10 @@ protected:
 	/** Server RPC for slot selection */
 	UFUNCTION(Server, Reliable)
 	void ServerSelectSlot(int32 SlotIndex);
+
+	/** Server RPC for a slot's number key: decided against the server's selection so a quick double press is not lost */
+	UFUNCTION(Server, Reliable)
+	void ServerToggleSlot(int32 SlotIndex);
 
 	/** Server RPC for moving the selection relative to the current slot */
 	UFUNCTION(Server, Reliable)

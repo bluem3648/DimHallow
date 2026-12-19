@@ -7,6 +7,7 @@
 #include "Match/SubMission.h"
 #include "MapGen/GroundCutSubsystem.h"
 #include "Interaction/QuotaMonitor.h"
+#include "Interaction/ShoppingCartActor.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
 #include "Items/KeycardItem.h"
@@ -44,8 +45,11 @@ namespace
 	/** How tall the box is that collects whatever lies on the deck */
 	constexpr float DeckBoxHeight = 80.0f;
 
-	/** Where the button sits on the post, from the lift's origin (BUTTON_AT in build_exit.py) */
-	const FVector ButtonAt(-176.0f, 0.0f, 110.0f);
+	/** Where the button sits on the post inside an SM_Exit_LiftPlatform, from the lift's origin (BUTTON_AT in build_exit.py) */
+	const FVector PostButtonAt(-176.0f, 0.0f, 110.0f);
+
+	/** Where the button sits in the call box on SM_Shelter_StartLift's front railing, beside the walk-on gap (front_button_at(GAP) in build_exit.py / run_start_lift.py) */
+	const FVector RailButtonAt(201.0f, -87.0f, 124.0f);
 }
 
 AStartLiftActor::AStartLiftActor()
@@ -100,6 +104,7 @@ AStartLiftActor::AStartLiftActor()
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultKeycard(TEXT("/Game/Audio/Interaction/Generator_CheckSuccess.Generator_CheckSuccess"));
 	if (DefaultKeycard.Succeeded()) KeycardSound = DefaultKeycard.Object;
 	QuotaMonitorClass = AQuotaMonitor::StaticClass();
+	CartClass = AShoppingCartActor::StaticClass();
 }
 
 void AStartLiftActor::BeginPlay()
@@ -124,6 +129,16 @@ void AStartLiftActor::BeginPlay()
 		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		const FTransform Where(FRotator(0.0f, QuotaMonitorYaw, 0.0f), QuotaMonitorOffset);
 		QuotaMonitor = GetWorld()->SpawnActor<AQuotaMonitor>(QuotaMonitorClass, Where * GetActorTransform(), Spawn);
+	}
+
+	// 판이 진행되는 맵에서는 리프트 옆에 카트를 한 대 세워 둡니다. 서버가 세우고 복제합니다
+	if (HasAuthority() && CartClass && ARoundState::Find(GetWorld()))
+	{
+		FActorSpawnParameters Spawn;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		const FTransform Where(FRotator(0.0f, CartYaw, 0.0f), CartOffset);
+		const AShoppingCartActor* Cart = GetWorld()->SpawnActor<AShoppingCartActor>(CartClass, Where * GetActorTransform(), Spawn);
+		UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Cart left beside the start lift: %s"), *GetNameSafe(Cart));
 	}
 }
 
@@ -177,10 +192,14 @@ void AStartLiftActor::FindLift()
 			if (AStaticMeshActor* Mesh = Cast<AStaticMeshActor>(Actor))
 			{
 				const UStaticMesh* Asset = Mesh->GetStaticMeshComponent()->GetStaticMesh();
-				if (Asset && Asset->GetName() == TEXT("SM_Exit_LiftPlatform"))
+				if (!Asset) continue;
+				// 쉘터 리프트는 앞 난간 통로 옆, 밖을 보는 상자에 버튼이 있어 타지 않고 밖에서 누릅니다
+				const bool bShelterLift = Asset->GetName() == TEXT("SM_Shelter_StartLift");
+				if (bShelterLift || Asset->GetName() == TEXT("SM_Exit_LiftPlatform"))
 				{
 					LiftActor = Mesh;
 					LiftStart = Mesh->GetActorTransform();
+					ButtonLocal = bShelterLift ? RailButtonAt : PostButtonAt;
 					break;
 				}
 			}
@@ -236,6 +255,9 @@ bool AStartLiftActor::CallOnServer()
 	if (!IsReadyForCall(Now)) return false;
 	CallStartTime = Now;
 	OnRep_CallStartTime();
+	// 시작 연출이 실은 물건은 이번 왕복이 이어서 싣습니다
+	bRiseCarrying = false;
+	bRiseCarryDone = true;
 	ForceNetUpdate();
 
 	// 발판에 놓인 물건을 이번 왕복에 싣습니다. 사람은 자기 발로 발판에 실려 갑니다.
@@ -251,7 +273,9 @@ bool AStartLiftActor::CallOnServer()
 		Item->SetFloorPhysicsFrozen(true);
 		Riders.Add(Item);
 	}
-	UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift called down for %.1f s with %d item(s)"), GetCallTime(), Riders.Num());
+	CartRiders.Reset();
+	GatherCarts();
+	UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift called down for %.1f s with %d item(s) and %d cart(s)"), GetCallTime(), Riders.Num(), CartRiders.Num());
 	return true;
 }
 
@@ -284,7 +308,11 @@ void AStartLiftActor::Tick(float DeltaSeconds)
 	UpdateLift();
 	UpdateFade();
 	const double TickNow = ServerNow();
-	if (HasAuthority()) UpdateCallOnServer(TickNow);
+	if (HasAuthority())
+	{
+		UpdateRiseOnServer(TickNow);
+		UpdateCallOnServer(TickNow);
+	}
 	// 다 올라가고 화면도 밝아졌으면 더 할 일이 없습니다. 불려 다녀오는 중이거나 키카드를 가지러 가야 하면 끝날 때까지 움직입니다.
 	const bool bCallOver = CallStartTime < 0.0 || TickNow > CallStartTime + GetCallTime() + 0.5;
 	if (bFadedIn && GameState && RiseStartTime >= 0.0 && TickNow > RiseStartTime + RiseTime + 0.5 && bCallOver && !bCallOpen && !bKeycardPending)
@@ -299,10 +327,10 @@ void AStartLiftActor::UpdateLift()
 	if (!LiftActor) return;
 	const double Now = ServerNow();
 	LiftActor->SetActorLocation(LiftStart.GetLocation() + FVector(0, 0, GetLiftHeight(Now)));
-	// 탈출 리프트와 같은 자리(기둥 상자 앞)에 버튼을 붙여 두고, 버튼과 발판을 겨누는 상자도 같이 옮깁니다.
+	// 버튼(쉘터 리프트는 앞 난간 상자, 탈출 리프트는 기둥 상자)을 붙여 두고, 버튼과 발판을 겨누는 상자도 같이 옮깁니다.
 	const FTransform Lift = LiftActor->GetActorTransform();
-	LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(ButtonAt), Lift.GetRotation());
-	ButtonHit->SetWorldLocationAndRotation(Lift.TransformPosition(ButtonAt + FVector(6.0f, 0.0f, 2.0f)), Lift.GetRotation());
+	LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(ButtonLocal), Lift.GetRotation());
+	ButtonHit->SetWorldLocationAndRotation(Lift.TransformPosition(ButtonLocal + FVector(6.0f, 0.0f, 2.0f)), Lift.GetRotation());
 	DeckHit->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(0.0f, 0.0f, DeckTop - 1.0f)), Lift.GetRotation());
 	// 올라가는 동안 모터가 돌고, 다 올라가는 순간 멈추며 잠기는 소리가 납니다. 각 컴퓨터가 같은 시각표로 틉니다
 	if (RiseStartTime >= 0.0 && GetNetMode() != NM_DedicatedServer)
@@ -324,6 +352,35 @@ void AStartLiftActor::UpdateLift()
 	}
 }
 
+void AStartLiftActor::UpdateRiseOnServer(double Now)
+{
+	// 리프트는 매 프레임 자리를 옮길 뿐 물리로 밀어 올리지 않으므로, 올라가는 발판에 떨어진 물건은 발판에 파묻혀 아래로 빠집니다.
+	// 판매하러 다녀올 때처럼 발판 위 물건(카트 포함)을 붙잡아 같이 옮기고, 다 올라가면 놓아줍니다
+	if (bRiseCarryDone || bCallOpen || RiseStartTime < 0.0 || Now < RiseStartTime) return;
+	const float Height = GetLiftHeight(Now);
+	if (!bRiseCarrying)
+	{
+		bRiseCarrying = true;
+		CarryHeight = Height;
+		Riders.Reset();
+		CartRiders.Reset();
+	}
+	const bool bRisen = Now >= RiseStartTime + RiseTime;
+	if (!bRisen) GatherNewRiders();
+	CarryRiders(Height - CarryHeight);
+	CarryHeight = Height;
+	if (!bRisen) return;
+	for (AShoppingCartActor* Cart : CartRiders)
+		if (IsValid(Cart)) Cart->SetPhysicsFrozen(false);
+	CartRiders.Reset();
+	for (AItemBase* Rider : Riders)
+		if (IsValid(Rider) && !Rider->GetHolder()) Rider->SetFloorPhysicsFrozen(false);
+	Riders.Reset();
+	bRiseCarrying = false;
+	bRiseCarryDone = true;
+	UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift is up; let go of what rode it"));
+}
+
 void AStartLiftActor::UpdateCallOnServer(double Now)
 {
 	if (bCallOpen)
@@ -340,6 +397,10 @@ void AStartLiftActor::UpdateCallOnServer(double Now)
 			// 다 올라왔습니다. 남은 물건은 놓아주고, 키카드를 싣고 왔으면 이제 누구든 집어 갈 수 있습니다
 			CarryRiders(LiftTravel - CarryHeight);
 			CarryHeight = LiftTravel;
+			// 카트를 먼저 놓아야 안에 든 물건이 카트 바닥에 다시 자리 잡습니다
+			for (AShoppingCartActor* Cart : CartRiders)
+				if (IsValid(Cart)) Cart->SetPhysicsFrozen(false);
+			CartRiders.Reset();
 			for (AItemBase* Rider : Riders)
 				if (IsValid(Rider) && !Rider->GetHolder()) Rider->SetFloorPhysicsFrozen(false);
 			Riders.Reset();
@@ -382,6 +443,16 @@ void AStartLiftActor::CarryRiders(float DeltaHeight)
 		}
 		if (!FMath::IsNearlyZero(DeltaHeight)) Item->AddActorWorldOffset(FVector(0.0f, 0.0f, DeltaHeight));
 	}
+	for (int32 Index = CartRiders.Num() - 1; Index >= 0; --Index)
+	{
+		AShoppingCartActor* Cart = CartRiders[Index];
+		if (!IsValid(Cart))
+		{
+			CartRiders.RemoveAt(Index);
+			continue;
+		}
+		if (!FMath::IsNearlyZero(DeltaHeight)) Cart->AddActorWorldOffset(FVector(0.0f, 0.0f, DeltaHeight));
+	}
 }
 
 void AStartLiftActor::GatherNewRiders()
@@ -394,6 +465,41 @@ void AStartLiftActor::GatherNewRiders()
 		Item->SetFloorPhysicsFrozen(true);
 		Riders.Add(Item);
 		UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift picked up %s on the way"), *GetNameSafe(Item));
+	}
+	GatherCarts();
+}
+
+void AStartLiftActor::GatherCarts()
+{
+	TArray<AShoppingCartActor*> Carts;
+	FindCartsOnDeck(Carts);
+	for (AShoppingCartActor* Cart : Carts)
+	{
+		if (CartRiders.Contains(Cart)) continue;
+		// 미는 사람은 손을 놓습니다. 카트는 리프트가 직접 옮기고, 안의 물건은 발판 위 물건과 같이 팔립니다
+		Cart->SetPhysicsFrozen(true);
+		CartRiders.Add(Cart);
+		UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift carries %s"), *GetNameSafe(Cart));
+	}
+}
+
+void AStartLiftActor::FindCartsOnDeck(TArray<AShoppingCartActor*>& OutCarts) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !LiftActor) return;
+	const FTransform Lift = LiftActor->GetActorTransform();
+	const FVector Centre = Lift.TransformPosition(FVector(0.0f, 0.0f, DeckTop + DeckBoxHeight * 0.5f));
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(StartLiftCarts), false, this);
+	World->OverlapMultiByChannel(Overlaps, Centre, Lift.GetRotation(), ECC_Visibility,
+		FCollisionShape::MakeBox(FVector(DeckHalf, DeckHalf, DeckBoxHeight * 0.5f)), Params);
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AShoppingCartActor* Cart = Cast<AShoppingCartActor>(Overlap.GetActor());
+		if (!Cart) continue;
+		// 반 넘게 발판 밖으로 나간 카트는 싣지 않습니다(갱도 벽을 뚫고 내려가지 않게)
+		const FVector Local = Lift.InverseTransformPosition(Cart->GetActorLocation());
+		if (FMath::Abs(Local.X) <= DeckHalf && FMath::Abs(Local.Y) <= DeckHalf) OutCarts.AddUnique(Cart);
 	}
 }
 

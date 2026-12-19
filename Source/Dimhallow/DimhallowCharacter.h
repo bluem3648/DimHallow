@@ -33,6 +33,7 @@ class ADimhallowCharacter : public ACharacter
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
 	friend class FItemPhysicsTest;
+	friend class FShoppingCartTest;
 	friend class FHolsterTest;
 	friend class FGeneratorInteractionTest;
 	friend class FItemUseTest;
@@ -160,6 +161,15 @@ public:
 
 	/** Speed cap while dragging or helping drag a monster's body, or a negative value while not */
 	float GetCorpseDragMoveSpeed() const;
+
+	/** Speed cap while pushing a shopping cart, or a negative value while not */
+	float GetCartPushMoveSpeed() const;
+
+	/** The shopping cart this player pushes, on every machine, or null */
+	class AShoppingCartActor* GetPushingCart() const { return PushingCart; }
+
+	/** True while this player drags an item or pushes a cart by hand, as the server has it (on the server and the owning machine) */
+	bool IsGrabbing() const { return GrabbedItem != nullptr || PushingCart != nullptr; }
 
 	/** Server: remembers which body this player is dragging or helping drag. Set by the body itself */
 	void SetDraggingCorpse(class AMonsterBase* Corpse) { DraggingCorpse = Corpse; }
@@ -500,8 +510,18 @@ protected:
 	/** Bare hand held on a floor item: grabs it and drags it along where the player looks */
 	UFUNCTION(Server, Reliable) void ServerStartGrab(AItemBase* Item);
 
-	/** Lets go of the item dragged by hand */
+	/** Lets go of the item dragged by hand, or the cart pushed */
 	UFUNCTION(Server, Reliable) void ServerStopGrab();
+
+	/** Bare hand held on a shopping cart: takes the handle and pushes it in front */
+	UFUNCTION(Server, Reliable) void ServerStartPushCart(class AShoppingCartActor* Cart);
+
+	/** Server: keeps the pushed cart in front and lets go when the player can't push any more */
+	void UpdateCartPushOnServer(float DeltaSeconds);
+
+	/** Shopping cart pushed by this player, on every machine so movement prediction uses the same speed cap */
+	UPROPERTY(Replicated)
+	TObjectPtr<class AShoppingCartActor> PushingCart;
 
 	/** Server: lets go of the dragged item, if any */
 	void StopGrabOnServer();
@@ -513,9 +533,31 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category="Player|Grab")
 	TObjectPtr<class UPhysicsHandleComponent> GrabHandle;
 
-	/** Item dragged by hand on the server, or null */
-	UPROPERTY(Transient)
+	/** Item dragged by hand, on every machine (the grab hand on screen, the arm reaching out), or null */
+	UPROPERTY(Transient, Replicated)
 	TObjectPtr<AItemBase> GrabbedItem;
+
+	/** Where the right hand reaches while dragging an item or pushing a cart, from the eyes along the look direction (X forward, Y right, Z up) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (Units = "cm"))
+	FVector GrabHandOffset = FVector(56.0f, 14.0f, -18.0f);
+
+	/** How far each finger joint bends while the hand holds on, in degrees */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float GrabFingerCurl = 28.0f;
+
+	/** How far each thumb joint bends while the hand holds on, in degrees */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float GrabThumbCurl = 14.0f;
+
+	/** How fast the right arm reaches out when a grab starts and comes back after, in full poses per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.1))
+	float GrabPoseBlendSpeed = 6.0f;
+
+	/** How far the reaching arm is applied right now, 0 to 1 */
+	float GrabPoseAlpha = 0.0f;
+
+	/** Reaches the right arm forward while grabbing, on whichever body mesh this machine shows */
+	void ApplyGrabArm(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha);
 
 	/** True on the owning machine while right click holds a grab, so letting go releases it */
 	bool bGrabInputHeld = false;
@@ -1686,9 +1728,12 @@ protected:
 	void UseItemReleased();
 	void ReloadItemInput();
 
-	// 우클릭은 맨손으로 바닥 아이템을 잡아 끌기입니다. 좌클릭(주먹)과 겹치지 않습니다.
+	// 우클릭은 맨손으로 바닥 아이템을 잡아 끌기, 카트 밀기입니다. 좌클릭(주먹)과 겹치지 않습니다.
 	/** Local: true when bare-handed and looking at a floor item that can be dragged */
 	bool CanGrabFocusedItem() const;
+
+	/** Local: the cart in focus when bare-handed and it can be pushed, or null */
+	class AShoppingCartActor* GetPushableFocusedCart() const;
 	void GrabPressed();
 	void GrabReleased();
 
