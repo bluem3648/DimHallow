@@ -57,15 +57,15 @@ void ARoundState::AddQuotaProgress(int32 Amount)
 {
     if (!HasAuthority() || Outcome != ERoundOutcome::Playing || Amount <= 0) return;
     const bool bWasMet = IsQuotaMet();
-    const int32 Surplus = FShopRules::SplitTakings(Amount, Quota, QuotaProgress);
-    if (Surplus > 0)
-        if (ARoomBank* Bank = ARoomBank::Get(this))
-        {
-            Bank->AddMoney(Surplus);
-            SurplusPaid += Surplus;
-        }
+    // 번 돈은 전부 바로 방 돈에 들어가고, 같은 금액이 할당량에도 쌓입니다(할당량은 키카드가 나오는 기준일 뿐)
+    FShopRules::CountTowardsQuota(Amount, Quota, QuotaProgress);
+    if (ARoomBank* Bank = ARoomBank::Get(this))
+    {
+        Bank->AddMoney(Amount);
+        EarnedPaid += Amount;
+    }
     ForceNetUpdate();
-    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] +%d: quota %d/%d, surplus to the room %d"), Amount, QuotaProgress, Quota, Surplus);
+    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] +%d to the room: quota %d/%d"), Amount, QuotaProgress, Quota);
     if (!bWasMet && IsQuotaMet()) DeliverKeycard();
 }
 void ARoundState::StartSubMissions()
@@ -315,7 +315,7 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, RoundStartServerTime);
     DOREPLIFETIME(ARoundState, Quota);
     DOREPLIFETIME(ARoundState, QuotaProgress);
-    DOREPLIFETIME(ARoundState, SurplusPaid);
+    DOREPLIFETIME(ARoundState, EarnedPaid);
     DOREPLIFETIME(ARoundState, KeycardState);
     DOREPLIFETIME(ARoundState, SubMissions);
     DOREPLIFETIME(ARoundState, ActiveSubMission);

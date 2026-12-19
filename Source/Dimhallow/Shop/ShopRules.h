@@ -62,10 +62,10 @@ struct DIMHALLOW_API FShopRules
 	static int32 GetQuota(int32 ClearedRounds);
 
 	/**
-	 *  Splits money handed to the sell lift between the quota and the room: what still fits under the quota counts towards it,
-	 *  the rest is surplus for the room money. Returns the surplus and adds the counted part to InOutProgress
+	 *  Counts money earned this round towards the quota: what still fits under the quota is added to InOutProgress and returned.
+	 *  The money itself all goes into the room money as it is earned; the quota only decides when the keycard is printed
 	 */
-	static int32 SplitTakings(int32 Amount, int32 Quota, int32& InOutProgress);
+	static int32 CountTowardsQuota(int32 Amount, int32 Quota, int32& InOutProgress);
 
 	/**
 	 *  Every starting item handed out in this world: what the map generator laid out in the start module (or GetTeamStartingItems()

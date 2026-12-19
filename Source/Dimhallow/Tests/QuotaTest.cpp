@@ -14,15 +14,15 @@ bool FQuotaTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Each clear raises the quota"), FShopRules::GetQuota(2), Settings->FirstQuota + 2 * Settings->QuotaIncrease);
 	TestEqual(TEXT("A broken count never lowers it"), FShopRules::GetQuota(-3), Settings->FirstQuota);
 
-	// 할당량 50에 100을 팔면 50은 할당량, 50은 방 돈
+	// 할당량 50에 100을 팔면 할당량은 50에서 멈춥니다(돈 100은 따로 전부 방 돈에 들어갑니다)
 	int32 Progress = 0;
-	TestEqual(TEXT("Past the quota is surplus"), FShopRules::SplitTakings(100, 50, Progress), 50);
+	TestEqual(TEXT("Only what fits counts"), FShopRules::CountTowardsQuota(100, 50, Progress), 50);
 	TestEqual(TEXT("Quota is filled to the top"), Progress, 50);
-	TestEqual(TEXT("Once filled, everything is surplus"), FShopRules::SplitTakings(30, 50, Progress), 30);
+	TestEqual(TEXT("A filled quota counts nothing more"), FShopRules::CountTowardsQuota(30, 50, Progress), 0);
 	Progress = 10;
-	TestEqual(TEXT("Under the quota nothing is surplus"), FShopRules::SplitTakings(20, 50, Progress), 0);
-	TestEqual(TEXT("And it all counts"), Progress, 30);
-	TestEqual(TEXT("Nothing earned is nothing"), FShopRules::SplitTakings(0, 50, Progress), 0);
+	TestEqual(TEXT("Under the quota it all counts"), FShopRules::CountTowardsQuota(20, 50, Progress), 20);
+	TestEqual(TEXT("And it adds up"), Progress, 30);
+	TestEqual(TEXT("Nothing earned is nothing"), FShopRules::CountTowardsQuota(0, 50, Progress), 0);
 	return true;
 }
 #endif

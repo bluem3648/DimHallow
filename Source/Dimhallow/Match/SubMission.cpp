@@ -30,7 +30,7 @@ void USubMission::AddProgress(int32 Amount)
 	if (bDone) State = ESubMissionState::Done;
 	UE_LOG(LogDimhallow, Log, TEXT("[SubMission][Server] %s %d/%d%s"), *GetClass()->GetName(), Progress, Target, bDone ? TEXT(" done") : TEXT(""));
 	Round->OnSubMissionChanged(Index, MakeStatus());
-	// 보상은 판매처럼 할당량부터 채우고, 넘친 만큼 방 금고에 들어갑니다
+	// 보상은 판매처럼 전부 바로 방 금고에 들어가고, 할당량에도 같이 쌓입니다
 	if (bDone && Reward > 0) Round->AddQuotaProgress(Reward);
 }
 

@@ -5,7 +5,7 @@
 
 /**
  *  Old CRT on the workbench beside the shelter's start lift, which is also its sell lift, that shows the round's quota: how much has been sold towards it,
- *  where the escape keycard is, what went to the room money past the quota and how long until more monsters come.
+ *  where the escape keycard is, what the round has paid into the room money and how long until more monsters come.
  *  Only something to look at: every machine puts up its own (AStartLiftActor) and reads the replicated round state
  */
 UCLASS(NotPlaceable)

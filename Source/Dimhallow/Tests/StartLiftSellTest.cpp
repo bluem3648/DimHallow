@@ -117,7 +117,8 @@ bool FStartLiftSellTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Sold flare is gone"), !IsValid(Flare) || Flare->IsActorBeingDestroyed());
 	TestEqual(TEXT("Both prices go to the round's takings"), Round->SoldValue, Takings);
 	TestEqual(TEXT("The price fills the quota first"), Round->QuotaProgress, FMath::Min(Takings, Round->Quota));
-	TestEqual(TEXT("Only the part past the quota goes into the room money"), Bank->GetMoney(), StartMoney + FMath::Max(0, Takings - Round->Quota));
+	TestEqual(TEXT("The whole price goes into the room money at once"), Bank->GetMoney(), StartMoney + Takings);
+	TestEqual(TEXT("The round records what it paid in"), Round->EarnedPaid, Takings);
 
 	// 중요 아이템으로 지정한 것은 값이 매겨져 있어도 팔지 않고 도로 올려 보냅니다.
 	Lift->ImportantItemClasses.Add(TotemClass);

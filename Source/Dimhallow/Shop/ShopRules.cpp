@@ -103,13 +103,13 @@ int32 FShopRules::GetQuota(int32 ClearedRounds)
 	return FMath::Max(0, Settings->FirstQuota + Settings->QuotaIncrease * FMath::Max(0, ClearedRounds));
 }
 
-int32 FShopRules::SplitTakings(int32 Amount, int32 Quota, int32& InOutProgress)
+int32 FShopRules::CountTowardsQuota(int32 Amount, int32 Quota, int32& InOutProgress)
 {
 	if (Amount <= 0) return 0;
-	// 할당량까지는 할당량에 채우고, 넘친 만큼만 방 돈이 됩니다(할당량 50에 100을 팔면 50이 방 돈)
+	// 할당량은 꽉 차면 더 오르지 않습니다. 돈은 이와 상관없이 전부 방 돈에 들어갑니다
 	const int32 Counted = FMath::Clamp(Quota - InOutProgress, 0, Amount);
 	InOutProgress += Counted;
-	return Amount - Counted;
+	return Counted;
 }
 
 FItemCounts FShopRules::GetPlayerStartingItems()
@@ -210,7 +210,7 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	Summary.SoldValue = Round ? Round->SoldValue : 0;
 	Summary.ItemsSold = Round ? Round->SoldCount : 0;
 	Summary.VictoryReward = Reward;
-	Summary.SaleReward = Round ? Round->SurplusPaid : 0;
+	Summary.SaleReward = Round ? Round->EarnedPaid : 0;
 	Summary.Quota = Round ? Round->Quota : 0;
 	Summary.QuotaProgress = Round ? Round->QuotaProgress : 0;
 	Summary.NextQuota = Bank ? GetQuota(Bank->GetClearedRounds()) : 0;

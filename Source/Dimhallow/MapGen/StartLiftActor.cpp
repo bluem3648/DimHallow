@@ -554,7 +554,7 @@ bool AStartLiftActor::Sell(AItemBase* Item)
 	const int32 Price = FShopRules::GetSellPrice(Item);
 	const FString ItemName = GetNameSafe(Item->GetClass());
 	Item->Destroy();
-	// 판 값은 먼저 이번 판 할당량을 채우고, 넘친 만큼만 방 돈에 들어갑니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
+	// 판 값은 전부 바로 방 돈에 들어가고, 이번 판 할당량에도 같이 쌓입니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
 	ARoomBank* Bank = ARoomBank::Get(this);
 	Round->AddSoldValue(Price);
 	Round->AddQuotaProgress(Price);
@@ -619,17 +619,9 @@ FText AStartLiftActor::GetPromptFor(const ADimhallowCharacter* Player, bool& bAc
 	}
 	if (Selling == 0) return NSLOCTEXT("Shop", "StartLiftNothingToSell", "리프트 위에 팔 수 있는 물건이 없습니다");
 	bActionable = true;
-	// 판 값은 할당량을 먼저 채우고 넘친 만큼만 방 돈이 됩니다
-	const ARoundState* Round = ARoundState::Find(GetWorld());
-	const int32 ToQuota = Round ? FMath::Clamp(Round->Quota - Round->QuotaProgress, 0, Value) : 0;
-	if (ToQuota <= 0)
-		return FText::Format(NSLOCTEXT("Shop", "StartLiftSell", "리프트를 내려 {0}개 판매\n방 돈 +${1}"),
-			FText::AsNumber(Selling), FText::AsNumber(Value));
-	if (ToQuota >= Value)
-		return FText::Format(NSLOCTEXT("Shop", "StartLiftSellQuota", "리프트를 내려 {0}개 판매\n할당량 +${1}"),
-			FText::AsNumber(Selling), FText::AsNumber(Value));
-	return FText::Format(NSLOCTEXT("Shop", "StartLiftSellSplit", "리프트를 내려 {0}개 판매\n할당량 +${1}, 방 돈 +${2}"),
-		FText::AsNumber(Selling), FText::AsNumber(ToQuota), FText::AsNumber(Value - ToQuota));
+	// 판 값은 전부 바로 방 돈에 들어가고, 할당량에도 같이 쌓입니다
+	return FText::Format(NSLOCTEXT("Shop", "StartLiftSell", "리프트를 내려 {0}개 판매\n방 돈 +${1}"),
+		FText::AsNumber(Selling), FText::AsNumber(Value));
 }
 
 bool AStartLiftActor::HandleInteractionRequest(ADimhallowCharacter* Player)
