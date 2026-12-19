@@ -83,10 +83,10 @@ public:
 	bool TryPressButton(ADimhallowCharacter* Player);
 
 	/**
-	 *  Server: the round's quota is filled. The lift goes down on its own as soon as it is free (or picks the card up at the bottom
-	 *  if it is already on its way down) and brings the escape keycard back up. False on a map whose level has no lift
+	 *  Server: sends Count items of Class to the team, such as the batteries of the generator commission. The lift goes down on its own
+	 *  as soon as it is free (or loads them at the bottom if it is already on its way down) and brings them up. False on a map whose level has no lift
 	 */
-	bool RequestKeycard();
+	bool RequestDelivery(TSubclassOf<AItemBase> Class, int32 Count);
 
 	/** Returns the item in the character's hands that could be laid on the deck, or null */
 	static AItemBase* GetPlaceableItem(const ADimhallowCharacter* Character);
@@ -196,9 +196,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Start|Sound")
 	TObjectPtr<class USoundBase> RejectSound;
 
-	/** Played at the lift as it sets off on its own to fetch the keycard */
+	/** Played at the lift as it sets off on its own to fetch a delivery */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Start|Sound")
-	TObjectPtr<class USoundBase> KeycardSound;
+	TObjectPtr<class USoundBase> DeliverySound;
 
 private:
 
@@ -279,12 +279,9 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<AShoppingCartActor>> CartRiders;
 
-	/** Server: the keycard rides the deck on its way up */
+	/** Server: items to be fetched on the next call, or loaded at the bottom of this one */
 	UPROPERTY()
-	TObjectPtr<AItemBase> KeycardRider;
-
-	/** Server: the keycard is to be fetched on the next call, or picked up at the bottom of this one */
-	bool bKeycardPending = false;
+	TArray<TSubclassOf<AItemBase>> PendingDeliveries;
 
 	/** Server: a call is under way and its riders have not been let go yet */
 	bool bCallOpen = false;

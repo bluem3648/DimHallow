@@ -147,7 +147,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items", meta = (ClampMin = 0))
 	float EmptyWeight = 140.0f;
 
-	/** Battery the generators need, left in item areas before the ItemTable draw. None turns batteries off */
+	/**
+	 *  If true, generator batteries are left in item areas before the ItemTable draw. Off since generators became a commission (2026-12-19):
+	 *  taking the generator commission sends the batteries up the shelter's start lift instead
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
+	bool bScatterBatteries = false;
+
+	/** Battery the generators need, left in item areas before the ItemTable draw when bScatterBatteries is on. None turns batteries off */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
 	TSubclassOf<AItemBase> BatteryItemClass;
 

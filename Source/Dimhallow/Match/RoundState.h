@@ -13,9 +13,9 @@ enum class EKeycardState : uint8
 {
 	/** The quota is not filled yet */
 	Waiting,
-	/** The quota is filled and the sell lift is bringing the keycard up */
-	Coming,
-	/** The keycard came up on the sell lift and is somewhere on the map */
+	/** The quota is filled: the keycard dispenser in the shelter prints it at the press of a button */
+	Ready,
+	/** The keycard has been printed and is somewhere on the map */
 	Delivered,
 	/** The keycard is in the exit's control box */
 	Inserted
@@ -67,20 +67,35 @@ public:
     /** Where the escape keycard is */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") EKeycardState KeycardState = EKeycardState::Waiting;
     /**
-     *  Server: counts money earned this round towards the quota, from a sale or later a sub-mission. Whatever does not fit
-     *  under the quota goes into the room money. Filling the quota sends the escape keycard up the sell lift
+     *  Server: counts money earned this round towards the quota, from a sale or a commission. Whatever does not fit
+     *  under the quota goes into the room money. Filling the quota readies the escape keycard at the shelter's dispenser
      */
     void AddQuotaProgress(int32 Amount);
-    /** This round's sub-missions and how far along each is, for the monitors */
+    /** This round's commissions (sub-missions) on the terminal's list and where each stands, for the terminal and the monitors */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") TArray<FSubMissionStatus> SubMissions;
-    /** Server: passes Event to every running sub-mission. Use USubMission::Notify */
+    /** Commission the team has taken, as an index into SubMissions, or INDEX_NONE. Only one at a time */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") int32 ActiveSubMission = INDEX_NONE;
+    /** If true, the field map shows where the generators are. Set while the generator commission is taken */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") bool bGeneratorsOnMap = false;
+    /** Server: passes Event to the commission in progress. Use USubMission::Notify */
     void NotifySubMissions(FName Event, AActor* Source, int32 Amount);
-    /** Server: a sub-mission moved along */
+    /** Server: a commission moved along, was taken or was given up */
     void OnSubMissionChanged(int32 Index, const FSubMissionStatus& Status);
-    /** Server: picks this round's sub-missions. Called once when everyone has loaded */
+    /** Server: puts this round's commissions on the terminal's list. Called once when everyone has loaded */
     void StartSubMissions();
-    /** Server: running sub-missions, in the same order as SubMissions */
-    UPROPERTY(Transient) TArray<TObjectPtr<class USubMission>> ActiveSubMissions;
+    /** Server: the team takes the commission at Index. False if one is already in progress or it is not on offer */
+    bool AcceptSubMission(int32 Index);
+    /** Server: the team gives up the commission in progress. It cannot be taken again. False if none is in progress */
+    bool AbandonSubMission();
+    /** Server: sets whether the field map shows the generators */
+    void SetGeneratorsOnMap(bool bShow);
+    /**
+     *  Server: sends Count items of Class to the team: up the shelter's start lift, or laid in front of the first player standing
+     *  on maps without one. Returns the items laid at once (none when the lift brings them)
+     */
+    TArray<class AItemBase*> DeliverItems(TSubclassOf<class AItemBase> Class, int32 Count);
+    /** Server: commissions on the terminal's list, in the same order as SubMissions */
+    UPROPERTY(Transient) TArray<TObjectPtr<class USubMission>> OfferedSubMissions;
     /** Server: records where the keycard is now */
     void SetKeycardState(EKeycardState State);
     /** Returns true once the quota is filled */
@@ -89,7 +104,7 @@ public:
     float GetElapsedSeconds() const;
     virtual void BeginPlay() override;
 private:
-    /** Server: the quota has just been filled. Sends the keycard up the sell lift, or lays it by a player on maps without one */
+    /** Server: the quota has just been filled. Readies the keycard at the shelter's dispenser, or lays it by a player on maps without one */
     void DeliverKeycard();
     // 서버: 맵에 도착한 모든 플레이어가 로딩 완료를 알렸는지 확인합니다.
     void UpdatePlayersLoaded();

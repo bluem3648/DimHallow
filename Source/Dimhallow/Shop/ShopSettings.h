@@ -105,7 +105,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
 	int32 MaxFailStreak = 3;
 
-	/** Quota of the first round: the takings the team must send down the sell lift before the escape keycard comes up */
+	/** Quota of the first round: the takings the team must send down the sell lift before the keycard dispenser prints the escape keycard */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
 	int32 FirstQuota = 300;
 
@@ -113,13 +113,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
 	int32 QuotaIncrease = 150;
 
-	/** Sub-missions a round may pick from. Add a new USubMission class here to put it in the game */
+	/** Commissions (sub-missions) a round may offer. Add a new USubMission class here to put it in the game */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Sub Missions")
 	TArray<TSoftClassPtr<class USubMission>> SubMissions;
 
-	/** Sub-missions picked at random for each round (fewer when the list is shorter) */
+	/** Commissions offered at random on the shelter's terminal each round (fewer when the list is shorter). The team takes one at a time */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Sub Missions", meta = (ClampMin = 0))
-	int32 SubMissionsPerRound = 3;
+	int32 SubMissionOffers = 5;
 
 	/**
 	 *  Items the whole team gets once at the start of every round, laid on the floor in front of the start.

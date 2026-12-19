@@ -209,7 +209,7 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 		View = EView::Panel;
 		Heading = TEXT("출구 열림");
 		Caption = TEXT("Exit open");
-		Line = TEXT("모든 발전기가 켜졌습니다 · 출구 리프트로 가세요");
+		Line = TEXT("키카드를 꽂았습니다 · 출구 리프트로 가세요");
 		PanelProgress = 1.0f;
 	}
 }

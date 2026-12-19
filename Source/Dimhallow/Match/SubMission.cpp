@@ -24,29 +24,49 @@ UWorld* USubMission::GetWorld() const
 
 void USubMission::AddProgress(int32 Amount)
 {
-	if (bDone || Amount <= 0 || !Round || !Round->HasAuthority()) return;
+	if (State != ESubMissionState::Active || Amount <= 0 || !Round || !Round->HasAuthority()) return;
 	Progress = FMath::Min(Progress + Amount, Target);
-	bDone = Progress >= Target;
+	const bool bDone = Progress >= Target;
+	if (bDone) State = ESubMissionState::Done;
 	UE_LOG(LogDimhallow, Log, TEXT("[SubMission][Server] %s %d/%d%s"), *GetClass()->GetName(), Progress, Target, bDone ? TEXT(" done") : TEXT(""));
 	Round->OnSubMissionChanged(Index, MakeStatus());
 	// 보상은 판매처럼 할당량부터 채우고, 넘친 만큼 방 금고에 들어갑니다
 	if (bDone && Reward > 0) Round->AddQuotaProgress(Reward);
 }
 
+void USubMission::Accept()
+{
+	if (State != ESubMissionState::Offered || !Round) return;
+	State = ESubMissionState::Active;
+	Begin();
+	// Begin에서 이미 끝났을 수도 있습니다(예: 발전기가 모두 켜져 있던 경우)
+	Round->OnSubMissionChanged(Index, MakeStatus());
+}
+
+void USubMission::Abandon()
+{
+	if (State != ESubMissionState::Active || !Round) return;
+	State = ESubMissionState::Abandoned;
+	End();
+	Round->OnSubMissionChanged(Index, MakeStatus());
+}
+
 FSubMissionStatus USubMission::MakeStatus() const
 {
 	FSubMissionStatus Status;
 	Status.Title = Title;
+	Status.Description = Description;
 	Status.Progress = Progress;
 	Status.Target = Target;
 	Status.Reward = Reward;
-	Status.bDone = bDone;
+	Status.State = State;
 	return Status;
 }
 
 USellValuablesMission::USellValuablesMission()
 {
 	Title = TEXT("보물 3개 판매하기 (테스트)");
+	Description = TEXT("수주한 뒤 시작 리프트로 물건 3개를 판매하세요.");
 	Target = 3;
 	Reward = 50;
 }

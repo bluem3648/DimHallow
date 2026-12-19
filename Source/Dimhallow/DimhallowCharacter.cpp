@@ -13,6 +13,8 @@
 #include "Interaction/ExitGateActor.h"
 #include "Interaction/ChurchAltarActor.h"
 #include "Interaction/ReviveTerminalActor.h"
+#include "Interaction/KeycardDispenserActor.h"
+#include "Interaction/CommissionTerminal.h"
 #include "Interaction/TrashPileActor.h"
 #include "Interaction/WellWinchActor.h"
 #include "Items/RelicItem.h"
@@ -1056,6 +1058,12 @@ void ADimhallowCharacter::InteractInput()
 		Monitor->BeginLocalUse(this);
 		return;
 	}
+	// 쉘터의 의뢰 단말기도 이 컴퓨터에서 화면을 들여다봅니다. 수주와 포기는 플레이어 컨트롤러가 서버에 보냅니다
+	if (ACommissionTerminal* CommissionTerminal = Cast<ACommissionTerminal>(Target))
+	{
+		CommissionTerminal->BeginLocalUse(this);
+		return;
+	}
 	// 우물 손잡이는 E를 누르고 있는 동안 돌립니다
 	if (AWellWinchActor* Winch = Cast<AWellWinchActor>(Target))
 	{
@@ -1103,6 +1111,13 @@ void ADimhallowCharacter::InteractInput()
 	{
 		bool bActionable = false;
 		Terminal->GetPromptFor(this, bActionable);
+		if (!bActionable) return;
+	}
+	// 키카드 발권기는 키카드가 준비됐을 때만 요청을 보냅니다
+	if (const AKeycardDispenserActor* Dispenser = Cast<AKeycardDispenserActor>(Target))
+	{
+		bool bActionable = false;
+		Dispenser->GetPromptFor(this, bActionable);
 		if (!bActionable) return;
 	}
 	// 시작 리프트(판매 리프트 겸)는 움직이는 중이거나 팔 것이 없으면 요청을 보내지 않습니다
@@ -1181,6 +1196,13 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		bool bActionable = false;
 		const FText TerminalText = Terminal->GetPromptFor(this, bActionable);
 		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), TerminalText) : TerminalText;
+	}
+	// 키카드 발권기: 키카드가 준비됐을 때만 E가 붙고, 아니면 남은 할당량을 보여 줍니다
+	if (const AKeycardDispenserActor* Dispenser = Cast<AKeycardDispenserActor>(Target))
+	{
+		bool bActionable = false;
+		const FText DispenserText = Dispenser->GetPromptFor(this, bActionable);
+		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), DispenserText) : DispenserText;
 	}
 	// 시작 리프트: 발판에 올려놓거나 버튼으로 내려보낼 수 있을 때만 E가 붙고, 아니면 왜 안 되는지를 보여 줍니다
 	if (const AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target))
@@ -1375,6 +1397,8 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	AUpgradeStationActor* UpgradeStation = Cast<AUpgradeStationActor>(Target);
 	// 보충 요청 단말기는 시선과 거리, 방 돈을 직접 검사합니다
 	if (AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target)) return Terminal->HandleInteractionRequest(this);
+	// 키카드 발권기도 시선과 거리를 직접 검사합니다
+	if (AKeycardDispenserActor* Dispenser = Cast<AKeycardDispenserActor>(Target)) return Dispenser->HandleInteractionRequest(this);
 	// 시작 리프트는 판매 리프트를 겸합니다. 발판 위 물건이 선을 막으므로 겨누는 부위(버튼·발판)를 리프트가 직접 검사합니다
 	if (AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target)) return StartLift->HandleInteractionRequest(this);
 	// 카트는 E가 아니라 우클릭으로 밉니다

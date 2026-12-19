@@ -102,8 +102,8 @@ AStartLiftActor::AStartLiftActor()
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReject(TEXT("/Game/Audio/Weapon/DryFire.DryFire"));
 	if (DefaultReject.Succeeded()) RejectSound = DefaultReject.Object;
 	// 할당량을 채워 리프트가 혼자 출발할 때 나는 짧은 신호음
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultKeycard(TEXT("/Game/Audio/Interaction/Generator_CheckSuccess.Generator_CheckSuccess"));
-	if (DefaultKeycard.Succeeded()) KeycardSound = DefaultKeycard.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDelivery(TEXT("/Game/Audio/Interaction/Generator_CheckSuccess.Generator_CheckSuccess"));
+	if (DefaultDelivery.Succeeded()) DeliverySound = DefaultDelivery.Object;
 	QuotaMonitorClass = AQuotaMonitor::StaticClass();
 	CartClass = AShoppingCartActor::StaticClass();
 }
@@ -314,9 +314,9 @@ void AStartLiftActor::Tick(float DeltaSeconds)
 		UpdateRiseOnServer(TickNow);
 		UpdateCallOnServer(TickNow);
 	}
-	// 다 올라가고 화면도 밝아졌으면 더 할 일이 없습니다. 불려 다녀오는 중이거나 키카드를 가지러 가야 하면 끝날 때까지 움직입니다.
+	// 다 올라가고 화면도 밝아졌으면 더 할 일이 없습니다. 불려 다녀오는 중이거나 실어 올 물건이 있으면 끝날 때까지 움직입니다.
 	const bool bCallOver = CallStartTime < 0.0 || TickNow > CallStartTime + GetCallTime() + 0.5;
-	if (bFadedIn && GameState && RiseStartTime >= 0.0 && TickNow > RiseStartTime + RiseTime + 0.5 && bCallOver && !bCallOpen && !bKeycardPending)
+	if (bFadedIn && GameState && RiseStartTime >= 0.0 && TickNow > RiseStartTime + RiseTime + 0.5 && bCallOver && !bCallOpen && PendingDeliveries.IsEmpty())
 	{
 		UpdateLift();
 		SetActorTickEnabled(false);
@@ -395,7 +395,7 @@ void AStartLiftActor::UpdateCallOnServer(double Now)
 		if (!bSettled && Elapsed >= CallDownTime) SettleBottom();
 		if (Elapsed >= GetCallTime())
 		{
-			// 다 올라왔습니다. 남은 물건은 놓아주고, 키카드를 싣고 왔으면 이제 누구든 집어 갈 수 있습니다
+			// 다 올라왔습니다. 남은 물건과 실어 온 물건을 놓아줍니다
 			CarryRiders(LiftTravel - CarryHeight);
 			CarryHeight = LiftTravel;
 			// 카트를 먼저 놓아야 안에 든 물건이 카트 바닥에 다시 자리 잡습니다
@@ -406,28 +406,23 @@ void AStartLiftActor::UpdateCallOnServer(double Now)
 				if (IsValid(Rider) && !Rider->GetHolder()) Rider->SetFloorPhysicsFrozen(false);
 			Riders.Reset();
 			bCallOpen = false;
-			if (IsValid(KeycardRider))
-			{
-				KeycardRider = nullptr;
-				if (ARoundState* Round = ARoundState::Find(GetWorld())) Round->SetKeycardState(EKeycardState::Delivered);
-			}
 		}
 	}
-	// 할당량이 찼는데 아직 키카드를 가지러 가지 않았으면, 리프트가 비는 대로 혼자 내려갑니다
-	if (bKeycardPending && ARoundState::IsPlaying(GetWorld()) && IsReadyForCall(Now) && CallOnServer())
+	// 실어 올 물건이 있는데 아직 가지러 가지 않았으면, 리프트가 비는 대로 혼자 내려갑니다
+	if (!PendingDeliveries.IsEmpty() && ARoundState::IsPlaying(GetWorld()) && IsReadyForCall(Now) && CallOnServer())
 	{
-		MulticastPlaySound(KeycardSound);
-		UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Start lift goes down on its own for the keycard"));
+		MulticastPlaySound(DeliverySound);
+		UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Start lift goes down on its own for %d delivered item(s)"), PendingDeliveries.Num());
 	}
 }
 
-bool AStartLiftActor::RequestKeycard()
+bool AStartLiftActor::RequestDelivery(TSubclassOf<AItemBase> Class, int32 Count)
 {
-	if (!HasAuthority() || !LiftActor) return false;
-	bKeycardPending = true;
+	if (!HasAuthority() || !LiftActor || !Class || Count <= 0) return false;
+	for (int32 I = 0; I < Count; ++I) PendingDeliveries.Add(Class);
 	// 리프트가 비어 있으면 다음 틱에 출발하고, 오가는 중이면 내려가는 길이면 바닥에서, 올라오는 길이면 다 올라와서 다시 갑니다
 	SetActorTickEnabled(true);
-	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Keycard requested from the start lift (call open %d)"), bCallOpen);
+	UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] %d %s requested from the start lift (call open %d)"), Count, *Class->GetName(), bCallOpen);
 	return true;
 }
 
@@ -526,27 +521,25 @@ void AStartLiftActor::SettleBottom()
 	}
 	if (bKept) MulticastPlaySound(RejectSound);
 
-	// 할당량을 채웠으면 바닥에서 키카드를 실어 올려 보냅니다
-	if (bKeycardPending)
+	// 주문받은 물건(발전기 의뢰의 배터리 등)을 바닥에서 실어 올려 보냅니다
+	for (const TSubclassOf<AItemBase>& Class : PendingDeliveries)
 	{
 		const FRotator Rotation(0.0f, LiftActor->GetActorRotation().Yaw + 180.0f, 0.0f);
 		FActorSpawnParameters Spawn;
 		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (AKeycardItem* Card = World->SpawnActor<AKeycardItem>(AKeycardItem::StaticClass(), LiftActor->GetActorLocation(), Rotation, Spawn))
-		{
-			const UStaticMeshComponent* Mesh = Card->GetItemMesh();
-			const FBoxSphereBounds Bounds = Mesh && Mesh->GetStaticMesh() ? Mesh->GetStaticMesh()->GetBounds() : FBoxSphereBounds(FVector::ZeroVector, FVector(6.0f, 4.0f, 0.2f), 7.0f);
-			FVector CardCentre;
-			if (!FindFreeSpot(Card, Bounds.BoxExtent, Rotation, CardCentre))
-				CardCentre = LiftActor->GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, DeckTop + Bounds.BoxExtent.Z + 0.5f));
-			Card->OnDropped(CardCentre - Rotation.RotateVector(Bounds.Origin), Rotation);
-			Card->SetFloorPhysicsFrozen(true);
-			Riders.Add(Card);
-			KeycardRider = Card;
-			bKeycardPending = false;
-			UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] The keycard rides the start lift up"));
-		}
+		AItemBase* Item = Class ? World->SpawnActor<AItemBase>(Class, LiftActor->GetActorLocation(), Rotation, Spawn) : nullptr;
+		if (!Item) continue;
+		const UStaticMeshComponent* Mesh = Item->GetItemMesh();
+		const FBoxSphereBounds Bounds = Mesh && Mesh->GetStaticMesh() ? Mesh->GetStaticMesh()->GetBounds() : FBoxSphereBounds(FVector::ZeroVector, FVector(10.0f), 10.0f);
+		FVector Centre;
+		if (!FindFreeSpot(Item, Bounds.BoxExtent, Rotation, Centre))
+			Centre = LiftActor->GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, DeckTop + Bounds.BoxExtent.Z + 0.5f));
+		Item->OnDropped(Centre - Rotation.RotateVector(Bounds.Origin), Rotation);
+		Item->SetFloorPhysicsFrozen(true);
+		Riders.Add(Item);
+		UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] %s rides the start lift up"), *Item->GetName());
 	}
+	PendingDeliveries.Reset();
 	UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift settled up at the bottom: %d item(s) come back up"), Riders.Num());
 }
 
