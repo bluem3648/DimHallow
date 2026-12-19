@@ -80,6 +80,7 @@
 | Hunter | S | Normal | 1 | `Modules/Hunter/Lv_Hunter_S01` (버려진 사냥꾼 작업장 + 훈제실, 가중치 1.0, `MapLabel` "사냥꾼 작업장") |
 | Campsite | S | Normal | 1 | `Modules/Campsite/Lv_Campsite_S01` (버려진 야영지, 가중치 1.0, `MapLabel` "야영지") |
 | Ritual | S | Normal | 1 | `Modules/Ritual/Lv_Ritual_S01` (제단과 궤짝이 있는 의식터, 가중치 1.0, `MapLabel` "의식터") |
+| Landfill | M | Normal | 1 | `Modules/Landfill/Lv_Landfill_M01` (흙둑으로 두른 매립 구덩이, 폐기물 의뢰의 목적지, 가중치 1.0, `MapLabel` "매립지") |
 
 - 배치 순서 (같은 시드 → 항상 같은 결과)
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
@@ -213,6 +214,7 @@
 | `Lv_Greenhouse_S01` | 3 | 모두 건물 안. 유리온실 재배대 위 2(01 +Y 쪽, 02 −Y 쪽, 윗면 85), 헛간 작업대 위(03, `Workbench_01`, 윗면 98). 헛간 나무 통과 바깥 빗물통은 장식 |
 | `Lv_Hunter_S01` | 4 | 모두 건물 안. 작업장 작업대 위(01, `Workbench_01`, 윗면 110), 탄약 장전대 왼쪽(02, `ReloadBench_01`, 110, 오른쪽 압착기는 피함), 궤짝 위(03, `Trunk_01`, 75), 훈제실 나무 통 위(04, `BarrelWood_01`, 86) |
 | `Lv_Ritual_S01` | 2 | 건물 없음. 제단 윗면(01, `Altar_01`, 80, 양 끝 초를 피해 가운데 50×80), 뿌리 사이 궤짝 뚜껑(02, `Chest_01`, 36) |
+| `Lv_Landfill_M01` | 4 | 경사로 아래 −Y 마당. 상자 A·B 위, 드럼통 위, 팔레트 위. 구덩이 안에는 두지 않음 |
 | `Lv_Forest_*` | 0 | 없음 |
 
 - 맨바닥에는 영역을 두지 않는다. 상자·나무 통·책상·의자·서랍장·작업대·제단·신자석처럼 가구 윗면에 둔다.
@@ -969,6 +971,33 @@
 - `DA_MapGen_Modules`: `Ritual / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "의식터"
 - 미리보기: `Lv_Modules2`의 (13000, 0)에 `Modules/LI_Ritual_S`와 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Ritual`(큐브 스케일 (20, 20, 0.1), z −7, `MI_Ground_Main`)
 - 확인: 입구 쪽 전경과 제단 앞(아이템 영역 2곳, 문양, 매단 인형, 촛농)을 에디터 화면으로 봤다. 주변 숲 V3 나무(20m 넘음)에 비해 참나무(9m)가 낮아서 "거대한 고목" 느낌은 줄기 굵기와 가지 폭으로만 난다. 게임(PIE)에서 아이템이 실제로 놓이는지는 아직 확인하지 않았다
+
+### 매립지 `Landfill_M01` (폐기물 의뢰, Blender 1차 모델, 2026-12-19)
+- M 등급(40m). 폐기물 의뢰(`UDumpWasteMission`)의 목적지. Landscape는 0 아래로 팔 수 없어서 **흙둑으로 둘러 구덩이를 만들었다**: 높이 2.6m 흙둑이 쓰레기 바닥(x −900~200, y ±700, 높이 30)을 둘러싸고, +X(오솔길 쪽)에서 긴 경사로(약 13°)가 둑 위 콘크리트 하역장으로 올라간다. 하역장 끝에 노란 바퀴 멈춤대와 경고 기둥 2개. 안쪽 경사(약 34°)는 걸을 수 있어서 구덩이에 빠져도 걸어 나온다
+- 원본: `SourceArt/MapGen/Landfill/build_landfill.py` → `Landfill_M01.blend`, FBX 4개. 실행은 `blender -b --python SourceArt/MapGen/Landfill/run_landfill.py`(`LF_PREVIEW_DIR`를 주면 검토 렌더 4장). 모든 메시는 원점 (0,0,0), yaw 0
+
+| 메시 | 내용 | 삼각형 | 충돌 |
+|---|---|---|---|
+| `SM_Landfill_Berm` | 흙둑·경사로·쓰레기 바닥을 높이 격자(50cm) 한 장으로 만든 열린 껍데기. 바닥과 아래쪽 안쪽 경사는 `M_Rubbish`, 나머지는 `M_Dirt`. 하역장 아래는 평평하게 고름 | 약 9천 | `CTF_UseComplexAsSimple`(쉘터 둔덕과 같음) |
+| `SM_Landfill_Deck` | 하역장 콘크리트판, 바퀴 멈춤대, 경고 기둥 2 | 약 0.4천 | 박스 4(손으로 넣음) |
+| `SM_Landfill_Debris` | 바닥과 아래 경사의 쓰레기 자루·납작한 상자·판자·깡통 150개 | 약 9천 | 없음(레벨 컴포넌트 `NoCollision`) |
+| `SM_Landfill_Sign` | 경사로 아래 경고판 | 96 | 박스 3(손으로 넣음) |
+
+- 재질: `M_Dirt`→`MI_Shelter_Mound`, `M_Rubbish`→`MI_Landfill_Rubbish`(새로, `MI_Lib_Stone` 복제, Tint (0.2, 0.19, 0.16)), `M_Bag`→`MI_Landfill_Bag`(새로, `MI_Lib_Rubber` 복제, Tint (0.05, 0.06, 0.05), Wetness 0.8), `M_Card`→`MI_Lib_Canvas`, `M_Wood`→`MI_Lib_WoodDark`, `M_Concrete`→`MI_Exit_Concrete`, `M_Paint`→`MI_Exit_PaintYellow`, `M_Galv`→`MI_Lib_Galv`, `M_Rust`→`MI_Lib_Rust`, `M_White`→`MI_Lib_PaintWhite`, `M_Red`→`MI_Lib_PaintRed`. 새 인스턴스는 `/Game/MapGen/Modules/Landfill/Materials`
+- 레벨 `Lv_Landfill_M01`: `Lv_Ritual_S01`을 복제해 데칼만 남기고 새로 놓았다
+  - `Landfill`: 메시 4개(원점), **`LandfillPit`(`ALandfillPitActor`) (−350, 0, 0)**, `DumpZone` 반 크기 (750, 900, 180), 상대 높이 150 — 바닥과 아래쪽 안쪽 경사를 덮고 하역장(x 555~)은 뺀다
+  - `Rubbish`(구덩이 안, 쓰레기장 소품 재사용): 고철 더미 0.7배, 냉장고, 드럼통 4(하나는 누움), 타이어 4
+  - `ItemProps`(경사로 아래 −Y 쪽 마당): 팔레트 2단, 상자 A·B, 드럼통 / `ItemAreas` 4곳: 상자 A 위 (1620, −650, 77), 상자 B 위 (1420, −1050, 61.3), 드럼통 위 (1700, −1000, 103.6), 팔레트 위 (1500, −850, 41.5). 모두 Z 반 크기 30
+  - `Ground` 데칼: 오솔길 `GroundDecal_Path`(Trampled, (2150, 0), 200×500), 마당 `GroundDecal_Yard`(Dirt, (1600, −850), 520×520), 경사로 아래 `GroundDecal_RampFoot`(Mud, (1950, 0), 260×220)
+- `DA_MapGen_Modules`: `Landfill / M / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "매립지". 지도 그림 `T_MapIcon_Landfill`(`SourceArt/FieldMap/build_icon_landfill.py`로 그림)
+- 확인: Blender 검토 렌더로 전경·하역장·구덩이·경사로를 봤다. 에디터 화면과 게임(PIE)에서 실제로 걷고 던져 보는 것은 아직 하지 않았다. 아이템 영역 바닥 트레이스는 커맨드릿에서 결과가 나오지 않아 소품 높이로만 맞췄다
+
+#### 폐기물 의뢰 `UDumpWasteMission`
+- 쉬움 `UDumpWasteEasyMission`(자루 3, $200) / 보통 `UDumpWasteNormalMission`(자루 2 + 드럼통 1, $350) / 어려움 `UDumpWasteHardMission`(자루 2 + 드럼통 3, $650). 보상 = 자루 수 × `SmallReward`(50) + 드럼통 수 × `HeavyReward`(150) + `BonusReward`(50/100/100). 셋 다 의뢰 목록(Project Settings → Game → Shop → Sub Missions)에 있어 한 판에 여러 난이도가 함께 뜰 수 있다. 맵에 `ALandfillPitActor`가 없으면 내지 않는다
+- 수주하면 폐기물이 시작 리프트로 올라오고(`DeliverItems`), `ARoundState::bLandfillOnMap`이 켜져 지도의 구덩이에 붉은 동그라미와 "폐기물 버리는 곳"이 그려진다. 끝나거나 포기하면 꺼진다
+- 구덩이(`DumpZone`) 안에 아무도 들지 않은 폐기물이 0.6초(`SettleTime`) 머물면 쿵 소리(괴물이 12m 안에서 들음)와 함께 묻히고 `WasteDumped`로 하나씩 센다. 종류마다 맡은 수까지만 세서 자루를 더 버려도 드럼통을 대신하지 않는다. 던져 넣어도, 카트로 굴려 넣어도, 구덩이 안에서 내려놓아도 된다
+- 아이템: `ASmallWasteItem` 폐기물 자루(한 손, 5kg, `SM_Item_WasteSack`) / `AHeavyWasteItem` 폐기물 드럼통(두 팔, 30kg, 들고 있으면 최고 170cm/s, 내려놓으면 18m 안 괴물이 들음, `SM_Item_WasteDrum`). 원본 `SourceArt/Items/Waste/build_waste.py`. 판매가 표에 `WasteItem` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
+- 배터리에만 있던 "두 팔로 안기"(주우면 바로 손에, 다른 아이템 못 씀, 기절하면 떨어뜨림)를 `AItemBase::bHeavyCarry`·`CarryMoveSpeed`로 옮겨 드럼통도 같이 쓴다
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.

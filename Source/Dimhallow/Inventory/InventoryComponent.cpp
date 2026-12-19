@@ -147,8 +147,8 @@ int32 UInventoryComponent::TryAddItem(AItemBase* Item)
 	// 월드 액터를 제거하지 않고 숨겨서 보관합니다. 탄약 같은 아이템 상태가 그대로 유지됩니다.
 	Slots[EmptySlot] = Item;
 	Item->OnPickedUp(Pawn);
-	// 배터리는 주우면 바로 두 팔로 안습니다(주머니에 넣을 수 없습니다)
-	if (Item->IsA<ABatteryItem>()) SelectedSlotIndex = EmptySlot;
+	// 배터리·무거운 폐기물은 주우면 바로 두 팔로 안습니다(주머니에 넣을 수 없습니다)
+	if (Item->IsHeavyCarry()) SelectedSlotIndex = EmptySlot;
 	CommitSlotsChange();
 
 	// 옮긴 총알은 장착 해제가 끝난 뒤에 제거합니다.
@@ -550,5 +550,5 @@ bool UInventoryComponent::DropItem(AItemBase* Item)
 
 bool UInventoryComponent::IsHoldingHeavyItem() const
 {
-	return EquippedItem && EquippedItem->IsA<ABatteryItem>();
+	return EquippedItem && EquippedItem->IsHeavyCarry();
 }

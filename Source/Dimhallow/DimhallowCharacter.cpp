@@ -3496,9 +3496,9 @@ void ADimhallowCharacter::UpdateDownedSounds()
 
 float ADimhallowCharacter::GetCarryMoveSpeed() const
 {
-	// 배터리를 안고 있을 때 속도 상한(0이면 제한 없이 평소처럼 걷고 뜁니다). 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
-	const ABatteryItem* Battery = Cast<ABatteryItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
-	return Battery && !bDowned && Battery->GetCarryMoveSpeed() > 0.0f ? Battery->GetCarryMoveSpeed() : -1.0f;
+	// 배터리·무거운 폐기물을 안고 있을 때 속도 상한(0이면 제한 없이 평소처럼 걷고 뜁니다). 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
+	const AItemBase* Held = Inventory ? Inventory->GetEquippedItem() : nullptr;
+	return Held && !bDowned && Held->GetCarryMoveSpeed() > 0.0f ? Held->GetCarryMoveSpeed() : -1.0f;
 }
 
 float ADimhallowCharacter::GetItemUseMoveSpeed() const

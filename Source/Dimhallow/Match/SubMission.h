@@ -17,6 +17,8 @@ namespace SubMissionEvents
 	extern DIMHALLOW_API const FName MonsterKilled;
 	/** A generator was repaired. Source: the generator */
 	extern DIMHALLOW_API const FName GeneratorRepaired;
+	/** Waste was buried in a landfill pit. Source: the waste item (AWasteItem), just before it is destroyed */
+	extern DIMHALLOW_API const FName WasteDumped;
 }
 
 /** Where one commission of the round stands */
