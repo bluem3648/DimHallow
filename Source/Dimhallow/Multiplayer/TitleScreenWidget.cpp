@@ -130,6 +130,11 @@ void UTitleScreenWidget::NativeConstruct()
 		if (Sessions->ConsumeReturnNotice()) HandleStart();
 }
 
+void UTitleScreenWidget::FocusPrimary()
+{
+	if (StartButton) StartButton->SetKeyboardFocus();
+}
+
 void UTitleScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
