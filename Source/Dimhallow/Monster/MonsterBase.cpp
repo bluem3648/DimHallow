@@ -14,6 +14,7 @@
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "Items/ItemBase.h"
 #include "Items/ValuableItem.h"
+#include "Shop/RoomBank.h"
 #include "AIController.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -509,6 +510,8 @@ void AMonsterBase::SpawnDropItem()
 {
 	UWorld* World = GetWorld();
 	if (!HasAuthority() || !DropItemClass || !World) return;
+	// 방장이 로비 모니터에서 전리품 드랍을 끈 방에서는 떨구지 않습니다
+	if (const ARoomBank* Room = ARoomBank::Get(this); Room && !Room->AreMonsterDropsOn()) return;
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AItemBase* Item = World->SpawnActor<AItemBase>(DropItemClass, GetActorTransform(), Params);

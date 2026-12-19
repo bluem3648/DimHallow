@@ -84,6 +84,10 @@ protected:
 	UFUNCTION()
 	void HandleCorpseLiftToggle();
 
+	/** Host: turns monster drops on or off */
+	UFUNCTION()
+	void HandleMonsterDropToggle();
+
 private:
 
 	/** Whether the local player is the host, the only one who may pick and unlock */
@@ -165,6 +169,14 @@ private:
 	/** Label of the corpse lift setting */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> CorpseLiftText;
+
+	/** Room setting under the corpse lift one: killed monsters drop a sellable item, on or off */
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> MonsterDropButton;
+
+	/** Label of the monster drop setting */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MonsterDropText;
 
 	/** Line at the bottom telling what the keys do */
 	UPROPERTY(Transient)

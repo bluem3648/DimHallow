@@ -7,6 +7,7 @@
 #include "Monster/LightSeekerMonster.h"
 #include "Monster/ShotFearMonster.h"
 #include "Monster/SoundSeekerMonster.h"
+#include "Shop/RoomBank.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -105,6 +106,25 @@ bool FMonsterDropTest::RunTest(const FString& Parameters)
 		for (TActorIterator<AMonsterDropItem> It(World); It; ++It)
 			if (FVector::Dist2D(It->GetActorLocation(), Where) <= 600.0f) ++After;
 		TestEqual(*FString::Printf(TEXT("%s drops only once"), *Name), After, 1);
+	}
+
+	// 방장이 로비 모니터에서 전리품 드랍을 끄면 죽어도 아무것도 떨어지지 않습니다
+	ARoomBank* Room = ARoomBank::Get(World);
+	if (TestNotNull(TEXT("Room bank made"), Room))
+	{
+		TestTrue(TEXT("Monster drops are on by default"), Room->AreMonsterDropsOn());
+		Room->SetMonsterDrops(false);
+		TestFalse(TEXT("Monster drops turned off"), Room->AreMonsterDropsOn());
+		const FVector Where(-3000.0f, 0.0f, 120.0f);
+		if (AMonsterBase* Monster = World->SpawnActor<AMonsterBase>(ALightSeekerMonster::StaticClass(), Where, FRotator::ZeroRotator, Spawn))
+		{
+			Monster->Die();
+			int32 Count = 0;
+			for (TActorIterator<AMonsterDropItem> It(World); It; ++It)
+				if (FVector::Dist2D(It->GetActorLocation(), Where) <= 600.0f) ++Count;
+			TestEqual(TEXT("Nothing drops with monster drops off"), Count, 0);
+		}
+		Room->SetMonsterDrops(true);
 	}
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
