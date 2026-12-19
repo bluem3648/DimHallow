@@ -38,6 +38,21 @@ struct FMapGenSlotAssignment
 	int32 ModuleIndex = INDEX_NONE;
 };
 
+/** Debug: a module forced into one slot, or the slot forced empty when ModuleId is None */
+USTRUCT(BlueprintType)
+struct FMapGenSlotOverride
+{
+	GENERATED_BODY()
+
+	/** SlotIndex of the anchor slot */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	int32 SlotIndex = 0;
+
+	/** Id of the module to put there, or None to leave the slot empty */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	FName ModuleId;
+};
+
 /** One row of the item table used by AMapGenItemArea */
 USTRUCT(BlueprintType)
 struct FMapGenItemEntry
@@ -229,7 +244,33 @@ public:
 	/** Server: adds one monster near a random player right away, as the time limit does. Returns false if no spot was found */
 	bool SpawnOvertimeMonster();
 
+	/**
+	 *  Server, debug: call before BeginPlay. Generates with InSeed (0 random), puts the overridden modules in their slots,
+	 *  shows each slot's name and module above it on every machine, and optionally places no monsters
+	 */
+	void SetDebugLayout(int32 InSeed, const TArray<FMapGenSlotOverride>& Overrides, bool bInNoMonsters);
+
+	/** Debug: modules forced into slots */
+	const TArray<FMapGenSlotOverride>& GetSlotOverrides() const { return SlotOverrides; }
+
 protected:
+
+	/** Debug: modules forced into slots, applied on top of the seeded layout. Replicated so clients build the same map */
+	UPROPERTY(Replicated)
+	TArray<FMapGenSlotOverride> SlotOverrides;
+
+	/** Debug: shows each slot's name and module above it once the map is ready */
+	UPROPERTY(Replicated)
+	bool bShowSlotLabels = false;
+
+	/** Debug, server: places no monsters and no encounter director */
+	bool bDebugNoMonsters = false;
+
+	/** Debug: replaces the seeded choice of every overridden slot in Result */
+	void ApplySlotOverrides(TArray<FMapGenSlotAssignment>& Result, const TArray<class AMapGenAnchorSlot*>& Slots) const;
+
+	/** Debug: turns the slot labels on, standing up high above each slot, with the module placed there */
+	void ShowSlotLabels();
 
 	/** Monsters the time limit has added so far */
 	int32 OvertimeSpawned = 0;
