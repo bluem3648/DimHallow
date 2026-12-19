@@ -1,4 +1,5 @@
 #include "Monster/KidnapperMonster.h"
+#include "Items/MonsterDropItem.h"
 #include "Dimhallow.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/LightSourceComponent.h"
@@ -29,6 +30,8 @@ AKidnapperMonster::AKidnapperMonster()
 {
 	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
 	CorpseValue = 350;
+	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
+	DropItemClass = AKidnapperHatItem::StaticClass();
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/Kidnapper/SK_Kidnapper.SK_Kidnapper"));
 
 	if (BodyMesh.Succeeded())

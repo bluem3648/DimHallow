@@ -24,7 +24,7 @@
 - **몸에 닿으면 즉시 공격:** 상태와 상관없이(배회·추격·조명탄 공격 중 등) 플레이어 캡슐이 괴물 캡슐에 `TouchAttackMargin`(12 cm)만큼 가까워지면 그쪽으로 돌아 바로 공격합니다. 처형이 있는 괴물은 바로 처형에 들어갑니다. 지난 확인 때 자리부터 지금까지 지나온 길 전체로 판정해서, 프레임이 낮아 한 번에 많이 움직여도 스친 사람을 놓치지 않습니다. 한 번에 `TouchSweepMaxDistance`(10m)보다 크게 옮겨졌으면(매달린 데서 떨어지기 등 순간 이동) 지금 자리만 봅니다.
 - 상태가 바뀌어도 이동 속도가 끊기지 않습니다(`SetState`가 속도를 유지).
 - 괴물끼리는 RVO 회피로 서로 비켜 갑니다(`bUseRVOAvoidance`, 고려 반경 300 cm).
-- 괴물은 체력이 없어 죽지 않습니다. 괴물끼리는 서로 피해를 주지 않고, 서로가 낸 소리도 듣지 않습니다.
+- 괴물은 체력(`MaxHealth` 300)이 있어 샷건 등으로 죽일 수 있습니다(가면·우물 귀신은 못 죽임). 죽으면 시체가 남고 전리품 하나가 옆에 떨어집니다(아래 "전리품 드랍"). 괴물끼리는 서로 피해를 주지 않고, 서로가 낸 소리도 듣지 않습니다.
 - 추격 대상은 "먼저 인식한 쪽"을 끝까지 유지합니다. 더 가까운 플레이어가 나타나도 바꾸지 않습니다.
 - 밸런스 수치는 전부 디테일 패널의 `Monster|...` 카테고리에 노출되어 있습니다.
 
@@ -358,3 +358,22 @@
 - 값(`CorpseValue`): 사슴 450, 산타 350, 거미 300, 빛 겁쟁이 250, 빛 추적자 200, 가면 0(못 죽임)
 - 쉘터 입구 옆 `ACorpseLiftActor`(판매 리프트 메시를 2.8배로 넓힌 약 4m 판): 시체를 판 위에 올리고 E → 판이 300cm 내려가 팔고 다시 올라옴. 판 값은 아이템 판매처럼 할당량부터 채움
 - 테스트 명령: `TestDragCorpse`(가장 가까운 시체 잡기/놓기), `TestCorpseLift`(시체 리프트 누르기)
+
+## 전리품 드랍
+
+- 괴물이 죽으면(`AMonsterBase::Die`) 서버가 `DropItemClass` 아이템 하나를 시체 옆 바닥에 놓습니다(`SpawnDropItem`). 시체에 파묻히지 않게 `DropItemRadii`(90·140·50·0 cm) 순서로 8방향을 찾고, 벽 너머·벽 속·가파른 곳은 건너뜁니다. 다 막히면 죽은 자리 발밑에 둡니다
+- 전리품은 `AMonsterDropItem`(`AValuableItem` 자식)이라 토템·동전처럼 줍고 판매 리프트에서 팔 수 있습니다. 판 값은 할당량부터 채웁니다. 값(`Price`)은 지금 모두 50
+- 시체 판매(`CorpseValue`)와 별개라서 시체와 전리품을 따로 팔 수 있습니다
+
+| 괴물 | 전리품 | 클래스 |
+| --- | --- | --- |
+| 빛 추적자 | 붉은 눈알 (홍채가 빛남) | `ALightSeekerEyeItem` |
+| 빛 겁쟁이 | 흐린 눈알 | `ALightFearEyeItem` |
+| 거미 | 찢긴 귀 | `ASpiderEarItem` |
+| 사슴 | 썩은 뿔 (뿔 끝이 초록으로 빛남) | `AShotFearAntlerItem` |
+| 납치범 | 낡은 산타 모자 | `AKidnapperHatItem` |
+| 가면 | 가면 조각 — 가면이 죽지 않아 아직 떨어지지 않음(아이템만 있음) | `AFaceClingerShardItem` |
+
+- 에셋: `/Game/Items/Meshes/MonsterDrops/<이름>/`(메시·텍스처·`MI_Drop_*`), 아이콘 `/Game/UI/SilentFog/T_Icon_<이름 소문자>`. 빛나는 두 개는 `M_GenProp`에 발광 텍스처를 더한 `M_GenPropEmissive`(세기 `EmissiveStrength` 3)를 씁니다
+- 원본: `SourceArt/Items/MonsterDrops/build_monster_drops.py`(Blender로 다시 만들기, 사용법은 파일 머리말). 아이템에 물리가 없어서 귀·가면 조각·뿔은 바닥에 눕도록 누운 방향으로 내보냅니다
+- 테스트: `Dimhallow.Monster.Drop`
