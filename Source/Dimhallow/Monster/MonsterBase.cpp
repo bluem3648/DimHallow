@@ -91,6 +91,10 @@ AMonsterBase::AMonsterBase()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
+	// 엔진 기본값(초당 100번)이면 호스트가 매 프레임 괴물마다 바뀐 값을 비교합니다. 위치는 클라이언트가 부드럽게 이어 주고,
+	// 공격·처형처럼 바로 보여야 하는 변화는 ForceNetUpdate로 즉시 보내므로 초당 30번이면 충분합니다
+	SetNetUpdateFrequency(30.0f);
+
 	// 괴물 주변 35m만 실행 중에 내비메시를 만들고, 50m 밖으로 멀어지면 지웁니다.
 	// 열두 마리가 한꺼번에 넓게 만들면 생성 직후 타일 생성이 몰려 프레임이 크게 떨어집니다. 시야(20m)와 배회 범위에는 이걸로 충분하고,
 	// 더 먼 목표는 가는 동안 앞쪽이 차례로 만들어집니다
@@ -243,7 +247,9 @@ void AMonsterBase::BeginPlay()
 	{
 		GetCharacterMovement()->MaxWalkSpeed = WanderSpeed;
 
-		GetWorld()->GetTimerManager().SetTimer(PerceptionTimer, this, &AMonsterBase::UpdateStateIfPlaying, PerceptionInterval, true);
+		// 같이 스폰된 괴물들이 같은 프레임에 몰려서 생각하지 않도록 첫 시작을 흩어 둡니다
+		GetWorld()->GetTimerManager().SetTimer(PerceptionTimer, this, &AMonsterBase::UpdateStateIfPlaying, PerceptionInterval, true,
+			FMath::FRandRange(0.01f, PerceptionInterval));
 	}
 }
 
@@ -2079,6 +2085,19 @@ void AMonsterBase::StartAlert(const FVector& Location)
 	ForceNetUpdate();
 }
 
+bool AMonsterBase::IsCalmAndFar() const
+{
+	if (State != EMonsterState::Wander && State != EMonsterState::Calm && State != EMonsterState::Linger) return false;
+	if (IsHunting()) return false;
+	const FVector Here = GetActorLocation();
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APawn* Pawn = It->Get() ? It->Get()->GetPawn() : nullptr;
+		if (Pawn && FVector::DistSquared(Pawn->GetActorLocation(), Here) <= FMath::Square(FarThinkDistance)) return false;
+	}
+	return true;
+}
+
 bool AMonsterBase::IsHunting() const
 {
 	return State == EMonsterState::Chase || State == EMonsterState::Attack || ExecuteVictim
@@ -2708,6 +2727,10 @@ AAIController* AMonsterBase::GetAIController() const
 void AMonsterBase::UpdateStateIfPlaying()
 {
     if (!HasAuthority() || bDead) return;
+    // 모든 플레이어에게서 멀리 떨어져 한가롭게 돌아다니는 괴물은 덜 자주 생각합니다
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (LastThinkTime >= 0.0 && Now - LastThinkTime < FarThinkInterval && IsCalmAndFar()) return;
+    LastThinkTime = Now;
     TRACE_CPUPROFILER_EVENT_SCOPE(MB_Think);
     // 맞아서 멈칫하는 동안은 아무것도 하지 않습니다
     if (IsStunned()) { StopMove(); return; }

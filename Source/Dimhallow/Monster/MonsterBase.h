@@ -160,6 +160,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
 	float PerceptionInterval = 0.15f;
 
+	/**
+	 *  A monster wandering, calm or lingering farther than this from every player updates only every FarThinkInterval, to spare the host.
+	 *  Keep it beyond the longest sight range (a light seeker sees lights 90 m away), so nothing a player does is noticed later
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "cm"))
+	float FarThinkDistance = 10000.0f;
+
+	/** Time interval between state updates of a calm monster farther than FarThinkDistance from every player */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
+	float FarThinkInterval = 0.6f;
+
 	/** Size of the monster compared to its model. Scales the body and the collision capsule together */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Body", meta = (ClampMin = 0.1, ClampMax = 5))
 	float BodyScale = 1.0f;
@@ -784,6 +795,12 @@ private:
 
 	/** Perception update timer */
 	FTimerHandle PerceptionTimer;
+
+	/** Time of the last state update, used to slow down calm monsters far from every player */
+	double LastThinkTime = -1.0;
+
+	/** Returns true if the monster is calm and farther than FarThinkDistance from every player */
+	bool IsCalmAndFar() const;
 
 	/** Attack windup and cooldown timer */
 	FTimerHandle AttackTimer;

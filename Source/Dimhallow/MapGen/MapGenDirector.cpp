@@ -85,6 +85,8 @@ AMapGenDirector::AMapGenDirector()
 	// clients need the seed to build the same layout
 	bReplicates = true;
 	bAlwaysRelevant = true;
+	// 바뀌는 값은 판 시작 때 한 번 정해지는 시드뿐이라, 매 프레임 비교할 필요가 없습니다
+	SetNetUpdateFrequency(1.0f);
 
 	// 괴물 4종을 기본 후보로 둡니다
 	MonsterClasses = { ALightSeekerMonster::StaticClass(), ALightFearMonster::StaticClass(), ASoundSeekerMonster::StaticClass(), AShotFearMonster::StaticClass(), AFaceClingerMonster::StaticClass(), AKidnapperMonster::StaticClass() };
@@ -312,6 +314,8 @@ void AMapGenDirector::Generate(int32 InSeed)
 	Clear();
 
 	ActiveSeed = InSeed;
+	// 복제 빈도를 낮춰 두었으므로 시드가 바뀌면 바로 보냅니다
+	if (HasAuthority()) ForceNetUpdate();
 	Assignments = ComputeAssignments(InSeed);
 	SpawnAssignments();
 
