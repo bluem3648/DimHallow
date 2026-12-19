@@ -12,6 +12,7 @@
 #include "Misc/OutputDevice.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/Package.h"
+#include "Interaction/GeneratorActor.h"
 
 AMapDebugGameMode::AMapDebugGameMode()
 {
@@ -36,6 +37,7 @@ void AMapDebugGameMode::InitGame(const FString& MapName, const FString& Options,
 	DebugSeed = UGameplayStatics::GetIntOption(Options, TEXT("MapSeed"), 0);
 	Overrides = ParseSlots(UGameplayStatics::ParseOption(Options, TEXT("MapSlots")));
 	bNoMonsters = UGameplayStatics::HasOption(Options, TEXT("NoMonsters"));
+	bBatteries = UGameplayStatics::HasOption(Options, TEXT("Batteries"));
 }
 
 void AMapDebugGameMode::StartPlay()
@@ -46,8 +48,8 @@ void AMapDebugGameMode::StartPlay()
 		if (DebugSeed == 0) DebugSeed = FMath::RandRange(1, MAX_int32);
 		Director->SetDebugLayout(DebugSeed, Overrides, bNoMonsters);
 		Director->OnMapReady.AddUniqueDynamic(this, &AMapDebugGameMode::HandleMapReady);
-		UE_LOG(LogDimhallow, Display, TEXT("[MapDebug] seed %d, slots \"%s\", monsters %s. Type MapDebug.Help for the commands"),
-			DebugSeed, *WriteSlots(Overrides), bNoMonsters ? TEXT("off") : TEXT("on"));
+		UE_LOG(LogDimhallow, Display, TEXT("[MapDebug] seed %d, slots \"%s\", monsters %s, batteries %s. Type MapDebug.Help for the commands"),
+			DebugSeed, *WriteSlots(Overrides), bNoMonsters ? TEXT("off") : TEXT("on"), bBatteries ? TEXT("in") : TEXT("out"));
 	}
 	else
 	{
@@ -57,12 +59,13 @@ void AMapDebugGameMode::StartPlay()
 	Super::StartPlay();
 }
 
-FString AMapDebugGameMode::MakeURL(const FString& MapPath, int32 InSeed, const TArray<FMapGenSlotOverride>& InOverrides, bool bInNoMonsters)
+FString AMapDebugGameMode::MakeURL(const FString& MapPath, int32 InSeed, const TArray<FMapGenSlotOverride>& InOverrides, bool bInNoMonsters, bool bInBatteries)
 {
 	FString URL = MapPath + TEXT("?listen?game=MapDebug");
 	if (InSeed != 0) URL += FString::Printf(TEXT("?MapSeed=%d"), InSeed);
 	if (InOverrides.Num() > 0) URL += TEXT("?MapSlots=") + WriteSlots(InOverrides);
 	if (bInNoMonsters) URL += TEXT("?NoMonsters");
+	if (bInBatteries) URL += TEXT("?Batteries");
 	return URL;
 }
 
@@ -70,7 +73,7 @@ void AMapDebugGameMode::Reload() const
 {
 	UWorld* World = GetWorld();
 	const FString MapPath = UWorld::RemovePIEPrefix(World->GetOutermost()->GetName());
-	const FString URL = MakeURL(MapPath, DebugSeed, Overrides, bNoMonsters);
+	const FString URL = MakeURL(MapPath, DebugSeed, Overrides, bNoMonsters, bBatteries);
 	UE_LOG(LogDimhallow, Display, TEXT("[MapDebug] Reloading: %s"), *URL);
 	World->ServerTravel(URL);
 }
@@ -107,8 +110,23 @@ namespace MapDebug
 	void PrintLayout(UWorld* World);
 }
 
+int32 AMapDebugGameMode::InstallAllBatteries() const
+{
+	int32 Count = 0;
+	for (TActorIterator<AGeneratorActor> It(GetWorld()); It; ++It)
+	{
+		if (It->HasBattery()) continue;
+		It->DebugInstallBattery();
+		++Count;
+	}
+	UE_LOG(LogDimhallow, Display, TEXT("[MapDebug] Put batteries into %d generators"), Count);
+	return Count;
+}
+
 void AMapDebugGameMode::HandleMapReady(int32 Seed)
 {
+	// 발전기는 모듈 레벨 안에 있으므로, 모듈이 다 불러와진 지금 넣습니다
+	if (bBatteries) InstallAllBatteries();
 	MapDebug::PrintLayout(GetWorld());
 }
 
@@ -233,6 +251,7 @@ namespace MapDebug
 		Ar.Log(TEXT("  MapDebug.Reset                 직접 넣은 것을 모두 뺍니다"));
 		Ar.Log(TEXT("  MapDebug.Seed 시드             시드를 바꿔 다시 불러옵니다 (0은 무작위)"));
 		Ar.Log(TEXT("  MapDebug.Monsters 0|1          괴물을 끄거나 켜고 다시 불러옵니다"));
+		Ar.Log(TEXT("  MapDebug.Battery 0|1           발전기마다 배터리를 미리 넣습니다 (1은 바로 넣고 다시 불러와도 유지, 0은 빼고 다시 불러옴)"));
 		Ar.Log(TEXT("  MapDebug.Go 슬롯               그 슬롯 위로 순간이동합니다"));
 	}));
 
@@ -248,7 +267,7 @@ namespace MapDebug
 		const AMapDebugGameMode* Mode = Cast<AMapDebugGameMode>(World->GetAuthGameMode());
 		const FString MapPath = AMapGenDirector::Find(World) ? UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) : GetDefault<UMultiplayerMapSettings>()->GetDefaultMapPackage();
 		const int32 Seed = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0;
-		const FString URL = AMapDebugGameMode::MakeURL(MapPath, Seed, Mode ? Mode->Overrides : TArray<FMapGenSlotOverride>(), Mode && Mode->bNoMonsters);
+		const FString URL = AMapDebugGameMode::MakeURL(MapPath, Seed, Mode ? Mode->Overrides : TArray<FMapGenSlotOverride>(), Mode && Mode->bNoMonsters, Mode && Mode->bBatteries);
 		Ar.Logf(TEXT("맵 디버그 모드로 엽니다: %s"), *URL);
 		World->ServerTravel(URL);
 	}));
@@ -348,6 +367,26 @@ namespace MapDebug
 		if (!Mode) return;
 		Mode->bNoMonsters = Args.Num() > 0 && FCString::Atoi(*Args[0]) == 0;
 		Mode->Reload();
+	}));
+
+	static FAutoConsoleCommandWithWorldArgsAndOutputDevice BatteryCommand(TEXT("MapDebug.Battery"), TEXT("MapDebug.Battery 0|1: puts a battery into every generator now and on every reload (1), or reloads without them (0)"),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
+	{
+		AMapDebugGameMode* Mode = GetMode(World, Ar);
+		if (!Mode) return;
+		const bool bOn = Args.Num() == 0 || FCString::Atoi(*Args[0]) != 0;
+		if (bOn)
+		{
+			// 넣는 것은 다시 불러올 필요 없이 바로 합니다. 다음에 다시 불러올 때도 넣도록 기억해 둡니다
+			Mode->bBatteries = true;
+			Ar.Logf(TEXT("발전기 %d대에 배터리를 넣었습니다. 다시 불러와도 넣은 채로 시작합니다"), Mode->InstallAllBatteries());
+		}
+		else
+		{
+			// 이미 넣은 배터리를 빼는 기능은 게임에 없으므로 맵을 다시 불러옵니다
+			Mode->bBatteries = false;
+			Mode->Reload();
+		}
 	}));
 
 	static FAutoConsoleCommandWithWorldArgsAndOutputDevice GoCommand(TEXT("MapDebug.Go"), TEXT("MapDebug.Go slot: teleports the host's character above a slot"),

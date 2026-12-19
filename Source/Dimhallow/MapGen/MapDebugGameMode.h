@@ -9,7 +9,7 @@
  *  Temporary game mode for testing the generated map. Same as the default game mode (BP_MultiplayerTestGameMode),
  *  plus a fixed seed, modules forced into chosen slots, slot labels standing above every slot and an option for no monsters.
  *  Started with the MapDebug.Start console command, or by opening a generated map with ?game=MapDebug.
- *  Its settings travel in the map URL (MapSeed, MapSlots, NoMonsters), so every change reloads the map with them.
+ *  Its settings travel in the map URL (MapSeed, MapSlots, NoMonsters, Batteries), so every change reloads the map with them.
  *  The MapDebug.* console commands run on the host
  */
 UCLASS()
@@ -37,11 +37,17 @@ public:
 	/** If true, no monsters are placed */
 	bool bNoMonsters = false;
 
+	/** If true, every generator starts with its battery in */
+	bool bBatteries = false;
+
+	/** Server: puts the battery into every generator that has none yet. Returns how many got one */
+	int32 InstallAllBatteries() const;
+
 	/** Server: reloads the generated map with the current debug settings */
 	void Reload() const;
 
 	/** URL that opens the given map in this mode with the given settings */
-	static FString MakeURL(const FString& MapPath, int32 InSeed, const TArray<FMapGenSlotOverride>& InOverrides, bool bInNoMonsters);
+	static FString MakeURL(const FString& MapPath, int32 InSeed, const TArray<FMapGenSlotOverride>& InOverrides, bool bInNoMonsters, bool bInBatteries);
 
 	/** Reads "3~Cabin,5~-" (ServerTravel refuses a colon in the URL) into overrides. "-" leaves a slot empty */
 	static TArray<FMapGenSlotOverride> ParseSlots(const FString& Text);
