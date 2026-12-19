@@ -107,11 +107,11 @@ public:
 
 	/** Quota of the first round: the takings the team must send down the sell lift before the keycard dispenser prints the escape keycard */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
-	int32 FirstQuota = 300;
+	int32 FirstQuota = 1000;
 
 	/** How much the quota grows after each cleared round. A lost round keeps the same quota */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
-	int32 QuotaIncrease = 150;
+	int32 QuotaIncrease = 300;
 
 	/** Commissions (sub-missions) a round may offer. Add a new USubMission class here to put it in the game */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Sub Missions")

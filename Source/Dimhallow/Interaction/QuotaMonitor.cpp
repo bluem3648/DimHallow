@@ -43,11 +43,11 @@ void AQuotaMonitor::OnConstruction(const FTransform& Transform)
 	const FVector Centre(0.0f, 0.0f, StandHeight + (Bounds.BoxExtent.Z - Bounds.Origin.Z) * MonitorScale);
 	Body->SetRelativeTransform(FTransform(FRotator(0.0f, MonitorYaw, 0.0f), Centre, FVector(MonitorScale)));
 	// 위젯 판은 +X를 보므로 유리 바로 앞에 세웁니다
-	const FVector Glass = Centre + ScreenOffset * MonitorScale;
-	Screen->SetRelativeLocationAndRotation(Glass, FRotator::ZeroRotator);
+	const FVector GlassSpot = Centre + ScreenOffset * MonitorScale;
+	Screen->SetRelativeLocationAndRotation(GlassSpot, FRotator::ZeroRotator);
 	Screen->SetRelativeScale3D(FVector(1.0f, ScreenSize.X * MonitorScale / UQuotaScreenWidget::DrawSize.X, ScreenSize.Y * MonitorScale / UQuotaScreenWidget::DrawSize.Y));
 	Screen->SetTintColorAndOpacity(FLinearColor(ScreenBrightness, ScreenBrightness, ScreenBrightness, 1.0f));
-	Glow->SetRelativeLocation(Glass + FVector(30.0f, 0.0f, 0.0f));
+	Glow->SetRelativeLocation(GlassSpot + FVector(30.0f, 0.0f, 0.0f));
 	Glow->SetIntensity(GlowIntensity);
 	Glow->SetAttenuationRadius(GlowRadius);
 }

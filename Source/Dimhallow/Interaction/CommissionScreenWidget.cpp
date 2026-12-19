@@ -21,22 +21,22 @@
 namespace
 {
 	/** Bright phosphor green of the old screen */
-	const FLinearColor Phosphor(0.42f, 1.0f, 0.52f);
+	const FLinearColor CrtGreen(0.42f, 1.0f, 0.52f);
 	/** Dim phosphor for secondary lines */
-	const FLinearColor PhosphorDim(0.16f, 0.45f, 0.22f);
-	/** Amber for rewards and the commission in progress */
-	const FLinearColor Amber(1.0f, 0.68f, 0.2f);
+	const FLinearColor CrtGreenDim(0.16f, 0.45f, 0.22f);
+	/** CrtAmber for rewards and the commission in progress */
+	const FLinearColor CrtAmber(1.0f, 0.68f, 0.2f);
 	/** Screen glass behind the text */
-	const FLinearColor Glass(0.006f, 0.018f, 0.01f);
+	const FLinearColor CrtGlass(0.006f, 0.018f, 0.01f);
 	/** Size the screen is laid out at; the world copy and the full screen copy are scaled from it */
-	const FVector2D DesignSize(1024.0f, 768.0f);
+	const FVector2D CrtDesignSize(1024.0f, 768.0f);
 
-	FText Money(int32 Amount)
+	FText CrtMoney(int32 Amount)
 	{
 		return FText::Format(NSLOCTEXT("Commission", "Money", "${0}"), FText::AsNumber(Amount));
 	}
 
-	FText StateText(ESubMissionState State)
+	FText CrtStateText(ESubMissionState State)
 	{
 		switch (State)
 		{
@@ -77,12 +77,12 @@ TSharedRef<SWidget> UCommissionScreenWidget::RebuildWidget()
 	Fit->SetStretch(EStretch::ScaleToFit);
 	Backdrop->SetContent(Fit);
 	USizeBox* Design = WidgetTree->ConstructWidget<USizeBox>();
-	Design->SetWidthOverride(DesignSize.X);
-	Design->SetHeightOverride(DesignSize.Y);
+	Design->SetWidthOverride(CrtDesignSize.X);
+	Design->SetHeightOverride(CrtDesignSize.Y);
 	Fit->SetContent(Design);
 
 	UBorder* Screen = WidgetTree->ConstructWidget<UBorder>();
-	Screen->SetBrush(FSlateRoundedBoxBrush(Glass, 18.0f, PhosphorDim.CopyWithNewOpacity(0.6f), bInteractive ? 3.0f : 0.0f));
+	Screen->SetBrush(FSlateRoundedBoxBrush(CrtGlass, 18.0f, CrtGreenDim.CopyWithNewOpacity(0.6f), bInteractive ? 3.0f : 0.0f));
 	Screen->SetPadding(FMargin(34.0f, 26.0f));
 	Design->SetContent(Screen);
 
@@ -99,14 +99,14 @@ TSharedRef<SWidget> UCommissionScreenWidget::RebuildWidget()
 	// 머리줄: 제목과 진행 중인 의뢰
 	UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Rows->AddChildToVerticalBox(Header);
-	UTextBlock* Title = MakeText(40, Phosphor);
+	UTextBlock* Title = MakeText(40, CrtGreen);
 	Title->SetText(NSLOCTEXT("Commission", "Title", "의뢰"));
 	Header->AddChildToHorizontalBox(Title)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	ActiveText = MakeText(24, Amber);
+	ActiveText = MakeText(24, CrtAmber);
 	Header->AddChildToHorizontalBox(ActiveText)->SetVerticalAlignment(VAlign_Center);
 
 	UBorder* Rule = WidgetTree->ConstructWidget<UBorder>();
-	Rule->SetBrush(FSlateColorBrush(PhosphorDim));
+	Rule->SetBrush(FSlateColorBrush(CrtGreenDim));
 	Rule->SetPadding(FMargin(0.0f, 1.0f));
 	Rows->AddChildToVerticalBox(Rule)->SetPadding(FMargin(0, 10, 0, 16));
 
@@ -121,34 +121,34 @@ TSharedRef<SWidget> UCommissionScreenWidget::RebuildWidget()
 
 	UVerticalBox* Details = WidgetTree->ConstructWidget<UVerticalBox>();
 	{ FSlateChildSize Size(ESlateSizeRule::Fill); Size.Value = 0.54f; Body->AddChildToHorizontalBox(Details)->SetSize(Size); }
-	NameText = MakeText(34, Phosphor);
+	NameText = MakeText(34, CrtGreen);
 	NameText->SetAutoWrapText(true);
 	Details->AddChildToVerticalBox(NameText)->SetPadding(FMargin(0, 0, 0, 6));
-	StatusText = MakeText(24, Amber);
+	StatusText = MakeText(24, CrtAmber);
 	Details->AddChildToVerticalBox(StatusText);
-	DescriptionText = MakeText(22, PhosphorDim);
+	DescriptionText = MakeText(22, CrtGreenDim);
 	DescriptionText->SetAutoWrapText(true);
 	Details->AddChildToVerticalBox(DescriptionText)->SetPadding(FMargin(0, 14, 0, 0));
-	ProgressText = MakeText(28, Phosphor);
+	ProgressText = MakeText(28, CrtGreen);
 	Details->AddChildToVerticalBox(ProgressText)->SetPadding(FMargin(0, 18, 0, 0));
 	Details->AddChildToVerticalBox(WidgetTree->ConstructWidget<USizeBox>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
 	ActionButton = WidgetTree->ConstructWidget<UButton>();
 	FButtonStyle ActionStyle;
-	ActionStyle.Normal = FSlateRoundedBoxBrush(FLinearColor(0.03f, 0.12f, 0.05f), 4.0f, Phosphor, 2.0f);
-	ActionStyle.Hovered = FSlateRoundedBoxBrush(FLinearColor(0.08f, 0.3f, 0.12f), 4.0f, Phosphor, 2.0f);
-	ActionStyle.Pressed = FSlateRoundedBoxBrush(FLinearColor(0.12f, 0.45f, 0.18f), 4.0f, Phosphor, 2.0f);
-	ActionStyle.Disabled = FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.05f, 0.03f), 4.0f, PhosphorDim, 1.0f);
+	ActionStyle.Normal = FSlateRoundedBoxBrush(FLinearColor(0.03f, 0.12f, 0.05f), 4.0f, CrtGreen, 2.0f);
+	ActionStyle.Hovered = FSlateRoundedBoxBrush(FLinearColor(0.08f, 0.3f, 0.12f), 4.0f, CrtGreen, 2.0f);
+	ActionStyle.Pressed = FSlateRoundedBoxBrush(FLinearColor(0.12f, 0.45f, 0.18f), 4.0f, CrtGreen, 2.0f);
+	ActionStyle.Disabled = FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.05f, 0.03f), 4.0f, CrtGreenDim, 1.0f);
 	ActionStyle.NormalPadding = ActionStyle.PressedPadding = FMargin(16, 8);
 	SilentFog::ApplyButtonSounds(ActionStyle);
 	ActionButton->SetStyle(ActionStyle);
 	ActionButton->OnClicked.AddDynamic(this, &UCommissionScreenWidget::HandleAction);
-	ActionText = MakeText(26, Phosphor);
+	ActionText = MakeText(26, CrtGreen);
 	ActionText->SetJustification(ETextJustify::Center);
 	ActionButton->SetContent(ActionText);
 	Details->AddChildToVerticalBox(ActionButton);
 
-	HintText = MakeText(20, PhosphorDim);
+	HintText = MakeText(20, CrtGreenDim);
 	Rows->AddChildToVerticalBox(HintText)->SetPadding(FMargin(0, 14, 0, 0));
 
 	// 월드에 그려진 화면은 보기만 합니다. 조작은 들여다볼 때 뜨는 전체 화면에서만 받습니다
@@ -209,8 +209,8 @@ void UCommissionScreenWidget::Refresh()
 		FButtonStyle Style;
 		const FLinearColor Fill = bShown ? FLinearColor(0.06f, 0.22f, 0.09f) : FLinearColor::Transparent;
 		Style.Normal = FSlateRoundedBoxBrush(Fill, 3.0f);
-		Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(0.05f, 0.16f, 0.07f), 3.0f, PhosphorDim, 1.0f);
-		Style.Pressed = FSlateRoundedBoxBrush(FLinearColor(0.08f, 0.28f, 0.12f), 3.0f, Phosphor, 1.0f);
+		Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(0.05f, 0.16f, 0.07f), 3.0f, CrtGreenDim, 1.0f);
+		Style.Pressed = FSlateRoundedBoxBrush(FLinearColor(0.08f, 0.28f, 0.12f), 3.0f, CrtGreen, 1.0f);
 		Style.Disabled = Style.Normal;
 		Style.NormalPadding = Style.PressedPadding = FMargin(12, 10);
 		SilentFog::ApplyButtonSounds(Style);
@@ -225,18 +225,18 @@ void UCommissionScreenWidget::Refresh()
 		Row->SetContent(Line);
 		UTextBlock* Marker = WidgetTree->ConstructWidget<UTextBlock>();
 		Marker->SetFont(SilentFog::Font(24));
-		Marker->SetColorAndOpacity(Amber);
+		Marker->SetColorAndOpacity(CrtAmber);
 		Marker->SetText(FText::FromString(Index == Active ? TEXT("> ") : TEXT("   ")));
 		Line->AddChildToHorizontalBox(Marker);
 		UTextBlock* Name = WidgetTree->ConstructWidget<UTextBlock>();
 		Name->SetFont(SilentFog::Font(24));
-		Name->SetColorAndOpacity(bOpen ? Phosphor : PhosphorDim);
+		Name->SetColorAndOpacity(bOpen ? CrtGreen : CrtGreenDim);
 		Name->SetText(FText::FromString(Mission.Title));
 		Line->AddChildToHorizontalBox(Name)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		UTextBlock* Tag = WidgetTree->ConstructWidget<UTextBlock>();
 		Tag->SetFont(SilentFog::Font(20));
-		Tag->SetColorAndOpacity(Mission.State == ESubMissionState::Offered ? Amber : PhosphorDim);
-		Tag->SetText(Mission.State == ESubMissionState::Offered ? Money(Mission.Reward) : StateText(Mission.State));
+		Tag->SetColorAndOpacity(Mission.State == ESubMissionState::Offered ? CrtAmber : CrtGreenDim);
+		Tag->SetText(Mission.State == ESubMissionState::Offered ? CrtMoney(Mission.Reward) : CrtStateText(Mission.State));
 		Line->AddChildToHorizontalBox(Tag)->SetVerticalAlignment(VAlign_Center);
 		List->AddChild(Row);
 	}
@@ -244,7 +244,7 @@ void UCommissionScreenWidget::Refresh()
 	{
 		UTextBlock* Empty = WidgetTree->ConstructWidget<UTextBlock>();
 		Empty->SetFont(SilentFog::Font(22));
-		Empty->SetColorAndOpacity(PhosphorDim);
+		Empty->SetColorAndOpacity(CrtGreenDim);
 		Empty->SetText(NSLOCTEXT("Commission", "Empty", "들어온 의뢰가 없습니다"));
 		List->AddChild(Empty);
 	}
@@ -262,10 +262,10 @@ void UCommissionScreenWidget::RefreshDetails()
 	DescriptionText->SetText(Shown ? FText::FromString(Shown->Description) : FText::GetEmpty());
 	if (Shown)
 	{
-		const FText State = StateText(Shown->State);
+		const FText State = CrtStateText(Shown->State);
 		StatusText->SetText(State.IsEmpty()
-			? FText::Format(NSLOCTEXT("Commission", "Reward", "보상 {0} (방 금고에 바로, 할당량에도 셈)"), Money(Shown->Reward))
-			: FText::Format(NSLOCTEXT("Commission", "RewardState", "보상 {0} · {1}"), Money(Shown->Reward), State));
+			? FText::Format(NSLOCTEXT("Commission", "Reward", "보상 {0} (방 금고에 바로, 할당량에도 셈)"), CrtMoney(Shown->Reward))
+			: FText::Format(NSLOCTEXT("Commission", "RewardState", "보상 {0} · {1}"), CrtMoney(Shown->Reward), State));
 		ProgressText->SetText(Shown->State == ESubMissionState::Offered ? FText::GetEmpty()
 			: FText::Format(NSLOCTEXT("Commission", "Progress", "진행 {0} / {1}"), FText::AsNumber(Shown->Progress), FText::AsNumber(Shown->Target)));
 	}
@@ -288,7 +288,7 @@ void UCommissionScreenWidget::RefreshDetails()
 	}
 	else
 	{
-		ActionText->SetText(Shown ? StateText(Shown->State) : FText::GetEmpty());
+		ActionText->SetText(Shown ? CrtStateText(Shown->State) : FText::GetEmpty());
 		ActionButton->SetIsEnabled(false);
 	}
 	ActionButton->SetVisibility(bInteractive && Shown ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
