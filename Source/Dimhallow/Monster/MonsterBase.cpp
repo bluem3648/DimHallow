@@ -425,6 +425,9 @@ float AMonsterBase::TakeDamage(float Damage, const FDamageEvent& DamageEvent, AC
 	// 처형 도중에 맞으면 놓아줍니다. 붙잡혀 있던 사람은 체력을 잃고 풀려나고, 원래 그만큼도 안 남았으면 기절합니다
 	// 멈추는 순간(StunFor) 처형이 풀리므로 그 전에 누구였는지 적어 둡니다
 	ADimhallowCharacter* Released = Cast<ADimhallowCharacter>(ExecuteVictim);
+	// 그냥 배회하던 중에 맞았으면 멈칫이 끝난 뒤 맞은 쪽으로 한 번 휘두르고 다시 배회합니다(쫓아가지는 않음). 쫓던 중이면 그대로 쫓습니다.
+	// 되받아 휘두르던 중에 또 맞았으면 다시 되받아칩니다. 멈추면(StunFor) 휘두르기가 취소되므로 그 전에 판단합니다
+	const bool bAnswerHit = bSwingBackWhenHit && !Released && (bSwingingBack || CanSwingBack());
 	StunHitTime = GetWorld()->GetTimeSeconds();
 	StunFor(GetHitReactTime() > 0.0f ? GetHitReactTime() : ShotStunDuration);
 	CancelAttack();
@@ -439,6 +442,12 @@ float AMonsterBase::TakeDamage(float Damage, const FDamageEvent& DamageEvent, AC
 	const AActor* Shooter = EventInstigator && EventInstigator->GetPawn() ? EventInstigator->GetPawn() : DamageCauser;
 	FVector Away = Shooter ? (GetActorLocation() - Shooter->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
 	if (Away.IsNearlyZero()) Away = -GetActorForwardVector().GetSafeNormal2D();
+	if (bAnswerHit)
+	{
+		// 때린 사람이 그때 서 있던 쪽을 겨눕니다. 휘두를 때 그 사람을 다시 찾지 않습니다
+		SwingBackAim = Shooter ? Shooter->GetActorLocation() : GetActorLocation() - Away * 200.0f;
+		UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s was hit while calm: swings back once after the flinch"), *GetName());
+	}
 	const bool bStep = HitReactAnimation && HitStepBack > 0.0f;
 	if (Shooter && ShotKnockbackSpeed > 0.0f && !bStep)
 	{
@@ -2580,8 +2589,32 @@ void AMonsterBase::PlayAttackAnimation()
 	SwingPoseMesh->RefreshBoneTransforms();
 }
 
+bool AMonsterBase::CanSwingBack() const
+{
+	return bSwingBackWhenHit && !bDead && !ExecuteVictim && (State == EMonsterState::Wander || State == EMonsterState::Linger);
+}
+
+bool AMonsterBase::TrySwingBack()
+{
+	if (!HasAuthority() || SwingBackAim.IsZero()) return false;
+	const FVector Aim = SwingBackAim;
+	SwingBackAim = FVector::ZeroVector;
+	// 되받아치던 중에 맞았으면 상태가 Attack으로 남아 있습니다. 그 밖에는 아직 배회 중일 때만 휘두릅니다
+	if (bDead || bAttacking || ExecuteVictim || (State != EMonsterState::Attack && !CanSwingBack())) return false;
+	// 맞고 밀려난 기세가 남아 있으면 그쪽으로 덤벼 버립니다. 멈춘 채로 때린 쪽을 향해 휘두르게 합니다
+	GetCharacterMovement()->Velocity = FVector(0.0f, 0.0f, GetVelocity().Z);
+	// 지난 공격의 쿨다운과 상관없이 바로 휘두릅니다
+	LastAttackStartTime = -100.0f;
+	StartAttack(Aim);
+	if (!bAttacking) return false;
+	bSwingingBack = true;
+	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s swings back towards (%.0f, %.0f)"), *GetName(), Aim.X, Aim.Y);
+	return true;
+}
+
 void AMonsterBase::CancelAttack()
 {
+	bSwingingBack = false;
 	bAttacking = false;
 	AttackStartLocation = FVector::ZeroVector;
 	if (HasAuthority() && ExecuteVictim) ReleaseExecution();
@@ -2715,6 +2748,14 @@ void AMonsterBase::FinishAttack()
 	bAttacking = false;
 	AttackStartLocation = FVector::ZeroVector;
 
+	// 맞아서 되받아친 한 번이었으면 쫓지 않고 다시 배회로 돌아갑니다. 그 뒤로는 평소처럼 보고 듣고 판단합니다
+	if (bSwingingBack)
+	{
+		bSwingingBack = false;
+		if (State == EMonsterState::Attack) SetState(EMonsterState::Wander);
+		UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s swung back and goes back to wandering"), *GetName());
+	}
+
 	// decide what to do next only while the round is active
 	UpdateStateIfPlaying();
 }
@@ -2735,7 +2776,9 @@ void AMonsterBase::UpdateStateIfPlaying()
     // 맞아서 멈칫하는 동안은 아무것도 하지 않습니다
     if (IsStunned()) { StopMove(); return; }
     UpdateDoorwaySqueeze();
-    if (!ARoundState::IsPlaying(GetWorld())) { StopKnocking(); CancelAttack(); StopMove(); return; }
+    if (!ARoundState::IsPlaying(GetWorld())) { StopKnocking(); CancelAttack(); StopMove(); SwingBackAim = FVector::ZeroVector; return; }
+    // 배회하다 맞았으면 멈칫이 끝나자마자 맞은 쪽으로 한 번 휘두릅니다
+    if (TrySwingBack()) return;
     if (HandleDoor()) return;
     UpdateState();
 }
