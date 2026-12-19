@@ -80,6 +80,10 @@ protected:
 	UFUNCTION()
 	void HandleLeave();
 
+	/** Host: turns corpse lift modules out in the woods on or off for the next maps */
+	UFUNCTION()
+	void HandleCorpseLiftToggle();
+
 private:
 
 	/** Whether the local player is the host, the only one who may pick and unlock */
@@ -90,6 +94,12 @@ private:
 
 	/** Fills the details for the shown map */
 	void RefreshDetails();
+
+	/** Temporary: adds the map debug mode row to the list, below the default map */
+	void AddDebugRow(bool bPicked);
+
+	/** Temporary: fills the right side with the map debug mode */
+	void RefreshDebugDetails();
 
 	/** Monitor this screen belongs to */
 	TWeakObjectPtr<ALobbyMapMonitor> Monitor;
@@ -147,6 +157,14 @@ private:
 	/** Label of the unlock or pick button */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ActionText;
+
+	/** Room setting under the map list: corpse lift modules out in the woods, on or off */
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> CorpseLiftButton;
+
+	/** Label of the corpse lift setting */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> CorpseLiftText;
 
 	/** Line at the bottom telling what the keys do */
 	UPROPERTY(Transient)

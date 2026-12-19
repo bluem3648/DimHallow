@@ -32,6 +32,8 @@ AKidnapperMonster::AKidnapperMonster()
 	CorpseValue = 350;
 	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
 	DropItemClass = AKidnapperHatItem::StaticClass();
+	// 아무도 다치게 하지 않고, 맞으면 겁먹고 달아나는 괴물이라 되받아치지 않습니다
+	bSwingBackWhenHit = false;
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/Kidnapper/SK_Kidnapper.SK_Kidnapper"));
 
 	if (BodyMesh.Succeeded())

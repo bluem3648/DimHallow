@@ -43,6 +43,7 @@ void URoomLedger::Reset(int32 StartingMoney, const FString& InSaveSlot)
 	FailStreak = SavedFailStreak = 0;
 	Loadouts.Reset();
 	SavedLoadouts.Reset();
+	bCorpseLiftModules = bSavedCorpseLiftModules = false;
 }
 
 void URoomLedger::SetLoadout(const FString& PlayerKey, const TArray<FSavedItem>& Items)
@@ -79,6 +80,7 @@ bool URoomLedger::Load(const FString& InSaveSlot)
 	ClearedRounds = SavedClearedRounds = FMath::Max(0, Saved->ClearedRounds);
 	FailStreak = SavedFailStreak = FMath::Max(0, Saved->FailStreak);
 	Loadouts = SavedLoadouts = Saved->Loadouts;
+	bCorpseLiftModules = bSavedCorpseLiftModules = Saved->bCorpseLiftModules;
 	return true;
 }
 
@@ -91,8 +93,9 @@ void URoomLedger::Commit()
 	SavedClearedRounds = ClearedRounds;
 	SavedFailStreak = FailStreak;
 	SavedLoadouts = Loadouts;
+	bSavedCorpseLiftModules = bCorpseLiftModules;
 	if (SaveSlot.IsEmpty()) return;
-	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedRounds, Loadouts, FailStreak))
+	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedRounds, Loadouts, FailStreak, bCorpseLiftModules))
 	{
 		UE_LOG(LogDimhallow, Error, TEXT("[Money][Server] Could not save %s"), *SaveSlot);
 		return;
@@ -109,6 +112,7 @@ void URoomLedger::Revert()
 	ClearedRounds = SavedClearedRounds;
 	FailStreak = SavedFailStreak;
 	Loadouts = SavedLoadouts;
+	bCorpseLiftModules = bSavedCorpseLiftModules;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -168,7 +172,7 @@ bool URoomSaveSubsystem::ContinueRoom(int32 SlotIndex)
 }
 
 bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
-	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedRounds, const TArray<FPlayerLoadout>& Loadouts, int32 FailStreak)
+	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedRounds, const TArray<FPlayerLoadout>& Loadouts, int32 FailStreak, bool bCorpseLiftModules)
 {
 	auto* Data = Cast<URoomSaveGame>(UGameplayStatics::CreateSaveGameObject(URoomSaveGame::StaticClass()));
 	Data->Money = Money;
@@ -177,6 +181,7 @@ bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArra
 	Data->ClearedRounds = ClearedRounds;
 	Data->Loadouts = Loadouts;
 	Data->FailStreak = FailStreak;
+	Data->bCorpseLiftModules = bCorpseLiftModules;
 	Data->SavedAt = FDateTime::UtcNow();
 	for (const FPurchasedItem& Entry : Purchases)
 	{
@@ -247,7 +252,9 @@ void ARoomBank::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(ARoomBank, Purchases);
 	DOREPLIFETIME(ARoomBank, UnlockedMaps);
 	DOREPLIFETIME(ARoomBank, SelectedMap);
+	DOREPLIFETIME(ARoomBank, bDebugMapMode);
 	DOREPLIFETIME(ARoomBank, ClearedRounds);
+	DOREPLIFETIME(ARoomBank, bCorpseLiftModules);
 }
 
 ARoomBank* ARoomBank::Find(const UObject* WorldContext)
@@ -380,10 +387,20 @@ bool ARoomBank::TrySelectMap(const FString& PackageName)
 {
 	if (!HasAuthority() || !IsMapUnlocked(PackageName)) return false;
 	GetLedger()->SelectedMap = PackageName;
+	GetLedger()->bDebugMapMode = false;
 	PullFromLedger();
 	CommitIfSafe();
 	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Picked map %s"), *PackageName);
 	return true;
+}
+
+void ARoomBank::SetCorpseLiftModules(bool bOn)
+{
+	if (!HasAuthority() || GetLedger()->bCorpseLiftModules == bOn) return;
+	GetLedger()->bCorpseLiftModules = bOn;
+	PullFromLedger();
+	CommitIfSafe();
+	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Corpse lift modules %s"), bOn ? TEXT("on") : TEXT("off"));
 }
 
 void ARoomBank::AddClearedRound()
@@ -404,7 +421,10 @@ bool ARoomBank::AddFailedRound()
 	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round lost: %d in a row of %d"), Room->FailStreak, Max);
 	if (Max <= 0 || Room->FailStreak < Max) { PullFromLedger(); return false; }
 	// 연속으로 할당량을 못 채우면 완전 패배입니다. 같은 슬롯에서 새 방처럼 처음부터 다시 시작합니다
+	// 시체 판매기 같은 방 설정은 테스트하던 방식이 그대로 이어지도록 남깁니다
+	const bool bKeepCorpseLifts = Room->bCorpseLiftModules;
 	Room->Reset(UShopSettings::Get()->StartingMoney, Room->GetSaveSlot());
+	Room->bCorpseLiftModules = bKeepCorpseLifts;
 	PullFromLedger();
 	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] %d rounds lost in a row: the room starts over"), Max);
 	return true;
@@ -437,7 +457,9 @@ void ARoomBank::PullFromLedger()
 	Purchases = Room->Purchases;
 	UnlockedMaps = Room->UnlockedMaps;
 	SelectedMap = Room->SelectedMap;
+	bDebugMapMode = Room->bDebugMapMode;
 	ClearedRounds = Room->ClearedRounds;
+	bCorpseLiftModules = Room->bCorpseLiftModules;
 	ForceNetUpdate();
 	OnBankChanged.Broadcast();
 }
@@ -453,4 +475,24 @@ void ARoomBank::CommitIfSafe()
 void ARoomBank::OnRep_Bank()
 {
 	OnBankChanged.Broadcast();
+}
+
+bool ARoomBank::IsDebugMapMode() const
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	return bDebugMapMode;
+#endif
+}
+
+void ARoomBank::SetDebugMapMode(bool bOn)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority()) return;
+	// 맵 테스트용 임시 행선지입니다. 세이브에는 남기지 않고 방이 열려 있는 동안만 기억합니다
+	GetLedger()->bDebugMapMode = bOn;
+	PullFromLedger();
+	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Map debug mode %s"), bOn ? TEXT("on") : TEXT("off"));
+#endif
 }

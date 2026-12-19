@@ -19,8 +19,8 @@ class DIMHALLOW_API UGroundCutSubsystem : public UWorldSubsystem
 
 public:
 
-	/** Most rectangles the terrain material reads (GroundCut0A..GroundCut5B). Extra ones are ignored with a warning */
-	static constexpr int32 MaxCuts = 6;
+	/** Most rectangles the terrain material reads (GroundCut0A..GroundCut9B in M_MapGen_Ground). Extra ones are ignored with a warning */
+	static constexpr int32 MaxCuts = 10;
 
 	/** Finds the subsystem of the world the object lives in */
 	static UGroundCutSubsystem* Get(const UObject* WorldContext);

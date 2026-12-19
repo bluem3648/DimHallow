@@ -579,6 +579,12 @@ void ASoundSeekerMonster::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+bool ASoundSeekerMonster::CanSwingBack() const
+{
+	// 나무나 벽에 붙어 있거나 오르내리는 중에는 되받아치지 않습니다. 땅에 있을 때만 휘두릅니다
+	return SoundPerch == ESoundSeekerPerch::None && Super::CanSwingBack();
+}
+
 void ASoundSeekerMonster::UpdateState()
 {
 	const float Now = GetWorld()->GetTimeSeconds();

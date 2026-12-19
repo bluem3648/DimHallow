@@ -17,6 +17,7 @@
 #include "FearComponent.h"
 #include "Items/ItemBase.h"
 #include "Shop/RoomBank.h"
+#include "MapGen/GroundCutSubsystem.h"
 #include "Interaction/VendingMachineActor.h"
 #include "Items/RadioItem.h"
 #include "Multiplayer/PlayerOptions.h"
@@ -643,18 +644,33 @@ void ADimhallowPlayerController::TestGripShift(float X, float Y, float Z)
 #endif
 }
 
+void ADimhallowPlayerController::TestGroundCut(float X, float Y, float HalfSize)
+{
+#if !UE_BUILD_SHIPPING
+	if (UGroundCutSubsystem* Ground = UGroundCutSubsystem::Get(this)) Ground->AddCut(this, FTransform(FVector(X, Y, 0.0f)), FVector2D(HalfSize));
+#endif
+}
+
+void ADimhallowPlayerController::TestCorpseLiftModules(int32 bOn)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority()) return;
+	if (ARoomBank* Bank = ARoomBank::Get(this)) Bank->SetCorpseLiftModules(bOn != 0);
+#endif
+}
+
 void ADimhallowPlayerController::TestCorpseLift()
 {
 #if !UE_BUILD_SHIPPING
 	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
 	if (!PlayerPawn || !HasAuthority()) return;
+	// 숲 곳곳에 판매기 모듈이 있을 수 있어서 가장 가까운 리프트를 누릅니다
+	ACorpseLiftActor* Nearest = nullptr;
 	for (TActorIterator<ACorpseLiftActor> It(GetWorld()); It; ++It)
-	{
-		const bool bDone = It->HandleInteractionRequest(PlayerPawn);
-		UE_LOG(LogDimhallow, Log, TEXT("[Test] Corpse lift %s: %s"), *It->GetName(), bDone ? TEXT("ok") : TEXT("refused"));
-		return;
-	}
-	UE_LOG(LogDimhallow, Log, TEXT("[Test] No corpse lift on this map"));
+		if (!Nearest || FVector::Dist(It->GetActorLocation(), PlayerPawn->GetActorLocation()) < FVector::Dist(Nearest->GetActorLocation(), PlayerPawn->GetActorLocation())) Nearest = *It;
+	if (!Nearest) { UE_LOG(LogDimhallow, Log, TEXT("[Test] No corpse lift on this map")); return; }
+	const bool bDone = Nearest->HandleInteractionRequest(PlayerPawn);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Corpse lift %s: %s"), *Nearest->GetName(), bDone ? TEXT("ok") : TEXT("refused"));
 #endif
 }
 

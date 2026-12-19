@@ -46,6 +46,8 @@ namespace
 	const FLinearColor ButtonHover(FColor(0x13, 0x56, 0x1F));
 	/** Fill of a list row under the mouse, #082C10 */
 	const FLinearColor RowHover(FColor(0x08, 0x2C, 0x10));
+	/** Index the list uses for the temporary map debug mode row, below the default map */
+	constexpr int32 DebugRowIndex = 1000;
 	/** Size the screen is laid out at; the world copy and the full screen copy are scaled from it */
 	const FVector2D DesignSize(1024.0f, 768.0f);
 
@@ -180,9 +182,30 @@ TSharedRef<SWidget> ULobbyMapScreenWidget::RebuildWidget()
 	USizeBox* ListSize = WidgetTree->ConstructWidget<USizeBox>();
 	ListSize->SetWidthOverride(380.0f);
 	Body->AddChildToHorizontalBox(ListSize)->SetPadding(FMargin(0, 0, 24, 0));
+	UVerticalBox* LeftColumn = WidgetTree->ConstructWidget<UVerticalBox>();
+	ListSize->SetContent(LeftColumn);
 	List = WidgetTree->ConstructWidget<UScrollBox>();
 	List->SetScrollBarVisibility(ESlateVisibility::Collapsed);
-	ListSize->SetContent(List);
+	LeftColumn->AddChildToVerticalBox(List)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+	// 맵 목록 아래 방 설정: 시체 판매기를 숲 곳곳(S 자리 2곳)에 둘지. 방장만 누를 수 있고 모두에게 같은 값이 보입니다
+	UTextBlock* OptionsTitle = MakeText(22, PhosphorDim);
+	OptionsTitle->SetText(NSLOCTEXT("LobbyMap", "Options", "> 판 설정"));
+	LeftColumn->AddChildToVerticalBox(OptionsTitle)->SetPadding(FMargin(0, 12, 0, 4));
+	CorpseLiftButton = WidgetTree->ConstructWidget<UButton>();
+	FButtonStyle OptionStyle;
+	OptionStyle.Normal = Block(FLinearColor::Transparent, PhosphorDim, 2.0f);
+	OptionStyle.Hovered = Block(RowHover, Phosphor, 2.0f);
+	OptionStyle.Pressed = Block(Phosphor, Phosphor, 2.0f);
+	OptionStyle.Disabled = OptionStyle.Normal;
+	OptionStyle.NormalPadding = OptionStyle.PressedPadding = FMargin(8, 4);
+	SilentFog::ApplyButtonSounds(OptionStyle);
+	CorpseLiftButton->SetStyle(OptionStyle);
+	CorpseLiftButton->OnClicked.AddDynamic(this, &ULobbyMapScreenWidget::HandleCorpseLiftToggle);
+	CorpseLiftText = MakeText(22, Phosphor);
+	CorpseLiftButton->SetContent(CorpseLiftText);
+	if (UButtonSlot* OptionSlot = Cast<UButtonSlot>(CorpseLiftText->Slot)) OptionSlot->SetHorizontalAlignment(HAlign_Left);
+	LeftColumn->AddChildToVerticalBox(CorpseLiftButton);
 
 	UVerticalBox* Details = WidgetTree->ConstructWidget<UVerticalBox>();
 	Body->AddChildToHorizontalBox(Details)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -328,10 +351,12 @@ void ULobbyMapScreenWidget::Refresh()
 
 	List->ClearChildren();
 	RowHandlers.Reset();
+	const bool bDebugPicked = Room && Room->IsDebugMapMode();
+	const FString DefaultMap = GetDefault<UMultiplayerMapSettings>()->GetDefaultMapPackage();
 	for (int32 Index = 0; Index < Maps.Num(); ++Index)
 	{
 		const FString Package = Maps[Index].GetPackageName();
-		const bool bPicked = Package == Picked;
+		const bool bPicked = Package == Picked && !bDebugPicked;
 		const bool bUnlocked = Room ? Room->IsMapUnlocked(Package) : Maps[Index].UnlockPrice <= 0;
 		const bool bShown = Index == ShownIndex || (ShownIndex == INDEX_NONE && bPicked);
 
@@ -371,6 +396,9 @@ void ULobbyMapScreenWidget::Refresh()
 		State->SetText(!bUnlocked ? Money(Maps[Index].UnlockPrice) : bPicked ? FText::FromString(TEXT("★")) : FText::GetEmpty());
 		Line->AddChildToHorizontalBox(State)->SetVerticalAlignment(VAlign_Center);
 		List->AddChild(Row);
+#if !UE_BUILD_SHIPPING
+		if (Package == DefaultMap) AddDebugRow(bDebugPicked);
+#endif
 	}
 	RefreshDetails();
 }
@@ -378,6 +406,12 @@ void ULobbyMapScreenWidget::Refresh()
 void ULobbyMapScreenWidget::RefreshDetails()
 {
 	const ARoomBank* Room = Bank.Get();
+	// 판 설정은 디버그 모드 행선지에도 그대로 쓰이므로 어느 줄을 보든 먼저 맞춥니다
+	const bool bCorpseLifts = Room && Room->AreCorpseLiftModulesOn();
+	CorpseLiftText->SetText(bCorpseLifts ? NSLOCTEXT("LobbyMap", "CorpseLiftsOn", "[x] 숲 곳곳 시체 판매기 2곳") : NSLOCTEXT("LobbyMap", "CorpseLiftsOff", "[ ] 숲 곳곳 시체 판매기 2곳"));
+	CorpseLiftText->SetColorAndOpacity(bCorpseLifts ? Phosphor : PhosphorDim);
+	CorpseLiftButton->SetIsEnabled(bInteractive && IsLocalHost() && !IsLocked());
+	if (ShownIndex == DebugRowIndex || (ShownIndex == INDEX_NONE && Room && Room->IsDebugMapMode())) { RefreshDebugDetails(); return; }
 	const TArray<FSelectableMapInfo>& Maps = GetDefault<UMultiplayerMapSettings>()->SelectableMaps;
 	const FString Picked = Room ? Room->GetSelectedMap() : GetDefault<UMultiplayerMapSettings>()->GetDefaultMapPackage();
 	int32 Index = ShownIndex;
@@ -386,7 +420,7 @@ void ULobbyMapScreenWidget::RefreshDetails()
 	const FString Package = Shown ? Shown->GetPackageName() : Picked;
 	const FLoadingScreenMapInfo* Info = FindLoadingInfo(Package);
 	const bool bUnlocked = Room ? Room->IsMapUnlocked(Package) : (!Shown || Shown->UnlockPrice <= 0);
-	const bool bPicked = Package == Picked;
+	const bool bPicked = Package == Picked && !(Room && Room->IsDebugMapMode());
 	const int32 Price = Shown ? Shown->UnlockPrice : 0;
 
 	NameText->SetText(GetMapName(Package).ToUpper());
@@ -428,6 +462,14 @@ void ULobbyMapScreenWidget::RefreshDetails()
 
 void ULobbyMapScreenWidget::ClickRow(int32 Index)
 {
+	if (bInteractive && Index == DebugRowIndex)
+	{
+		ShownIndex = Index;
+		bConfirmUnlock = false;
+		if (ARoomBank* Room = Bank.Get(); Room && IsLocalHost() && !IsLocked()) Room->SetDebugMapMode(true);
+		Refresh();
+		return;
+	}
 	const TArray<FSelectableMapInfo>& Maps = GetDefault<UMultiplayerMapSettings>()->SelectableMaps;
 	if (!bInteractive || !Maps.IsValidIndex(Index)) return;
 	if (Index != ShownIndex) bConfirmUnlock = false;
@@ -442,6 +484,12 @@ void ULobbyMapScreenWidget::ClickRow(int32 Index)
 void ULobbyMapScreenWidget::HandleAction()
 {
 	ARoomBank* Room = Bank.Get();
+	if (ShownIndex == DebugRowIndex)
+	{
+		if (Room && IsLocalHost() && !IsLocked()) Room->SetDebugMapMode(true);
+		Refresh();
+		return;
+	}
 	const TArray<FSelectableMapInfo>& Maps = GetDefault<UMultiplayerMapSettings>()->SelectableMaps;
 	const FString Picked = Room ? Room->GetSelectedMap() : FString();
 	const int32 Index = Maps.IsValidIndex(ShownIndex) ? ShownIndex
@@ -459,7 +507,77 @@ void ULobbyMapScreenWidget::HandleAction()
 	Refresh();
 }
 
+void ULobbyMapScreenWidget::HandleCorpseLiftToggle()
+{
+	ARoomBank* Room = Bank.Get();
+	if (!Room || !bInteractive || !IsLocalHost() || IsLocked()) return;
+	Room->SetCorpseLiftModules(!Room->AreCorpseLiftModulesOn());
+	Refresh();
+}
+
 void ULobbyMapScreenWidget::HandleLeave()
 {
 	if (ALobbyMapMonitor* Owner = Monitor.Get()) Owner->EndLocalUse();
+}
+
+void ULobbyMapScreenWidget::AddDebugRow(bool bPicked)
+{
+	// 임시 맵 테스트용 줄입니다. 기본 맵 바로 아래에 호박색으로 둡니다
+	const bool bShown = ShownIndex == DebugRowIndex || (ShownIndex == INDEX_NONE && bPicked);
+	UButton* Row = WidgetTree->ConstructWidget<UButton>();
+	FButtonStyle Style;
+	Style.Normal = Block(bShown ? Amber : FLinearColor::Transparent);
+	Style.Hovered = bShown ? Style.Normal : Block(RowHover);
+	Style.Pressed = Block(Amber);
+	Style.Disabled = Style.Normal;
+	Style.NormalPadding = Style.PressedPadding = FMargin(8, 4);
+	SilentFog::ApplyButtonSounds(Style);
+	Row->SetStyle(Style);
+	ULobbyMapRowHandler* Handler = NewObject<ULobbyMapRowHandler>(this);
+	Handler->Screen = this;
+	Handler->Index = DebugRowIndex;
+	Row->OnClicked.AddDynamic(Handler, &ULobbyMapRowHandler::HandleClicked);
+	RowHandlers.Add(Handler);
+
+	UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Row->SetContent(Line);
+	if (UButtonSlot* LineSlot = Cast<UButtonSlot>(Line->Slot)) LineSlot->SetHorizontalAlignment(HAlign_Fill);
+	auto AddText = [&](const FString& String, bool bFill)
+	{
+		UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>();
+		Text->SetFont(PixelFont(22));
+		Text->SetColorAndOpacity(bShown ? Ink : Amber);
+		Text->SetText(FText::FromString(String));
+		UHorizontalBoxSlot* TextSlot = Line->AddChildToHorizontalBox(Text);
+		if (bFill) TextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	};
+	AddText(bPicked ? TEXT("> ") : TEXT("  "), false);
+	AddText(TEXT("[DEBUG] 맵 테스트"), true);
+	AddText(bPicked ? TEXT("★") : TEXT(""), false);
+	List->AddChild(Row);
+}
+
+void ULobbyMapScreenWidget::RefreshDebugDetails()
+{
+	const ARoomBank* Room = Bank.Get();
+	const bool bPicked = Room && Room->IsDebugMapMode();
+	const FString DefaultMap = GetDefault<UMultiplayerMapSettings>()->GetDefaultMapPackage();
+
+	NameText->SetText(NSLOCTEXT("LobbyMap", "DebugName", "MAP DEBUG MODE"));
+	StatusText->SetText(bPicked ? NSLOCTEXT("LobbyMap", "DebugPicked", "[ 현재 행선지 · 테스트용 ]") : NSLOCTEXT("LobbyMap", "DebugStatus", "[ 테스트용 · 개발 빌드 전용 ]"));
+	DescriptionText->SetText(FText::Format(NSLOCTEXT("LobbyMap", "DebugDescription",
+		"{0} 맵을 디버그 게임 모드로 엽니다. 슬롯마다 이름표와 들어간 모듈이 위에 뜹니다.\n"
+		"콘솔(~) 명령: MapDebug.List · Modules 슬롯 · Set 슬롯 모듈 · Seed 시드 · Monsters 0 · Battery 1 · Go 슬롯 · Help"),
+		GetMapName(DefaultMap)));
+	Picture->SetVisibility(ESlateVisibility::Hidden);
+
+	const bool bLocked = IsLocked();
+	ActionText->SetText(bPicked ? NSLOCTEXT("LobbyMap", "DebugGo", "[ 디버그 모드로 출발합니다 ]") : NSLOCTEXT("LobbyMap", "DebugPick", "[ 디버그 모드로 정하기 ]"));
+	ActionButton->SetIsEnabled(bInteractive && IsLocalHost() && !bLocked);
+	ActionButton->SetVisibility(!bInteractive ? ESlateVisibility::Collapsed : bPicked ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Visible);
+
+	if (bLocked) HintText->SetText(NSLOCTEXT("LobbyMap", "HintLocked", "출발했습니다"));
+	else if (!bInteractive) HintText->SetText(NSLOCTEXT("LobbyMap", "HintWorld", "방장이 행선지를 고릅니다"));
+	else if (IsLocalHost()) HintText->SetText(NSLOCTEXT("LobbyMap", "HintHost", "클릭: 고르기    ESC·E: 나가기"));
+	else HintText->SetText(NSLOCTEXT("LobbyMap", "HintGuest", "행선지는 방장만 바꿀 수 있습니다    ESC·E: 나가기"));
 }

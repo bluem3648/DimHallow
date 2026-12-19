@@ -470,6 +470,9 @@ void UMultiplayerSessionSubsystem::StartGame()
     // 로비 모니터에서 고른 맵으로 갑니다. 고른 맵이 없거나 사라졌으면 기본 맵으로 갑니다
     const ARoomBank* Bank = ARoomBank::Find(GetWorld());
     StartMapPath = Bank ? Bank->GetSelectedMap() : GetDefault<UMultiplayerMapSettings>()->GetDefaultMapPackage();
+    // 임시: 로비에서 맵 디버그 모드를 골랐으면 기본 맵을 디버그 게임 모드로 엽니다
+    bStartDebugMode = Bank && Bank->IsDebugMapMode();
+    if (bStartDebugMode) StartMapPath = GetDefault<UMultiplayerMapSettings>()->GetDefaultMapPackage();
     if (!FPackageName::DoesPackageExist(StartMapPath)) StartMapPath = GetGameMapPath();
     if (!FPackageName::DoesPackageExist(StartMapPath)) { SetStatus(TEXT("게임 맵을 찾을 수 없습니다.")); return; }
     UE_LOG(LogTemp, Log, TEXT("[Multiplayer] Starting the game on %s"), *StartMapPath);
@@ -512,7 +515,7 @@ void UMultiplayerSessionSubsystem::OnStartSessionComplete(FName Name, bool bSucc
     // 게임 모드의 seamless 설정으로 연결을 유지한 채 이동하며, 컨트롤러 클래스가 달라 컨트롤러/UI는 새 월드에서 다시 만듭니다.
     // 떠나기 직전에 로비에서 들고 있던 아이템을 방에 기록합니다
     if (ADimhallowGameMode* GameMode = GetWorld()->GetAuthGameMode<ADimhallowGameMode>()) GameMode->RecordLobbyLoadouts();
-    if (!GetWorld()->ServerTravel(StartMapPath + TEXT("?listen"), true))
+    if (!GetWorld()->ServerTravel(StartMapPath + TEXT("?listen") + (bStartDebugMode ? TEXT("?game=MapDebug") : TEXT("")), true))
         BeginCleanup(TEXT("게임 맵으로 이동하지 못했습니다. 타이틀로 돌아갑니다."));
 }
 void UMultiplayerSessionSubsystem::NotifyWorldReady(UWorld* World)

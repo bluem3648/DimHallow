@@ -71,7 +71,13 @@ void UGroundCutSubsystem::Apply()
 		if (!bCovered) Used.Add(Cuts[Index]);
 	}
 	if (Used.Num() > MaxCuts)
+	{
 		UE_LOG(LogDimhallow, Warning, TEXT("[GroundCut] %d areas but the terrain material reads only %d; the rest keep their ground"), Used.Num(), MaxCuts);
+	}
+	else
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[GroundCut] %d of %d areas in use"), Used.Num(), MaxCuts);
+	}
 
 	// 지형 밑에는 같은 땅 재질을 쓰는 평면(Ground_Placeholder, z −10cm)이 깔려 있어서, 지형만 파면 그 평면이 구멍 속에 보였습니다.
 	// 땅 재질(MI_Ground_Main)을 쓰는 메시도 찾아 같은 값을 넣은 동적 재질로 바꿉니다.
