@@ -703,7 +703,7 @@ void ADimhallowCharacter::UpdateBlood(float DeltaSeconds)
 void ADimhallowCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-	if (GrabbedItem && HasAuthority()) UpdateGrabOnServer();
+	if (GrabbedItem && HasAuthority()) UpdateGrabOnServer(DeltaSeconds);
 	if (PushingCart && HasAuthority()) UpdateCartPushOnServer(DeltaSeconds);
 	UpdateExecutionWake();
 	// 가면 괴물이 얼굴에 붙어 있는 동안 화면 가장자리 피가 계속 맥박치듯 번집니다
@@ -1612,7 +1612,7 @@ void ADimhallowCharacter::ServerStartGrab_Implementation(AItemBase* Item)
 {
 	StopGrabOnServer();
 	if (!IsValid(Item) || !Item->CanBeGrabbed() || Item->GetGrabbedBy() || Inventory->GetEquippedItem()
-		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || Item->GetItemMassKg() > GrabMaxMassKg) return;
+		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || Item->GetItemMassKg() > FMath::Max(GrabMaxMassKg, GrabDragMaxMassKg)) return;
 	FVector Eyes;
 	FRotator View;
 	GetActorEyesViewPoint(Eyes, View);
@@ -1621,6 +1621,16 @@ void ADimhallowCharacter::ServerStartGrab_Implementation(AItemBase* Item)
 	// 손이 닿는 거리에 있어야 잡습니다(시선 검사보다 조금 여유를 둡니다)
 	const float Distance = FVector::Dist(Eyes, Centre);
 	if (Distance > InteractionDistance + 60.0f) return;
+	GrabTooFarTime = 0.0f;
+	// 들어 올리기엔 무거운 것(두 팔로 안는 것 포함)은 손잡이 없이 바닥을 따라 끕니다. 끄는 동안 걸음이 느려집니다
+	if (IsDraggedAlongGround(Item))
+	{
+		Body->WakeRigidBody();
+		GrabbedItem = Item;
+		Item->SetGrabbedBy(this);
+		UE_LOG(LogDimhallow, Log, TEXT("[Grab][Server] %s drags %s along the ground (%.1f kg)"), *GetName(), *Item->GetName(), Item->GetItemMassKg());
+		return;
+	}
 	GrabHoldDistance = FMath::Clamp(Distance, GrabMinHoldDistance, GrabMaxHoldDistance);
 	// 잡은 순간의 방향을 기억해, 몸을 돌리면 아이템도 같이 돕니다
 	const FQuat Facing = FRotator(0.0f, View.Yaw, 0.0f).Quaternion();
@@ -1649,27 +1659,80 @@ void ADimhallowCharacter::StopGrabOnServer()
 	PushingCart = nullptr;
 }
 
-void ADimhallowCharacter::UpdateGrabOnServer()
+bool ADimhallowCharacter::IsDraggedAlongGround(const AItemBase* Item) const
 {
+	// 두 팔로 안는 배터리도 끌기로 옮깁니다
+	return Item && (Item->IsA<ABatteryItem>() || Item->GetItemMassKg() > GrabMaxMassKg);
+}
+
+float ADimhallowCharacter::GetGrabDragMoveSpeed() const
+{
+	if (!GrabbedItem || bDowned || !IsDraggedAlongGround(GrabbedItem)) return -1.0f;
+	// 무거울수록 느립니다. 들어 올릴 수 있는 무게 바로 위가 가장 빠르고, 끌 수 있는 가장 무거운 것이 가장 느립니다
+	const float Heaviness = FMath::GetRangePct(GrabMaxMassKg, FMath::Max(GrabDragMaxMassKg, GrabMaxMassKg + 1.0f), GrabbedItem->GetItemMassKg());
+	return FMath::Lerp(GrabDragMoveSpeedLight, GrabDragMoveSpeedHeavy, FMath::Clamp(Heaviness, 0.0f, 1.0f));
+}
+
+void ADimhallowCharacter::UpdateGrabOnServer(float DeltaSeconds)
+{
+	const bool bDragged = IsValid(GrabbedItem) && IsDraggedAlongGround(GrabbedItem);
 	// 누가 집어 갔거나, 리프트에 실렸거나, 손에 다른 것을 들었거나, 쓰러지면 놓칩니다
 	if (!IsValid(GrabbedItem) || !GrabbedItem->CanBeGrabbed() || GrabbedItem->GetGrabbedBy() != this || Inventory->GetEquippedItem()
-		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || GrabHandle->GetGrabbedComponent() != GrabbedItem->GetFloorBody())
+		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || (!bDragged && GrabHandle->GetGrabbedComponent() != GrabbedItem->GetFloorBody()))
 	{
 		StopGrabOnServer();
+		return;
+	}
+	if (bDragged)
+	{
+		if (!UpdateHeavyDragOnServer(DeltaSeconds)) StopGrabOnServer();
 		return;
 	}
 	FVector Eyes;
 	FRotator View;
 	GetActorEyesViewPoint(Eyes, View);
 	const FVector Target = Eyes + View.Vector() * GrabHoldDistance;
-	// 벽 뒤에 걸려 손을 따라오지 못하면 놓칩니다
-	if (FVector::Dist(GrabbedItem->GetFloorBody()->Bounds.Origin, Target) > GrabBreakDistance)
+	// 손잡이는 목표를 조금씩 늦게 따라가서, 달리면 그만큼 뒤처집니다(속도 ÷ 따라가는 빠르기). 그만큼 앞을 잡아 뒤처짐을 메웁니다
+	const FVector Velocity = GetVelocity();
+	const FVector Lead = (Velocity / FMath::Max(GrabHandle->InterpolationSpeed, 0.1f)).GetClampedToMaxSize(GrabMaxLead);
+	// 벽 뒤에 걸려 손을 따라오지 못하면 놓칩니다. 움직이는 만큼 여유를 더 주고, 잠깐 벗어난 것으로는 놓치지 않습니다
+	const float Allowed = GrabBreakDistance + Velocity.Size() * GrabBreakSpeedSlack;
+	GrabTooFarTime = FVector::Dist(GrabbedItem->GetFloorBody()->Bounds.Origin, Target) > Allowed ? GrabTooFarTime + DeltaSeconds : 0.0f;
+	if (GrabTooFarTime > GrabBreakGraceTime)
 	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Grab][Server] %s slipped out of %s's hand"), *GrabbedItem->GetName(), *GetName());
 		StopGrabOnServer();
 		return;
 	}
 	const FQuat Facing = FRotator(0.0f, View.Yaw, 0.0f).Quaternion();
-	GrabHandle->SetTargetLocationAndRotation(Target, (Facing * GrabTurnFromFacing).Rotator());
+	GrabHandle->SetTargetLocationAndRotation(Target + Lead, (Facing * GrabTurnFromFacing).Rotator());
+}
+
+bool ADimhallowCharacter::UpdateHeavyDragOnServer(float DeltaSeconds)
+{
+	UStaticMeshComponent* Body = GrabbedItem->GetFloorBody();
+	FVector Eyes;
+	FRotator View;
+	GetActorEyesViewPoint(Eyes, View);
+	// 발 앞 바닥의 한 점으로 수평으로만 끕니다. 높이는 중력과 땅에 맡겨 비탈을 따라 미끄러집니다
+	const FVector Forward = FRotator(0.0f, View.Yaw, 0.0f).Vector();
+	const FVector Target = GetActorLocation() + Forward * GrabDragDistance;
+	const FVector Centre = Body->Bounds.Origin;
+	const FVector Off = FVector(Target.X - Centre.X, Target.Y - Centre.Y, 0.0f);
+	const FVector Walk = GetVelocity() * FVector(1.0f, 1.0f, 0.0f);
+	// 돌부리에 걸려 따라오지 못하면 놓칩니다
+	const float Allowed = GrabDragBreakDistance + Walk.Size() * GrabBreakSpeedSlack;
+	GrabTooFarTime = Off.Size() > Allowed ? GrabTooFarTime + DeltaSeconds : 0.0f;
+	if (GrabTooFarTime > GrabBreakGraceTime) return false;
+	if (DeltaSeconds <= 0.0f) return true;
+	// 떨어진 만큼 빠르게 가려 하되 걷는 속도를 조금만 넘게 하고, 밀어 주는 힘에는 한계가 있어 땅의 마찰이 그만큼 깎습니다
+	const float Cap = FMath::Max(GetGrabDragMoveSpeed(), 0.0f) + 60.0f;
+	const FVector Wanted = (Off * GrabDragPull + Walk).GetClampedToMaxSize(Cap);
+	const FVector Moving = Body->GetPhysicsLinearVelocity() * FVector(1.0f, 1.0f, 0.0f);
+	const FVector Accel = ((Wanted - Moving) * 8.0f).GetClampedToMaxSize(GrabDragMaxAccel);
+	Body->AddForce(Accel, NAME_None, true);
+	Body->WakeRigidBody();
+	return true;
 }
 
 void ADimhallowCharacter::UseItemReleased()

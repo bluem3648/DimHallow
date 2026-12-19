@@ -16,6 +16,8 @@ float UPlayerMovementComponent::GetMaxSpeed() const
 		if (Dragging >= 0.f) return FMath::Min(Dragging, Super::GetMaxSpeed());
 		const float Pushing = Player->GetCartPushMoveSpeed();
 		if (Pushing >= 0.f) return FMath::Min(Pushing, Super::GetMaxSpeed());
+		const float GrabDragging = Player->GetGrabDragMoveSpeed();
+		if (GrabDragging >= 0.f) return FMath::Min(GrabDragging, Super::GetMaxSpeed());
 		const float Using = Player->GetItemUseMoveSpeed();
 		if (Using >= 0.f) return FMath::Min(Using, Super::GetMaxSpeed());
 		const float Carry = Player->GetCarryMoveSpeed();

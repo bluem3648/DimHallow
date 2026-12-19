@@ -95,8 +95,23 @@ bool FItemPhysicsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("An item out of reach can't be grabbed"), Walker->GrabbedItem == nullptr);
 	Walker->SetActorLocation(FVector(100, -120, 90));
 	Walker->GrabMaxMassKg = 1.0f;
+	Walker->GrabDragMaxMassKg = 1.0f;
 	Walker->ServerStartGrab_Implementation(Totem);
 	TestTrue(TEXT("An item heavier than the hand can drag can't be grabbed"), Walker->GrabbedItem == nullptr);
+	Walker->GrabDragMaxMassKg = 60.0f;
+
+	// 들어 올리기엔 무거우면 손잡이 없이 바닥을 따라 끌고, 그동안 걸음이 느려집니다
+	Walker->ServerStartGrab_Implementation(Totem);
+	TestTrue(TEXT("A heavy item is dragged along the ground"), Walker->GrabbedItem == Totem && !Walker->GrabHandle->GetGrabbedComponent());
+	TestTrue(TEXT("Dragging a heavy item slows the walk"), Walker->GetGrabDragMoveSpeed() > 0.0f && Walker->GetGrabDragMoveSpeed() <= Walker->GrabDragMoveSpeedLight);
+	Walker->UpdateGrabOnServer(0.1f);
+	TestTrue(TEXT("Dragging keeps hold of a heavy item close by"), Walker->GrabbedItem == Totem);
+	Walker->SetActorLocation(FVector(900, -120, 90));
+	Walker->UpdateGrabOnServer(0.3f);
+	TestTrue(TEXT("A heavy item left far behind is not dropped at once"), Walker->GrabbedItem == Totem);
+	Walker->UpdateGrabOnServer(0.3f);
+	TestTrue(TEXT("A heavy item left behind slips out after a moment"), Walker->GrabbedItem == nullptr && Walker->GetGrabDragMoveSpeed() < 0.0f);
+	Walker->SetActorLocation(FVector(100, -120, 90));
 	Walker->GrabMaxMassKg = 15.0f;
 
 	// 끌던 아이템을 누가 집어 가면 손에서 놓칩니다

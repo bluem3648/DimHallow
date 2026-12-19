@@ -165,6 +165,9 @@ public:
 	/** Speed cap while pushing a shopping cart, or a negative value while not */
 	float GetCartPushMoveSpeed() const;
 
+	/** Speed cap while dragging a heavy item along the ground, or a negative value while not */
+	float GetGrabDragMoveSpeed() const;
+
 	/** The shopping cart this player pushes, on every machine, or null */
 	class AShoppingCartActor* GetPushingCart() const { return PushingCart; }
 
@@ -527,7 +530,13 @@ protected:
 	void StopGrabOnServer();
 
 	/** Server: moves the dragged item's target along the look direction and lets go when it can't follow */
-	void UpdateGrabOnServer();
+	void UpdateGrabOnServer(float DeltaSeconds = 0.0f);
+
+	/** Server: pulls a heavy dragged item along the ground towards a point in front of the feet. Returns false when it is left behind */
+	bool UpdateHeavyDragOnServer(float DeltaSeconds);
+
+	/** Returns true if this item is too heavy to hold up and is dragged along the ground instead (or is carried in both arms) */
+	bool IsDraggedAlongGround(const AItemBase* Item) const;
 
 	/** Pulls the item dragged by hand towards a point in front of the eyes */
 	UPROPERTY(VisibleAnywhere, Category="Player|Grab")
@@ -580,9 +589,52 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm"))
 	float GrabBreakDistance = 110.0f;
 
-	/** Heaviest item a bare hand can drag */
+	/** Heaviest item a bare hand holds up in the air. Heavier items, and those carried in both arms, are dragged along the ground */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "kg"))
 	float GrabMaxMassKg = 15.0f;
+
+	/** Heaviest item that can be dragged along the ground at all */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "kg"))
+	float GrabDragMaxMassKg = 60.0f;
+
+	/** Walking speed while dragging an item just over GrabMaxMassKg along the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm/s"))
+	float GrabDragMoveSpeedLight = 200.0f;
+
+	/** Walking speed while dragging an item of GrabDragMaxMassKg along the ground. Speeds in between follow the weight */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm/s"))
+	float GrabDragMoveSpeedHeavy = 90.0f;
+
+	/** How far in front of the feet a heavy item is dragged */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 30, Units = "cm"))
+	float GrabDragDistance = 110.0f;
+
+	/** How eagerly a heavy item slides towards where it is dragged: speed per cm it is off, per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.1))
+	float GrabDragPull = 5.0f;
+
+	/** Strongest push the hand gives a heavy item, as acceleration. Ground friction takes part of it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "CentimetersPerSecondSquared"))
+	float GrabDragMaxAccel = 1600.0f;
+
+	/** How far a heavy item may lag behind where it is dragged before the hand lets go, such as when it is stuck on a rock */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm"))
+	float GrabDragBreakDistance = 220.0f;
+
+	/** Extra slack before letting go, per cm/s the player moves: a moving player's item trails a little behind */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "s"))
+	float GrabBreakSpeedSlack = 0.25f;
+
+	/** How long the item must stay too far from the hand before it slips, so a bump or a quick turn does not drop it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "s"))
+	float GrabBreakGraceTime = 0.4f;
+
+	/** Most the held point reaches ahead to make up for the item trailing behind a moving player */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "cm"))
+	float GrabMaxLead = 120.0f;
+
+	/** How long the dragged item has been too far from the hand, on the server */
+	float GrabTooFarTime = 0.0f;
 
 	/** How fast a light item follows the hand. Heavier items follow slower */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.1))
