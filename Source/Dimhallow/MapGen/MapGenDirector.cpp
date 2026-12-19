@@ -31,6 +31,8 @@
 #include "Monster/KidnapperMonster.h"
 #include "Components/CapsuleComponent.h"
 #include "LandscapeProxy.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Match/RoundState.h"
 #include "DimhallowCharacter.h"
 #include "TimerManager.h"
@@ -965,7 +967,15 @@ void AMapGenDirector::BeginPlay()
 	// the server picks the seed; clients generate when it replicates
 	if (bGenerateOnBeginPlay && HasAuthority())
 	{
-		Generate(Seed != 0 ? Seed : FMath::RandRange(1, MAX_int32));
+		int32 UseSeed = Seed;
+#if !UE_BUILD_SHIPPING
+		// 개발용: -MapSeed=N 이면 같은 맵과 같은 무작위 흐름으로 시작해, 측정을 같은 조건에서 반복할 수 있습니다
+		if (FParse::Value(FCommandLine::Get(), TEXT("MapSeed="), UseSeed) && UseSeed != 0)
+		{
+			FMath::RandInit(UseSeed);
+		}
+#endif
+		Generate(UseSeed != 0 ? UseSeed : FMath::RandRange(1, MAX_int32));
 	}
 }
 

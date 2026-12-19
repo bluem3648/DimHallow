@@ -20,6 +20,7 @@
 - 에디터가 켜진 상태에서는 위 명령이 실패함. 이때는 에디터의 라이브 코딩(Ctrl+Alt+F11)으로 컴파일하고, `EditorToolset.LogsToolset`으로 결과 로그를 확인
 - 헤더에서 `UPROPERTY`/`UFUNCTION`/클래스 구조를 바꾼 경우에는 라이브 코딩 대신 에디터를 끄고 전체 빌드
 - 새 폴더를 만들면 `Dimhallow.Build.cs`의 `PublicIncludePaths`에 추가
+- 호스트 부하 측정: 호스트를 `/Game/MapGen/Level/Lv_MapGen_Main?listen -game -nosteam -nullrhi -nosound -HostBench -MapSeed=12345 -ExecCmds="t.MaxFPS 60"`로, 클라이언트 3개를 `127.0.0.1 -game -nosteam -nullrhi -nosound`로 띄우면 판이 준비된 뒤 측정해서 로그에 `[HostBench]` 한 줄(게임 스레드 ms, CPU, 송신량)을 남기고 끝남 (`UHostBenchSubsystem`, 개발 빌드 전용)
 
 ## 코드 구조
 
