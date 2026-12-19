@@ -82,6 +82,7 @@
 | Ritual | S | Normal | 1 | `Modules/Ritual/Lv_Ritual_S01` (제단과 궤짝이 있는 의식터, 가중치 1.0, `MapLabel` "의식터") |
 | CorpseLift | S | **CorpseLift** | 2 | `Modules/CorpseLift/Lv_CorpseLift_S01` (빈터 가운데 시체 리프트 `ACorpseLiftActor` 하나만. 로비에서 켠 방에서만 들어감, 아래 "시체 판매기 모듈" 참고. 지도 이름 "시체 판매기") |
 | Landfill | M | Normal | 1 | `Modules/Landfill/Lv_Landfill_M01` (흙둑으로 두른 매립 구덩이, 폐기물 의뢰의 목적지, 가중치 1.0, `MapLabel` "매립지") |
+| Altar | S | Normal | 1 | `Modules/Altar/Lv_Altar_S01` (의식터를 복제해 제단에 `ARitualAltarActor`를 넣은 것, 의식 의뢰의 목적지, 가중치 1.0, `MapLabel` "제단") |
 
 - 배치 순서 (같은 시드 → 항상 같은 결과)
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
@@ -1007,6 +1008,22 @@
 - 구덩이(`DumpZone`) 안에 아무도 들지 않은 폐기물이 0.6초(`SettleTime`) 머물면 쿵 소리(괴물이 12m 안에서 들음)와 함께 묻히고 `WasteDumped`로 하나씩 센다. 종류마다 맡은 수까지만 세서 자루를 더 버려도 드럼통을 대신하지 않는다. 던져 넣어도, 카트로 굴려 넣어도, 구덩이 안에서 내려놓아도 된다
 - 아이템: `ASmallWasteItem` 폐기물 자루(한 손, 5kg, `SM_Item_WasteSack`) / `AHeavyWasteItem` 폐기물 드럼통(두 팔, 30kg, 들고 있으면 최고 170cm/s, 내려놓으면 18m 안 괴물이 들음, `SM_Item_WasteDrum`). 원본 `SourceArt/Items/Waste/build_waste.py`. 판매가 표에 `WasteItem` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
 - 배터리에만 있던 "두 팔로 안기"(주우면 바로 손에, 다른 아이템 못 씀, 기절하면 떨어뜨림)를 `AItemBase::bHeavyCarry`·`CarryMoveSpeed`로 옮겨 드럼통도 같이 쓴다
+
+### 제단 `Altar_S01` (의식 의뢰, 의식터 복제, 2026-12-20)
+- S 등급. 의식 의뢰(`URitualMission`)의 목적지. 의식터 `Lv_Ritual_S01`을 `/Game/MapGen/Modules/Altar/Lv_Altar_S01`로 복제했고 원본 의식터는 그대로 둬서 둘 다 뽑힐 수 있다
+- 복제본에서 바꾼 것: 제단 판석 위 아이템 영역 `ItemArea_01`을 지움(제단 시선 박스와 겹쳐서). 궤짝 위 `ItemArea_02`는 남김. 폴더 `Ritual`에 **`RitualAltar`(`ARitualAltarActor`) (5, 0, 44)**, yaw 0 — 박스 중심이 판석(180×100, 윗면 80) 가운데 오도록 땅 위 44
+- `ARitualAltarActor`: 시선(Visibility)만 막는 `HitBox`(반 크기 52×92×44), 재물을 올리면 보이는 `OfferingMesh`(판석 위 긴 쪽으로 눕힘), 촛불 `CandleLight_0~2`(의식 중에만 켜지고 흔들림, 끝나면 3배로 타올랐다 3초에 꺼짐), 빛 미끼 `CandleLure`(반경 30m), 소리 `ChantNoise`(반경 60m)
+- 미리보기: `Lv_Modules`의 (23000, −10500)에 `Modules/LI_Altar_S01`과 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Altar`(큐브 스케일 (20, 20, 0.1), z −7). 매립지(23000, −4000) 남쪽, 시작 모듈(23000, −17000) 북쪽
+- `DA_MapGen_Modules`: `Altar / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "제단". 지도 그림 `T_MapIcon_Altar`(`SourceArt/FieldMap/build_icon_altar.py`로 그림: 판석 위 묶인 짐승과 촛불)
+- 확인: 커맨드릿에서 배치와 등록만 확인했다. 에디터 화면과 PIE에서 제단 위 재물 위치·촛불 높이는 아직 보지 않았다
+
+#### 의식 의뢰 `URitualMission`
+- "제단에서 의식 치르기", 목표 1, 보상 00. 맵에 끝나지 않은 `ARitualAltarActor`가 없으면 내지 않는다
+- 수주하면 재물 하나가 시작 리프트로 올라오고(제단에 이미 재물이 있으면 안 보냄), `ARoundState::bAltarOnMap`이 켜져 지도의 제단에 "의식 치르는 곳"이 그려진다. 끝나거나 포기하면 꺼진다
+- 재물을 안고 제단을 보며 E → 재물이 제단 위로 옮겨진다(손에서 사라짐, 12m 안 괴물이 들음). 그다음 제단 앞 2.8m(`ChantReach`) 안에서 **E를 꾹 누르면** 의식이 진행된다(`RitualSeconds` 20초). 여럿이 눌러도 빨라지지 않는다. 손을 떼거나 기절하거나 멀어지면 멈추고, 한 만큼은 남는다
+- 의식 중 위험: 촛불이 빛 미끼가 되고 소리가 60m까지 퍼져 주변 괴물을 부른다. 의식 전용 괴물은 나중에 만들 예정. 주문 소리 에셋(`ChantSound`)은 아직 없어 귀에는 들리지 않는다
+- 아이템 `AOfferingItem` 재물(묶인 짐승): 두 팔, 40kg, 들고 있으면 최고 160cm/s, 내려놓으면 15m 안 괴물이 들음. 메시 `/Game/Items/Meshes/Offering/SM_Item_Offering`(옆으로 누운 어린 사슴, 앞다리·뒷다리를 밧줄로 묶음, 약 94×57×31cm, 박스 충돌 2). 원본 `SourceArt/Items/Offering/build_offering.py`. 재질 `M_Hide`→`MI_Hunter_Hide`, `M_Dark`→`MI_Hunter_Smoked`, `M_Belly`→`MI_Ritual_Wax`, `M_Rope`→`MI_Lib_Rope`. 판매가 표에 `Offering` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
+- 테스트 `Dimhallow.Match.Ritual`
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.

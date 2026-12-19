@@ -26,7 +26,9 @@ enum class EFieldMapMarkerKind : uint8
 	/** Development only: a monster */
 	Monster,
 	/** Landfill pit to bury waste in, while a landfill commission is taken */
-	Landfill
+	Landfill,
+	/** Ritual altar to make the offering at, while the ritual commission is taken */
+	Altar
 };
 
 /** One mark on the field map, in world space */

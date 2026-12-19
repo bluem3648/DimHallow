@@ -4,6 +4,7 @@
 #include "Interaction/GeneratorActor.h"
 #include "Interaction/ExitGateActor.h"
 #include "Interaction/LandfillPitActor.h"
+#include "Interaction/RitualAltarActor.h"
 #include "Match/RoundState.h"
 #include "Monster/MonsterBase.h"
 #include "Monster/LightSeekerMonster.h"
@@ -79,6 +80,14 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 	{
 		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
 		Marker.Kind = EFieldMapMarkerKind::Landfill;
+		Marker.Location = It->GetActorLocation();
+	}
+	// 의식 제단도 의식 의뢰를 받은 동안만 표시합니다
+	const bool bShowAltar = Round && Round->bAltarOnMap;
+	for (TActorIterator<ARitualAltarActor> It(World); It && bShowAltar; ++It)
+	{
+		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
+		Marker.Kind = EFieldMapMarkerKind::Altar;
 		Marker.Location = It->GetActorLocation();
 	}
 	for (TActorIterator<AExitGateActor> It(World); It; ++It)
