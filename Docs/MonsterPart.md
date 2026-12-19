@@ -358,4 +358,5 @@
   - 다른 컴퓨터의 몸은 각자 물리로 움직이고, 서버 위치(`CorpseAnchor`)에서 `CorpseDriftTolerance` 넘게 벗어나면 끌어다 맞춤
 - 값(`CorpseValue`): 사슴 450, 산타 350, 거미 300, 빛 겁쟁이 250, 빛 추적자 200, 가면 0(못 죽임)
 - 쉘터 입구 옆 `ACorpseLiftActor`(판매 리프트 메시를 2.8배로 넓힌 약 4m 판): 시체를 판 위에 올리고 E → 판이 300cm 내려가 팔고 다시 올라옴. 판 값은 아이템 판매처럼 할당량부터 채움
+- 로비 행선지 모니터에서 "숲 곳곳 시체 판매기 2곳"을 켜면 같은 리프트가 쉘터와 멀리 떨어진 S 자리 2곳에도 따로 섬(`Lv_CorpseLift_S01`, 자세한 배치 규칙은 [MAP_GENERATION.md](MAP_GENERATION.md))
 - 테스트 명령: `TestDragCorpse`(가장 가까운 시체 잡기/놓기), `TestCorpseLift`(시체 리프트 누르기)

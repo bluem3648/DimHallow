@@ -180,9 +180,30 @@ TSharedRef<SWidget> ULobbyMapScreenWidget::RebuildWidget()
 	USizeBox* ListSize = WidgetTree->ConstructWidget<USizeBox>();
 	ListSize->SetWidthOverride(380.0f);
 	Body->AddChildToHorizontalBox(ListSize)->SetPadding(FMargin(0, 0, 24, 0));
+	UVerticalBox* LeftColumn = WidgetTree->ConstructWidget<UVerticalBox>();
+	ListSize->SetContent(LeftColumn);
 	List = WidgetTree->ConstructWidget<UScrollBox>();
 	List->SetScrollBarVisibility(ESlateVisibility::Collapsed);
-	ListSize->SetContent(List);
+	LeftColumn->AddChildToVerticalBox(List)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+	// 맵 목록 아래 방 설정: 시체 판매기를 숲 곳곳(S 자리 2곳)에 둘지. 방장만 누를 수 있고 모두에게 같은 값이 보입니다
+	UTextBlock* OptionsTitle = MakeText(22, PhosphorDim);
+	OptionsTitle->SetText(NSLOCTEXT("LobbyMap", "Options", "> 판 설정"));
+	LeftColumn->AddChildToVerticalBox(OptionsTitle)->SetPadding(FMargin(0, 12, 0, 4));
+	CorpseLiftButton = WidgetTree->ConstructWidget<UButton>();
+	FButtonStyle OptionStyle;
+	OptionStyle.Normal = Block(FLinearColor::Transparent, PhosphorDim, 2.0f);
+	OptionStyle.Hovered = Block(RowHover, Phosphor, 2.0f);
+	OptionStyle.Pressed = Block(Phosphor, Phosphor, 2.0f);
+	OptionStyle.Disabled = OptionStyle.Normal;
+	OptionStyle.NormalPadding = OptionStyle.PressedPadding = FMargin(8, 4);
+	SilentFog::ApplyButtonSounds(OptionStyle);
+	CorpseLiftButton->SetStyle(OptionStyle);
+	CorpseLiftButton->OnClicked.AddDynamic(this, &ULobbyMapScreenWidget::HandleCorpseLiftToggle);
+	CorpseLiftText = MakeText(22, Phosphor);
+	CorpseLiftButton->SetContent(CorpseLiftText);
+	if (UButtonSlot* OptionSlot = Cast<UButtonSlot>(CorpseLiftText->Slot)) OptionSlot->SetHorizontalAlignment(HAlign_Left);
+	LeftColumn->AddChildToVerticalBox(CorpseLiftButton);
 
 	UVerticalBox* Details = WidgetTree->ConstructWidget<UVerticalBox>();
 	Body->AddChildToHorizontalBox(Details)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -420,6 +441,11 @@ void ULobbyMapScreenWidget::RefreshDetails()
 	const bool bShowOnly = bUnlocked && bPicked;
 	ActionButton->SetVisibility(!bInteractive ? ESlateVisibility::Collapsed : bShowOnly ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Visible);
 
+	const bool bCorpseLifts = Room && Room->AreCorpseLiftModulesOn();
+	CorpseLiftText->SetText(bCorpseLifts ? NSLOCTEXT("LobbyMap", "CorpseLiftsOn", "[x] 숲 곳곳 시체 판매기 2곳") : NSLOCTEXT("LobbyMap", "CorpseLiftsOff", "[ ] 숲 곳곳 시체 판매기 2곳"));
+	CorpseLiftText->SetColorAndOpacity(bCorpseLifts ? Phosphor : PhosphorDim);
+	CorpseLiftButton->SetIsEnabled(bInteractive && bHost && !bLocked);
+
 	if (bLocked) HintText->SetText(NSLOCTEXT("LobbyMap", "HintLocked", "출발했습니다"));
 	else if (!bInteractive) HintText->SetText(NSLOCTEXT("LobbyMap", "HintWorld", "방장이 행선지를 고릅니다"));
 	else if (bHost) HintText->SetText(NSLOCTEXT("LobbyMap", "HintHost", "클릭: 고르기    ESC·E: 나가기"));
@@ -456,6 +482,14 @@ void ULobbyMapScreenWidget::HandleAction()
 		if (Room->TryUnlockMap(Package)) Room->TrySelectMap(Package);
 	}
 	else Room->TrySelectMap(Package);
+	Refresh();
+}
+
+void ULobbyMapScreenWidget::HandleCorpseLiftToggle()
+{
+	ARoomBank* Room = Bank.Get();
+	if (!Room || !bInteractive || !IsLocalHost() || IsLocked()) return;
+	Room->SetCorpseLiftModules(!Room->AreCorpseLiftModulesOn());
 	Refresh();
 }
 

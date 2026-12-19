@@ -102,6 +102,10 @@ public:
 	UPROPERTY()
 	int32 FailStreak = 0;
 
+	/** Whether the host turned on corpse lift modules out in the woods on the lobby's map monitor */
+	UPROPERTY()
+	bool bCorpseLiftModules = false;
+
 	/** When the room was last saved, in UTC */
 	UPROPERTY()
 	FDateTime SavedAt;
@@ -182,6 +186,10 @@ public:
 	UPROPERTY()
 	TArray<FPlayerLoadout> Loadouts;
 
+	/** Whether the next maps place corpse lift modules out in the woods, as the host set it on the lobby's map monitor */
+	UPROPERTY()
+	bool bCorpseLiftModules = false;
+
 	/** Returns the items a player keeps, or null if none are recorded */
 	const FPlayerLoadout* FindLoadout(const FString& PlayerKey) const { return Loadouts.FindByPredicate([&PlayerKey](const FPlayerLoadout& L) { return L.PlayerKey == PlayerKey; }); }
 
@@ -221,6 +229,10 @@ private:
 	/** Rounds lost in a row at the last commit */
 	UPROPERTY()
 	int32 SavedFailStreak = 0;
+
+	/** Corpse lift module setting at the last commit */
+	UPROPERTY()
+	bool bSavedCorpseLiftModules = false;
 
 	/** Save slot written by Commit */
 	UPROPERTY()
@@ -266,7 +278,7 @@ public:
 	/** Writes a room save to a slot. Returns false when it could not be written */
 	static bool WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
 		const TArray<FString>& UnlockedMaps = TArray<FString>(), const FString& SelectedMap = FString(), int32 ClearedRounds = 0,
-		const TArray<FPlayerLoadout>& Loadouts = TArray<FPlayerLoadout>(), int32 FailStreak = 0);
+		const TArray<FPlayerLoadout>& Loadouts = TArray<FPlayerLoadout>(), int32 FailStreak = 0, bool bCorpseLiftModules = false);
 
 	/**
 	 *  Reads a room save from a slot. Returns null when the file is missing, broken or of another kind.
@@ -361,6 +373,12 @@ public:
 	/** Server: picks the map the party travels to next. Returns false for a map that is not on the list or still locked */
 	bool TrySelectMap(const FString& PackageName);
 
+	/** Whether the next maps place corpse lift modules out in the woods */
+	bool AreCorpseLiftModulesOn() const { return bCorpseLiftModules; }
+
+	/** Server: turns corpse lift modules on or off for the next maps. Saved with the room */
+	void SetCorpseLiftModules(bool bOn);
+
 	/** Rounds the team has cleared, which sets the quota */
 	int32 GetClearedRounds() const { return ClearedRounds; }
 
@@ -401,6 +419,10 @@ protected:
 	/** Rounds the team has cleared */
 	UPROPERTY(ReplicatedUsing = OnRep_Bank)
 	int32 ClearedRounds = 0;
+
+	/** Whether the next maps place corpse lift modules out in the woods */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	bool bCorpseLiftModules = false;
 
 	/** The open room the values come from. The host's game instance keeps it across map changes */
 	UPROPERTY(Transient)

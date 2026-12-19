@@ -80,6 +80,10 @@ protected:
 	UFUNCTION()
 	void HandleLeave();
 
+	/** Host: turns corpse lift modules out in the woods on or off for the next maps */
+	UFUNCTION()
+	void HandleCorpseLiftToggle();
+
 private:
 
 	/** Whether the local player is the host, the only one who may pick and unlock */
@@ -147,6 +151,14 @@ private:
 	/** Label of the unlock or pick button */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ActionText;
+
+	/** Room setting under the map list: corpse lift modules out in the woods, on or off */
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> CorpseLiftButton;
+
+	/** Label of the corpse lift setting */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> CorpseLiftText;
 
 	/** Line at the bottom telling what the keys do */
 	UPROPERTY(Transient)
