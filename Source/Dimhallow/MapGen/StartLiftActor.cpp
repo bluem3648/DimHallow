@@ -2,12 +2,22 @@
 
 #include "MapGen/StartLiftActor.h"
 #include "Dimhallow.h"
+#include "DimhallowCharacter.h"
 #include "Match/RoundState.h"
+#include "Match/SubMission.h"
 #include "MapGen/GroundCutSubsystem.h"
+#include "Interaction/QuotaMonitor.h"
+#include "Inventory/InventoryComponent.h"
+#include "Items/ItemBase.h"
+#include "Items/KeycardItem.h"
+#include "Items/ValuableItem.h"
+#include "Shop/RoomBank.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/HitResult.h"
 #include "GameFramework/Pawn.h"
 #include "TimerManager.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
+#include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Level.h"
@@ -17,9 +27,25 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Sound/SoundBase.h"
+
+namespace
+{
+	/** Top of the deck's tread plates, from the lift's origin */
+	constexpr float DeckTop = 2.0f;
+
+	/** Half the deck inside its railings */
+	constexpr float DeckHalf = 186.0f;
+
+	/** How tall the box is that collects whatever lies on the deck */
+	constexpr float DeckBoxHeight = 80.0f;
+
+	/** Where the button sits on the post, from the lift's origin (BUTTON_AT in build_exit.py) */
+	const FVector ButtonAt(-176.0f, 0.0f, 110.0f);
+}
 
 AStartLiftActor::AStartLiftActor()
 {
@@ -35,13 +61,44 @@ AStartLiftActor::AStartLiftActor()
 	LiftButton->SetUsingAbsoluteScale(true);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> ButtonMesh(TEXT("/Game/MapGen/Modules/Exit/Meshes/SM_Exit_LiftButton.SM_Exit_LiftButton"));
 	if (ButtonMesh.Succeeded()) LiftButton->SetStaticMesh(ButtonMesh.Object);
-	// 시작 리프트의 버튼은 모양만 있습니다. 상호작용 선에도 걸리지 않아 누를 수 없습니다.
+	// 버튼 메시는 모양만 있습니다. 누르는 판정은 조금 큰 ButtonHit 상자가 받습니다.
 	LiftButton->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	LiftButton->SetVisibility(false);
+
+	// 버튼과 발판을 겨누면 이 액터가 상호작용 대상이 되도록, 시선(Visibility)만 막는 상자를 둡니다. 몸이나 물건은 막지 않습니다.
+	auto MakeAimBox = [this](const TCHAR* Name, const FVector& Extent)
+	{
+		UBoxComponent* Box = CreateDefaultSubobject<UBoxComponent>(Name);
+		Box->SetupAttachment(RootComponent);
+		Box->SetUsingAbsoluteLocation(true);
+		Box->SetUsingAbsoluteRotation(true);
+		Box->SetUsingAbsoluteScale(true);
+		Box->SetBoxExtent(Extent);
+		Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Box->SetCollisionObjectType(ECC_WorldDynamic);
+		Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+		Box->SetCanEverAffectNavigation(false);
+		return Box;
+	};
+	ButtonHit = MakeAimBox(TEXT("ButtonHit"), FVector(8.0f, 12.0f, 12.0f));
+	DeckHit = MakeAimBox(TEXT("DeckHit"), FVector(DeckHalf, DeckHalf, 1.0f));
+
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftMove(TEXT("/Game/Audio/Interaction/Lift_Move.Lift_Move"));
 	if (DefaultLiftMove.Succeeded()) LiftMoveSound = DefaultLiftMove.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftArrive(TEXT("/Game/Audio/Interaction/Lift_Arrive.Lift_Arrive"));
 	if (DefaultLiftArrive.Succeeded()) LiftArriveSound = DefaultLiftArrive.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPlace(TEXT("/Game/Audio/Interaction/Item_Pickup.Item_Pickup"));
+	if (DefaultPlace.Succeeded()) PlaceSound = DefaultPlace.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultSell(TEXT("/Game/Audio/Interaction/Shop_Sell.Shop_Sell"));
+	if (DefaultSell.Succeeded()) SellSound = DefaultSell.Object;
+	// 짧고 메마른 소리여야 합니다. 팔지 않는 물건이 같이 다녀올 때마다 울립니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReject(TEXT("/Game/Audio/Weapon/DryFire.DryFire"));
+	if (DefaultReject.Succeeded()) RejectSound = DefaultReject.Object;
+	// 할당량을 채워 리프트가 혼자 출발할 때 나는 짧은 신호음
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultKeycard(TEXT("/Game/Audio/Interaction/Generator_CheckSuccess.Generator_CheckSuccess"));
+	if (DefaultKeycard.Succeeded()) KeycardSound = DefaultKeycard.Object;
+	QuotaMonitorClass = AQuotaMonitor::StaticClass();
 }
 
 void AStartLiftActor::BeginPlay()
@@ -57,10 +114,21 @@ void AStartLiftActor::BeginPlay()
 		for (AActor* Actor : Ground->GetGroundActors()) Terrain.Add(Actor);
 	if (LiftActor && Terrain.Num() > 0)
 		GetWorldTimerManager().SetTimer(ShaftTimer, this, &AStartLiftActor::UpdateShaftRiders, ShaftCheckInterval, true);
+
+	// 할당량 모니터는 화면에만 보이는 것이라 컴퓨터마다 따로 세웁니다. 판이 진행되는 맵(라운드 상태가 있는 곳)에서만 둡니다
+	if (LiftActor && GetNetMode() != NM_DedicatedServer && QuotaMonitorClass && ARoundState::Find(GetWorld()))
+	{
+		FActorSpawnParameters Spawn;
+		Spawn.Owner = this;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FTransform Where(FRotator(0.0f, QuotaMonitorYaw, 0.0f), QuotaMonitorOffset);
+		QuotaMonitor = GetWorld()->SpawnActor<AQuotaMonitor>(QuotaMonitorClass, Where * GetActorTransform(), Spawn);
+	}
 }
 
 void AStartLiftActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (QuotaMonitor) QuotaMonitor->Destroy();
 	GetWorldTimerManager().ClearTimer(ShaftTimer);
 	for (const TWeakObjectPtr<UPrimitiveComponent>& Body : ShaftRiders) SetIgnoreTerrain(Body.Get(), false);
 	ShaftRiders.Reset();
@@ -118,6 +186,8 @@ void AStartLiftActor::FindLift()
 	if (!LiftActor)
 	{
 		UE_LOG(LogDimhallow, Warning, TEXT("[Start] No lift platform in %s"), *GetNameSafe(GetLevel()));
+		ButtonHit->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		DeckHit->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		return;
 	}
 	LiftActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
@@ -131,36 +201,51 @@ float AStartLiftActor::RiseCurve(float Rise)
 	return FMath::Clamp(FMath::SmoothStep(0.0f, 1.0f, Rise) + FMath::Sin(Rise * PI * 6.0f) * 0.02f * (1.0f - Rise), 0.0f, 1.0f);
 }
 
-float AStartLiftActor::GetLiftHeight(double ServerNow) const
+double AStartLiftActor::ServerNow() const
+{
+	const UWorld* World = GetWorld();
+	const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+	return GameState ? GameState->GetServerWorldTimeSeconds() : (World ? World->GetTimeSeconds() : 0.0);
+}
+
+float AStartLiftActor::GetLiftHeight(double Now) const
 {
 	if (RiseStartTime < 0.0) return 0.0f;
-	// 보충 요청으로 불리면 갱도 바닥까지 내려갔다가, 잠시 멈춘 뒤 사람을 태우고 다시 올라옵니다.
-	if (CallStartTime >= 0.0 && ServerNow >= CallStartTime)
+	// 불리면(판매, 보충 요청, 키카드) 갱도 바닥까지 내려갔다가, 잠시 멈춘 뒤 다시 올라옵니다.
+	if (CallStartTime >= 0.0 && Now >= CallStartTime)
 	{
-		const float Elapsed = static_cast<float>(ServerNow - CallStartTime);
+		const float Elapsed = static_cast<float>(Now - CallStartTime);
 		if (Elapsed < CallDownTime) return LiftTravel * (1.0f - FMath::SmoothStep(0.0f, 1.0f, Elapsed / CallDownTime));
 		if (Elapsed < CallDownTime + CallWaitTime) return 0.0f;
 		return LiftTravel * RiseCurve((Elapsed - CallDownTime - CallWaitTime) / CallRiseTime);
 	}
-	return LiftTravel * RiseCurve(static_cast<float>(ServerNow - RiseStartTime) / RiseTime);
+	return LiftTravel * RiseCurve(static_cast<float>(Now - RiseStartTime) / RiseTime);
 }
 
-bool AStartLiftActor::IsReadyForCall(double ServerNow) const
+bool AStartLiftActor::IsReadyForCall(double Now) const
 {
-	if (!LiftActor || RiseStartTime < 0.0 || ServerNow < RiseStartTime + RiseTime) return false;
-	return CallStartTime < 0.0 || ServerNow >= CallStartTime + GetCallTime();
+	if (!LiftActor || RiseStartTime < 0.0 || Now < RiseStartTime + RiseTime) return false;
+	return CallStartTime < 0.0 || Now >= CallStartTime + GetCallTime();
 }
 
 bool AStartLiftActor::CallOnServer()
 {
-	const AGameStateBase* GameState = GetWorld()->GetGameState();
-	if (!HasAuthority() || !GameState) return false;
-	const double Now = GameState->GetServerWorldTimeSeconds();
+	if (!HasAuthority()) return false;
+	const double Now = ServerNow();
 	if (!IsReadyForCall(Now)) return false;
 	CallStartTime = Now;
 	OnRep_CallStartTime();
 	ForceNetUpdate();
-	UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift called down for %.1f s"), GetCallTime());
+
+	// 발판에 놓인 물건을 이번 왕복에 싣습니다. 사람은 자기 발로 발판에 실려 갑니다.
+	bCallOpen = true;
+	bSettled = false;
+	CarryHeight = GetLiftHeight(Now);
+	Riders.Reset();
+	TArray<AItemBase*> Items;
+	FindItemsOnDeck(Items);
+	for (AItemBase* Item : Items) Riders.Add(Item);
+	UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift called down for %.1f s with %d item(s)"), GetCallTime(), Riders.Num());
 	return true;
 }
 
@@ -192,10 +277,11 @@ void AStartLiftActor::Tick(float DeltaSeconds)
 	}
 	UpdateLift();
 	UpdateFade();
-	// 다 올라가고 화면도 밝아졌으면 더 할 일이 없습니다. 보충 요청으로 불려 다녀오는 중이면 끝날 때까지 움직입니다.
-	const double TickNow = GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
+	const double TickNow = ServerNow();
+	if (HasAuthority()) UpdateCallOnServer(TickNow);
+	// 다 올라가고 화면도 밝아졌으면 더 할 일이 없습니다. 불려 다녀오는 중이거나 키카드를 가지러 가야 하면 끝날 때까지 움직입니다.
 	const bool bCallOver = CallStartTime < 0.0 || TickNow > CallStartTime + GetCallTime() + 0.5;
-	if (bFadedIn && GameState && RiseStartTime >= 0.0 && TickNow > RiseStartTime + RiseTime + 0.5 && bCallOver)
+	if (bFadedIn && GameState && RiseStartTime >= 0.0 && TickNow > RiseStartTime + RiseTime + 0.5 && bCallOver && !bCallOpen && !bKeycardPending)
 	{
 		UpdateLift();
 		SetActorTickEnabled(false);
@@ -205,12 +291,13 @@ void AStartLiftActor::Tick(float DeltaSeconds)
 void AStartLiftActor::UpdateLift()
 {
 	if (!LiftActor) return;
-	const AGameStateBase* GameState = GetWorld()->GetGameState();
-	const double Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	const double Now = ServerNow();
 	LiftActor->SetActorLocation(LiftStart.GetLocation() + FVector(0, 0, GetLiftHeight(Now)));
-	// 탈출 리프트와 같은 자리(기둥 상자 앞)에 버튼을 붙여 둡니다.
+	// 탈출 리프트와 같은 자리(기둥 상자 앞)에 버튼을 붙여 두고, 버튼과 발판을 겨누는 상자도 같이 옮깁니다.
 	const FTransform Lift = LiftActor->GetActorTransform();
-	LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(-176.0f, 0.0f, 110.0f)), Lift.GetRotation());
+	LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(ButtonAt), Lift.GetRotation());
+	ButtonHit->SetWorldLocationAndRotation(Lift.TransformPosition(ButtonAt + FVector(6.0f, 0.0f, 2.0f)), Lift.GetRotation());
+	DeckHit->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(0.0f, 0.0f, DeckTop - 1.0f)), Lift.GetRotation());
 	// 올라가는 동안 모터가 돌고, 다 올라가는 순간 멈추며 잠기는 소리가 납니다. 각 컴퓨터가 같은 시각표로 틉니다
 	if (RiseStartTime >= 0.0 && GetNetMode() != NM_DedicatedServer)
 	{
@@ -229,6 +316,349 @@ void AStartLiftActor::UpdateLift()
 			CallUpSound.Update(this, LiftActor->GetRootComponent(), Elapsed - CallDownTime - CallWaitTime, CallRiseTime, Settings);
 		}
 	}
+}
+
+void AStartLiftActor::UpdateCallOnServer(double Now)
+{
+	if (bCallOpen)
+	{
+		// 놓인 물건은 리프트와 같이 움직입니다. 가는 도중 발판에 떨어진 것도 그때부터 같이 싣습니다.
+		const float Height = GetLiftHeight(Now);
+		if (Height < LiftTravel - 1.0f) GatherNewRiders();
+		CarryRiders(Height - CarryHeight);
+		CarryHeight = Height;
+		const float Elapsed = static_cast<float>(Now - CallStartTime);
+		if (!bSettled && Elapsed >= CallDownTime) SettleBottom();
+		if (Elapsed >= GetCallTime())
+		{
+			// 다 올라왔습니다. 남은 물건은 놓아주고, 키카드를 싣고 왔으면 이제 누구든 집어 갈 수 있습니다
+			CarryRiders(LiftTravel - CarryHeight);
+			CarryHeight = LiftTravel;
+			Riders.Reset();
+			bCallOpen = false;
+			if (IsValid(KeycardRider))
+			{
+				KeycardRider = nullptr;
+				if (ARoundState* Round = ARoundState::Find(GetWorld())) Round->SetKeycardState(EKeycardState::Delivered);
+			}
+		}
+	}
+	// 할당량이 찼는데 아직 키카드를 가지러 가지 않았으면, 리프트가 비는 대로 혼자 내려갑니다
+	if (bKeycardPending && ARoundState::IsPlaying(GetWorld()) && IsReadyForCall(Now) && CallOnServer())
+	{
+		MulticastPlaySound(KeycardSound);
+		UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Start lift goes down on its own for the keycard"));
+	}
+}
+
+bool AStartLiftActor::RequestKeycard()
+{
+	if (!HasAuthority() || !LiftActor) return false;
+	bKeycardPending = true;
+	// 리프트가 비어 있으면 다음 틱에 출발하고, 오가는 중이면 내려가는 길이면 바닥에서, 올라오는 길이면 다 올라와서 다시 갑니다
+	SetActorTickEnabled(true);
+	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Keycard requested from the start lift (call open %d)"), bCallOpen);
+	return true;
+}
+
+void AStartLiftActor::CarryRiders(float DeltaHeight)
+{
+	for (int32 Index = Riders.Num() - 1; Index >= 0; --Index)
+	{
+		AItemBase* Item = Riders[Index];
+		// 가는 사이에 누가 집어 갔으면 더 건드리지 않습니다.
+		if (!IsValid(Item) || Item->GetHolder())
+		{
+			Riders.RemoveAt(Index);
+			continue;
+		}
+		if (!FMath::IsNearlyZero(DeltaHeight)) Item->AddActorWorldOffset(FVector(0.0f, 0.0f, DeltaHeight));
+	}
+}
+
+void AStartLiftActor::GatherNewRiders()
+{
+	TArray<AItemBase*> Items;
+	FindItemsOnDeck(Items);
+	for (AItemBase* Item : Items)
+	{
+		if (Riders.Contains(Item)) continue;
+		Riders.Add(Item);
+		UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift picked up %s on the way"), *GetNameSafe(Item));
+	}
+}
+
+void AStartLiftActor::SettleBottom()
+{
+	bSettled = true;
+	UWorld* World = GetWorld();
+	if (!World || !LiftActor) return;
+
+	// 같이 내려온 물건을 팝니다. 팔지 않는 것은 발판에 그대로 두고 같이 올려 보냅니다. 탄 사람은 그대로 같이 올라갑니다.
+	TArray<AItemBase*> Items;
+	FindItemsOnDeck(Items);
+	for (AItemBase* Rider : Riders)
+		if (IsValid(Rider) && !Rider->GetHolder()) Items.AddUnique(Rider);
+	Riders.Reset();
+	bool bKept = false;
+	for (AItemBase* Item : Items)
+	{
+		if (Sell(Item)) continue;
+		Riders.Add(Item);
+		bKept = true;
+	}
+	if (bKept) MulticastPlaySound(RejectSound);
+
+	// 할당량을 채웠으면 바닥에서 키카드를 실어 올려 보냅니다
+	if (bKeycardPending)
+	{
+		const FRotator Rotation(0.0f, LiftActor->GetActorRotation().Yaw + 180.0f, 0.0f);
+		FActorSpawnParameters Spawn;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AKeycardItem* Card = World->SpawnActor<AKeycardItem>(AKeycardItem::StaticClass(), LiftActor->GetActorLocation(), Rotation, Spawn))
+		{
+			const UStaticMeshComponent* Mesh = Card->GetItemMesh();
+			const FBoxSphereBounds Bounds = Mesh && Mesh->GetStaticMesh() ? Mesh->GetStaticMesh()->GetBounds() : FBoxSphereBounds(FVector::ZeroVector, FVector(6.0f, 4.0f, 0.2f), 7.0f);
+			FVector CardCentre;
+			if (!FindFreeSpot(Card, Bounds.BoxExtent, Rotation, CardCentre))
+				CardCentre = LiftActor->GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, DeckTop + Bounds.BoxExtent.Z + 0.5f));
+			Card->OnDropped(CardCentre - Rotation.RotateVector(Bounds.Origin), Rotation);
+			Riders.Add(Card);
+			KeycardRider = Card;
+			bKeycardPending = false;
+			UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] The keycard rides the start lift up"));
+		}
+	}
+	UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] Lift settled up at the bottom: %d item(s) come back up"), Riders.Num());
+}
+
+bool AStartLiftActor::Sell(AItemBase* Item)
+{
+	if (!CanSell(Item)) return false;
+
+	AValuableItem* Valuable = Cast<AValuableItem>(Item);
+	ARoundState* Round = ARoundState::Find(GetWorld());
+	// 내려가는 사이에 판이 끝났으면 팔지 않고 도로 올려 보냅니다.
+	if (!Valuable || !Round || Round->Outcome != ERoundOutcome::Playing) return false;
+
+	const int32 Price = Valuable->GetPrice();
+	const FString ItemName = GetNameSafe(Item->GetClass());
+	Item->Destroy();
+	// 판 값은 먼저 이번 판 할당량을 채우고, 넘친 만큼만 방 돈에 들어갑니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
+	ARoomBank* Bank = ARoomBank::Get(this);
+	Round->AddSoldValue(Price);
+	Round->AddQuotaProgress(Price);
+	USubMission::Notify(this, SubMissionEvents::ItemSold, this);
+	MulticastPlaySound(SellSound);
+	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Sold at the bottom of the start lift: %s / Price: %d / Round takings: %d / Room money: %d"),
+		*ItemName, Price, Round->SoldValue, Bank ? Bank->GetMoney() : 0);
+	return true;
+}
+
+bool AStartLiftActor::CanSell(const AItemBase* Item) const
+{
+	if (!IsValid(Item) || Item->GetHolder()) return false;
+	// 중요 아이템으로 지정해 둔 것은 값이 매겨져 있어도 팔지 않습니다.
+	for (const TSubclassOf<AItemBase>& Important : ImportantItemClasses)
+		if (*Important && Item->IsA(*Important)) return false;
+	return Item->IsA<AValuableItem>();
+}
+
+FText AStartLiftActor::GetInteractionText_Implementation() const
+{
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	bool bActionable = false;
+	return GetPromptFor(PC ? Cast<ADimhallowCharacter>(PC->GetPawn()) : nullptr, bActionable);
+}
+
+FText AStartLiftActor::GetPromptFor(const ADimhallowCharacter* Player, bool& bActionable) const
+{
+	bActionable = false;
+	FHitResult Hit;
+	if (!TraceAimedPart(Player, Hit)) return FText::GetEmpty();
+	const double Now = ServerNow();
+	const bool bReady = IsReadyForCall(Now);
+	const bool bMoving = CallStartTime >= 0.0 && Now >= CallStartTime && Now < CallStartTime + GetCallTime();
+
+	// 발판: 손에 든 것이 있을 때만 안내합니다. 시작할 때 리프트 위에서 바닥을 봐도 아무것도 뜨지 않습니다
+	if (Hit.GetComponent() != ButtonHit)
+	{
+		const AItemBase* Item = GetPlaceableItem(Player);
+		if (!Item) return FText::GetEmpty();
+		if (!bReady) return bMoving ? NSLOCTEXT("Shop", "StartLiftMoving", "리프트가 움직이는 중입니다") : FText::GetEmpty();
+		bActionable = true;
+		return FText::Format(NSLOCTEXT("Shop", "StartLiftPlace", "{0} 리프트에 올려놓기"), Item->GetDisplayName());
+	}
+
+	// 버튼
+	if (bMoving) return NSLOCTEXT("Shop", "StartLiftMoving", "리프트가 움직이는 중입니다");
+	if (!bReady) return NSLOCTEXT("Shop", "StartLiftNotReady", "리프트가 아직 준비되지 않았습니다");
+	const ARoundState* PlayingRound = ARoundState::Find(GetWorld());
+	if (!PlayingRound || PlayingRound->Outcome != ERoundOutcome::Playing) return NSLOCTEXT("Shop", "StartLiftNoRound", "판이 진행 중일 때만 움직입니다");
+	TArray<AItemBase*> Items;
+	FindItemsOnDeck(Items);
+	if (Items.Num() == 0) return NSLOCTEXT("Shop", "StartLiftEmpty", "팔 물건을 리프트에 올려놓으세요");
+	int32 Value = 0;
+	for (const AItemBase* Item : Items)
+	{
+		const AValuableItem* Valuable = Cast<AValuableItem>(Item);
+		if (Valuable && CanSell(Item)) Value += Valuable->GetPrice();
+	}
+	bActionable = true;
+	// 판 값은 할당량을 먼저 채우고 넘친 만큼만 방 돈이 됩니다
+	const ARoundState* Round = ARoundState::Find(GetWorld());
+	const int32 ToQuota = Round ? FMath::Clamp(Round->Quota - Round->QuotaProgress, 0, Value) : 0;
+	if (ToQuota <= 0)
+		return FText::Format(NSLOCTEXT("Shop", "StartLiftSell", "리프트를 내려 {0}개 판매\n방 돈 +${1}"),
+			FText::AsNumber(Items.Num()), FText::AsNumber(Value));
+	if (ToQuota >= Value)
+		return FText::Format(NSLOCTEXT("Shop", "StartLiftSellQuota", "리프트를 내려 {0}개 판매\n할당량 +${1}"),
+			FText::AsNumber(Items.Num()), FText::AsNumber(Value));
+	return FText::Format(NSLOCTEXT("Shop", "StartLiftSellSplit", "리프트를 내려 {0}개 판매\n할당량 +${1}, 방 돈 +${2}"),
+		FText::AsNumber(Items.Num()), FText::AsNumber(ToQuota), FText::AsNumber(Value - ToQuota));
+}
+
+bool AStartLiftActor::HandleInteractionRequest(ADimhallowCharacter* Player)
+{
+	if (!HasAuthority() || !IsValid(Player)) return false;
+	// 발판 위에 물건이 놓이면 액터 중심까지 가는 선이 막히므로, 보는 방향으로 직접 검사해서 어느 부위를 겨누는지까지 같이 알아냅니다.
+	FHitResult Hit;
+	if (!TraceAimedPart(Player, Hit))
+	{
+		UE_LOG(LogDimhallow, Warning, TEXT("[Shop][Server] Start lift rejected: not reachable / Player: %s"), *GetNameSafe(Player));
+		return false;
+	}
+	return Hit.GetComponent() == ButtonHit ? TryPressButton(Player) : TryPlace(Player);
+}
+
+bool AStartLiftActor::TryPlace(ADimhallowCharacter* Player)
+{
+	if (!HasAuthority() || !IsValid(Player) || !LiftActor) return false;
+	if (!IsReadyForCall(ServerNow()))
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Place rejected: the lift is moving / Player: %s"), *GetNameSafe(Player));
+		return false;
+	}
+
+	AItemBase* Item = GetPlaceableItem(Player);
+	UInventoryComponent* Inventory = Player->GetInventory();
+	const UStaticMeshComponent* Mesh = Item ? Item->GetItemMesh() : nullptr;
+	if (!Item || !Inventory || !Mesh || !Mesh->GetStaticMesh())
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Place rejected: nothing in hand / Player: %s"), *GetNameSafe(Player));
+		return false;
+	}
+
+	const FBoxSphereBounds Bounds = Mesh->GetStaticMesh()->GetBounds().TransformBy(
+		FTransform(FQuat::Identity, FVector::ZeroVector, Mesh->GetRelativeScale3D()));
+	const FVector Extent = Bounds.BoxExtent.ComponentMax(FVector(1.0f));
+	// 버릴 때와 같이 바라보는 방향(수평 회전)대로 돌려 놓습니다.
+	const FRotator PlaceRotation(0.0f, Player->GetViewRotation().Yaw, 0.0f);
+	FVector Centre;
+	if (!FindFreeSpot(Item, Extent, PlaceRotation, Centre))
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Place rejected: no room left on the lift"));
+		return false;
+	}
+	if (!Inventory->RemoveItem(Item)) return false;
+
+	Item->OnDropped(Centre - PlaceRotation.RotateVector(Bounds.Origin), PlaceRotation);
+	MulticastPlaySound(PlaceSound);
+	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Laid on the start lift: %s / Player: %s"), *GetNameSafe(Item->GetClass()), *GetNameSafe(Player));
+	return true;
+}
+
+bool AStartLiftActor::TryPressButton(ADimhallowCharacter* Player)
+{
+	if (!HasAuthority() || !IsValid(Player)) return false;
+	// 판 값은 이번 판 정산에 들어가므로 판이 진행 중일 때만 움직입니다. 라운드가 없는 맵에서도 움직이지 않습니다.
+	const ARoundState* Round = ARoundState::Find(GetWorld());
+	if (!Round || Round->Outcome != ERoundOutcome::Playing)
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Button rejected: no round in play / Player: %s"), *GetNameSafe(Player));
+		return false;
+	}
+	TArray<AItemBase*> Items;
+	FindItemsOnDeck(Items);
+	if (Items.Num() == 0)
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Button rejected: nothing on the lift / Player: %s"), *GetNameSafe(Player));
+		return false;
+	}
+	if (!CallOnServer())
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Button rejected: the lift is busy / Player: %s"), *GetNameSafe(Player));
+		return false;
+	}
+	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Start lift sent down to sell by: %s"), *GetNameSafe(Player));
+	return true;
+}
+
+bool AStartLiftActor::TraceAimedPart(const ADimhallowCharacter* Player, FHitResult& Hit) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !IsValid(Player) || !LiftActor) return false;
+	const FVector Start = Player->GetPawnViewLocation();
+	const FVector End = Start + Player->GetViewRotation().Vector() * Player->GetInteractionDistance();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(StartLiftAim), false, Player);
+	return World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) && Hit.GetActor() == this;
+}
+
+void AStartLiftActor::FindItemsOnDeck(TArray<AItemBase*>& OutItems) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !LiftActor) return;
+	const FTransform Lift = LiftActor->GetActorTransform();
+	const FVector Centre = Lift.TransformPosition(FVector(0.0f, 0.0f, DeckTop + DeckBoxHeight * 0.5f));
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(StartLiftDeck), false, this);
+	World->OverlapMultiByChannel(Overlaps, Centre, Lift.GetRotation(), ECC_Visibility,
+		FCollisionShape::MakeBox(FVector(DeckHalf, DeckHalf, DeckBoxHeight * 0.5f)), Params);
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AItemBase* Item = Cast<AItemBase>(Overlap.GetActor());
+		if (Item && !Item->GetHolder()) OutItems.AddUnique(Item);
+	}
+}
+
+bool AStartLiftActor::FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre) const
+{
+	UWorld* World = GetWorld();
+	if (!World || !LiftActor) return false;
+
+	// 발판 가운데부터 바깥으로 채웁니다. 버튼 기둥이 선 -X 쪽 난간 앞은 비워 둡니다.
+	static TArray<FVector2D> Spots;
+	if (Spots.Num() == 0)
+	{
+		for (int32 X = -3; X <= 3; ++X)
+			for (int32 Y = -3; Y <= 3; ++Y) Spots.Add(FVector2D(X * 45.0f, Y * 45.0f));
+		Spots.Sort([](const FVector2D& A, const FVector2D& B) { return A.SizeSquared() < B.SizeSquared(); });
+	}
+	const FTransform Lift = LiftActor->GetActorTransform();
+	const FQuat Quat = Rotation.Quaternion();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(StartLiftSpot), false, this);
+	Params.AddIgnoredActor(Item);
+
+	for (const FVector2D& Spot : Spots)
+	{
+		const FVector Centre = Lift.TransformPosition(FVector(Spot.X, Spot.Y, DeckTop + Extent.Z + 0.5f));
+		if (World->OverlapBlockingTestByChannel(Centre, Quat, ECC_Visibility, FCollisionShape::MakeBox(Extent), Params)) continue;
+		OutCentre = Centre;
+		return true;
+	}
+	return false;
+}
+
+void AStartLiftActor::MulticastPlaySound_Implementation(USoundBase* Sound)
+{
+	if (Sound && LiftActor && GetNetMode() != NM_DedicatedServer)
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, LiftActor->GetActorLocation() + FVector(0.0f, 0.0f, 50.0f));
+}
+
+AItemBase* AStartLiftActor::GetPlaceableItem(const ADimhallowCharacter* Character)
+{
+	const UInventoryComponent* Inventory = Character ? Character->GetInventory() : nullptr;
+	return Inventory ? Inventory->GetEquippedItem() : nullptr;
 }
 
 void AStartLiftActor::UpdateFade()

@@ -4,9 +4,9 @@
 #include "QuotaMonitor.generated.h"
 
 /**
- *  Old CRT on the workbench beside the shelter's sell lift that shows the round's quota: how much has been sold towards it,
+ *  Old CRT on the workbench beside the shelter's start lift, which is also its sell lift, that shows the round's quota: how much has been sold towards it,
  *  where the escape keycard is, what went to the room money past the quota and how long until more monsters come.
- *  Only something to look at: every machine puts up its own (ASellMachineActor) and reads the replicated round state
+ *  Only something to look at: every machine puts up its own (AStartLiftActor) and reads the replicated round state
  */
 UCLASS(NotPlaceable)
 class DIMHALLOW_API AQuotaMonitor : public AActor

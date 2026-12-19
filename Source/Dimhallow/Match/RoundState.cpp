@@ -8,7 +8,7 @@
 #include "Shop/ShopRules.h"
 #include "Shop/ShopSettings.h"
 #include "Shop/RoomBank.h"
-#include "Interaction/SellMachineActor.h"
+#include "MapGen/StartLiftActor.h"
 #include "Items/KeycardItem.h"
 #include "Dimhallow.h"
 #include "EngineUtils.h"
@@ -111,13 +111,12 @@ void ARoundState::DeliverKeycard()
 {
     if (KeycardState != EKeycardState::Waiting) return;
     SetKeycardState(EKeycardState::Coming);
-    // 쉘터의 판매 리프트가 혼자 내려갔다가 키카드를 싣고 올라옵니다
-    for (TActorIterator<ASellMachineActor> It(GetWorld()); It; ++It)
+    // 쉘터의 시작 리프트(판매 리프트 겸)가 혼자 내려갔다가 키카드를 싣고 올라옵니다
+    for (TActorIterator<AStartLiftActor> It(GetWorld()); It; ++It)
     {
-        It->RequestKeycard();
-        return;
+        if (It->RequestKeycard()) return;
     }
-    // 판매 리프트가 없는 맵(시험 맵): 살아 있는 첫 사람 발밑에 둡니다
+    // 리프트가 없는 맵(시험 맵): 살아 있는 첫 사람 발밑에 둡니다
     for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
     {
         if (It->IsOutOfPlay()) continue;

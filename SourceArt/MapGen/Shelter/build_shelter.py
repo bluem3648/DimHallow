@@ -52,6 +52,8 @@ SHOP_HOLES = [(-52.0, 52.0, 108.0, 182.0),        # the serving window
                (-214.5, -88.5, 100.0, 236.0)]
 SHOP_PLUG = 6.0                 # the outside of each opening is plugged, or the mound's open skin lets daylight in
 
+# The sell lift is gone (2026-12-19): the start lift sells now, so the slab no longer opens here and LIFT_HOLE is kept
+# only as a record of where it was.
 # Hole in the floor slab for the sell lift at (-860, -330). Its shaft goes 2.3 m down and the plate
 # travels 2 m into it, so the slab has to be open over the whole 140 x 140 opening. 2 cm clear all
 # round, and the lift's own kerb (168 x 168) covers the join: (x0, x1, y0, y1).
@@ -252,9 +254,9 @@ def build_shell(rnd):
     cx0, cx1, cy0, cy1, ch = COR
 
     # --- floors: one slab under the body, one under the stub, a thin apron down the trench.
-    # The body's slab is laid in eight pieces round a hole, because the sell lift's shaft goes 2.3 m
-    # under the floor and a solid slab would fill the opening with concrete
-    floor_holes(s, X0, X1, Y0, Y1, -F, 0, [LIFT_HOLE, START_HOLE])
+    # The body's slab is laid in pieces round the start lift's hole, because its shaft goes under the floor
+    # and a solid slab would fill the opening with concrete. The sell lift's hole went with the sell lift (2026-12-19)
+    floor_holes(s, X0, X1, Y0, Y1, -F, 0, [START_HOLE])
     build_start_shaft(s)
     s.box(X1, SX1, -SY, SY, -F, 0, "M_Floor")
     s.box(SX1, REVET[-1][1], -TRENCH_Y, TRENCH_Y, -12, 4, "M_Floor")

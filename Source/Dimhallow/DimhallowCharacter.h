@@ -40,7 +40,7 @@ class ADimhallowCharacter : public ACharacter
 	friend class FDownedTest;
 	friend class FPlayerLifeTest;
 	friend class FVendingMachineTest;
-	friend class FSellMachineTest;
+	friend class FStartLiftSellTest;
 	friend class FFaceClingerPullTest;
 	friend class FPurchaseCarryOverTest;
 	friend class FItemOutlineTest;

@@ -18,7 +18,7 @@
 #include "Multiplayer/LobbyLiftActor.h"
 #include "Multiplayer/LobbyMapMonitor.h"
 #include "Interaction/VendingMachineActor.h"
-#include "Interaction/SellMachineActor.h"
+#include "MapGen/StartLiftActor.h"
 #include "Interaction/ShopBoothActor.h"
 #include "Net/UnrealNetwork.h"
 #include "Animation/AnimInstance.h"
@@ -1093,6 +1093,13 @@ void ADimhallowCharacter::InteractInput()
 		Terminal->GetPromptFor(this, bActionable);
 		if (!bActionable) return;
 	}
+	// 시작 리프트(판매 리프트 겸)는 움직이는 중이거나 팔 것이 없으면 요청을 보내지 않습니다
+	if (const AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target))
+	{
+		bool bActionable = false;
+		StartLift->GetPromptFor(this, bActionable);
+		if (!bActionable) return;
+	}
 	// 키카드 없이 카드 슬롯을 누르면 아무 일도 없습니다
 	if (const AExitKeySlot* Slot = Cast<AExitKeySlot>(Target))
 	{
@@ -1162,6 +1169,13 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		bool bActionable = false;
 		const FText TerminalText = Terminal->GetPromptFor(this, bActionable);
 		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), TerminalText) : TerminalText;
+	}
+	// 시작 리프트: 발판에 올려놓거나 버튼으로 내려보낼 수 있을 때만 E가 붙고, 아니면 왜 안 되는지를 보여 줍니다
+	if (const AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target))
+	{
+		bool bActionable = false;
+		const FText LiftText = StartLift->GetPromptFor(this, bActionable);
+		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), LiftText) : LiftText;
 	}
 	// 배터리를 안고 있는 동안은 다른 것을 주울 수 없습니다
 	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem())
@@ -1338,7 +1352,6 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	AGeneratorActor* Generator = Cast<AGeneratorActor>(Target);
 	AExitGateActor* Exit = Cast<AExitGateActor>(Target);
 	AVendingMachineActor* Shop = Cast<AVendingMachineActor>(Target);
-	ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target);
 	AShopBoothActor* Booth = Cast<AShopBoothActor>(Target);
 	AGeneratorBatteryBox* BatteryBox = Cast<AGeneratorBatteryBox>(Target);
 	ALobbyLiftActor* LobbyLift = Cast<ALobbyLiftActor>(Target);
@@ -1352,7 +1365,9 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (ACorpseLiftActor* CorpseLift = Cast<ACorpseLiftActor>(Target)) return CorpseLift->HandleInteractionRequest(this);
 	// 보충 요청 단말기는 시선과 거리, 방 돈을 직접 검사합니다
 	if (AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target)) return Terminal->HandleInteractionRequest(this);
-	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop)
+	// 시작 리프트는 판매 리프트를 겸합니다. 발판 위 물건이 선을 막으므로 겨누는 부위(버튼·발판)를 리프트가 직접 검사합니다
+	if (AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target)) return StartLift->HandleInteractionRequest(this);
+	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop)
 		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar) && !IsValid(KeySlot) && !IsValid(UpgradeStation))
 	{
 		UE_LOG(LogDimhallow, Warning,
@@ -1364,9 +1379,6 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (Exit && Exit->UsesLift()) return Exit->TryEscape(this);
 	// 로비 리프트도 액터 위치가 아니라 버튼을 직접 검사합니다.
 	if (LobbyLift) return LobbyLift->TryDepart(this);
-
-	// 판매기는 해치 위에 물건이 놓이면 액터 중심까지 가는 선이 막히므로, 자기 쪽에서 보는 부위를 검사합니다.
-	if (SellShop) return SellShop->HandleInteractionRequest(this);
 
 	// 상점 창구도 중심이 벽 속에 있어 아래 검사가 맞지 않습니다. 겨누는 자리를 창구가 직접 찾습니다.
 	if (Booth) return Booth->HandleInteractionRequest(this);

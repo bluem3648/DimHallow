@@ -333,7 +333,7 @@
 - 시작 모듈을 쉘터에 합쳤다. 판이 시작되는 자리가 곧 상점·안전 구역이다. 그래서 쉘터는 **L 슬롯**으로 옮기고(`DA_MapGen_Modules` Shelter: Size L, MaxCount 1), 첫 쉘터가 탈출구에서 `StartMinExitDistance`(400m) 이상 떨어지게 했다(위 "배치 순서"). 쉘터마다 시작 지점과 보급 상자가 들어 있어 `ShelterCount`는 최대 1이다.
 - 방을 서쪽과 남북으로 넓혔다: 방 **X −1400~200, Y ±700**(16×14m, 전에는 11.6×10m), 몸체 겉 X −1440~240, Y ±740. 둔덕은 중심 (−600, 0), 평지 반폭 (840, 740)로 키웠다. 현관·참호·문은 그대로다.
 - 메시를 다시 가져왔다(같은 경로, 슬롯 재질·충돌 설정 복원): `SM_Shelter_Mound` 7,470삼각형, `SM_Shelter_Shell` 1,680삼각형·UCX 59개, `SM_Shelter_Pipes` 2,512삼각형(충돌 지움). 덮어 가져오기가 안 되어 `__NEW`로 가져와 레벨 액터를 옮겨 꽂고, 옛 메시를 지운 뒤 이름을 바꿨다. 같은 폴더에 `*__NEW` 리다이렉터 3개가 남는다(정리하려면 에디터에서 Fix Up Redirectors).
-- 바닥판은 판매 리프트 구멍(`LIFT_HOLE`)과 시작 리프트 구멍(`START_HOLE`) 둘을 피해 격자로 자른다(`floor_holes`). 시작 리프트 아래에는 깊이 3.95m 갱도(`build_start_shaft`: 바닥, 30cm 벽 4면·UCX, 귀퉁이 레일, 15cm 철 테두리, 40cm 노랑·검정 경고 띠)가 있다.
+- 바닥판은 시작 리프트 구멍(`START_HOLE`)을 피해 격자로 자른다(`floor_holes`). 판매 리프트 구멍(`LIFT_HOLE`)은 판매 리프트를 없애면서 메웠다(2026-12-19). 시작 리프트 아래에는 깊이 3.95m 갱도(`build_start_shaft`: 바닥, 30cm 벽 4면·UCX, 귀퉁이 레일, 15cm 철 테두리, 40cm 노랑·검정 경고 띠)가 있다.
 - 시작 리프트 (`Start` 폴더)
   - `Start_LiftPlatform`: `SM_Exit_LiftPlatform` (−450, 0, **−350**), yaw 0이라 트인 쪽(+X)이 문을 본다. `MI_Start_PaintFaded` 덮어쓰기, `bReceivesDecals` 끔.
   - `Start_LiftDriver`: `AStartLiftActor`, `LiftTravel` 350, `RiseTime` 9. 로딩이 끝나면 화면이 밝아지면서 플랫폼이 방 바닥(z 0)까지 올라온다.
@@ -346,7 +346,8 @@
   - 규칙: 고정 가격 `Price` 300, 한 판에 횟수 제한 없음, 유골함 필요 없음. E를 누르면 시작 리프트가 갱도 바닥으로 내려가(`CallDownTime` 3초) 잠시 멈췄다가(`CallWaitTime` 1초) 동료를 태우고 올라온다(`CallRiseTime` 6초). 동료는 바닥에 선 리프트 위에 빈손으로 나타난다(`ReturnFromDeathOnServer`). 그 사이에 나갔거나 교회 제단에서 먼저 살아났으면 돈을 방에 돌려준다. 죽은 사람이 여럿이면 플레이어 목록 순서대로 한 명씩 부르고, 안내 문구에 이름이 나온다
   - 리프트가 다녀오는 동안 단말기 위 경광등(`Beacon`)이 깜빡인다. 리프트 호출은 `AStartLiftActor::CallOnServer`(`CallStartTime` 복제, 각 컴퓨터가 같은 시각표로 움직이고 소리를 낸다)
   - 메시 `SM_Shelter_ReviveTerminal`(2,928삼각형, UCX 3개): 초록 칠 통신 단말기. 기울어진 앞판에 주황 표시창 `MI_Revive_Screen`, 노란 테두리의 빨간 버튼, 황동 동전 투입구, 옆에 꼬인 선이 달린 수화기, 위에 철망 씌운 빨간 경광등 `MI_Revive_Beacon`. 원본 `SourceArt/MapGen/Shelter/build_revive_terminal.py`(`run_revive_terminal.py`로 FBX). 재질은 `Modules/Shelter/Materials`(`MI_Lamp_Sodium`/`MI_Lamp_BulbWarm` 복제)
-  - 유골함(`ARelicItem`)은 이제 `AValuableItem`이라 판매 리프트에서 100에 팔린다. 교회 제단에도 그대로 쓴다
+  - 유골함(`ARelicItem`)은 이제 `AValuableItem`이라 판매 리프트(지금은 시작 리프트)에서 100에 팔린다. 교회 제단에도 그대로 쓴다
+  - 보충 요청으로 리프트를 부를 때 발판에 물건이 있으면 그것도 같이 팔린다(왕복마다 판다)
 - 형광등 5개: (−50, 300), (−50, −450), (−750, ±430), (−1180, 0). 안전 구역은 (−440, 0, 150), 배율 (2.5, 1.85, 0.85)로 X −1440~560, Y ±740을 덮는다.
 
 - 리프트를 넓히고 거절 소리를 바꿈 (2026-11-24)
@@ -440,7 +441,20 @@
 - 놓는 규칙은 아이템 버리기와 같다(`UInventoryComponent::GiveItemOnFloor`). 자리를 못 찾으면 아이템을 지우고 구매를 실패 처리해서 기존 환불 경로(`ClientRefundPurchase`)로 돈이 돌아간다.
 - 꺼 두면(기본값) 예전처럼 다음 판에 지급된다. 로비 자판기 7대는 그대로 꺼져 있다.
 
-### 판매 리프트 `ASellMachineActor`
+### 판매 리프트 `ASellMachineActor` — 2026-12-19에 없앰, 시작 리프트가 겸함
+
+> **이 절은 기록용이다.** 2026-12-19에 판매 리프트 클래스(`SellMachineActor.h/.cpp`)와 테스트를 지우고, 쉘터의 **시작 리프트 `AStartLiftActor`가 판매 리프트를 겸하게** 했다. 지금 규칙은 아래와 같다.
+> - 리프트 발판(4m 짜리 시작 리프트)을 보고 E: 손에 든 것을 발판에 올려놓는다. 가운데부터 45cm 격자로 빈자리를 찾는다. 올려둔 것은 평범한 아이템처럼 다시 주울 수 있다.
+> - 발판 뒤쪽(−X) 난간 기둥의 **빨간 버튼**을 보고 E: 리프트가 갱도 바닥까지 내려갔다 올라오며 실린 물건을 판다. 판이 진행 중이고(라운드가 있고 `Playing`) 발판에 물건이 있을 때만 듣는다. 값은 할당량을 먼저 채우고 넘친 만큼 방 돈에 들어간다(예전과 같음).
+> - **왕복할 때마다** 판다: 판매 버튼, 보충 요청 단말기, 키카드 모두 같은 왕복(`CallOnServer`)이다. 팔지 않는 것(값 없는 물건, `ImportantItemClasses`)은 발판에 그대로 실려 다시 올라온다.
+> - 탄 사람은 다치지 않고 같이 돌아온다(갱도 3.5m). 예전의 "6m 아래는 죽음" 규칙은 없어졌다.
+> - 왕복 시간은 판매·보충 요청 모두 약 5초: `CallDownTime` 2 + `CallWaitTime` 0.5 + `CallRiseTime` 2.5.
+> - 할당량을 채우면(`ARoundState::DeliverKeycard` → `AStartLiftActor::RequestKeycard`) 리프트가 비는 대로 혼자 내려가 바닥에서 키카드를 싣고 올라온다. 이미 내려가는 중이면 그 바닥에서 싣는다.
+> - 버튼과 발판은 이 액터의 시선 전용 상자(`ButtonHit`, `DeckHit`, Visibility만 막음)로 겨눈다. 캐릭터의 요청 전 검사와 안내 문구는 단말기처럼 `GetPromptFor`를 쓴다.
+> - 할당량 모니터는 시작 리프트가 `QuotaMonitorOffset`(−300, 0, 0)에 세운다. 쉘터에서는 리프트 서쪽(버튼 기둥 뒤)에 옮겨 둔 작업대(`Workbench`, (−755, 0), yaw −90으로 앞면이 리프트를 본다) 위다.
+> - 쉘터 바닥의 판매 갱도 구멍(`LIFT_HOLE`)은 메웠다. `SM_Prop_SellLift`/`SM_Prop_SellLiftPlate` 메시는 레벨에서 쓰이지 않지만 시체 리프트가 판매 리프트 메시를 참고했던 기록이 있어 지우지 않았다.
+> - 테스트: `Dimhallow.Interaction.StartLiftSell`(예전 `Dimhallow.Interaction.SellMachine` 대신).
+
 
 - 쉘터 바닥의 판매기(`Source/Dimhallow/Interaction/SellMachineActor.h/.cpp`). 손에 든 것을 E로 승강판 위에 **올려놓고**, 올려둔 것은 평범한 아이템처럼 E로 다시 주워 갈 수 있다. 조작대의 **빨간 버튼**을 E로 눌러야 판이 내려간다(판이 진행 중일 때만).
 - 한 액터에 승강판과 버튼이 같이 있어서, 서버가 바라보는 지점의 **로컬 Z가 60cm를 넘는지**로 둘을 가른다(승강판은 높아야 7cm, 조작대 머리는 88cm부터). 승강판 위에 물건이 놓이면 「눈 → 액터 중심」 선이 막히므로, `ProcessInteractionRequest`의 일반 검사 앞에서 `HandleInteractionRequest`로 넘기고 거기서 시선을 따로 검사한다.
