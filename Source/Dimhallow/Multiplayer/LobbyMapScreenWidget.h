@@ -91,6 +91,12 @@ private:
 	/** Fills the details for the shown map */
 	void RefreshDetails();
 
+	/** Temporary: adds the map debug mode row to the list, below the default map */
+	void AddDebugRow(bool bPicked);
+
+	/** Temporary: fills the right side with the map debug mode */
+	void RefreshDebugDetails();
+
 	/** Monitor this screen belongs to */
 	TWeakObjectPtr<ALobbyMapMonitor> Monitor;
 

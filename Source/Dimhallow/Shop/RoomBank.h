@@ -170,6 +170,10 @@ public:
 	UPROPERTY()
 	FString SelectedMap;
 
+	/** Temporary, development builds: the host picked the map debug mode in the lobby. Kept while the room is open, never saved */
+	UPROPERTY()
+	bool bDebugMapMode = false;
+
 	/** Rounds the team has cleared */
 	UPROPERTY()
 	int32 ClearedRounds = 0;
@@ -361,6 +365,12 @@ public:
 	/** Server: picks the map the party travels to next. Returns false for a map that is not on the list or still locked */
 	bool TrySelectMap(const FString& PackageName);
 
+	/** Temporary: true if the host picked the map debug mode, which opens the default map in AMapDebugGameMode. Always false in shipping builds */
+	bool IsDebugMapMode() const;
+
+	/** Server, temporary: picks the map debug mode as the next destination, or goes back to the picked map */
+	void SetDebugMapMode(bool bOn);
+
 	/** Rounds the team has cleared, which sets the quota */
 	int32 GetClearedRounds() const { return ClearedRounds; }
 
@@ -397,6 +407,10 @@ protected:
 	/** Map the host picked, as a long package name. Empty picks the first free map */
 	UPROPERTY(ReplicatedUsing = OnRep_Bank)
 	FString SelectedMap;
+
+	/** Temporary: the host picked the map debug mode */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	bool bDebugMapMode = false;
 
 	/** Rounds the team has cleared */
 	UPROPERTY(ReplicatedUsing = OnRep_Bank)

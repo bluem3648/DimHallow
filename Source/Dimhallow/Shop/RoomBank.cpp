@@ -247,6 +247,7 @@ void ARoomBank::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(ARoomBank, Purchases);
 	DOREPLIFETIME(ARoomBank, UnlockedMaps);
 	DOREPLIFETIME(ARoomBank, SelectedMap);
+	DOREPLIFETIME(ARoomBank, bDebugMapMode);
 	DOREPLIFETIME(ARoomBank, ClearedRounds);
 }
 
@@ -380,6 +381,7 @@ bool ARoomBank::TrySelectMap(const FString& PackageName)
 {
 	if (!HasAuthority() || !IsMapUnlocked(PackageName)) return false;
 	GetLedger()->SelectedMap = PackageName;
+	GetLedger()->bDebugMapMode = false;
 	PullFromLedger();
 	CommitIfSafe();
 	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Picked map %s"), *PackageName);
@@ -437,6 +439,7 @@ void ARoomBank::PullFromLedger()
 	Purchases = Room->Purchases;
 	UnlockedMaps = Room->UnlockedMaps;
 	SelectedMap = Room->SelectedMap;
+	bDebugMapMode = Room->bDebugMapMode;
 	ClearedRounds = Room->ClearedRounds;
 	ForceNetUpdate();
 	OnBankChanged.Broadcast();
@@ -453,4 +456,24 @@ void ARoomBank::CommitIfSafe()
 void ARoomBank::OnRep_Bank()
 {
 	OnBankChanged.Broadcast();
+}
+
+bool ARoomBank::IsDebugMapMode() const
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	return bDebugMapMode;
+#endif
+}
+
+void ARoomBank::SetDebugMapMode(bool bOn)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority()) return;
+	// 맵 테스트용 임시 행선지입니다. 세이브에는 남기지 않고 방이 열려 있는 동안만 기억합니다
+	GetLedger()->bDebugMapMode = bOn;
+	PullFromLedger();
+	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Map debug mode %s"), bOn ? TEXT("on") : TEXT("off"));
+#endif
 }
