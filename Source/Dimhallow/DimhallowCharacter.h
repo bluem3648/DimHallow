@@ -517,7 +517,7 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<AItemBase> GrabbedItem;
 
-	/** True on the owning machine while the bare-hand button holds a grab, so letting go releases it instead of punching */
+	/** True on the owning machine while right click holds a grab, so letting go releases it */
 	bool bGrabInputHeld = false;
 
 	/** How far from the eyes the dragged item is held, picked when it's grabbed */
@@ -1685,6 +1685,12 @@ protected:
 	void UseItemPressed();
 	void UseItemReleased();
 	void ReloadItemInput();
+
+	// 우클릭은 맨손으로 바닥 아이템을 잡아 끌기입니다. 좌클릭(주먹)과 겹치지 않습니다.
+	/** Local: true when bare-handed and looking at a floor item that can be dragged */
+	bool CanGrabFocusedItem() const;
+	void GrabPressed();
+	void GrabReleased();
 
 	bool bDisconnectDropPending = false;
 	float DisconnectDropRetrySeconds = 0.0f;

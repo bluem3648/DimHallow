@@ -418,6 +418,8 @@ void ADimhallowCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 		PlayerInputComponent->BindKey(EKeys::G, IE_Released, this, &ADimhallowCharacter::DropItemReleased);
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ADimhallowCharacter::UseItemPressed);
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &ADimhallowCharacter::UseItemReleased);
+		PlayerInputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ADimhallowCharacter::GrabPressed);
+		PlayerInputComponent->BindKey(EKeys::RightMouseButton, IE_Released, this, &ADimhallowCharacter::GrabReleased);
 		PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, this, &ADimhallowCharacter::ReloadItemInput);
 		PlayerInputComponent->BindKey(EKeys::X, IE_Pressed, this, &ADimhallowCharacter::HolsterInput);
 	}
@@ -1211,6 +1213,15 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		return FText::GetEmpty();
 	}
 
+	// 맨손이면 바닥 아이템을 우클릭으로 끌 수 있다는 것도 같이 알려 줍니다
+	if (CanGrabFocusedItem())
+	{
+		return FText::Format(
+			NSLOCTEXT("Interaction", "KeyboardPromptWithGrab", "E: {0} · 우클릭 유지: 끌기"),
+			ActionText
+		);
+	}
+
 	// 예: "줍기" → "E: 줍기"
 	return FText::Format(
 		NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"),
@@ -1536,18 +1547,31 @@ void ADimhallowCharacter::UseItemPressed()
 	// 로비에서는 아이템을 쓰지 않습니다(들고 다니기만 합니다). 맨손 주먹질은 됩니다
 	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && IsInLobbyLevel()) LobbyUseRefusedTime = GetWorld()->GetTimeSeconds();
 	else if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()) Item->RequestStartUse();
-	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown())
-	{
-		// 맨손으로 바닥 아이템을 보고 누르면 잡아서, 누르고 있는 동안 끌고 다닙니다
-		AItemBase* FloorItem = Cast<AItemBase>(FocusedInteractable.Get());
-		if (FloorItem && FloorItem->CanBeGrabbed())
-		{
-			bGrabInputHeld = true;
-			ServerStartGrab(FloorItem);
-		}
-		// 그 밖에는 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다
-		else if (PunchAnimation) ServerPunch();
-	}
+	// 맨손이면 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다. 바닥 아이템 잡기는 우클릭입니다
+	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && PunchAnimation) ServerPunch();
+}
+
+bool ADimhallowCharacter::CanGrabFocusedItem() const
+{
+	const AItemBase* FloorItem = Cast<AItemBase>(FocusedInteractable.Get());
+	return FloorItem && FloorItem->CanBeGrabbed() && !Inventory->GetEquippedItem()
+		&& CanUseItemInput() && !RepairGenerator && !IsKnockedDown();
+}
+
+void ADimhallowCharacter::GrabPressed()
+{
+	// 맨손으로 바닥 아이템을 보고 우클릭하면 잡아서, 누르고 있는 동안 끌고 다닙니다
+	if (!IsLocallyControlled() || !CanGrabFocusedItem()) return;
+	bGrabInputHeld = true;
+	ServerStartGrab(Cast<AItemBase>(FocusedInteractable.Get()));
+}
+
+void ADimhallowCharacter::GrabReleased()
+{
+	// 잡고 있던 아이템을 놓습니다. 끌던 속도 그대로 조금 날아갑니다
+	if (!bGrabInputHeld || !IsLocallyControlled()) return;
+	bGrabInputHeld = false;
+	ServerStopGrab();
 }
 
 void ADimhallowCharacter::ServerStartGrab_Implementation(AItemBase* Item)
@@ -1614,12 +1638,6 @@ void ADimhallowCharacter::UpdateGrabOnServer()
 
 void ADimhallowCharacter::UseItemReleased()
 {
-	// 잡고 있던 아이템을 놓습니다. 끌던 속도 그대로 조금 날아갑니다
-	if (bGrabInputHeld && IsLocallyControlled())
-	{
-		bGrabInputHeld = false;
-		ServerStopGrab();
-	}
 	// 메뉴가 열렸더라도 뗀 입력은 보내서 오르골 같은 유지형 사용이 계속되지 않게 합니다.
 	AItemBase* Item = Inventory->GetEquippedItem();
 	if (Item && IsLocallyControlled()) Item->RequestStopUse();
