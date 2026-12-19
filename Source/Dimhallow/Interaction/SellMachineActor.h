@@ -112,9 +112,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Quota")
 	TSubclassOf<class AQuotaMonitor> QuotaMonitorClass;
 
-	/** Where the quota monitor stands, from the centre of the opening: on the workbench beside the lift in the shelter */
+	/** Where the quota console stands, from the centre of the opening: on the floor against the back wall to the right of the lift */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Quota", meta = (Units = "cm"))
-	FVector QuotaMonitorOffset = FVector(209.0f, -107.0f, 0.0f);
+	FVector QuotaMonitorOffset = FVector(339.0f, -144.0f, 0.0f);
 
 	/** Which way the quota monitor's screen faces, from the machine's front */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Quota", meta = (Units = "deg"))

@@ -1,4 +1,5 @@
 #include "Monster/LightFearMonster.h"
+#include "Items/MonsterDropItem.h"
 #include "Monster/HealthComponent.h"
 #include "DimhallowCharacter.h"
 #include "Monster/LightSourceComponent.h"
@@ -18,6 +19,8 @@ ALightFearMonster::ALightFearMonster()
 {
 	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
 	CorpseValue = 250;
+	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
+	DropItemClass = ALightFearEyeItem::StaticClass();
 	// the light seeker's body and moves; only the skin is black
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/LightSeeker/SK_LightSeeker.SK_LightSeeker"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Skin(TEXT("/Game/Monster/LightFear/MI_LightFear.MI_LightFear"));

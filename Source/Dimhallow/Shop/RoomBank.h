@@ -106,6 +106,10 @@ public:
 	UPROPERTY()
 	bool bCorpseLiftModules = false;
 
+	/** Whether killed monsters drop a sellable item, as the host set it on the lobby's map monitor. Saves from before the setting read as on */
+	UPROPERTY()
+	bool bMonsterDrops = true;
+
 	/** When the room was last saved, in UTC */
 	UPROPERTY()
 	FDateTime SavedAt;
@@ -194,6 +198,10 @@ public:
 	UPROPERTY()
 	bool bCorpseLiftModules = false;
 
+	/** Whether killed monsters drop a sellable item, as the host set it on the lobby's map monitor */
+	UPROPERTY()
+	bool bMonsterDrops = true;
+
 	/** Returns the items a player keeps, or null if none are recorded */
 	const FPlayerLoadout* FindLoadout(const FString& PlayerKey) const { return Loadouts.FindByPredicate([&PlayerKey](const FPlayerLoadout& L) { return L.PlayerKey == PlayerKey; }); }
 
@@ -237,6 +245,10 @@ private:
 	/** Corpse lift module setting at the last commit */
 	UPROPERTY()
 	bool bSavedCorpseLiftModules = false;
+
+	/** Monster drop setting at the last commit */
+	UPROPERTY()
+	bool bSavedMonsterDrops = true;
 
 	/** Save slot written by Commit */
 	UPROPERTY()
@@ -282,7 +294,7 @@ public:
 	/** Writes a room save to a slot. Returns false when it could not be written */
 	static bool WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
 		const TArray<FString>& UnlockedMaps = TArray<FString>(), const FString& SelectedMap = FString(), int32 ClearedRounds = 0,
-		const TArray<FPlayerLoadout>& Loadouts = TArray<FPlayerLoadout>(), int32 FailStreak = 0, bool bCorpseLiftModules = false);
+		const TArray<FPlayerLoadout>& Loadouts = TArray<FPlayerLoadout>(), int32 FailStreak = 0, bool bCorpseLiftModules = false, bool bMonsterDrops = true);
 
 	/**
 	 *  Reads a room save from a slot. Returns null when the file is missing, broken or of another kind.
@@ -383,6 +395,12 @@ public:
 	/** Server: turns corpse lift modules on or off for the next maps. Saved with the room */
 	void SetCorpseLiftModules(bool bOn);
 
+	/** Whether killed monsters drop a sellable item */
+	bool AreMonsterDropsOn() const { return bMonsterDrops; }
+
+	/** Server: turns monster drops on or off. Saved with the room */
+	void SetMonsterDrops(bool bOn);
+
 	/** Temporary: true if the host picked the map debug mode, which opens the default map in AMapDebugGameMode. Always false in shipping builds */
 	bool IsDebugMapMode() const;
 
@@ -437,6 +455,10 @@ protected:
 	/** Whether the next maps place corpse lift modules out in the woods */
 	UPROPERTY(ReplicatedUsing = OnRep_Bank)
 	bool bCorpseLiftModules = false;
+
+	/** Whether killed monsters drop a sellable item */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	bool bMonsterDrops = true;
 
 	/** The open room the values come from. The host's game instance keeps it across map changes */
 	UPROPERTY(Transient)

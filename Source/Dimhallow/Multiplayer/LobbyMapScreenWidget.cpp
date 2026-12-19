@@ -207,6 +207,15 @@ TSharedRef<SWidget> ULobbyMapScreenWidget::RebuildWidget()
 	if (UButtonSlot* OptionSlot = Cast<UButtonSlot>(CorpseLiftText->Slot)) OptionSlot->SetHorizontalAlignment(HAlign_Left);
 	LeftColumn->AddChildToVerticalBox(CorpseLiftButton);
 
+	// 괴물이 죽을 때 전리품을 떨굴지. 시체 판매기 방식과 견주어 보려고 따로 켜고 끕니다
+	MonsterDropButton = WidgetTree->ConstructWidget<UButton>();
+	MonsterDropButton->SetStyle(OptionStyle);
+	MonsterDropButton->OnClicked.AddDynamic(this, &ULobbyMapScreenWidget::HandleMonsterDropToggle);
+	MonsterDropText = MakeText(22, Phosphor);
+	MonsterDropButton->SetContent(MonsterDropText);
+	if (UButtonSlot* OptionSlot = Cast<UButtonSlot>(MonsterDropText->Slot)) OptionSlot->SetHorizontalAlignment(HAlign_Left);
+	LeftColumn->AddChildToVerticalBox(MonsterDropButton)->SetPadding(FMargin(0, 4, 0, 0));
+
 	UVerticalBox* Details = WidgetTree->ConstructWidget<UVerticalBox>();
 	Body->AddChildToHorizontalBox(Details)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	USizeBox* PictureBox = WidgetTree->ConstructWidget<USizeBox>();
@@ -411,6 +420,10 @@ void ULobbyMapScreenWidget::RefreshDetails()
 	CorpseLiftText->SetText(bCorpseLifts ? NSLOCTEXT("LobbyMap", "CorpseLiftsOn", "[x] 숲 곳곳 시체 판매기 2곳") : NSLOCTEXT("LobbyMap", "CorpseLiftsOff", "[ ] 숲 곳곳 시체 판매기 2곳"));
 	CorpseLiftText->SetColorAndOpacity(bCorpseLifts ? Phosphor : PhosphorDim);
 	CorpseLiftButton->SetIsEnabled(bInteractive && IsLocalHost() && !IsLocked());
+	const bool bMonsterDrops = !Room || Room->AreMonsterDropsOn();
+	MonsterDropText->SetText(bMonsterDrops ? NSLOCTEXT("LobbyMap", "MonsterDropsOn", "[x] 괴물 전리품 드랍") : NSLOCTEXT("LobbyMap", "MonsterDropsOff", "[ ] 괴물 전리품 드랍"));
+	MonsterDropText->SetColorAndOpacity(bMonsterDrops ? Phosphor : PhosphorDim);
+	MonsterDropButton->SetIsEnabled(bInteractive && IsLocalHost() && !IsLocked());
 	if (ShownIndex == DebugRowIndex || (ShownIndex == INDEX_NONE && Room && Room->IsDebugMapMode())) { RefreshDebugDetails(); return; }
 	const TArray<FSelectableMapInfo>& Maps = GetDefault<UMultiplayerMapSettings>()->SelectableMaps;
 	const FString Picked = Room ? Room->GetSelectedMap() : GetDefault<UMultiplayerMapSettings>()->GetDefaultMapPackage();
@@ -512,6 +525,14 @@ void ULobbyMapScreenWidget::HandleCorpseLiftToggle()
 	ARoomBank* Room = Bank.Get();
 	if (!Room || !bInteractive || !IsLocalHost() || IsLocked()) return;
 	Room->SetCorpseLiftModules(!Room->AreCorpseLiftModulesOn());
+	Refresh();
+}
+
+void ULobbyMapScreenWidget::HandleMonsterDropToggle()
+{
+	ARoomBank* Room = Bank.Get();
+	if (!Room || !bInteractive || !IsLocalHost() || IsLocked()) return;
+	Room->SetMonsterDrops(!Room->AreMonsterDropsOn());
 	Refresh();
 }
 
