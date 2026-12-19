@@ -886,7 +886,7 @@
 
 | 메시 | 내용 | 삼각형 | UCX |
 |---|---|---|---|
-| `SM_Ritual_Oak` | 높이 약 9m 죽은 참나무. 밑동 지름 2.6m(판근 5갈래), 4.4m에서 갈라지는 굵은 가지 6개와 낮은 가지 1개, 꺾인 원줄기(쪼개진 가시), 부러진 가지 토막, 땅 위로 드러났다 묻히는 뿌리 9개(제단 옆으로 비켜 감). +X 면 높이 1.5~2.8m에 원과 세로 획의 문양을 새김(`M_Carve`) | 약 8.9천 | 3 (밑동 상자 2개 45° 엇갈림, 위 줄기 1) |
+| `SM_Ritual_Oak` | 높이 약 9m 죽은 참나무. 밑동 지름 2.6m(판근 5갈래), 4.4m에서 갈라지는 굵은 가지 6개와 낮은 가지 1개, 꺾인 원줄기(쪼개진 가시), 부러진 가지 토막, 땅 위로 드러났다 묻히는 뿌리 9개(제단 옆으로 비켜 감). +X 면 높이 1.5~2.8m에 원과 세로 획의 문양을 새김(`M_Carve`) | 약 8.9천 | 6 (줄기 링 구간마다 볼록 껍질, 껍질보다 3cm 바깥. 높이 −37~38·31~93·87~162·158~243·237~392·388~442) |
 | `SM_Ritual_Hangings` | 가지에 밧줄로 매단 18개: 목을 맨 나무 인형 10(일부는 붉은 천옷, 불에 지진 눈), 나뭇가지를 묶은 인형 5, 뼈 풍경 3(작은 짐승 두개골). 밑단 높이 1.9~3.3m, 넷 중 하나는 머리 높이까지 내려옴. 제단·궤짝 위(반지름 1.2m / 0.9m)에는 매달지 않음. **충돌 없음** | 약 1.1만 | 0 |
 | `SM_Ritual_Stones` | 무릎~허벅지 높이(0.6~0.95m) 선돌 13개. 넓은 면 두 개와 비스듬한 윗면을 깎은 모양, 하나는 22° 기욺 | 약 5.5천 | 13 (돌마다 하나) |
 | `SM_Ritual_Altar` | 막돌 받침 2개 위 두꺼운 판석(180×100, 윗면 80 평평). 양 끝과 뒤쪽 가장자리에 초 동강과 촛농, 옆·뒤로 흘러내린 촛농, 앞면으로 흘러내린 오래된 얼룩, 끝에 뼈 2개. 가운데(아이템 자리)는 비움. 피벗 바닥 중앙 | 약 3.8천 | 1 |
@@ -898,7 +898,7 @@
 - 주의: 빌더 좌표의 bmesh에서 `BVHTree.FromBMesh`로 레이를 쏠 때는 먼저 `bm.normal_update()`를 해야 한다. 안 하면 히트 법선이 0이라 표면에 붙이는 획(문양)이 하나도 안 만들어진다
 
 #### UE 배치 (2026-11-23)
-- 메시: `/Game/MapGen/Modules/Ritual/Meshes`에 FBX 6개. Nanite 끔, LightMapResolution 64. UCX가 그대로 들어왔다(Oak 3, Stones 13, Altar 1, Chest 1). `SM_Ritual_Hangings`·`SM_Ritual_Clutter`는 자동 충돌을 지우고 바디 설정(`NoCollision`, Visibility·Camera 무시)과 레벨 컴포넌트를 `NoCollision`으로 했다
+- 메시: `/Game/MapGen/Modules/Ritual/Meshes`에 FBX 6개. Nanite 끔, LightMapResolution 64. UCX가 그대로 들어왔다(Oak 6, Stones 13, Altar 1, Chest 1). `SM_Ritual_Hangings`·`SM_Ritual_Clutter`는 자동 충돌을 지우고 바디 설정(`NoCollision`, Visibility·Camera 무시)과 레벨 컴포넌트를 `NoCollision`으로 했다
 - 새 인스턴스 `/Game/MapGen/Modules/Ritual/Materials`
 
 | 인스턴스 | 원본 | 바꾼 값 |

@@ -208,6 +208,28 @@ void AItemBase::BeginPlay()
 	// 블루프린트에서 붙인 부품(샷건 총열 등)까지 바닥 데칼 무늬를 받지 않게 합니다
 	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
 	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
+	// 맵·상점에 깔린 아이템은 자리를 잡은 뒤 잠들게 합니다
+	if (!Holder) ScheduleFloorRest();
+}
+
+void AItemBase::ScheduleFloorRest()
+{
+	if (!HasAuthority()) return;
+	GetWorldTimerManager().SetTimer(FloorRestTimer, this, &AItemBase::RestOnFloor, FMath::Max(FloorRestDelay, 0.1f), false);
+}
+
+void AItemBase::RestOnFloor()
+{
+	if (!HasAuthority() || Holder) return;
+	// 바닥에서 켜진 조명탄처럼 스스로 상태가 바뀌는 동안은 깨어 있다가 나중에 다시 봅니다
+	if (IsBusyOnFloor())
+	{
+		ScheduleFloorRest();
+		return;
+	}
+	// 바닥에 가만히 놓인 아이템은 서버가 매 네트워크 갱신마다 바뀐 것이 있는지 비교하지 않게 합니다.
+	// 바뀔 때는 ForceNetUpdate가 한 번 보내고, 주우면 다시 깨어납니다
+	SetNetDormancy(DORM_DormantAll);
 }
 
 void AItemBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -236,6 +258,8 @@ void AItemBase::OnPickedUp(APawn* NewHolder)
 	if (!HasAuthority() || !NewHolder) return;
 
 	// 소유자를 플레이어로 바꿔야 이 액터를 통해 사용 요청 RPC를 보낼 수 있습니다.
+	GetWorldTimerManager().ClearTimer(FloorRestTimer);
+	SetNetDormancy(DORM_Awake);
 	Holder = NewHolder;
 	bEquipped = false;
 	SetOwner(NewHolder);
@@ -260,6 +284,7 @@ void AItemBase::OnDropped(const FVector& Location, const FRotator& Rotation)
 		SetShock(EItemShock::None);
 	}
 	ForceNetUpdate();
+	ScheduleFloorRest();
 }
 
 void AItemBase::SetEquipped(bool bNewEquipped)
