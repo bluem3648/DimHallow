@@ -123,6 +123,12 @@ void ARoundState::SetLandfillOnMap(bool bShow)
     bLandfillOnMap = bShow;
     ForceNetUpdate();
 }
+void ARoundState::SetAltarOnMap(bool bShow)
+{
+    if (!HasAuthority() || bAltarOnMap == bShow) return;
+    bAltarOnMap = bShow;
+    ForceNetUpdate();
+}
 TArray<AItemBase*> ARoundState::DeliverItems(TSubclassOf<AItemBase> Class, int32 Count)
 {
     TArray<AItemBase*> Laid;
@@ -327,4 +333,5 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, ActiveSubMission);
     DOREPLIFETIME(ARoundState, bGeneratorsOnMap);
     DOREPLIFETIME(ARoundState, bLandfillOnMap);
+    DOREPLIFETIME(ARoundState, bAltarOnMap);
 }

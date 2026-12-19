@@ -19,6 +19,8 @@ namespace SubMissionEvents
 	extern DIMHALLOW_API const FName GeneratorRepaired;
 	/** Waste was buried in a landfill pit. Source: the waste item (AWasteItem), just before it is destroyed */
 	extern DIMHALLOW_API const FName WasteDumped;
+	/** A ritual was finished at an altar. Source: the altar (ARitualAltarActor) */
+	extern DIMHALLOW_API const FName RitualDone;
 }
 
 /** Where one commission of the round stands */

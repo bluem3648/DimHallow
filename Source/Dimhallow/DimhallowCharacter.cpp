@@ -16,6 +16,7 @@
 #include "Interaction/KeycardDispenserActor.h"
 #include "Interaction/CommissionTerminal.h"
 #include "Interaction/TrashPileActor.h"
+#include "Interaction/RitualAltarActor.h"
 #include "Interaction/WellWinchActor.h"
 #include "Items/RelicItem.h"
 #include "Monster/WellGhost.h"
@@ -902,6 +903,12 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 		bSearchingTrash = false;
 		ServerSearchTrash(nullptr);
 	}
+	// 의식 중에 제단에서 눈을 돌리면 그만둡니다
+	if (bChantingRitual && !Cast<ARitualAltarActor>(FocusedInteractable.Get()))
+	{
+		bChantingRitual = false;
+		ServerChantRitual(nullptr);
+	}
 }
 
 void ADimhallowCharacter::UpdateInteractionTarget()
@@ -1078,6 +1085,20 @@ void ADimhallowCharacter::InteractInput()
 		ServerSearchTrash(Trash);
 		return;
 	}
+	// 의식 제단: 재물이 올라가 있으면 E를 누르고 있는 동안 의식을 치르고, 아니면 들고 있는 재물을 올립니다
+	if (ARitualAltarActor* RitualAltar = Cast<ARitualAltarActor>(Target))
+	{
+		if (RitualAltar->IsReadyForRitual())
+		{
+			bChantingRitual = true;
+			ServerChantRitual(RitualAltar);
+			return;
+		}
+		bool bActionable = false;
+		RitualAltar->GetPromptFor(this, bActionable);
+		if (bActionable) ServerRequestInteract(Target);
+		return;
+	}
 
 	// 이 로그는 E키를 누른 플레이어 쪽에서 출력합니다.
 	UE_LOG(
@@ -1190,6 +1211,16 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		const FText AltarText = Altar->GetPromptFor(this, bActionable);
 		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), AltarText) : AltarText;
 	}
+	// 의식 제단: 재물을 올리거나(E) 의식을 치를 수 있을 때(E 꾹) 키가 붙고, 의식 중이면 진행도만 보여 줍니다
+	if (const ARitualAltarActor* RitualAltar = Cast<ARitualAltarActor>(Target))
+	{
+		bool bActionable = false;
+		const FText AltarText = RitualAltar->GetPromptFor(this, bActionable);
+		if (!bActionable) return AltarText;
+		return RitualAltar->IsReadyForRitual()
+			? FText::Format(NSLOCTEXT("Interaction", "HoldPrompt", "E 꾹: {0}"), AltarText)
+			: FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), AltarText);
+	}
 	// 보충 요청 단말기: 부를 수 있을 때만 E가 붙고, 아니면 왜 안 되는지와 올라오기까지 남은 시간을 보여 줍니다
 	if (const AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target))
 	{
@@ -1215,7 +1246,7 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 	if (Cast<AShoppingCartActor>(Target)) return FText::GetEmpty();
 	// 배터리를 안고 있는 동안은 다른 것을 주울 수 없습니다
 	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem())
-		return NSLOCTEXT("Interaction", "HandsFull", "배터리를 들고 있어 주울 수 없습니다");
+		return NSLOCTEXT("Interaction", "HandsFull", "두 팔이 차서 주울 수 없습니다");
 
 	// 바라보는 대상이 없거나 파괴되었으면 빈 문구를 반환합니다.
 	if (!IsValid(Target) ||
@@ -1254,6 +1285,11 @@ void ADimhallowCharacter::InteractReleased()
 	{
 		bSearchingTrash = false;
 		ServerSearchTrash(nullptr);
+	}
+	if (bChantingRitual)
+	{
+		bChantingRitual = false;
+		ServerChantRitual(nullptr);
 	}
 	if (!bPullingMask) return;
 	bPullingMask = false;
@@ -1317,6 +1353,18 @@ void ADimhallowCharacter::ServerSearchTrash_Implementation(ATrashPileActor* Tras
 	}
 	if (IsOutOfPlay() || !IsValid(Trash)) return;
 	Trash->StartSearchOnServer(this);
+}
+
+void ADimhallowCharacter::ServerChantRitual_Implementation(ARitualAltarActor* Altar)
+{
+	// 손을 떼면 의식을 멈춥니다. 한 만큼은 제단에 남습니다
+	if (!Altar)
+	{
+		for (TActorIterator<ARitualAltarActor> It(GetWorld()); It; ++It) It->StopChantOnServer(this);
+		return;
+	}
+	if (IsOutOfPlay() || !IsValid(Altar)) return;
+	Altar->StartChantOnServer(this);
 }
 
 void ADimhallowCharacter::StaggerBackOnServer(const FVector& From)
@@ -1399,6 +1447,8 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target)) return Terminal->HandleInteractionRequest(this);
 	// 키카드 발권기도 시선과 거리를 직접 검사합니다
 	if (AKeycardDispenserActor* Dispenser = Cast<AKeycardDispenserActor>(Target)) return Dispenser->HandleInteractionRequest(this);
+	// 의식 제단도 시선과 거리를 직접 검사하고, 들고 있는 재물을 올립니다
+	if (ARitualAltarActor* RitualAltar = Cast<ARitualAltarActor>(Target)) return RitualAltar->HandleInteractionRequest(this);
 	// 시작 리프트는 판매 리프트를 겸합니다. 발판 위 물건이 선을 막으므로 겨누는 부위(버튼·발판)를 리프트가 직접 검사합니다
 	if (AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target)) return StartLift->HandleInteractionRequest(this);
 	// 카트는 E가 아니라 우클릭으로 밉니다

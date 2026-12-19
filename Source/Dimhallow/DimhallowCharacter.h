@@ -1655,6 +1655,9 @@ protected:
 	/** Local: true while E is held to search a trash pile */
 	bool bSearchingTrash = false;
 
+	/** Local: true while E is held to perform the ritual at an altar */
+	bool bChantingRitual = false;
+
 	/** Starts (or with nullptr stops) turning a well crank */
 	UFUNCTION(Server, Reliable)
 	void ServerCrankWinch(class AWellWinchActor* Winch);
@@ -1662,6 +1665,10 @@ protected:
 	/** Starts searching a trash pile, or stops when null */
 	UFUNCTION(Server, Reliable)
 	void ServerSearchTrash(class ATrashPileActor* Trash);
+
+	/** Starts performing the ritual at an altar, or stops when null */
+	UFUNCTION(Server, Reliable)
+	void ServerChantRitual(class ARitualAltarActor* Altar);
 
 	/** Puts the returned player's own body and view at the spot, so the server's move doesn't snap them */
 	UFUNCTION(Client, Reliable)
