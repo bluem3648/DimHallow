@@ -68,6 +68,10 @@ protected:
 	/** Stops listening to the room bank */
 	virtual void NativeDestruct() override;
 
+	/** Draws the old screen's scanlines over everything */
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
 	/** Unlocks or picks the map shown in the details */
 	UFUNCTION()
 	void HandleAction();
@@ -86,6 +90,12 @@ private:
 
 	/** Fills the details for the shown map */
 	void RefreshDetails();
+
+	/** Temporary: adds the map debug mode row to the list, below the default map */
+	void AddDebugRow(bool bPicked);
+
+	/** Temporary: fills the right side with the map debug mode */
+	void RefreshDebugDetails();
 
 	/** Monitor this screen belongs to */
 	TWeakObjectPtr<ALobbyMapMonitor> Monitor;
@@ -147,4 +157,15 @@ private:
 	/** Line at the bottom telling what the keys do */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> HintText;
+
+	/** Blinking block cursor after the title */
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> CursorText;
+
+	/** The 1024 x 768 screen area the scanlines cover */
+	UPROPERTY(Transient)
+	TObjectPtr<class USizeBox> DesignBox;
+
+	/** Seconds since the screen was built, for the cursor blink */
+	float BlinkTime = 0.0f;
 };

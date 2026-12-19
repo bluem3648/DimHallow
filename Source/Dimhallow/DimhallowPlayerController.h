@@ -167,6 +167,10 @@ public:
 	UFUNCTION(Exec) void TestSpawnSanta(float Distance = 4000.0f, bool bRemoveOthers = false) { TestSpawnKidnapper(Distance, bRemoveOthers); }
 	/** Development only: removes every monster from the map */
 	UFUNCTION(Exec) void TestClearMonsters() { TestSpawnMonster(TEXT("__none__"), 0.0f, true); }
+
+	/** Development only: digs a square hole HalfSize wide each way in the terrain at X, Y on this machine, as a lift does, to check the terrain material's cut slots */
+	UFUNCTION(Exec) void TestGroundCut(float X, float Y, float HalfSize = 150.0f);
+
 	/** Development only, host: after Delay seconds, Rounds times brings the kidnapper 15 m in front, shoots it as this player 0.5 s later,
 	 *  and logs how far it gets from where it was shot each second ([Test] SantaShotFlee). For tuning how far a shot sends it */
 	UFUNCTION(Exec) void TestSantaShotFlee(int32 Rounds = 3, float Delay = 0.0f);

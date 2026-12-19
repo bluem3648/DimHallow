@@ -120,6 +120,9 @@ public:
 
 protected:
 
+	/** A burning flare goes out by itself on the floor, so it stays awake on the network until then */
+	virtual bool IsBusyOnFloor() const override { return bLit; }
+
 	/** Lights the flare and throws it */
 	virtual void StartUse() override;
 

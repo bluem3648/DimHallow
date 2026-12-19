@@ -31,6 +31,10 @@
 #include "Monster/KidnapperMonster.h"
 #include "Components/CapsuleComponent.h"
 #include "LandscapeProxy.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Components/BoxComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Match/RoundState.h"
 #include "DimhallowCharacter.h"
 #include "TimerManager.h"
@@ -85,6 +89,8 @@ AMapGenDirector::AMapGenDirector()
 	// clients need the seed to build the same layout
 	bReplicates = true;
 	bAlwaysRelevant = true;
+	// 바뀌는 값은 판 시작 때 한 번 정해지는 시드뿐이라, 매 프레임 비교할 필요가 없습니다
+	SetNetUpdateFrequency(1.0f);
 
 	// 괴물 4종을 기본 후보로 둡니다
 	MonsterClasses = { ALightSeekerMonster::StaticClass(), ALightFearMonster::StaticClass(), ASoundSeekerMonster::StaticClass(), AShotFearMonster::StaticClass(), AFaceClingerMonster::StaticClass(), AKidnapperMonster::StaticClass() };
@@ -307,8 +313,91 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 		}
 	}
 
+	ApplySlotOverrides(Result, Slots);
+
 	Result.Sort([](const FMapGenSlotAssignment& A, const FMapGenSlotAssignment& B) { return A.SlotIndex < B.SlotIndex; });
 	return Result;
+}
+
+void AMapGenDirector::ApplySlotOverrides(TArray<FMapGenSlotAssignment>& Result, const TArray<AMapGenAnchorSlot*>& Slots) const
+{
+	if (SlotOverrides.Num() == 0 || !ModuleSet) return;
+	const TArray<FMapGenModuleEntry>& Modules = ModuleSet->Modules;
+
+	// 디버그 모드에서 고른 모듈을 시드로 정한 배치 위에 덮어씁니다. 필수 모듈 수는 맞추지 않으므로 출구가 둘이 되거나 없어질 수 있습니다
+	for (const FMapGenSlotOverride& Override : SlotOverrides)
+	{
+		AMapGenAnchorSlot* const* Found = Slots.FindByPredicate([&](const AMapGenAnchorSlot* Slot) { return Slot->SlotIndex == Override.SlotIndex; });
+		if (!Found)
+		{
+			UE_LOG(LogDimhallow, Warning, TEXT("[MapDebug] No slot %d in this level"), Override.SlotIndex);
+			continue;
+		}
+		const AMapGenAnchorSlot* Slot = *Found;
+
+		int32 ModuleIndex = INDEX_NONE;
+		if (!Override.ModuleId.IsNone())
+		{
+			ModuleIndex = Modules.IndexOfByPredicate([&](const FMapGenModuleEntry& Module) { return Module.Id == Override.ModuleId; });
+			if (ModuleIndex == INDEX_NONE || Modules[ModuleIndex].Level.IsNull())
+			{
+				UE_LOG(LogDimhallow, Warning, TEXT("[MapDebug] No module %s to put in slot %d"), *Override.ModuleId.ToString(), Override.SlotIndex);
+				continue;
+			}
+			if (Modules[ModuleIndex].Size != Slot->SizeGrade)
+			{
+				UE_LOG(LogDimhallow, Warning, TEXT("[MapDebug] Module %s doesn't fit slot %d: the sizes differ"), *Override.ModuleId.ToString(), Override.SlotIndex);
+				continue;
+			}
+		}
+
+		Result.RemoveAll([&](const FMapGenSlotAssignment& Entry) { return Entry.SlotIndex == Override.SlotIndex; });
+		if (ModuleIndex == INDEX_NONE) continue;
+
+		FMapGenSlotAssignment& Entry = Result.AddDefaulted_GetRef();
+		Entry.SlotIndex = Slot->SlotIndex;
+		Entry.ModuleIndex = ModuleIndex;
+		Entry.ModuleId = Modules[ModuleIndex].Id;
+		Entry.Role = Modules[ModuleIndex].Role;
+		Entry.Size = Slot->SizeGrade;
+		Entry.Transform = Slot->GetActorTransform();
+	}
+}
+
+void AMapGenDirector::SetDebugLayout(int32 InSeed, const TArray<FMapGenSlotOverride>& Overrides, bool bInNoMonsters)
+{
+	if (!HasAuthority()) return;
+	Seed = InSeed;
+	SlotOverrides = Overrides;
+	bShowSlotLabels = true;
+	bDebugNoMonsters = bInNoMonsters;
+}
+
+void AMapGenDirector::ShowSlotLabels()
+{
+	static const TCHAR* GradeNames[] = { TEXT("S"), TEXT("M"), TEXT("L") };
+
+	for (TActorIterator<AMapGenAnchorSlot> It(GetWorld()); It; ++It)
+	{
+		AMapGenAnchorSlot* Slot = *It;
+		const FMapGenSlotAssignment* Entry = Assignments.FindByPredicate([&](const FMapGenSlotAssignment& A) { return A.SlotIndex == Slot->SlotIndex; });
+		const bool bForced = SlotOverrides.ContainsByPredicate([&](const FMapGenSlotOverride& O) { return O.SlotIndex == Slot->SlotIndex; });
+		const FString Text = FString::Printf(TEXT("%s-%02d%s%s\n%s"), GradeNames[static_cast<uint8>(Slot->SizeGrade)], Slot->SlotIndex,
+			Slot->bCanHostRequired ? TEXT(" *") : TEXT(""), bForced ? TEXT(" (forced)") : TEXT(""), Entry ? *Entry->ModuleId.ToString() : TEXT("(empty)"));
+
+		// 위에서 내려다보도록 누워 있는 편집기용 이름표를 세워서, 숲 위로 멀리서도 보이게 높이 띄웁니다
+		if (UTextRenderComponent* Label = Slot->FindComponentByClass<UTextRenderComponent>())
+		{
+			Label->SetText(FText::FromString(Text));
+			Label->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, 2500.0f), FRotator::ZeroRotator);
+			Label->SetWorldSize(300.0f);
+			Label->SetHiddenInGame(false);
+		}
+		if (UBoxComponent* Footprint = Slot->FindComponentByClass<UBoxComponent>())
+		{
+			Footprint->SetHiddenInGame(false);
+		}
+	}
 }
 
 void AMapGenDirector::Generate(int32 InSeed)
@@ -316,6 +405,8 @@ void AMapGenDirector::Generate(int32 InSeed)
 	Clear();
 
 	ActiveSeed = InSeed;
+	// 복제 빈도를 낮춰 두었으므로 시드가 바뀌면 바로 보냅니다
+	if (HasAuthority()) ForceNetUpdate();
 	Assignments = ComputeAssignments(InSeed);
 	SpawnAssignments();
 
@@ -395,16 +486,21 @@ void AMapGenDirector::CheckReady()
 	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: seed %d ready, %d modules (%s)"), ActiveSeed, Assignments.Num(),
 		HasAuthority() ? TEXT("server") : TEXT("client"));
 
+	if (bShowSlotLabels && GetNetMode() != NM_DedicatedServer)
+	{
+		ShowSlotLabels();
+	}
+
 	if (HasAuthority() && GetWorld()->IsGameWorld())
 	{
 		SpawnItems();
 
-		if (UMonsterManager::Get()->bSpawnInitialMonsters)
+		if (UMonsterManager::Get()->bSpawnInitialMonsters && !bDebugNoMonsters)
 		{
 			SpawnMonsters();
 		}
 
-		SpawnEncounterDirector();
+		if (!bDebugNoMonsters) SpawnEncounterDirector();
 		MovePlayersToStart();
 
 		// pawns of players who arrive later still begin at the start module
@@ -966,7 +1062,15 @@ void AMapGenDirector::BeginPlay()
 	// the server picks the seed; clients generate when it replicates
 	if (bGenerateOnBeginPlay && HasAuthority())
 	{
-		Generate(Seed != 0 ? Seed : FMath::RandRange(1, MAX_int32));
+		int32 UseSeed = Seed;
+#if !UE_BUILD_SHIPPING
+		// 개발용: -MapSeed=N 이면 같은 맵과 같은 무작위 흐름으로 시작해, 측정을 같은 조건에서 반복할 수 있습니다
+		if (FParse::Value(FCommandLine::Get(), TEXT("MapSeed="), UseSeed) && UseSeed != 0)
+		{
+			FMath::RandInit(UseSeed);
+		}
+#endif
+		Generate(UseSeed != 0 ? UseSeed : FMath::RandRange(1, MAX_int32));
 	}
 }
 
@@ -982,6 +1086,8 @@ void AMapGenDirector::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AMapGenDirector, ActiveSeed);
+	DOREPLIFETIME(AMapGenDirector, SlotOverrides);
+	DOREPLIFETIME(AMapGenDirector, bShowSlotLabels);
 }
 
 void AMapGenDirector::OnRep_ActiveSeed()

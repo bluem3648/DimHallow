@@ -305,19 +305,30 @@ int32 UGeneratorRepairWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 	{
 		const double R = RingRadius;
 		// 밝은 연기·조명 앞에서도 보이도록 원 밑에 어두운 띠를 깔고, 선은 그 위에 긋습니다.
-		Lines(Arc(Centre, R, 0, 1), SilentFog::Ink.CopyWithNewOpacity(0.55f), 12.0f);
-		Lines(Arc(Centre, R, 0, 1), SilentFog::Ivory.CopyWithNewOpacity(0.35f), 1.5f);
+		const double W = CheckArcWidth;
+		Lines(Arc(Centre, R, 0, 1), SilentFog::Ink.CopyWithNewOpacity(0.7f), W * 1.5);
+		Lines(Arc(Centre, R, 0, 1), SilentFog::Ivory.CopyWithNewOpacity(0.25f), W * 0.3);
+		if (RingProgress > 0.0f) Lines(Arc(Centre, R, 0, FMath::Min(RingProgress, 0.9999f)), RingColor, W * 0.3);
 		if (bCheck)
 		{
-			// 판정 구간은 넓고 옅게, 그 끝의 보너스 구간은 진하게 칠합니다.
-			Lines(Arc(Centre, R, GoodStart, GoodStart + GoodWidth), SilentFog::Ember.CopyWithNewOpacity(0.45f), 7.0f);
-			Lines(Arc(Centre, R, GoodStart + GoodWidth - GreatWidth, GoodStart + GoodWidth), SilentFog::Ember.CopyWithNewOpacity(0.9f), 7.0f);
-		}
-		if (RingProgress > 0.0f) Lines(Arc(Centre, R, 0, FMath::Min(RingProgress, 0.9999f)), RingColor, 3.0f);
-		if (bCheck)
-		{
+			// 판정 구간은 발전기의 주황 조명에 묻히지 않게 차가운 색으로, 검은 테두리를 두르고 굵게 칠합니다.
+			// 바늘이 구간에 들어오면 더 밝아지고 바깥에 고리가 한 번 뜹니다. 끝의 보너스 구간은 흰색입니다.
+			const bool bInside = CheckPhase >= GoodStart && CheckPhase <= GoodStart + GoodWidth;
+			Lines(Arc(Centre, R, GoodStart, GoodStart + GoodWidth), FLinearColor::Black, W + 5);
+			Lines(Arc(Centre, R, GoodStart, GoodStart + GoodWidth), bInside ? CheckHotColor : CheckColor, W);
+			Lines(Arc(Centre, R, GoodStart + GoodWidth - GreatWidth, GoodStart + GoodWidth), CheckGreatColor, W);
+			if (bInside) Lines(Arc(Centre, R + W * 1.8, 0, 1), CheckHotColor.CopyWithNewOpacity(0.6f), 2.0f);
+
+			// 바늘: 검은 외곽선 위에 흰 선, 끝에는 바깥을 향한 삼각형
 			const double A = CheckPhase * 2 * PI;
-			Lines({ Centre, Centre + FVector2D(FMath::Sin(A), -FMath::Cos(A)) * (R + 6) }, SilentFog::Ivory, 1.6f);
+			const FVector2D Dir(FMath::Sin(A), -FMath::Cos(A)), Side(-Dir.Y, Dir.X);
+			const FVector2D From = Centre + Dir * (R - W * 1.7), To = Centre + Dir * (R + W * 1.1);
+			Lines({ From, To }, FLinearColor::Black, W * 0.55);
+			Lines({ From, To }, FLinearColor::White, W * 0.27);
+			const FVector2D Tip = Centre + Dir * (R + W * 1.25);
+			const double S = W * 0.55;
+			Lines({ Tip + Dir * S * 1.4, Tip + Side * S, Tip - Side * S, Tip + Dir * S * 1.4 }, FLinearColor::Black, 4.0f);
+			for (double F = 0; F <= 1.0; F += 0.2) Lines({ Tip + Dir * S * 1.4, Tip + Side * S * (1 - 2 * F) }, FLinearColor::White, 2.0f);
 		}
 		// 원 아래: 제목과 값, 그 아래 키 안내. 밝은 곳에서도 읽히게 옅은 어두운 판을 깝니다.
 		FSlateFontInfo TitleFont = SilentFog::Font(17); TitleFont.LetterSpacing = 80;

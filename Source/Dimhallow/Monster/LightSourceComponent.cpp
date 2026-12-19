@@ -24,7 +24,11 @@ void ULightSourceComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 #if ENABLE_DRAW_DEBUG
-	if ((!bShowDebug && CVarShowLightSources.GetValueOnGameThread() == 0) || !IsLightOn())
+	// Tick은 디버그 모양을 그리는 데만 씁니다. 그리지 않을 때는 0.5초마다 켜졌는지만 봅니다
+	const bool bDrawing = (bShowDebug || CVarShowLightSources.GetValueOnGameThread() != 0) && IsLightOn();
+	const float WantedInterval = bDrawing ? 0.0f : 0.5f;
+	if (GetComponentTickInterval() != WantedInterval) SetComponentTickInterval(WantedInterval);
+	if (!bDrawing)
 	{
 		return;
 	}
@@ -41,6 +45,9 @@ void ULightSourceComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	{
 		DrawDebugSphere(GetWorld(), GetSourceLocation(), GetLightRadius(), 16, FColor::Yellow, false, -1.0f, 0, 1.0f);
 	}
+#else
+	// 디버그 표시가 없는 빌드에서는 할 일이 없습니다
+	SetComponentTickEnabled(false);
 #endif
 }
 

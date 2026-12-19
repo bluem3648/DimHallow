@@ -68,7 +68,7 @@ void UInventoryWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 		// 강화된 아이템은 오른쪽 위에 몇 단계인지 적습니다
 		const AItemBase* SlotItem = Inventory->GetSlotItem(Index);
 		const int32 Step = SlotItem ? SlotItem->GetUpgradeLevel() - 1 : 0;
-		Cell.Upgrade->SetText(Step > 0 ? FText::Format(NSLOCTEXT("Inventory", "UpgradeStep", "강화 {0}단계"), FText::AsNumber(Step)) : FText::GetEmpty());
+		Cell.Upgrade->SetText(Step > 0 ? FText::Format(NSLOCTEXT("Inventory", "UpgradeStep", "+{0}"), FText::AsNumber(Step)) : FText::GetEmpty());
 	}
 }
 
@@ -150,8 +150,8 @@ void UInventoryWidget::BuildCells(int32 SlotCount)
 		LabelFit->SetContent(Cell.Label);
 
 		Cell.Upgrade = WidgetTree->ConstructWidget<UTextBlock>();
-		FSlateFontInfo UpgradeFont = SilentFog::Font(LabelFontSize);
-		UpgradeFont.Size = FMath::Max(8, LabelFontSize - 2);
+		FSlateFontInfo UpgradeFont = SilentFog::Font(UpgradeFontSize);
+		UpgradeFont.Size = UpgradeFontSize;
 		Cell.Upgrade->SetFont(UpgradeFont);
 		Cell.Upgrade->SetColorAndOpacity(SilentFog::Ember);
 		Cell.Upgrade->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.9f));

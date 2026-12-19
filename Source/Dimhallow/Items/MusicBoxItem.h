@@ -72,6 +72,9 @@ public:
 
 protected:
 
+	/** A music box keeps playing after it is put down and stops by itself, so it stays awake on the network until then */
+	virtual bool IsBusyOnFloor() const override { return bWinding || bUnwinding || IsPlaying(); }
+
 	/** Longest the crank can be wound */
 	UPROPERTY(EditAnywhere, Category="Item|Music Box", meta = (ClampMin = 0.1, Units = "s"))
 	float MaxWindTime = 10.0f;

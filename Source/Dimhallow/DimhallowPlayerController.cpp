@@ -16,6 +16,7 @@
 #include "FearComponent.h"
 #include "Items/ItemBase.h"
 #include "Shop/RoomBank.h"
+#include "MapGen/GroundCutSubsystem.h"
 #include "Interaction/VendingMachineActor.h"
 #include "Items/RadioItem.h"
 #include "Multiplayer/PlayerOptions.h"
@@ -645,6 +646,13 @@ void ADimhallowPlayerController::TestGripShift(float X, float Y, float Z)
 {
 #if !UE_BUILD_SHIPPING
 	if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) PlayerPawn->DebugThirdPersonGripShift = FVector(X, Y, Z);
+#endif
+}
+
+void ADimhallowPlayerController::TestGroundCut(float X, float Y, float HalfSize)
+{
+#if !UE_BUILD_SHIPPING
+	if (UGroundCutSubsystem* Ground = UGroundCutSubsystem::Get(this)) Ground->AddCut(this, FTransform(FVector(X, Y, 0.0f)), FVector2D(HalfSize));
 #endif
 }
 
