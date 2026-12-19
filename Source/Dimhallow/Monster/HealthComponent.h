@@ -10,8 +10,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FHealthRestoredDelegate);
 
 /**
  *  Whether the owner is still standing. Listens to damage applied to its owner.
- *  Players lose health by the damage they take (a teammate's shotgun, for one) and go down at zero.
- *  A monster's hit still empties it at once: monsters execute in one blow, as designed
+ *  Players lose health by the damage they take (a monster's attack, a teammate's shotgun) and go down at zero.
+ *  A monster's hit takes its AttackDamage; for a monster with an execution, the hit that would bring the player to zero
+ *  is the execution instead (AMonsterBase::AttackDamage)
  */
 UCLASS(ClassGroup=(Monster), meta=(BlueprintSpawnableComponent))
 class DIMHALLOW_API UHealthComponent : public UActorComponent
