@@ -19,7 +19,8 @@ class UStaticMeshComponent;
  *  The shelter's lift, which opens the round and is the shop's sell lift as well (2026-12-19: the separate sell lift was taken out).
  *  Opening: players begin on the lowered lift in the dark, the screen fades in once loading ends and the lift carries them up its
  *  shaft into the shelter room. After that it is a call lift: every call sends it down the shaft and back up. Players lay
- *  what they want to sell on the deck with E and press the red button on its post; the revive terminal calls it for a teammate.
+ *  what they want to sell on the deck with E and press the red button on the post standing in front of the lift (2026-12-20: the
+ *  button left the lift's railing, so it stays put while the lift travels); the revive terminal calls it for a teammate.
  *  Every trip sells what rides it at the bottom and brings back up whatever the shop would not buy, and once the quota is filled it
  *  goes down on its own to fetch the escape keycard. People riding it come back up unhurt.
  *  Drives the SM_Shelter_StartLift (or an older SM_Exit_LiftPlatform) placed in the same level; the lift and the start points are placed lowered.
@@ -140,6 +141,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Start|Call", meta = (ClampMin = 0.5, Units = "s"))
 	float CallRiseTime = 2.5f;
 
+	/** Where the button post stands, from the lift raised to the top of its travel: on the floor in front of the front railing, past the pit round the shaft, beside the walk-on gap. Its height is found by looking down for the floor */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start|Button", meta = (Units = "cm"))
+	FVector ButtonPostOffset = FVector(275.0f, -87.0f, 0.0f);
+
+	/** Which way the button post's call box faces, from the lift's +X. 0 faces it away from the lift, at whoever walks up to it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start|Button", meta = (Units = "deg"))
+	float ButtonPostYaw = 0.0f;
+
 	/** Shopping cart left beside the lift at the start of a round (server). None for no cart */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start|Cart")
 	TSubclassOf<AShoppingCartActor> CartClass;
@@ -209,9 +218,19 @@ private:
 	/** Local player: keeps the screen black while loading and fades it in once loading ends. */
 	void UpdateFade();
 
-	/** Button on the lift's post, for looks. ButtonHit is what players aim at to press it */
+	/** Button on the post in front of the lift (or on the post inside an older SM_Exit_LiftPlatform), for looks. ButtonHit is what players aim at to press it */
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<UStaticMeshComponent> LiftButton;
+
+	/** Post standing on the floor in front of SM_Shelter_StartLift that carries the button. Blocks bodies but not the aim, so looking at it never lays an item on the deck */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<UStaticMeshComponent> ButtonPost;
+
+	/** Whether the button stands on ButtonPost and stays put, rather than riding the lift on an SM_Exit_LiftPlatform's own post */
+	bool bButtonOnPost = false;
+
+	/** Puts the button post on the floor in front of the lift and the button with its aim box on it */
+	void PlaceButtonPost();
 
 	/** Box round the button that line traces hit, a little bigger than the button so it is easy to aim at */
 	UPROPERTY(VisibleAnywhere, Category="Components")
@@ -228,7 +247,7 @@ private:
 	/** Placed (lowered) transform of the lift. */
 	FTransform LiftStart;
 
-	/** Where the button sits, from the lift's origin: in the call box on the front railing of SM_Shelter_StartLift (pressed from outside), or on the post inside an SM_Exit_LiftPlatform */
+	/** Where the button sits on the post inside an SM_Exit_LiftPlatform, from the lift's origin. Unused while bButtonOnPost */
 	FVector ButtonLocal = FVector::ZeroVector;
 
 	/** Server time the lift starts rising; negative until every player finished loading. */

@@ -96,14 +96,27 @@ bool FStartLiftRailButtonTest::RunTest(const FString& Parameters)
 	AStartLiftActor* Lift = World->SpawnActor<AStartLiftActor>(AStartLiftActor::StaticClass(), FVector(400, 0, 0), FRotator::ZeroRotator, Spawn);
 	Lift->FindLift();
 	TestTrue(TEXT("The start lift drives the shelter's lift mesh"), Lift->LiftActor == Platform);
+	Lift->PlaceButtonPost();
 	Lift->UpdateLift();
 
-	// 버튼은 발판 밖(앞 난간 바깥쪽), 통로 옆에 있습니다
-	const FVector Button = Lift->ButtonHit->GetComponentLocation() - Platform->GetActorLocation();
-	TestTrue(TEXT("The button sits on the front railing, outside the deck"), Button.X > 186.0f && Button.X < 215.0f);
+	// 리프트에는 버튼이 없고, 앞 난간 바깥 바닥에 선 기둥에 버튼이 붙습니다(2026-12-20). 통로는 막지 않습니다.
+	// 바닥이 없는 이 월드에서는 기둥이 다 올라간 발판 높이에 섭니다
+	const FVector Top = Platform->GetActorLocation() + FVector(0.0f, 0.0f, Lift->LiftTravel);
+	const FVector Button = Lift->ButtonHit->GetComponentLocation() - Top;
+	TestTrue(TEXT("The button stands in front of the front railing, outside the deck"), Button.X > 215.0f && Button.X < 320.0f);
 	TestTrue(TEXT("The button is beside the walk-on gap, not in it"), FMath::Abs(Button.Y) > 65.0f && FMath::Abs(Button.Y) < 120.0f);
 	TestTrue(TEXT("The button is at hand height"), Button.Z > 100.0f && Button.Z < 140.0f);
 	TestTrue(TEXT("The button mesh shows"), Lift->LiftButton->IsVisible());
+	TestTrue(TEXT("The button post shows"), Lift->ButtonPost->IsVisible() && Lift->ButtonPost->GetStaticMesh() != nullptr);
+	TestTrue(TEXT("The post stands on the floor in front of the lift"),
+		FMath::IsNearlyEqual(Lift->ButtonPost->GetComponentLocation().Z, Top.Z, 1.0f));
+
+	// 리프트가 내려가 있어도(판매하러 내려간 동안) 버튼은 제자리에 있습니다
+	const FVector ButtonBefore = Lift->ButtonHit->GetComponentLocation();
+	Platform->SetActorLocation(Platform->GetActorLocation() - FVector(0.0f, 0.0f, 200.0f));
+	Lift->UpdateLift();
+	TestTrue(TEXT("The button stays put while the lift travels"), Lift->ButtonHit->GetComponentLocation().Equals(ButtonBefore, 0.1f));
+	Platform->SetActorLocation(Platform->GetActorLocation() + FVector(0.0f, 0.0f, 200.0f));
 
 	// 앞 난간은 가운데만 뚫려 있습니다: 가운데로는 걸어 들어가고, 양옆은 막힙니다.
 	// 몸이 쓰는 단순 충돌(상자)을 보려고 사람 굵기의 공으로 쓸어 봅니다. 선 하나는 난간 살 사이로 빠집니다

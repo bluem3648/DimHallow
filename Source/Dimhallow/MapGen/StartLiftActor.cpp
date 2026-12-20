@@ -6,6 +6,7 @@
 #include "Match/RoundState.h"
 #include "Match/SubMission.h"
 #include "MapGen/GroundCutSubsystem.h"
+#include "Interaction/LiftButtonPost.h"
 #include "Interaction/QuotaMonitor.h"
 #include "Interaction/ShoppingCartActor.h"
 #include "Inventory/InventoryComponent.h"
@@ -47,9 +48,6 @@ namespace
 
 	/** Where the button sits on the post inside an SM_Exit_LiftPlatform, from the lift's origin (BUTTON_AT in build_exit.py) */
 	const FVector PostButtonAt(-176.0f, 0.0f, 110.0f);
-
-	/** Where the button sits in the call box on SM_Shelter_StartLift's front railing, beside the walk-on gap (front_button_at(GAP) in build_exit.py / run_start_lift.py) */
-	const FVector RailButtonAt(201.0f, -87.0f, 124.0f);
 }
 
 AStartLiftActor::AStartLiftActor()
@@ -69,6 +67,8 @@ AStartLiftActor::AStartLiftActor()
 	// 버튼 메시는 모양만 있습니다. 누르는 판정은 조금 큰 ButtonHit 상자가 받습니다.
 	LiftButton->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	LiftButton->SetVisibility(false);
+	// 쉘터 리프트의 버튼은 리프트 앞 바닥에 따로 선 기둥에 붙어, 리프트가 오르내려도 제자리에 있습니다
+	ButtonPost = LiftButtonPost::Create(this, RootComponent);
 
 	// 버튼과 발판을 겨누면 이 액터가 상호작용 대상이 되도록, 시선(Visibility)만 막는 상자를 둡니다. 몸이나 물건은 막지 않습니다.
 	auto MakeAimBox = [this](const TCHAR* Name, const FVector& Extent)
@@ -118,6 +118,8 @@ void AStartLiftActor::BeginPlay()
 	// 리프트 위 기둥에 있는 사람은 땅 전부를 무시하고 올라오게 합니다. 캐릭터 움직임은 서버와 조종하는 컴퓨터가 같이 계산하므로 양쪽에서 검사합니다.
 	if (const UGroundCutSubsystem* Ground = UGroundCutSubsystem::Get(this))
 		for (AActor* Actor : Ground->GetGroundActors()) Terrain.Add(Actor);
+	// 땅을 알고 나서 세워야 기둥이 땅 충돌 위가 아니라 쉘터 바닥에 섭니다
+	PlaceButtonPost();
 	if (LiftActor && Terrain.Num() > 0)
 		GetWorldTimerManager().SetTimer(ShaftTimer, this, &AStartLiftActor::UpdateShaftRiders, ShaftCheckInterval, true);
 
@@ -193,13 +195,15 @@ void AStartLiftActor::FindLift()
 			{
 				const UStaticMesh* Asset = Mesh->GetStaticMeshComponent()->GetStaticMesh();
 				if (!Asset) continue;
-				// 쉘터 리프트는 앞 난간 통로 옆, 밖을 보는 상자에 버튼이 있어 타지 않고 밖에서 누릅니다
+				// 쉘터 리프트는 버튼이 없고, 앞 난간 통로 옆 바닥에 선 기둥의 버튼을 밖에서 누릅니다.
+				// 예전 탈출 리프트 모델은 안쪽 기둥에 버튼이 있어 리프트와 같이 움직입니다
 				const bool bShelterLift = Asset->GetName() == TEXT("SM_Shelter_StartLift");
 				if (bShelterLift || Asset->GetName() == TEXT("SM_Exit_LiftPlatform"))
 				{
 					LiftActor = Mesh;
 					LiftStart = Mesh->GetActorTransform();
-					ButtonLocal = bShelterLift ? RailButtonAt : PostButtonAt;
+					bButtonOnPost = bShelterLift;
+					ButtonLocal = PostButtonAt;
 					break;
 				}
 			}
@@ -212,6 +216,21 @@ void AStartLiftActor::FindLift()
 	}
 	LiftActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
 	LiftButton->SetVisibility(true);
+}
+
+void AStartLiftActor::PlaceButtonPost()
+{
+	if (!LiftActor || !bButtonOnPost) return;
+	// 기둥은 다 올라간 리프트 앞 바닥에 섭니다. 리프트·땅 충돌은 건너뛰어 쉘터 바닥을 찾습니다
+	TArray<const AActor*> Ignore = { this, LiftActor.Get() };
+	for (const TWeakObjectPtr<AActor>& Ground : Terrain) Ignore.Add(Ground.Get());
+	FTransform Top = LiftStart;
+	Top.AddToTranslation(FVector(0.0f, 0.0f, LiftTravel));
+	const FTransform Stand = LiftButtonPost::FindStand(GetWorld(), Top, ButtonPostOffset, ButtonPostYaw, Ignore);
+	ButtonPost->SetWorldTransform(Stand);
+	ButtonPost->SetVisibility(true);
+	LiftButton->SetWorldLocationAndRotation(Stand.TransformPosition(LiftButtonPost::ButtonAt), Stand.GetRotation());
+	ButtonHit->SetWorldLocationAndRotation(Stand.TransformPosition(LiftButtonPost::ButtonAt + FVector(6.0f, 0.0f, 2.0f)), Stand.GetRotation());
 }
 
 float AStartLiftActor::RiseCurve(float Rise)
@@ -327,10 +346,13 @@ void AStartLiftActor::UpdateLift()
 	if (!LiftActor) return;
 	const double Now = ServerNow();
 	LiftActor->SetActorLocation(LiftStart.GetLocation() + FVector(0, 0, GetLiftHeight(Now)));
-	// 버튼(쉘터 리프트는 앞 난간 상자, 탈출 리프트는 기둥 상자)을 붙여 두고, 버튼과 발판을 겨누는 상자도 같이 옮깁니다.
+	// 발판을 겨누는 상자는 리프트를 따라갑니다. 버튼은 쉘터 리프트면 바닥의 기둥에 그대로 있고, 예전 탈출 리프트 모델이면 안쪽 기둥에 붙어 같이 움직입니다.
 	const FTransform Lift = LiftActor->GetActorTransform();
-	LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(ButtonLocal), Lift.GetRotation());
-	ButtonHit->SetWorldLocationAndRotation(Lift.TransformPosition(ButtonLocal + FVector(6.0f, 0.0f, 2.0f)), Lift.GetRotation());
+	if (!bButtonOnPost)
+	{
+		LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(ButtonLocal), Lift.GetRotation());
+		ButtonHit->SetWorldLocationAndRotation(Lift.TransformPosition(ButtonLocal + FVector(6.0f, 0.0f, 2.0f)), Lift.GetRotation());
+	}
 	DeckHit->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(0.0f, 0.0f, DeckTop - 1.0f)), Lift.GetRotation());
 	// 올라가는 동안 모터가 돌고, 다 올라가는 순간 멈추며 잠기는 소리가 납니다. 각 컴퓨터가 같은 시각표로 틉니다
 	if (RiseStartTime >= 0.0 && GetNetMode() != NM_DedicatedServer)

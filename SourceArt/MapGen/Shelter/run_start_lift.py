@@ -1,9 +1,9 @@
 """Builds SM_Shelter_StartLift, the shelter's start lift platform, and exports the FBX next to this file.
     D:/Blender/blender.exe -b --python SourceArt/MapGen/Shelter/run_start_lift.py
-It is the exit's lift platform (build_lift_platform in Exit/build_exit.py) with no chain and no button post inside:
-the open side (+X, towards the door) is railed too, with a walk-on gap of GAP cm in the middle, and the call
-button sits in a box on that front railing beside the gap, facing out. Players press it from outside, so they
-do not have to ride down to sell (2026-12-19). AStartLiftActor puts SM_Exit_LiftButton at front_button_at(GAP).
+It is the exit's lift platform (build_lift_platform in Exit/build_exit.py) with no chain and no button at all:
+the open side (+X, towards the door) is railed too, with a walk-on gap of GAP cm in the middle. The call button stands
+on its own post in front of that railing (run_button_post.py, 2026-12-20), so it stays put while the lift travels and
+players press it from outside. The lobby lift uses this mesh too.
 Set SL_PREVIEW to a .png path to also render a Workbench still.
 """
 import os
@@ -16,12 +16,9 @@ GAP = 130   # AStartLiftActor front gap: wide enough for a player or the shoppin
 exec(open(os.path.join(HERE, "..", "Tools", "mapgen_blender.py"), encoding="utf-8").read())
 exec(open(os.path.join(HERE, "..", "Exit", "build_exit.py"), encoding="utf-8").read())
 bpy.ops.wm.read_factory_settings(use_empty=True)
-ob = build_lift_platform(random.Random(51), name=NAME, chain=False, button=False, front_gap=GAP, front_button=True)
+ob = build_lift_platform(random.Random(51), name=NAME, chain=False, button=False, front_gap=GAP, front_button=False)
 export_fbx(NAME, HERE)
 if os.environ.get("SL_PREVIEW"):
-    btn = build_lift_button(random.Random(1))
-    bx, by, bz = front_button_at(GAP)
-    btn.location = (bx / 100, by / 100, bz / 100)
     for o in bpy.data.objects:
         if o.name.startswith("UCX_"):
             o.hide_render = True
@@ -44,4 +41,4 @@ if os.environ.get("SL_PREVIEW"):
     bpy.ops.render.render(write_still=True)
 tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
 ucx_n = len([o for o in bpy.data.objects if o.name.startswith("UCX_" + NAME + "_")])
-print("EXPORTED %s tris=%d ucx=%d dims_cm=%s button_at=%s" % (NAME, tris, ucx_n, tuple(round(d * 100) for d in ob.dimensions), front_button_at(GAP)))
+print("EXPORTED %s tris=%d ucx=%d dims_cm=%s" % (NAME, tris, ucx_n, tuple(round(d * 100) for d in ob.dimensions)))
