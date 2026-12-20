@@ -252,26 +252,6 @@ def eye_ball(name, r, warp_fn):
     return o
 
 
-def nerve(name, ctrl, r0, r1, seg=40, n=110, lump=0.08):
-    pts = spline(ctrl, n)
-    bm = bmesh.new()
-    tube(bm, pts, lambda t, a: (r0 + (r1 - r0) * t) * (1 + 0.12 * math.sin(t * 19) * (1 - t)), seg, "flat", "flat")
-    o = obj_from_bm(bm, name)
-    apply_mod(o, "SUBSURF", levels=1)
-    displace(o, lambda c, n_, i: lump * nz(c, 1.7) + 0.03 * nz(c, 6))
-    return o, pts[-1]
-
-
-def paint_meat(end, base=(0.48, 0.13, 0.10), cut=(0.72, 0.36, 0.32)):
-    def fn(c, n, i):
-        fib = nz((c.x * 4, c.y * 0.8, c.z * 4))
-        col = mix(base, (0.24, 0.04, 0.035), sst(0.1, 0.6, fib))
-        col = mix(col, (0.62, 0.25, 0.20), sst(0.35, 0.7, nz(c, 3.1, (4, 1, 2))) * 0.5)
-        col = mix(col, cut, sst(0.9, 0.4, (c - end).length))
-        return col, 0.28, 0.0, (0, 0, 0)
-    return fn
-
-
 # ---------------------------------------------------------------- items
 def build_light_seeker_eye():
     R = 4.0
@@ -310,10 +290,8 @@ def build_light_seeker_eye():
             em = mul(lin(ic), iris * (1 - pupil) * (1 - limbal * 0.6))
         return col, rough, 0.0, em
     paint(ball, pb)
-
-    nv, end = nerve("nerve", [(0, 3.0, 0), (0, 5.0, -0.3), (0.6, 7.0, -1.4), (1.8, 8.4, -3.2), (3.2, 9.0, -5.4), (4.4, 8.8, -7.0)], 1.05, 0.4, lump=0.05)
-    paint(nv, paint_meat(end))
-    return join([ball, nv], "LightSeekerEye"), 3000
+    ball.name = ball.data.name = "LightSeekerEye"
+    return ball, 3000
 
 
 def build_light_fear_eye():
@@ -353,10 +331,8 @@ def build_light_fear_eye():
             rough = 0.36 + (0.2 - 0.36) * iris
         return col, rough, 0.0, (0, 0, 0)
     paint(ball, pb)
-
-    nv, end = nerve("nerve", [(0, 2.8, 0), (-0.2, 4.6, 0.4), (-1.0, 6.0, 0.2), (-2.2, 6.6, -1.0)], 1.15, 0.6)
-    paint(nv, paint_meat(end, (0.32, 0.20, 0.18), (0.55, 0.36, 0.32)))
-    return join([ball, nv], "LightFearEye"), 3000
+    ball.name = ball.data.name = "LightFearEye"
+    return ball, 3000
 
 
 def build_spider_ear():
@@ -378,32 +354,16 @@ def build_spider_ear():
     parts.append(icosphere("tragus", 0.65, 3, (1.0, -0.45, 0.2), (0.9, 0.7, 1.2)))
     parts.append(icosphere("antitragus", 0.5, 3, (2.7, -0.4, -2.2), (1.2, 0.8, 0.9)))
     parts.append(icosphere("lobe", 1.0, 4, (2.2, 0.15, -4.1), (1.3, 0.55, 1.2)))
-    C, CS, CR = V((-0.1, 0.45, -0.3)), V((0.5, 1.0, 1.7)), 1.7
-    chunk = icosphere("chunk", CR, 4, tuple(C), tuple(CS))
-    displace(chunk, lambda c, n, i: 0.3 * nz(c, 1.0) + 0.12 * nz(c, 2.6, (3, 1, 7)) - 0.25 * sst(-0.4, -1.0, c.x - C.x))
-    parts.append(chunk)
     ear = join(parts, "SpiderEar")
     remesh(ear, 0.07, 4, 0.5)
-
-    def flesh_of(c):
-        q = V(((c.x - C.x) / CS.x, (c.y - C.y) / CS.y, (c.z - C.z) / CS.z)).length / CR
-        return (1 - sst(0.9, 1.15, q + 0.12 * nz(c, 1.5))) * sst(0.8, -0.2, c.x)
-    displace(ear, lambda c, n, i: (0.012 * nz(c, 9) + 0.01 * nz((c.x * 2, c.y * 2, c.z * 14))) * (1 - flesh_of(c)) + 0.04 * nz(c, 5) * flesh_of(c))
+    displace(ear, lambda c, n, i: 0.012 * nz(c, 9) + 0.01 * nz((c.x * 2, c.y * 2, c.z * 14)))
 
     def pe(c, n, i):
-        fl = flesh_of(c)
         skin = mix((0.36, 0.25, 0.21), (0.27, 0.18, 0.15), sst(-0.4, 0.6, nz(c, 0.9)))
         skin = mix(skin, (0.40, 0.20, 0.18), sst(0.2, 0.7, nz(c, 1.6, (2, 5, 1))) * 0.5)
         skin = mix(skin, (0.24, 0.16, 0.14), sst(0.2, 0.6, c.y))
         skin = mix(skin, (0.07, 0.04, 0.03), sst(1.0, 0.3, (c - V((1.7, -0.05, -0.3))).length))
-        fib = nz((c.x * 2, c.y * 2, c.z * 7))
-        meat = mix((0.50, 0.08, 0.08), (0.22, 0.03, 0.03), sst(0.0, 0.5, fib))
-        meat = mix(meat, (0.78, 0.40, 0.36), sst(0.45, 0.75, nz(c, 3.3, (1, 9, 2))))
-        meat = mix(meat, (0.14, 0.02, 0.02), sst(0.3, 0.7, nz(c, 1.1, (7, 7, 7))) * 0.6)
-        seam = sst(0.0, 0.5, fl) * (1 - sst(0.5, 1.0, fl))
-        col = mix(skin, meat, fl)
-        col = mix(col, (0.30, 0.04, 0.04), seam * 0.8)
-        return col, 0.55 + (0.18 - 0.55) * fl, 0.0, (0, 0, 0)
+        return skin, 0.55, 0.0, (0, 0, 0)
     paint(ear, pe)
     return ear, 4000
 
@@ -458,11 +418,6 @@ def build_shot_fear_antler():
             bone = mix((0.72, 0.66, 0.55), (0.45, 0.38, 0.30), sst(0.0, 0.6, nz(c, 2.2)))
             bone = mix(bone, (0.18, 0.12, 0.09), 1 - sst(0.0, 0.08, vor_edge(c * 1.4)))
             col = mix(col, bone, sst(0.4, -0.6, c.z))
-        blood = sst(8.5, 3.0, L) * sst(-0.25, 0.25, nz(c, 0.45) + 0.3)
-        blood = max(blood, sst(0.55, 0.72, nz((c.x * 0.9, c.y * 0.9, c.z * 0.06))) * sst(22, 5, L))
-        clot = sst(0.1, 0.6, nz(c, 1.8, (4, 4, 1)))
-        col = mix(col, mix((0.36, 0.04, 0.03), (0.13, 0.01, 0.01), clot), blood)
-        rough = rough + (0.22 - rough) * blood
         em = mul((0.20, 1.0, 0.32), tip ** 2 * 0.9)
         return col, rough, 0.0, em
     paint(ant, pa)
