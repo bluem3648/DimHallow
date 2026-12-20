@@ -36,9 +36,7 @@ UShopSettings::UShopSettings()
 		Entry.Price = Price;
 		Entry.Weight = Weight;
 	};
-	// 배터리는 블루프린트 없이 C++ 클래스를 그대로 소환하므로 클래스 경로를 씁니다.
-	Stock(TEXT("/Script/Dimhallow.BatteryItem"), 90, 2.0f);
-	Stock(TEXT("/Script/Dimhallow.BatteryItem"), 160, 1.0f);
+	// 발전기 배터리는 팔지 않습니다(2026-12-20). 발전기 의뢰에서 리프트가 실어 보내 주는 것으로만 얻습니다.
 	Stock(TEXT("/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C"), 40, 2.0f);
 	Stock(TEXT("/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C"), 75, 1.0f);
 	Stock(TEXT("/Game/Items/BP_Item_Medkit.BP_Item_Medkit_C"), 120, 1.5f);
