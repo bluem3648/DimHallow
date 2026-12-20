@@ -76,6 +76,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (ClampMin = 0, Units = "cm/s", EditCondition = "bHeavyCarry"))
 	float CarryMoveSpeed = 0.0f;
 
+	/** Carried over the left shoulder instead of in front, such as the drum or the bound carcass. The holder's upper body plays the shoulder carry motion */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (EditCondition = "bHeavyCarry"))
+	bool bShoulderCarry = false;
+
+	/** Where the item sits from the seat between the holder's left shoulder and neck, along the way the holder faces: X forward, Y right, Z up */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (Units = "cm", EditCondition = "bShoulderCarry"))
+	FVector ShoulderCarryOffset = FVector::ZeroVector;
+
+	/** Turn of the item on the shoulder from the way the holder faces */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (EditCondition = "bShoulderCarry"))
+	FRotator ShoulderCarryRotation = FRotator::ZeroRotator;
+
 	/** Point on the item, from its pivot, that sits in the holder's palm. Item axes: X points away from the holder, Z up */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
 	FVector HandGripPoint = FVector::ZeroVector;
@@ -323,6 +335,12 @@ public:
 
 	/** Fastest the holder can move while carrying it. 0 when it sets no limit */
 	float GetCarryMoveSpeed() const { return bHeavyCarry ? CarryMoveSpeed : 0.0f; }
+
+	/** Whether it is carried over the left shoulder (see bShoulderCarry) */
+	bool IsShoulderCarry() const { return bHeavyCarry && bShoulderCarry; }
+
+	/** Where it sits on the holder's shoulder, from the seat along the way the holder faces */
+	FTransform GetShoulderCarryTransform() const { return FTransform(ShoulderCarryRotation, ShoulderCarryOffset); }
 
 	/** Returns the point on the item that sits in the holder's palm */
 	FVector GetHandGripPoint() const { return HandGripPoint; }

@@ -244,6 +244,96 @@ public:
 	/** Returns how far this player can reach an interactable */
 	float GetInteractionDistance() const { return InteractionDistance; }
 
+	/** Downed teammate this player carries over the shoulder, on every machine, or null */
+	ADimhallowCharacter* GetCarriedTeammate() const { return CarriedTeammate; }
+
+	/** Teammate carrying this downed player over the shoulder, on every machine, or null */
+	ADimhallowCharacter* GetShoulderCarrier() const { return ShoulderCarrier; }
+
+	/** True while something rides on this player's left shoulder: a downed teammate, or a load such as the drum */
+	bool IsShoulderCarrying() const;
+
+	/** Speed cap while carrying a teammate over the shoulder, or a negative value while not */
+	float GetTeammateCarryMoveSpeed() const;
+
+	/** Whether this player could lift that downed teammate onto the shoulder right now */
+	bool CanCarryTeammate(const ADimhallowCharacter* Teammate) const;
+
+	/** Server: lifts a downed teammate onto this player's shoulder, or with nullptr sets the carried one down in front. Returns true if it changed */
+	bool SetCarriedTeammateOnServer(ADimhallowCharacter* Teammate);
+
+	/** How far E has been held on a downed teammate to lift them, 0 to 1, or -1 when not holding */
+	float GetCarryHoldProgress() const;
+
+	/** Arms-only mesh drawn in the player's own view in place of the whole body. Others still see the whole body, and its shadow shows to the player too.
+	 *  Left empty (or missing), the first-person mesh keeps whatever the blueprint gives it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|FirstPerson")
+	TSoftObjectPtr<USkeletalMesh> FirstPersonArmsMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Characters/Player/SKM_Player_Arms.SKM_Player_Arms")));
+
+	/** Upper-body motion while something rides on the left shoulder. The legs keep walking */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder")
+	TObjectPtr<UAnimSequenceBase> ShoulderCarryAnimation;
+
+	/** How fast the shoulder carry motion blends in and out, in full blends per second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder", meta = (ClampMin = 0.1))
+	float ShoulderCarryBlendSpeed = 4.0f;
+
+	/** Shoulder bone the seat for the load is taken from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder")
+	FName ShoulderSeatBone = TEXT("upperarm_l");
+
+	/** Neck bone the seat for the load is taken toward */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder")
+	FName ShoulderSeatNeckBone = TEXT("neck_01");
+
+	/** Where the seat sits between the shoulder bone (0) and the neck bone (1) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder", meta = (ClampMin = 0, ClampMax = 1))
+	float ShoulderSeatTowardNeck = 0.35f;
+
+	/** How long E is held on a downed teammate to lift them onto the shoulder */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "s"))
+	float CarryTeammateHoldTime = 1.0f;
+
+	/** Fastest a player carrying a teammate can move: walking, never running */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "cm/s"))
+	float CarryTeammateMoveSpeed = 250.0f;
+
+	/** How far past the interaction distance a downed teammate can still be lifted, from the carrier's middle to theirs */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "cm"))
+	float CarryTeammateReachSlack = 100.0f;
+
+	/** How far the carried teammate's middle sits above the seat on the shoulder */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (Units = "cm"))
+	float CarriedTeammateLift = 0.0f;
+
+	/** Turn of the carried teammate from the way the carrier faces: 180 lays the head down the carrier's back */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (Units = "deg"))
+	float CarriedTeammateYaw = 180.0f;
+
+	/** How far in front of the carrier, past both bodies, the teammate is set down */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "cm"))
+	float CarryTeammateDropDistance = 20.0f;
+
+	/** How far the carried teammate's upper body folds over the shoulder */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, ClampMax = 120, Units = "deg"))
+	float CarriedFoldAngle = 72.0f;
+
+	/** How far the carried teammate's head drops on top of the fold */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float CarriedHeadDrop = 30.0f;
+
+	/** How far the carried teammate's arms and legs sway */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "deg"))
+	float CarriedSwingAngle = 9.0f;
+
+	/** How many times a second the carried teammate's arms and legs sway */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0))
+	float CarriedSwingRate = 1.3f;
+
+	/** How far the carried teammate's legs trail, as a share of hanging straight down */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, ClampMax = 1))
+	float CarriedLegTrail = 0.55f;
+
 	/** The little hop back after the mask is torn off: how fast backwards, and how high */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mask|Pull", meta = (ClampMin = 0, Units = "cm/s"))
 	float MaskPulledStaggerSpeed = 120.0f;
@@ -1596,6 +1686,54 @@ protected:
 
 	/** Lays the held item's use motion over the third-person body's upper body. The right hand's fingers keep gripping the item */
 	void ApplyUseAnimationPose(USkeletalMeshComponent* PoseMesh);
+
+	/** Hidden copy of the body playing ShoulderCarryAnimation, read by ApplyShoulderCarryPose. Made on first use, never on a dedicated server */
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> ShoulderCarryPoseMesh;
+
+	/** How much of the upper body follows the shoulder carry motion, 0 to 1 */
+	float ShoulderCarryAlpha = 0.0f;
+
+	/** Blends the shoulder carry motion in while something rides on the shoulder and keeps its hidden copy playing */
+	void UpdateShoulderCarry(float DeltaSeconds);
+
+	/** Lays the shoulder carry motion over the body (the whole upper body) or the first-person arms (the arms only, so the camera stays still),
+	 *  then puts a shoulder-carried item on the shoulder */
+	void ApplyShoulderCarryPose(USkeletalMeshComponent* PoseMesh);
+
+	/** Seat on the shoulder in world space, taken between ShoulderSeatBone and ShoulderSeatNeckBone of the given body */
+	FVector GetShoulderSeat(const USkeletalMeshComponent* Body) const;
+
+	/** Downed teammate riding on this player's shoulder, or null */
+	UPROPERTY(Replicated)
+	TObjectPtr<ADimhallowCharacter> CarriedTeammate;
+
+	/** Teammate this downed player rides on, or null */
+	UPROPERTY(ReplicatedUsing=OnRep_ShoulderCarrier)
+	TObjectPtr<ADimhallowCharacter> ShoulderCarrier;
+
+	/** Lets the carried body pass through the carrier, stops the crawl and hides the first-person arms while carried */
+	UFUNCTION()
+	void OnRep_ShoulderCarrier();
+
+	/** Whether the controller turned this pawn before it was lifted onto a shoulder */
+	bool bYawBeforeShoulder = true;
+
+	/** Keeps the carried teammate on the shoulder (every machine). The server sets them down once either of us can't go on */
+	void UpdateCarriedTeammate();
+
+	/** Lifts (or with nullptr sets down) a downed teammate */
+	UFUNCTION(Server, Reliable)
+	void ServerSetCarriedTeammate(ADimhallowCharacter* Teammate);
+
+	/** Local: when E started being held on a downed teammate, or negative */
+	double CarryHoldStart = -1.0;
+
+	/** Local: the downed teammate E is held on */
+	TWeakObjectPtr<ADimhallowCharacter> CarryHoldTarget;
+
+	/** Downed teammate within reach, roughly in view, that this player could lift, or nullptr. Local */
+	ADimhallowCharacter* FindCarryableTeammate() const;
 
 	/** Face clinger this character is pulling off a teammate, on every machine, refreshed every tick */
 	TWeakObjectPtr<class AFaceClingerMonster> PulledMask;

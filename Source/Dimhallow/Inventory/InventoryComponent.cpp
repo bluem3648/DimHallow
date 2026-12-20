@@ -246,6 +246,13 @@ void UInventoryComponent::ServerSelectSlot_Implementation(int32 SlotIndex)
 		*GetNameSafe(GetOwner()), SlotIndex + 1, *GetNameSafe(EquippedItem.Get()));
 }
 
+void UInventoryComponent::HolsterOnServer()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || SelectedSlotIndex == INDEX_NONE) return;
+	SelectedSlotIndex = INDEX_NONE;
+	CommitSlotsChange();
+}
+
 void UInventoryComponent::RequestDropSelected()
 {
 	const APawn* Pawn = GetOwnerPawn();

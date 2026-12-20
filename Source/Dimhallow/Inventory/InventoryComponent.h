@@ -103,6 +103,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Inventory")
 	bool IsHoldingHeavyItem() const;
 
+	/** Server: puts the item in hand away so both hands are empty. It stays in its slot */
+	void HolsterOnServer();
+
 	/** Server: blocks or allows client requests. bInDropOnly keeps slot picking and dropping open while locked */
 	void SetLocked(bool bInLocked, bool bInDropOnly = false) { bLocked = bInLocked; bDropWhileLocked = bInLocked && bInDropOnly; }
 

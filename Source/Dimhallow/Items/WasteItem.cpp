@@ -62,6 +62,11 @@ AHeavyWasteItem::AHeavyWasteItem()
 	SupportHandRotation = (FQuat(FMatrix(FVector(0, 0, 1), FVector(0, -1, 0), FVector(1, 0, 0), FVector::ZeroVector)) * FRotator(0.0f, 90.0f, 0.0f).Quaternion()).Rotator();
 	HandFingerCurl = 25.0f;
 	HandThumbCurl = 25.0f;
+
+	// 들면 왼쪽 어깨에 눕혀 멥니다. 통의 축(Z)이 앞을 향하고, 반지름(19.5cm)만큼 어깨 위로 올라갑니다
+	bShoulderCarry = true;
+	ShoulderCarryOffset = FVector(0.0f, -8.0f, 20.0f);
+	ShoulderCarryRotation = FRotator(90.0f, 0.0f, 0.0f);
 }
 
 void AHeavyWasteItem::OnDropped(const FVector& Location, const FRotator& Rotation)
