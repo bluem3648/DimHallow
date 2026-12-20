@@ -23,7 +23,7 @@ ASmallWasteItem::ASmallWasteItem()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Game/Items/Meshes/Waste/SM_Item_WasteSack.SM_Item_WasteSack"));
 	if (Mesh.Succeeded()) ItemMesh->SetStaticMesh(Mesh.Object);
 
-	// 괴물 잔해처럼 오른손에 받쳐 화면 오른쪽 아래에 듭니다
+	// 오른손에 받쳐 화면 오른쪽 아래에 듭니다
 	HeldOffset = FTransform(FRotator::ZeroRotator, FVector(55.0f, 22.0f, -26.0f));
 	bFixedInView = true;
 	HeldViewTransform = HeldOffset;
