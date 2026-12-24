@@ -56,6 +56,7 @@ namespace
 			{ EKeys::MouseScrollDown, TEXT("아이템 전환") },
 			{ EKeys::G, TEXT("아이템 버리기") },
 			{ EKeys::LeftMouseButton, TEXT("아이템 사용") },
+			{ EKeys::RightMouseButton, TEXT("아이템 끌기") },
 			{ EKeys::R, TEXT("재장전") },
 			{ EKeys::X, TEXT("맨손") },
 			{ EKeys::Tab, TEXT("메뉴") },
@@ -467,7 +468,7 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 
 		// 이미 쓰는 키를 고르면 키 칸 아래에 잠시 알려 줍니다. 자리는 미리 잡아 두어 줄이 밀리지 않게 합니다.
 		KeyNoticeText = WidgetTree->ConstructWidget<UTextBlock>();
-		KeyNoticeText->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 14));
+		KeyNoticeText->SetFont(SilentFog::Font(14));
 		KeyNoticeText->SetColorAndOpacity(FLinearColor(0.92f, 0.45f, 0.38f));
 		KeyNoticeText->SetJustification(ETextJustify::Right);
 		KeyNoticeText->SetText(NSLOCTEXT("Title", "KeyInUse", "이미 기능이 있는 키입니다."));
@@ -476,6 +477,12 @@ TSharedRef<SWidget> UGameSettingsWidget::RebuildWidget()
 		auto* NoticeSize = WidgetTree->ConstructWidget<USizeBox>();
 		NoticeSize->SetWidthOverride(380); NoticeSize->SetContent(KeyNoticeText);
 		SoundColumn->AddChildToVerticalBox(NoticeSize)->SetPadding(FMargin(0, 0, 0, 2));
+	}
+	{
+		// 공포에 질리면 캐릭터가 이 플레이어가 했던 말을 동료에게 다시 내뱉습니다. 끄면 이 PC에서 목소리를 모으지 않습니다.
+		const FString OffOn[] = { TEXT("끄기"), TEXT("켜기") };
+		VoiceMimicBox = AddDropdown(SoundColumn, NSLOCTEXT("Title", "VoiceMimic", "내 목소리 흉내 허용"), OffOn);
+		VoiceMimicBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleVoiceMimicSelected);
 	}
 	SpeakerBox = AddDropdown(SoundColumn, NSLOCTEXT("Title", "Speaker", "스피커 장치"), TArrayView<const FString>());
 	SpeakerBox->OnSelectionChanged.AddDynamic(this, &ThisClass::HandleSpeakerSelected);
@@ -970,6 +977,15 @@ void UGameSettingsWidget::HandleTalkModeSelected(FString Item, ESelectInfo::Type
 	RefreshSettings();
 }
 
+void UGameSettingsWidget::HandleVoiceMimicSelected(FString Item, ESelectInfo::Type SelectionType)
+{
+	if (SelectionType == ESelectInfo::Direct) return;
+	UPlayerOptions* Options = UPlayerOptions::Get();
+	// 녹음기가 매번 이 값을 읽으므로 끄면 바로 모은 목소리를 지우고 더 모으지 않습니다.
+	Options->bAllowVoiceMimic = VoiceMimicBox->GetSelectedIndex() == 1;
+	Options->Save();
+}
+
 void UGameSettingsWidget::HandleHUDSelected(FString Item, ESelectInfo::Type SelectionType)
 {
 	if (SelectionType == ESelectInfo::Direct) return;
@@ -1266,6 +1282,7 @@ void UGameSettingsWidget::RefreshSettings()
 	TalkModeBox->SetSelectedIndex(Options->bPushToTalk ? 1 : 0);
 	HUDBox->SetSelectedIndex(Options->bShowHUD ? 1 : 0);
 	MapMonstersBox->SetSelectedIndex(Options->bShowMapMonsters ? 1 : 0);
+	VoiceMimicBox->SetSelectedIndex(Options->bAllowVoiceMimic ? 1 : 0);
 	PushToTalkKeySelector->SetSelectedKey(FInputChord(Options->PushToTalkKey));
 	// 열린 마이크에서는 말하기 키를 쓰지 않으므로 고를 수 없게 둡니다.
 	PushToTalkKeySelector->SetIsEnabled(Options->bPushToTalk);

@@ -1,4 +1,5 @@
 #include "Monster/KidnapperMonster.h"
+#include "Items/MonsterDropItem.h"
 #include "Dimhallow.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/LightSourceComponent.h"
@@ -27,6 +28,14 @@
 
 AKidnapperMonster::AKidnapperMonster()
 {
+	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
+	CorpseValue = 350;
+	// 자꾸 도망가서 여러 번 맞히기 어려운 괴물이라 체력을 낮춰 둡니다
+	MaxHealth = 200.0f;
+	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
+	DropItemClass = AKidnapperHatItem::StaticClass();
+	// 아무도 다치게 하지 않고, 맞으면 겁먹고 달아나는 괴물이라 되받아치지 않습니다
+	bSwingBackWhenHit = false;
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/Kidnapper/SK_Kidnapper.SK_Kidnapper"));
 
 	if (BodyMesh.Succeeded())
@@ -54,6 +63,11 @@ AKidnapperMonster::AKidnapperMonster()
 	if (CarryAnim.Succeeded()) CarryAnimation = CarryAnim.Object;
 	if (CarryRunAnim.Succeeded()) CarryRunAnimation = CarryRunAnim.Object;
 	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
+	// 맞으면 낮게 억 하고, 죽을 때는 웃음이 늘어지며 꺼집니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> HurtCry(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_Hit.S_Kidnapper_Hit"));
+	if (HurtCry.Succeeded()) HitSound = HurtCry.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DeathCry(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_Death.S_Kidnapper_Death"));
+	if (DeathCry.Succeeded()) DeathSound = DeathCry.Object;
 	if (FleeAnim.Succeeded()) FleeRunAnimation = FleeAnim.Object;
 	if (Laugh.Succeeded()) LaughSound = Laugh.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> GrabScare(TEXT("/Game/Monster/Kidnapper/S_Kidnapper_GrabScare.S_Kidnapper_GrabScare"));
@@ -277,6 +291,8 @@ UAnimSequence* AKidnapperMonster::GetPostureAnimation(float& OutPlayRate) const
 void AKidnapperMonster::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	// 죽은 몸은 쓰러진 채로 아무것도 하지 않습니다
+	if (IsDead()) return;
 
 	// the carried player rides on the shoulder. This runs on every machine, not just the server:
 	// it is worked out from replicated state, and the owning client would otherwise turn its own

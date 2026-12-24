@@ -7,6 +7,17 @@
 #include "Templates/SubclassOf.h"
 #include "RoomBank.generated.h"
 
+/** What a finished round did to the room's quota */
+enum class EQuotaResult : uint8
+{
+	/** There are rounds left, whether it is filled already or not */
+	Ongoing,
+	/** Filled by its last round: the next quota starts */
+	Filled,
+	/** Out of rounds: the room started over */
+	Failed
+};
+
 class AItemBase;
 
 /** One kind of item the team bought and how many */
@@ -22,6 +33,48 @@ struct FPurchasedItem
 	/** How many are bought */
 	UPROPERTY(BlueprintReadOnly, Category="Shop")
 	int32 Count = 0;
+};
+
+/** One item a player keeps between rounds */
+USTRUCT()
+struct FSavedItem
+{
+	GENERATED_BODY()
+
+	/** Item class path */
+	UPROPERTY()
+	FString ItemClass;
+
+	/** Upgrade level */
+	UPROPERTY()
+	int32 Level = 1;
+
+	/** Shells in it, for ammo boxes. 0 for anything else */
+	UPROPERTY()
+	int32 Shells = 0;
+
+	/** How many of the item one slot held, for stacking items such as sedatives. 1 for anything else */
+	UPROPERTY()
+	int32 Count = 1;
+
+	/** Blows already landed with it, for crowbars that wear out. 0 for anything else */
+	UPROPERTY()
+	int32 Wear = 0;
+};
+
+/** Items one player keeps between rounds and in the room save */
+USTRUCT()
+struct FPlayerLoadout
+{
+	GENERATED_BODY()
+
+	/** Who it belongs to: the online id, or the player name when there is none */
+	UPROPERTY()
+	FString PlayerKey;
+
+	/** The items, in inventory order */
+	UPROPERTY()
+	TArray<FSavedItem> Items;
 };
 
 /** Save file of one room: the team's money and bought items. Kept on the host's computer only */
@@ -44,9 +97,45 @@ public:
 	UPROPERTY()
 	TArray<int32> PurchaseCounts;
 
+	/** Maps the team paid to unlock, as long package names. Free maps are never listed */
+	UPROPERTY()
+	TArray<FString> UnlockedMaps;
+
+	/** Map the host last picked on the lobby's map monitor, as a long package name. Empty picks the first free map */
+	UPROPERTY()
+	FString SelectedMap;
+
+	/** Quotas the team has filled. Named after rounds because each quota used to be a single round's */
+	UPROPERTY()
+	int32 ClearedRounds = 0;
+
+	/** How much the quota has grown in all since the first one */
+	UPROPERTY()
+	int32 QuotaGrowth = 0;
+
+	/** Money counted towards the current quota so far */
+	UPROPERTY()
+	int32 QuotaBanked = 0;
+
+	/** Rounds already played for the current quota, lost ones included */
+	UPROPERTY()
+	int32 QuotaRoundsPlayed = 0;
+
+	/** Whether the host turned on corpse lift modules out in the woods on the lobby's map monitor */
+	UPROPERTY()
+	bool bCorpseLiftModules = false;
+
+	/** Whether killed monsters drop a sellable item, as the host set it on the lobby's map monitor. Saves from before the setting read as on */
+	UPROPERTY()
+	bool bMonsterDrops = true;
+
 	/** When the room was last saved, in UTC */
 	UPROPERTY()
 	FDateTime SavedAt;
+
+	/** Items each player kept */
+	UPROPERTY()
+	TArray<FPlayerLoadout> Loadouts;
 };
 
 /** What the title screen shows for one save slot */
@@ -100,7 +189,61 @@ public:
 	UPROPERTY()
 	TArray<FPurchasedItem> Purchases;
 
+	/** Maps the team has paid to unlock, as long package names */
+	UPROPERTY()
+	TArray<FString> UnlockedMaps;
+
+	/** Map the host picked, as a long package name. Empty picks the first free map */
+	UPROPERTY()
+	FString SelectedMap;
+
+	/** Temporary, development builds: the host picked the map debug mode in the lobby. Kept while the room is open, never saved */
+	UPROPERTY()
+	bool bDebugMapMode = false;
+
+	/** Quotas the team has filled */
+	UPROPERTY()
+	int32 ClearedQuotas = 0;
+
+	/** How much the quota has grown in all since the first one */
+	UPROPERTY()
+	int32 QuotaGrowth = 0;
+
+	/** Money counted towards the current quota so far */
+	UPROPERTY()
+	int32 QuotaBanked = 0;
+
+	/** Rounds already played for the current quota, lost ones included */
+	UPROPERTY()
+	int32 QuotaRoundsPlayed = 0;
+
+	/** Items each player keeps right now */
+	UPROPERTY()
+	TArray<FPlayerLoadout> Loadouts;
+
+	/** Whether the next maps place corpse lift modules out in the woods, as the host set it on the lobby's map monitor */
+	UPROPERTY()
+	bool bCorpseLiftModules = false;
+
+	/** Whether killed monsters drop a sellable item, as the host set it on the lobby's map monitor */
+	UPROPERTY()
+	bool bMonsterDrops = true;
+
+	/** Returns the items a player keeps, or null if none are recorded */
+	const FPlayerLoadout* FindLoadout(const FString& PlayerKey) const { return Loadouts.FindByPredicate([&PlayerKey](const FPlayerLoadout& L) { return L.PlayerKey == PlayerKey; }); }
+
+	/** Records the items a player keeps, replacing what was there */
+	void SetLoadout(const FString& PlayerKey, const TArray<FSavedItem>& Items);
+
+	/** Returns true if the live loadouts differ from the last commit */
+	bool AreLoadoutsChanged() const;
+
 private:
+
+	/** Player items at the last commit */
+	UPROPERTY()
+	TArray<FPlayerLoadout> SavedLoadouts;
+
 
 	/** Money at the last commit */
 	UPROPERTY()
@@ -109,6 +252,38 @@ private:
 	/** Bought items at the last commit */
 	UPROPERTY()
 	TArray<FPurchasedItem> SavedPurchases;
+
+	/** Unlocked maps at the last commit */
+	UPROPERTY()
+	TArray<FString> SavedUnlockedMaps;
+
+	/** Picked map at the last commit */
+	UPROPERTY()
+	FString SavedSelectedMap;
+
+	/** Filled quotas at the last commit */
+	UPROPERTY()
+	int32 SavedClearedQuotas = 0;
+
+	/** Growth of the quota at the last commit */
+	UPROPERTY()
+	int32 SavedQuotaGrowth = 0;
+
+	/** Money counted towards the quota at the last commit */
+	UPROPERTY()
+	int32 SavedQuotaBanked = 0;
+
+	/** Rounds played for the quota at the last commit */
+	UPROPERTY()
+	int32 SavedQuotaRoundsPlayed = 0;
+
+	/** Corpse lift module setting at the last commit */
+	UPROPERTY()
+	bool bSavedCorpseLiftModules = false;
+
+	/** Monster drop setting at the last commit */
+	UPROPERTY()
+	bool bSavedMonsterDrops = true;
 
 	/** Save slot written by Commit */
 	UPROPERTY()
@@ -152,7 +327,10 @@ public:
 	URoomLedger* GetLedger() const { return Ledger; }
 
 	/** Writes a room save to a slot. Returns false when it could not be written */
-	static bool WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases);
+	static bool WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
+		const TArray<FString>& UnlockedMaps = TArray<FString>(), const FString& SelectedMap = FString(), int32 ClearedQuotas = 0,
+		const TArray<FPlayerLoadout>& Loadouts = TArray<FPlayerLoadout>(), bool bCorpseLiftModules = false, bool bMonsterDrops = true,
+		int32 QuotaBanked = 0, int32 QuotaRoundsPlayed = 0, int32 QuotaGrowth = 0);
 
 	/**
 	 *  Reads a room save from a slot. Returns null when the file is missing, broken or of another kind.
@@ -202,7 +380,11 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** Money the team has */
+	UFUNCTION(BlueprintPure, Category="Shop")
 	int32 GetMoney() const { return Money; }
+
+	/** Server: returns the open room, taking it from the game instance or making an unsaved one */
+	URoomLedger* GetLedger();
 
 	/** Returns true if the team has at least this much money */
 	bool CanAfford(int32 Amount) const { return Amount >= 0 && Money >= Amount; }
@@ -231,6 +413,60 @@ public:
 	/** Server: replaces every bought item, such as after a round */
 	void SetPurchases(const TMap<TSubclassOf<AItemBase>, int32>& Counts);
 
+	/** Map the party travels to next, as a long package name: the host's pick while it is still on the list and unlocked, else the first free map */
+	FString GetSelectedMap() const;
+
+	/** Returns true if the map is on the map list and free or already paid for */
+	bool IsMapUnlocked(const FString& PackageName) const;
+
+	/** Server: pays the map's price from the room money and unlocks it for good. Returns false and takes nothing if it cannot */
+	bool TryUnlockMap(const FString& PackageName);
+
+	/** Server: picks the map the party travels to next. Returns false for a map that is not on the list or still locked */
+	bool TrySelectMap(const FString& PackageName);
+
+	/** Whether the next maps place corpse lift modules out in the woods */
+	bool AreCorpseLiftModulesOn() const { return bCorpseLiftModules; }
+
+	/** Server: turns corpse lift modules on or off for the next maps. Saved with the room */
+	void SetCorpseLiftModules(bool bOn);
+
+	/** How killed monsters pay, one or the other: true drops a sellable trophy, false lets players drag the body off to sell */
+	bool AreMonsterDropsOn() const { return bMonsterDrops; }
+
+	/** Whether this room hauls goods: shopping carts and dragging items with right click. Goes with the trophy setting, so rooms that
+	 *  drag monster bodies have neither. Also true on worlds without a room */
+	static bool IsHaulingOn(const UObject* WorldContext);
+
+	/** Server: picks trophies (true) or dragging bodies (false). Saved with the room */
+	void SetMonsterDrops(bool bOn);
+
+	/** Temporary: true if the host picked the map debug mode, which opens the default map in AMapDebugGameMode. Always false in shipping builds */
+	bool IsDebugMapMode() const;
+
+	/** Server, temporary: picks the map debug mode as the next destination, or goes back to the picked map */
+	void SetDebugMapMode(bool bOn);
+
+	/** The room's current quota */
+	int32 GetQuota() const;
+
+	/** Quotas the team has filled */
+	int32 GetClearedQuotas() const { return ClearedQuotas; }
+
+	/** Money counted towards the current quota in earlier rounds */
+	int32 GetQuotaBanked() const { return QuotaBanked; }
+
+	/** Rounds already played for the current quota, lost ones included */
+	int32 GetQuotaRoundsPlayed() const { return QuotaRoundsPlayed; }
+
+	/**
+	 *  Server: a round ended, using up one of the quota's rounds. Total is what the quota stands at after a round the team escaped
+	 *  from, or INDEX_NONE for a lost round, which adds nothing. The quota stays until its last round
+	 *  is used up, even when filled early. Then a filled one starts the next, higher one; otherwise the room starts over as a new one: starting money, no items, no unlocked maps,
+	 *  first quota. Saved with the round's settlement
+	 */
+	EQuotaResult FinishQuotaRound(int32 Total);
+
 	/** Server: writes the current values to the save, such as when a round is settled */
 	void Commit();
 
@@ -247,12 +483,45 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Bank)
 	TArray<FPurchasedItem> Purchases;
 
+	/** Maps the team paid to unlock, as long package names */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	TArray<FString> UnlockedMaps;
+
+	/** Map the host picked, as a long package name. Empty picks the first free map */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	FString SelectedMap;
+
+	/** Temporary: the host picked the map debug mode */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	bool bDebugMapMode = false;
+
+	/** Quotas the team has filled */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	int32 ClearedQuotas = 0;
+
+	/** How much the quota has grown in all since the first one */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	int32 QuotaGrowth = 0;
+
+	/** Money counted towards the current quota in earlier rounds */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	int32 QuotaBanked = 0;
+
+	/** Rounds already played for the current quota */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	int32 QuotaRoundsPlayed = 0;
+
+	/** Whether the next maps place corpse lift modules out in the woods */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	bool bCorpseLiftModules = false;
+
+	/** Whether killed monsters drop a sellable item */
+	UPROPERTY(ReplicatedUsing = OnRep_Bank)
+	bool bMonsterDrops = true;
+
 	/** The open room the values come from. The host's game instance keeps it across map changes */
 	UPROPERTY(Transient)
 	TObjectPtr<URoomLedger> Ledger;
-
-	/** Server: returns the open room, taking it from the game instance or making an unsaved one */
-	URoomLedger* GetLedger();
 
 	/** Server: copies the open room into the replicated values and tells listeners */
 	void PullFromLedger();

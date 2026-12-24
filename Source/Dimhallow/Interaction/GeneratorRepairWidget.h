@@ -23,7 +23,23 @@ protected:
 
 	/** Radius of the ring around the crosshair */
 	UPROPERTY(EditDefaultsOnly, Category="Generator UI", meta=(ClampMin="10"))
-	float RingRadius = 40.0f;
+	float RingRadius = 64.0f;
+
+	/** Width of the skill check's good arc. The ring and the needle scale with it */
+	UPROPERTY(EditDefaultsOnly, Category="Generator UI", meta=(ClampMin="2"))
+	float CheckArcWidth = 13.0f;
+
+	/** Colour of the skill check's good arc. Kept cool so it stands out against the generator's orange lamps */
+	UPROPERTY(EditDefaultsOnly, Category="Generator UI")
+	FLinearColor CheckColor = FLinearColor::FromSRGBColor(FColor(63, 224, 208));
+
+	/** Colour of the good arc while the needle is inside it */
+	UPROPERTY(EditDefaultsOnly, Category="Generator UI")
+	FLinearColor CheckHotColor = FLinearColor::FromSRGBColor(FColor(159, 255, 245));
+
+	/** Colour of the bonus end of the good arc */
+	UPROPERTY(EditDefaultsOnly, Category="Generator UI")
+	FLinearColor CheckGreatColor = FLinearColor::White;
 
 
 private:

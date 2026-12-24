@@ -7,19 +7,19 @@
 
 class ADimhallowCharacter;
 class AItemBase;
-class AValuableItem;
+class AShoppingCartActor;
 class UStaticMeshComponent;
 
 /**
  *  Sell lift set into the shelter floor that buys valuables, such as coins and totems, from players.
  *  Players lay the item in their hands on the plate with E, and take it back off the same way, until someone
  *  presses the red button on the control post. The plate then drops down the shaft, fast, carrying everything
- *  standing on it, and comes back up a moment later with whatever the machine would not buy: anything that is
- *  not a valuable, and anything listed in ImportantItemClasses. Nothing is ever thrown out of the opening.
+ *  standing on it, and comes back up a moment later with whatever the machine would not buy: anything the sell
+ *  price table prices at 0, and anything listed in ImportantItemClasses. Nothing is ever thrown out of the opening.
  *  The top of the shaft is survivable: down to SafeDepth you can ride the plate, or fall in, and come back up
  *  on it. Past that nobody comes back, riders included. The machine never says what is down there.
- *  Selling runs on the server: the item is destroyed and its price goes straight into the room money (ARoomBank),
- *  and is counted in the round's takings (ARoundState::SoldValue) for the results. Like every change during a round
+ *  Selling runs on the server: the item is destroyed and its price (FShopRules::GetSellPrice) goes straight into the room money
+ *  (ARoomBank) and counts towards the round's quota, the same as at the start lift (AStartLiftActor), which sells as well. Like every change during a round
  *  it is saved when the round is settled, and lost if the round is left halfway. The button does nothing outside a round
  */
 UCLASS(Blueprintable)
@@ -96,9 +96,6 @@ public:
 	/** Returns the item in the character's hands that could be laid on the plate, or null */
 	static AItemBase* GetPlaceableItem(const ADimhallowCharacter* Character);
 
-	/** Returns the valuable in the character's hands, or null when they hold nothing that can be sold */
-	static AValuableItem* GetSellableItem(const ADimhallowCharacter* Character);
-
 	/** True while the plate is anywhere but flush with the floor */
 	bool IsRunning() const { return bDown || PlateDrop > 0.0f; }
 
@@ -161,9 +158,25 @@ protected:
 	/** How long the plate has stood at the bottom since it settled up */
 	float HoldTime = 0.0f;
 
+	/** Server: sends the plate down with whatever stands on it */
+	void StartRun();
+
 	/** Items riding the plate, moved by the server. What is left after the bottom comes back up */
 	UPROPERTY()
 	TArray<TObjectPtr<AItemBase>> Riders;
+
+	/** Server: what lay on the plate when it left. An urn that isn't among these fell in with whoever died on the way, and is brought back up unsold */
+	TArray<TWeakObjectPtr<AItemBase>> LaidItems;
+
+	/** Server: carts riding the plate, moved with it and kept (only what's inside is sold) */
+	UPROPERTY()
+	TArray<TObjectPtr<AShoppingCartActor>> CartRiders;
+
+	/** Server: freezes the carts standing on the plate and takes them along */
+	void GatherCarts();
+
+	/** Server: the plate is up again. Lets go of everything that rode it, so it lies on the plate by itself */
+	void ReleaseRiders();
 
 	/** Starts the plate moving on a machine that just heard the button, or that the plate is coming back */
 	UFUNCTION()
@@ -178,13 +191,19 @@ protected:
 	/** Server: moves what rides the plate by the same amount the plate moved */
 	void CarryRiders(float DeltaDrop);
 
+	/**
+	 *  Server: adds whatever has come to lie on the plate since it left, such as the things a player drops when they die on the way down,
+	 *  so it rides with the plate instead of being left hanging in the shaft
+	 */
+	void GatherNewRiders();
+
 	/** Server: at the bottom, kills whoever rode down and then buys what it buys. The rest stays on for the way up */
 	void SettleBottom();
 
 	/** Server: kills everyone whose feet are past SafeDepth, riding the plate or not. Depth alone decides */
 	void KillDeepInShaft();
 
-	/** Server: pays the valuable's price into the room money, counts it in the round's takings and destroys it. False for anything it will not buy */
+	/** Server: pays the item's price into the room money, counts it towards the quota and destroys it. False for anything it will not buy */
 	bool Buy(AItemBase* Item);
 
 	/** Returns true if the machine pays for this item */

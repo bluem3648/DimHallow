@@ -39,6 +39,8 @@ namespace PlayerBodyPose
 		float MaxStretch = 1.0f;
 		/** Local rotation of each finger and thumb joint by bone name, such as from a hold animation. Replaces the curls when set */
 		const TMap<FName, FQuat>* FingerPose = nullptr;
+		/** Keep the shoulder where it sits under the head in the reference pose, so running and jumping can't bob the arm while the hand stays put on screen */
+		bool bLockShoulder = false;
 	};
 
 	/**

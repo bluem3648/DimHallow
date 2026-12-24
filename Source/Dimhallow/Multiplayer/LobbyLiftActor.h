@@ -16,9 +16,10 @@ class UStaticMeshComponent;
 class USoundBase;
 
 /**
- *  Starts the game from the lobby's lift room: once every player stands on the lift, the button on the lift's post
- *  offers to start the game. Pressing it carries the lift up while the screens fade to black, then the host starts the game.
- *  Drives the SM_Lobby_LiftPlatform placed in the lobby level; the game mode spawns this actor
+ *  Starts the game from the lobby's lift room: once every player stands on the lift, the button on the post between the map
+ *  monitor and the lift offers to start the game; riders press it over the lift's back railing. Pressing it carries the lift up
+ *  while the screens fade to black, then the host starts the game.
+ *  Drives the SM_Lobby_LiftPlatform placed in the lobby level, shown as the shelter's railed lift (SM_Shelter_StartLift); the game mode spawns this actor
  */
 UCLASS()
 class DIMHALLOW_API ALobbyLiftActor : public AActor, public IInteractable
@@ -45,6 +46,9 @@ public:
 	/** Whether this level has a lift for this actor to drive */
 	bool HasLift() const { return LiftActor != nullptr; }
 
+	/** Whether the lift has left and is carrying the party away */
+	bool HasDeparted() const { return DepartTime >= 0.0; }
+
 protected:
 
 	virtual void BeginPlay() override;
@@ -65,6 +69,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Lobby|Lift", meta = (ClampMin = 1, Units = "s"))
 	float FailResetTime = 6.0f;
 
+	/** Where the button post stands, in the lift's space: on the floor behind the lift's back (-X) railing, between it and the map monitor, beside the monitor so it hides none of the screen. Its height is found by looking down for the floor */
+	UPROPERTY(EditAnywhere, Category="Lobby|Button", meta = (Units = "cm"))
+	FVector ButtonPostOffset = FVector(-222.0f, -80.0f, 0.0f);
+
+	/** Which way the button post's call box faces, from the lift's +X. 0 faces it at the lift, so riders press it over the railing */
+	UPROPERTY(EditAnywhere, Category="Lobby|Button", meta = (Units = "deg"))
+	float ButtonPostYaw = 0.0f;
+
 	/** Farthest the presser's eyes may be from the button */
 	UPROPERTY(EditAnywhere, Category="Lobby|Lift", meta = (ClampMin = 0, Units = "cm"))
 	float ButtonReach = 250.0f;
@@ -72,6 +84,18 @@ protected:
 	/** Lift motor while it rises */
 	UPROPERTY(EditAnywhere, Category="Lobby|Sound")
 	TObjectPtr<USoundBase> LiftMoveSound;
+
+	/** Monitor beside the lift where the host picks the map. Every machine spawns its own; none is replicated */
+	UPROPERTY(EditAnywhere, Category="Lobby|Map Monitor")
+	TSubclassOf<class ALobbyMapMonitor> MapMonitorClass;
+
+	/** Where the map monitor stands, in the lift's space: behind the lift's back railing and the button post, facing the lift (+X) */
+	UPROPERTY(EditAnywhere, Category="Lobby|Map Monitor", meta = (Units = "cm"))
+	FVector MapMonitorOffset = FVector(-265.0f, 0.0f, 0.0f);
+
+	/** Turn of the map monitor from facing the lift's +X */
+	UPROPERTY(EditAnywhere, Category="Lobby|Map Monitor", meta = (Units = "deg"))
+	float MapMonitorYaw = 0.0f;
 
 	/** How far players hear the lift */
 	UPROPERTY(EditAnywhere, Category="Lobby|Sound", meta = (ClampMin = 1, Units = "cm"))
@@ -98,17 +122,28 @@ private:
 	/** Counts players aboard and players in the lobby */
 	void CountRiders(int32& OutAboard, int32& OutPlayers) const;
 
-	/** Exit lift model, which has the button post the lobby lift model lacks. The lobby lift is switched to it to look the same */
+	/** Lift model the lobby lift is shown as: the shelter's lift, railed all round with a walk-on gap at the front (+X) and no button, so both lifts look the same */
 	UPROPERTY(EditAnywhere, Category="Lobby|Lift")
-	TObjectPtr<UStaticMesh> ExitLiftPlatform;
+	TObjectPtr<UStaticMesh> RailedLiftPlatform;
 
-	/** Button on the lift's post, moving with the lift like the exit lift's */
+	/** Button in the call box of ButtonPost. It stays on the floor when the lift leaves */
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	TObjectPtr<UStaticMeshComponent> LiftButton;
+
+	/** Post standing on the floor behind the lift that carries the button */
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	TObjectPtr<UStaticMeshComponent> ButtonPost;
+
+	/** Puts the button post on the floor behind the lift and the button on it */
+	void PlaceButtonPost();
 
 	/** Invisible walls that keep the riders on the lift while it rises */
 	UPROPERTY(EditAnywhere, Category="Lobby|Lift")
 	FLiftCage Cage;
+
+	/** Map monitor this machine spawned */
+	UPROPERTY(Transient)
+	TObjectPtr<class ALobbyMapMonitor> MapMonitor;
 
 	/** Lift platform in this level */
 	UPROPERTY(Transient)

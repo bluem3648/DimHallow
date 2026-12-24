@@ -11,6 +11,8 @@ class DIMHALLOW_API UTitleScreenWidget : public UUserWidget
 public:
 	/** Opens the screen and graphics settings as a popup over the title, the same one the Tab menu uses. */
 	UFUNCTION() void HandleSettings();
+	/** Gives keyboard focus to the first menu button. */
+	void FocusPrimary();
 protected:
 	/** Builds the temporary layout without requiring a new map or binary asset. */
 	virtual TSharedRef<SWidget> RebuildWidget() override;

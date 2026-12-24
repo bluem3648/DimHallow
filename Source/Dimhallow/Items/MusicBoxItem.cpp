@@ -13,6 +13,8 @@
 
 AMusicBoxItem::AMusicBoxItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(오르골)
+	ItemMassKg = 2.0f;
 	// 바닥에 놓인 오르골의 크랭크·드럼을 돌리고, 서버는 재생이 끝나는 때를 확인합니다.
 	PrimaryActorTick.bCanEverTick = true;
 
@@ -84,7 +86,7 @@ float AMusicBoxItem::GetSpringAt(double Now) const
 	}
 	if (bUnwinding)
 	{
-		return FMath::Max(PlayStartSpring - static_cast<float>(FMath::Max(Now - PlayStartTime, 0.0)) / PlayTimePerWindSecond, 0.0f);
+		return FMath::Max(PlayStartSpring - static_cast<float>(FMath::Max(Now - PlayStartTime, 0.0)) / GetPlayTimePerWindSecond(), 0.0f);
 	}
 	return 0.0f;
 }
@@ -149,10 +151,10 @@ void AMusicBoxItem::UpdateWindAudio()
 
 FText AMusicBoxItem::GetSlotLabel() const
 {
-	const FText Seconds = FText::AsNumber(FMath::CeilToInt(GetSpring() * (IsWinding() ? 1.0f : PlayTimePerWindSecond)));
-	if (IsWinding()) return FText::Format(NSLOCTEXT("Item", "MusicBoxWinding", "{0} (감는 중 {1}초)"), DisplayName, Seconds);
-	if (IsPlaying()) return FText::Format(NSLOCTEXT("Item", "MusicBoxPlaying", "{0} (재생 중 {1}초)"), DisplayName, Seconds);
-	return DisplayName;
+	const FText Seconds = FText::AsNumber(FMath::CeilToInt(GetSpring() * (IsWinding() ? 1.0f : GetPlayTimePerWindSecond())));
+	if (IsWinding()) return FText::Format(NSLOCTEXT("Item", "MusicBoxWinding", "{0} (감는 중 {1}초)"), GetLeveledName(), Seconds);
+	if (IsPlaying()) return FText::Format(NSLOCTEXT("Item", "MusicBoxPlaying", "{0} (재생 중 {1}초)"), GetLeveledName(), Seconds);
+	return GetLeveledName();
 }
 
 void AMusicBoxItem::StartUse()

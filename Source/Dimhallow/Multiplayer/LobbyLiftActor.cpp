@@ -4,6 +4,8 @@
 #include "Dimhallow.h"
 #include "DimhallowCharacter.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Multiplayer/LobbyMapMonitor.h"
+#include "Interaction/LiftButtonPost.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameInstance.h"
@@ -38,11 +40,14 @@ ALobbyLiftActor::ALobbyLiftActor()
 	LiftButton->SetCollisionResponseToAllChannels(ECR_Ignore);
 	LiftButton->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	LiftButton->SetVisibility(false);
+	// 버튼은 리프트에 붙지 않고, 행선지 모니터와 리프트 사이 바닥에 선 기둥에 있습니다
+	ButtonPost = LiftButtonPost::Create(this, RootComponent);
 	Cage.Create(this, RootComponent);
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ExitLiftMesh(TEXT("/Game/MapGen/Modules/Exit/Meshes/SM_Exit_LiftPlatform.SM_Exit_LiftPlatform"));
-	if (ExitLiftMesh.Succeeded()) ExitLiftPlatform = ExitLiftMesh.Object;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RailedLiftMesh(TEXT("/Game/MapGen/Modules/Shelter/Meshes/SM_Shelter_StartLift.SM_Shelter_StartLift"));
+	if (RailedLiftMesh.Succeeded()) RailedLiftPlatform = RailedLiftMesh.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftMove(TEXT("/Game/Audio/Interaction/Lift_Move.Lift_Move"));
 	if (DefaultLiftMove.Succeeded()) LiftMoveSound = DefaultLiftMove.Object;
+	MapMonitorClass = ALobbyMapMonitor::StaticClass();
 }
 
 void ALobbyLiftActor::BeginPlay()
@@ -50,6 +55,15 @@ void ALobbyLiftActor::BeginPlay()
 	Super::BeginPlay();
 	FindLift();
 	UpdateLift();
+	// 행선지 모니터는 리프트 버튼 기둥 너머에 둡니다. 상태는 방 금고에 있어서 각 컴퓨터가 자기 것을 세웁니다
+	if (LiftActor && MapMonitorClass && GetNetMode() != NM_DedicatedServer)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FTransform At(LiftStart.GetRotation() * FRotator(0.0f, MapMonitorYaw, 0.0f).Quaternion(), LiftStart.TransformPosition(MapMonitorOffset));
+		MapMonitor = GetWorld()->SpawnActor<ALobbyMapMonitor>(MapMonitorClass, At, Params);
+		if (MapMonitor) MapMonitor->Setup(this);
+	}
 }
 
 void ALobbyLiftActor::FindLift()
@@ -66,8 +80,18 @@ void ALobbyLiftActor::FindLift()
 		return;
 	}
 	LiftActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
-	// 로비 리프트 모델에는 버튼 기둥이 없어서, 기둥이 달린 탈출 리프트 모델(크기·재질 같음)로 바꿔 탈출구와 똑같이 보이게 합니다.
-	if (ExitLiftPlatform) LiftActor->GetStaticMeshComponent()->SetStaticMesh(ExitLiftPlatform);
+	// 쉘터 리프트와 똑같이, 사방에 난간이 있고 앞(+X)만 뚫린 모델(크기·재질 같음)로 바꿉니다
+	if (RailedLiftPlatform) LiftActor->GetStaticMeshComponent()->SetStaticMesh(RailedLiftPlatform);
+	PlaceButtonPost();
+}
+
+void ALobbyLiftActor::PlaceButtonPost()
+{
+	if (!LiftActor) return;
+	const FTransform Stand = LiftButtonPost::FindStand(GetWorld(), LiftStart, ButtonPostOffset, ButtonPostYaw, TArray<const AActor*>{ this, LiftActor.Get() });
+	ButtonPost->SetWorldTransform(Stand);
+	ButtonPost->SetVisibility(true);
+	LiftButton->SetWorldLocationAndRotation(Stand.TransformPosition(LiftButtonPost::ButtonAt), Stand.GetRotation());
 	LiftButton->SetVisibility(true);
 }
 
@@ -181,10 +205,11 @@ void ALobbyLiftActor::UpdateLift()
 	if (!LiftActor) return;
 	const double Now = GetServerTime();
 	LiftActor->SetActorLocation(LiftStart.GetLocation() + FVector(0, 0, GetLiftHeight(Now)));
-	// 버튼은 탈출 리프트와 같은 자리(리프트 기둥 위)에 붙어 리프트와 같이 움직이고, 누르면 쑥 들어갔다 나옵니다.
+	// 버튼은 바닥의 기둥에 그대로 있고, 누르면 쑥 들어갔다 나옵니다.
 	const float Press = ButtonPressedAt >= 0.0 && Now - ButtonPressedAt < 0.35 ? 1.5f : 0.0f;
+	const FTransform Stand = ButtonPost->GetComponentTransform();
+	LiftButton->SetWorldLocation(Stand.TransformPosition(LiftButtonPost::ButtonAt - FVector(Press, 0.0f, 0.0f)));
 	const FTransform Lift = LiftActor->GetActorTransform();
-	LiftButton->SetWorldLocationAndRotation(Lift.TransformPosition(FVector(-176.0f - Press, 0.0f, 110.0f)), Lift.GetRotation());
 	// 출발하면 리프트가 다시 내려올 때까지 아무도 리프트에서 내리거나 뛰어내리지 못합니다.
 	Cage.Update(Lift, DepartTime >= 0.0);
 	if (GetNetMode() == NM_DedicatedServer) return;

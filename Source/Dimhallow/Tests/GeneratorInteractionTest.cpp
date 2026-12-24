@@ -38,7 +38,7 @@ bool FGeneratorInteractionTest::RunTest(const FString& Parameters)
 	ABatteryItem* Battery = World->SpawnActor<ABatteryItem>(ABatteryItem::StaticClass(), FVector(0, 0, -600), FRotator::ZeroRotator, Spawn);
 	TestTrue(TEXT("Battery picked up"), Inventory->TryAddItem(Battery) != INDEX_NONE);
 	TestTrue(TEXT("Battery goes straight into both hands"), Inventory->GetEquippedItem() == Battery && Inventory->IsHoldingHeavyItem());
-	TestTrue(TEXT("Battery holder walks"), Character->GetCarryMoveSpeed() > 0.0f);
+	TestTrue(TEXT("Battery holder moves and runs as usual"), Character->GetCarryMoveSpeed() < 0.0f);
 	AItemBase* Third = World->SpawnActor<AItemBase>(ItemClass, FVector(0, 0, -700), FRotator::ZeroRotator, Spawn);
 	TestEqual(TEXT("Nothing else picked up while holding the battery"), Inventory->TryAddItem(Third), (int32)INDEX_NONE);
 	Third->Destroy();

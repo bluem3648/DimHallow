@@ -1,14 +1,17 @@
-"""Shelter (L module): a concrete bunker buried under an earth mound, with shop machines inside.
+"""Shelter (L module): a concrete bunker buried under an earth mound, with the shop and the start lift inside.
+The round starts here: the players ride the start lift up out of a shaft in the middle of the room (2026-12-19,
+the separate start module was folded into the shelter and the room grew from 11.6 x 10 m to 16 x 14 m).
 
 Load in Blender after mapgen_blender.py, then call build_all() and export_all().
 All sizes are UE cm, module origin = slot centre at ground level (z = 0). Nothing goes below z = 0 except
 slab undersides, because the fixed Landscape closes the ground off at z = 0.
 
 Layout (top view, +X towards the trench, i.e. the way in):
-    Mound        plateau x -1000..240, y -540..540 at 4.8 m, skirt falling 0.62 per cm to the ground.
+    Mound        plateau x -1440..240, y -740..740 at 4.8 m, skirt falling 0.55 per cm to the ground.
                  A trench is cut out of it for x > 240, |y| < 300, so the way to the door is open.
-    Body         outer x -1000..240, y -540..540, buried. One room inside: x -960..200, y -500..500,
-                 ceiling 2.8 m, empty floor. The shop is the booth set into the far wall (x -960), which
+    Body         outer x -1440..240, y -740..740, buried. One room inside: x -1400..200, y -700..700,
+                 ceiling 2.8 m. The start lift's 4.2 m shaft opens in the floor at START_LIFT.
+                 The shop is the booth set into the far wall (x -1400), which
                  faces the door: a partition used to stand here for six vending machines, taken out
                  2026-11-23 because the booth's window has to look into solid wall for the dark behind it.
     Entry stub   outer x 240..560, y -230..230. Corridor x 240..520, y -150..150, ceiling 2.3 m, blast door
@@ -26,20 +29,20 @@ import random
 OUT = r"D:\Unreal_Project\project-temp\SourceArt\MapGen\Shelter"
 
 # ---------------------------------------------------------------- layout (cm)
-X0, X1 = -1000.0, 240.0        # buried body, outer faces
-Y0, Y1 = -540.0, 540.0
+X0, X1 = -1440.0, 240.0        # buried body, outer faces
+Y0, Y1 = -740.0, 740.0
 SX1 = 560.0                    # entry stub outer face (+X)
 SY = 230.0                     # entry stub outer half width
 T = 40.0                       # wall thickness (thick concrete)
 F = 20.0                       # floor slab
 CS = 30.0                      # ceiling slab
-ROOM = (-960.0, 200.0, -500.0, 500.0, 280.0)     # the one room inside: interior x0, x1, y0, y1, ceiling
+ROOM = (-1400.0, 200.0, -700.0, 700.0, 280.0)     # the one room inside: interior x0, x1, y0, y1, ceiling
 COR = (240.0, 520.0, -150.0, 150.0, 230.0)
 ROOF = 310.0                   # top of the hall's ceiling slab
 HEADWALL = 330.0               # the front wall reaches this high, just over the earth banked on the corridor
 DOOR_W, DOOR_H = 80.0, 215.0   # blast door opening: half width, height
 
-SHOP_X = -958.0                 # the shop booth stands here, 2 cm proud of the room's far wall
+SHOP_X = -1398.0                # the shop booth stands here, 2 cm proud of the room's far wall
 # Openings cut through the far wall where the booth's windows are. The booth lines each window and
 # closes it off itself, so without these you look at the wall's own inner face 2 cm behind the glass.
 # They are 4 cm wider all round than the booth's lining so that no two faces share a plane, and the
@@ -49,16 +52,23 @@ SHOP_HOLES = [(-52.0, 52.0, 108.0, 182.0),        # the serving window
                (-214.5, -88.5, 100.0, 236.0)]
 SHOP_PLUG = 6.0                 # the outside of each opening is plugged, or the mound's open skin lets daylight in
 
-# Hole in the floor slab for the sell lift at (-860, -330). Its shaft goes 2.3 m down and the plate
-# travels 2 m into it, so the slab has to be open over the whole 140 x 140 opening. 2 cm clear all
-# round, and the lift's own kerb (168 x 168) covers the join: (x0, x1, y0, y1).
-# The lift was 80 x 80 at (-860, -310) until 2026-11-24, then 113 and 124 as it was widened. At
-# 140 x 140 the barrels that stood beside it had to go; now the kerb clears the west wall by 7 cm,
-# the shop booth by 22 cm, and the post's button clears the workbench by 7 cm
-LIFT_HOLE = (-941.0, -797.0, -428.0, -284.0)
+# Hole in the floor slab for the sell lift (Shop_SellLift, ASellMachineActor) at (-1290, 390), in the corner between the shop
+# booth and the cots. It was taken out on 2026-12-19 and put back on 2026-12-24, on the other side of the booth because the
+# keycard dispenser took its old spot. The shaft goes 12 m down, so the slab has to be open over the whole 140 x 140 opening:
+# 2 cm clear all round, and the lift's own kerb (168 x 168) covers the join: (x0, x1, y0, y1)
+LIFT_HOLE = (-1362.0, -1218.0, 318.0, 462.0)
 
-MOUND_C = (-380.0, 0.0)        # plateau centre
-MOUND_A = (620.0, 540.0)       # plateau half extents (the body's footprint)
+# Start lift (SM_Shelter_StartLift from run_start_lift.py, driven by AStartLiftActor): a 4.2 m opening, the same as the exit's shaft, with
+# the deck waiting START_TRAVEL below the floor while the round loads. The deck's frame hangs 41 cm under its top,
+# so the pit floor is 4 cm below that. Open side (+X) faces the door.
+START_LIFT = (-450.0, 0.0)
+START_O = 210.0                 # half size of the opening
+START_TRAVEL = 350.0            # AStartLiftActor.LiftTravel in the shelter level
+START_PIT = START_TRAVEL + 45.0
+START_HOLE = (START_LIFT[0] - START_O, START_LIFT[0] + START_O, START_LIFT[1] - START_O, START_LIFT[1] + START_O)
+
+MOUND_C = (-600.0, 0.0)        # plateau centre
+MOUND_A = (840.0, 740.0)       # plateau half extents (the body's footprint)
 MOUND_H = 480.0                # plateau height
 MOUND_SLOPE = 0.55             # skirt fall per cm out from the plateau
 TRENCH_X = 560.0               # the cut starts at the front wall, so the earth stays on the corridor's roof
@@ -89,16 +99,50 @@ class Shell:
         return o
 
 
-def floor_hole(s, x0, x1, y0, y1, z0, z1, hole, mat="M_Floor"):
-    """Floor slab laid in eight pieces round one rectangular hole = (hx0, hx1, hy0, hy1)."""
-    hx0, hx1, hy0, hy1 = hole
-    xs = [x0, hx0, hx1, x1]
-    ys = [y0, hy0, hy1, y1]
-    for i in range(3):
-        for j in range(3):
-            if i == 1 and j == 1:
+def floor_holes(s, x0, x1, y0, y1, z0, z1, holes, mat="M_Floor"):
+    """Floor slab laid as a grid of pieces round rectangular holes = [(hx0, hx1, hy0, hy1), ...]."""
+    xs = sorted({x0, x1, *[h[0] for h in holes], *[h[1] for h in holes]})
+    ys = sorted({y0, y1, *[h[2] for h in holes], *[h[3] for h in holes]})
+    for xa, xb in zip(xs, xs[1:]):
+        for ya, yb in zip(ys, ys[1:]):
+            cx, cy = (xa + xb) / 2, (ya + yb) / 2
+            if any(h[0] < cx < h[1] and h[2] < cy < h[3] for h in holes):
                 continue
-            s.box(xs[i], xs[i + 1], ys[j], ys[j + 1], z0, z1, mat)
+            s.box(xa, xb, ya, yb, z0, z1, mat)
+
+
+def build_start_shaft(s):
+    """Shaft under the start lift: concrete walls and a pit floor, a steel frame and a hazard band round the opening."""
+    hx0, hx1, hy0, hy1 = START_HOLE
+    W = 30.0
+    zb = -START_PIT
+    s.box(hx0 - W, hx1 + W, hy0 - W, hy1 + W, zb - 20, zb, "M_Wall")
+    s.box(hx0 - W, hx0, hy0 - W, hy1 + W, zb, -F, "M_Wall")
+    s.box(hx1, hx1 + W, hy0 - W, hy1 + W, zb, -F, "M_Wall")
+    s.box(hx0, hx1, hy0 - W, hy0, zb, -F, "M_Wall")
+    s.box(hx0, hx1, hy1, hy1 + W, zb, -F, "M_Wall")
+    # guide rails in the corners, the same as in the exit's shaft
+    for sx in (hx0 + 8, hx1 - 8):
+        for sy in (hy0 + 8, hy1 - 8):
+            s.box(sx - 7, sx + 7, sy - 7, sy + 7, zb, 0, "M_Steel", col=False)
+    # steel frame flush round the opening and a striped hazard band outside it, a hair above the floor
+    FR, BAND = 15.0, 40.0
+    s.box(hx0 - FR, hx1 + FR, hy0 - FR, hy0, 0, 1.0, "M_Steel", col=False)
+    s.box(hx0 - FR, hx1 + FR, hy1, hy1 + FR, 0, 1.0, "M_Steel", col=False)
+    s.box(hx0 - FR, hx0, hy0, hy1, 0, 1.0, "M_Steel", col=False)
+    s.box(hx1, hx1 + FR, hy0, hy1, 0, 1.0, "M_Steel", col=False)
+    a0, a1 = hx0 - FR - BAND, hx1 + FR + BAND
+    b0, b1 = hy0 - FR - BAND, hy1 + FR + BAND
+    n = 12
+    for k in range(n):   # stripes along the +-Y sides (full length) and the +-X sides (between them)
+        xa, xb = a0 + k * (a1 - a0) / n, a0 + (k + 1) * (a1 - a0) / n
+        mat = "M_Hazard" if k % 2 == 0 else "M_Black"
+        s.box(xa, xb, b0, hy0 - FR, 0, 0.8, mat, col=False)
+        s.box(xa, xb, hy1 + FR, b1, 0, 0.8, mat, col=False)
+        ya, yb = hy0 - FR + k * (hy1 - hy0 + 2 * FR) / n, hy0 - FR + (k + 1) * (hy1 - hy0 + 2 * FR) / n
+        mat = "M_Black" if k % 2 == 0 else "M_Hazard"
+        s.box(a0, hx0 - FR, ya, yb, 0, 0.8, mat, col=False)
+        s.box(hx1 + FR, a1, ya, yb, 0, 0.8, mat, col=False)
 
 
 def wall_y(s, x0, x1, y0, y1, z1, holes=()):
@@ -206,9 +250,10 @@ def build_shell(rnd):
     cx0, cx1, cy0, cy1, ch = COR
 
     # --- floors: one slab under the body, one under the stub, a thin apron down the trench.
-    # The body's slab is laid in eight pieces round a hole, because the sell lift's shaft goes 2.3 m
-    # under the floor and a solid slab would fill the opening with concrete
-    floor_hole(s, X0, X1, Y0, Y1, -F, 0, LIFT_HOLE)
+    # The body's slab is laid in pieces round the start lift's hole, because its shaft goes under the floor
+    # and a solid slab would fill the opening with concrete. The sell lift has its own hole
+    floor_holes(s, X0, X1, Y0, Y1, -F, 0, [START_HOLE, LIFT_HOLE])
+    build_start_shaft(s)
     s.box(X1, SX1, -SY, SY, -F, 0, "M_Floor")
     s.box(SX1, REVET[-1][1], -TRENCH_Y, TRENCH_Y, -12, 4, "M_Floor")
 
@@ -331,14 +376,16 @@ def build_pipes(rnd):
     rx0, rx1, ry0, ry1, rh = ROOM
     # two runs the length of the room, under the ceiling along the +Y wall
     for y, r, mat, z in ((ry1 - 70, 7.0, "M_Rust", rh - 36), (ry1 - 104, 4.5, "M_Paint", rh - 52)):
-        b.tube([(rx1 - 20, y, z), (rx0 + 120, y, z)], [r, r], mat, seg=10)
+        b.tube([(rx1 - 20, y, z), (rx0 + 160, y, z)], [r, r], mat, seg=10)
         for x in range(int(rx0) + 40, int(rx1) - 40, 190):
             b.chamfer_box((x, y, (z + r + rh) / 2), (3.5, 3.5, rh - z - r), "M_Steel", bev=0.3)
             b.lathe([(r + 0.6, -2), (r + 1.5, -2), (r + 1.5, 2), (r + 0.6, 2)], "M_Steel",
                     c=(x, y, z), axis="X", seg=10, closed=True)
     # air duct down the room, with a grille under it
-    b.chamfer_box((-370, -180, rh - 20), (980, 46, 34), "M_Galv", bev=1.5)
-    b.chamfer_box((-370, -180, rh - 38), (56, 34, 3), "M_Steel", bev=0.5)
+    dx = (rx0 + rx1) / 2 - 60
+    b.chamfer_box((dx, -300, rh - 20), (rx1 - rx0 - 260, 46, 34), "M_Galv", bev=1.5)
+    for gx in (dx - 380, dx + 380):
+        b.chamfer_box((gx, -300, rh - 38), (56, 34, 3), "M_Steel", bev=0.5)
     # vent shafts up through the roof where the two mound vents stand
     for x, y in ((-150.0, 330.0), (-610.0, -330.0)):
         b.cyl((x, y, rh - 20), 15, 70, "Z", "M_Galv", seg=12)

@@ -96,6 +96,7 @@ protected:
 	UFUNCTION() void HandleHUDSelected(FString Item, ESelectInfo::Type SelectionType);
 	/** Shows or hides the monsters on the field map. */
 	UFUNCTION() void HandleMapMonstersSelected(FString Item, ESelectInfo::Type SelectionType);
+	UFUNCTION() void HandleVoiceMimicSelected(FString Item, ESelectInfo::Type SelectionType);
 	/** Saves the key picked for push-to-talk. A key the game already uses is refused with a notice of what it does. */
 	UFUNCTION() void HandlePushToTalkKeySelected(FInputChord SelectedKey);
 	/** Plays sound on the speakers picked from the dropdown. */
@@ -166,6 +167,8 @@ protected:
 	/** Dropdowns turning the HUD and the monsters on the field map on or off. */
 	UPROPERTY(Transient) TObjectPtr<UComboBoxString> HUDBox;
 	UPROPERTY(Transient) TObjectPtr<UComboBoxString> MapMonstersBox;
+	/** Dropdown letting a frightened character repeat this player's recorded voice to the others. */
+	UPROPERTY(Transient) TObjectPtr<UComboBoxString> VoiceMimicBox;
 	/** Button that shows the push-to-talk key and takes the next key pressed after it is clicked. */
 	UPROPERTY(Transient) TObjectPtr<class UInputKeySelector> PushToTalkKeySelector;
 	/** Line under the push-to-talk key telling what a key picked for it is already used for. */

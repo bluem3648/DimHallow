@@ -62,9 +62,9 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_EquippedItem)
 	TObjectPtr<AItemBase> EquippedItem;
 
-	/** Spare shotgun shells. The value set here is what the player starts with. Only the server changes it */
+	/** Spare shotgun shells. The value set here is what the player starts with (2 here + 2 in the gun = 4). Only the server changes it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, ReplicatedUsing = OnRep_Slots, Category="Inventory|Ammo", meta = (ClampMin = 0))
-	int32 ReserveShells = 10;
+	int32 ReserveShells = 2;
 
 	/** Server only. While locked, client requests are rejected (escaped or leaving the game) */
 	bool bLocked = false;
@@ -103,6 +103,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Inventory")
 	bool IsHoldingHeavyItem() const;
 
+	/** Server: puts the item in hand away so both hands are empty. It stays in its slot */
+	void HolsterOnServer();
+
 	/** Server: blocks or allows client requests. bInDropOnly keeps slot picking and dropping open while locked */
 	void SetLocked(bool bInLocked, bool bInDropOnly = false) { bLocked = bInLocked; bDropWhileLocked = bInLocked && bInDropOnly; }
 
@@ -121,6 +124,9 @@ public:
 
 	/** Local: asks the server to select a slot */
 	void RequestSelectSlot(int32 SlotIndex);
+
+	/** Local: a slot's number key. Selects that slot, or puts the item away (bare hands) if it is already in hand */
+	void RequestToggleSlot(int32 SlotIndex);
 
 	/** Local: asks the server to move the selection by Step slots, wrapping around at either end */
 	void RequestCycleSlot(int32 Step);
@@ -183,6 +189,10 @@ protected:
 	/** Server RPC for slot selection */
 	UFUNCTION(Server, Reliable)
 	void ServerSelectSlot(int32 SlotIndex);
+
+	/** Server RPC for a slot's number key: decided against the server's selection so a quick double press is not lost */
+	UFUNCTION(Server, Reliable)
+	void ServerToggleSlot(int32 SlotIndex);
 
 	/** Server RPC for moving the selection relative to the current slot */
 	UFUNCTION(Server, Reliable)

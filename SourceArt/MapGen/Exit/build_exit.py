@@ -170,9 +170,12 @@ def build_hatch_door(rnd):
     return o
 
 
-def build_lift_platform(rnd, name="SM_Exit_LiftPlatform", chain=True, button=False):
+def build_lift_platform(rnd, name="SM_Exit_LiftPlatform", chain=True, button=False, front_gap=None, front_button=False):
     """Cage platform, deck top at z = 0, railings on three sides, open towards +X (a chain across it unless chain=False).
-    button: a post on the far (-X) railing carrying the call box for SM_Exit_LiftButton, which sits at BUTTON_AT."""
+    button: a post on the far (-X) railing carrying the call box for SM_Exit_LiftButton, which sits at BUTTON_AT.
+    front_gap: also rail the +X side, leaving a walk-on gap this wide in its middle (the shelter's start lift).
+    front_button: a call box on top of that front railing beside the gap, facing out, so the button
+    (SM_Exit_LiftButton at front_button_at(front_gap)) is pressed from outside the lift."""
     b = Builder(name, ["M_Rust", "M_PaintYellow", "M_PaintBlack"])
     D = O - 12
     b.box((0, 0, -10), (2 * D, 2 * D, 20), "M_Rust")
@@ -194,6 +197,22 @@ def build_lift_platform(rnd, name="SM_Exit_LiftPlatform", chain=True, button=Fal
             b.box((-D + 3, 0, 8), (2, 2 * D, 16), "M_PaintBlack")
         else:
             b.box((0, (-D + 3) if side == "-Y" else (D - 3), 8), (2 * D, 2, 16), "M_PaintBlack")
+    # front railing in two halves round a walk-on gap in the middle
+    if front_gap:
+        g = front_gap / 2
+        for sy in (-1, 1):
+            y0, y1 = sy * g, sy * (D - 4)
+            yc, yl = (y0 + y1) / 2, abs(y1 - y0)
+            for y in (y0, (y0 * 2 + y1) / 3, (y0 + y1 * 2) / 3, y1):
+                b.box((D - 4, y, rail_h / 2), (6, 6, rail_h), "M_PaintYellow")
+            for z in (rail_h, rail_h / 2):
+                b.box((D - 4, yc, z), (5, yl, 5), "M_PaintYellow")
+            b.box((D - 3, yc, 8), (2, yl, 16), "M_PaintBlack")
+        if front_button:
+            bx, by, bz = front_button_at(front_gap)
+            b.box((D - 4, by, bz), (12, 18, 16), "M_PaintYellow")
+            b.box((D + 2.5, by, bz), (1, 14, 12), "M_PaintBlack")
+            b.box((D - 4, by, (rail_h + bz - 8) / 2), (5, 5, bz - 8 - rail_h + 1), "M_PaintBlack")
     # chain across the open side
     if chain:
         b.tube([(D - 4, -D + 4, 90), (D - 2, -D / 2, 72), (D, 0, 66), (D - 2, D / 2, 72), (D - 4, D - 4, 90)], [1.5] * 5, "M_Rust", seg=4)
@@ -213,10 +232,20 @@ def build_lift_platform(rnd, name="SM_Exit_LiftPlatform", chain=True, button=Fal
     ucx(name, 1, (0, -D + 4, rail_h / 2), (2 * D, 8, rail_h))
     ucx(name, 2, (0, D - 4, rail_h / 2), (2 * D, 8, rail_h))
     ucx(name, 3, (-D + 4, 0, rail_h / 2), (8, 2 * D, rail_h))
+    if front_gap:
+        g = front_gap / 2
+        for i, sy in enumerate((-1, 1)):
+            y0, y1 = sy * g, sy * D
+            ucx(name, 4 + i, (D - 4, (y0 + y1) / 2, rail_h / 2), (8, abs(y1 - y0) + 3, rail_h))
     return o
 
 
 BUTTON_AT = (-(O - 12) + 22, 0, 110)   # where the button's base sits on the lift platform
+
+
+def front_button_at(front_gap):
+    """Where the button's base sits in the call box on the front railing (front_button=True), beside the gap"""
+    return ((O - 12) + 3, -(front_gap / 2 + 22), 124)
 
 
 def build_lift_button(rnd):

@@ -35,8 +35,20 @@ struct FRoundSummary
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 SoldValue = 0;
 	/** Money the room got for winning: the base reward and a share for each player who escaped. Zero for a lost round. */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 VictoryReward = 0;
-	/** Money the sell lift paid into the room during the round. It went in as each item was sold. */
+	/** Money sales and commissions paid into the room during the round. It went in as it was earned. */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 SaleReward = 0;
+	/** The quota and how much of it is filled after this round. A lost round adds nothing */
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 Quota = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 QuotaProgress = 0;
+	/** Rounds used for that quota, this one included, and how many the team has */
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 QuotaRoundsPlayed = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 QuotaRounds = 0;
+	/** Whether this was the quota's last round and it was filled, so the next one starts */
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") bool bQuotaFilled = false;
+	/** Quota the next round plays for */
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 NextQuota = 0;
+	/** Whether the quota's rounds ran out, so the room started over from the beginning */
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") bool bRoomWiped = false;
 	/** Room money after the round was settled. */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 RoomMoney = 0;
 };

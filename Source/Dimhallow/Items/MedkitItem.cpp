@@ -17,6 +17,8 @@
 
 AMedkitItem::AMedkitItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(구급상자)
+	ItemMassKg = 2.5f;
 	InteractionText = NSLOCTEXT("Item", "PickupMedkit", "구급상자 줍기");
 	DisplayName = NSLOCTEXT("Item", "Medkit", "구급상자");
 
@@ -66,14 +68,14 @@ void AMedkitItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 FText AMedkitItem::GetSlotLabel() const
 {
 	return ReviveTarget
-		? FText::Format(NSLOCTEXT("Item", "MedkitReviving", "{0} (치료 중)"), DisplayName)
-		: DisplayName;
+		? FText::Format(NSLOCTEXT("Item", "MedkitReviving", "{0} (치료 중)"), GetLeveledName())
+		: GetLeveledName();
 }
 
 float AMedkitItem::GetReviveProgress() const
 {
 	if (!ReviveTarget) return 0.0f;
-	return FMath::Clamp(float((GetServerTime() - ReviveStartTime) / ReviveDuration), 0.0f, 1.0f);
+	return FMath::Clamp(float((GetServerTime() - ReviveStartTime) / GetReviveDuration()), 0.0f, 1.0f);
 }
 
 double AMedkitItem::GetServerTime() const
@@ -169,7 +171,7 @@ void AMedkitItem::TickRevive()
 		return;
 	}
 
-	if (GetServerTime() - ReviveStartTime >= ReviveDuration) FinishRevive();
+	if (GetServerTime() - ReviveStartTime >= GetReviveDuration()) FinishRevive();
 }
 
 void AMedkitItem::CancelRevive()

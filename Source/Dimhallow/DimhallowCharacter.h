@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
 #include "Interaction/RepairSkillCheck.h"
+#include "Interaction/MovingSound.h"
 #include "DimhallowCharacter.generated.h"
 
 class UInputComponent;
@@ -32,6 +33,8 @@ class ADimhallowCharacter : public ACharacter
 {
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
+	friend class FItemPhysicsTest;
+	friend class FShoppingCartTest;
 	friend class FHolsterTest;
 	friend class FGeneratorInteractionTest;
 	friend class FItemUseTest;
@@ -40,6 +43,7 @@ class ADimhallowCharacter : public ACharacter
 	friend class FDownedTest;
 	friend class FPlayerLifeTest;
 	friend class FVendingMachineTest;
+	friend class FStartLiftSellTest;
 	friend class FSellMachineTest;
 	friend class FFaceClingerPullTest;
 	friend class FPurchaseCarryOverTest;
@@ -120,10 +124,22 @@ public:
 	float GetBleedOutRemaining() const;
 	/** How long a downed player can wait for a medkit before dying */
 	float GetBleedOutTime() const { return BleedOutTime; }
+	/** How far the downed player has held E to give up, 0 to 1, or -1 when not holding */
+	float GetGiveUpProgress() const;
 	/** Whether the right arm should hold the equipped item forward instead of swinging. */
 	bool ShouldHoldItemForward() const;
 	// 정상 플레이 제한 상태입니다. 기절 시 느린 이동만 별도로 허용합니다.
 	bool IsOutOfPlay() const;
+	/** Lying on the ground after a teammate's hit, until back on their feet: can't move, look round or use anything */
+	bool IsKnockedDown() const;
+	/** Development only: throws a bare-handed punch as a left click would */
+	void TestPunch() { ServerPunch(); }
+	/** Development only: holds the punch pose this many seconds in, for frame by frame captures. Negative lets it play */
+	float PunchTestElapsed = -1.0f;
+
+	/** Where in the punch clip the pose is this frame, in seconds */
+	float PunchClipTime = 0.0f;
+	virtual float TakeDamage(float Damage, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 	/** True once the player has left the game and the pawn only waits to drop what it carried */
 	bool IsLeaving() const { return bDisconnectDropPending; }
 	bool CanPlay() const;
@@ -131,10 +147,40 @@ public:
 	bool CanMoveInCurrentState() const;
 	/** Speed cap used by server and autonomous movement prediction. */
 	float GetDownedMoveSpeed() const { return DownedMoveSpeed; }
-	/** Speed cap while the player holds the field map up to read it, or a negative value while not reading */
+	/** Speed cap while the player has the field map (M) open, or a negative value while not reading */
 	float GetMapReadingMoveSpeed() const;
+
+	/** Local: opens or closes the field map for movement. Set here at once for prediction and sent to the server */
+	void SetReadingMap(bool bReading);
+
+	/** Returns true while the player has the field map (M) open */
+	bool IsReadingMap() const { return bReadingMap; }
 	/** Speed cap while the player carries the battery in both arms, or a negative value while not */
 	float GetCarryMoveSpeed() const;
+
+	/** Fastest this player may move while using the item in hand (bandage, medkit). Negative when not slowed */
+	float GetItemUseMoveSpeed() const;
+
+	/** Speed cap while dragging or helping drag a monster's body, or a negative value while not */
+	float GetCorpseDragMoveSpeed() const;
+
+	/** Speed cap while pushing a shopping cart, or a negative value while not */
+	float GetCartPushMoveSpeed() const;
+
+	/** Speed cap while dragging a heavy item along the ground, or a negative value while not */
+	float GetGrabDragMoveSpeed() const;
+
+	/** The shopping cart this player pushes, on every machine, or null */
+	class AShoppingCartActor* GetPushingCart() const { return PushingCart; }
+
+	/** True while this player drags an item or pushes a cart by hand, as the server has it (on the server and the owning machine) */
+	bool IsGrabbing() const { return GrabbedItem != nullptr || PushingCart != nullptr; }
+
+	/** Server: remembers which body this player is dragging or helping drag. Set by the body itself */
+	void SetDraggingCorpse(class AMonsterBase* Corpse) { DraggingCorpse = Corpse; }
+
+	/** Returns the body this player is dragging or helping drag, if any */
+	class AMonsterBase* GetDraggingCorpse() const { return DraggingCorpse.Get(); }
 	/** Rejects jumping in movement simulation as well as at the input boundary. */
 	virtual bool CanJumpInternal_Implementation() const override;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
@@ -164,11 +210,23 @@ public:
 	/** Server: a monster grabs this player. Input is locked and the view turns to the monster's head until EndExecutionOnServer */
 	void BeginExecutionOnServer(AActor* Monster);
 
+	/** Server: holds the player still so something else (the corpse lift) can carry them */
+	void HoldForRideOnServer();
+
 	/** Server: the monster lets go. The caller then downs the player */
 	void EndExecutionOnServer();
 
 	/** Returns true while a monster is executing this player */
 	bool IsBeingExecuted() const { return Executor != nullptr; }
+	/** Held by a monster, or let go a moment ago: no monster grabs them now */
+	bool IsGrabProtected() const;
+
+	/** After a monster lets go (hit mid-execution), how long no monster can grab this player again */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0, Units = "s"))
+	float ExecutionReleaseGrace = 3.0f;
+
+	/** Server world time a monster last let go of this player, or negative */
+	double ExecutionReleaseTime = -1.0;
 
 	/** Monster holding this player right now, or null */
 	AActor* GetCaptor() const { return Executor; }
@@ -188,6 +246,96 @@ public:
 	/** Returns how far this player can reach an interactable */
 	float GetInteractionDistance() const { return InteractionDistance; }
 
+	/** Downed teammate this player carries over the shoulder, on every machine, or null */
+	ADimhallowCharacter* GetCarriedTeammate() const { return CarriedTeammate; }
+
+	/** Teammate carrying this downed player over the shoulder, on every machine, or null */
+	ADimhallowCharacter* GetShoulderCarrier() const { return ShoulderCarrier; }
+
+	/** True while something rides on this player's left shoulder: a downed teammate, or a load such as the drum */
+	bool IsShoulderCarrying() const;
+
+	/** Speed cap while carrying a teammate over the shoulder, or a negative value while not */
+	float GetTeammateCarryMoveSpeed() const;
+
+	/** Whether this player could lift that downed teammate onto the shoulder right now */
+	bool CanCarryTeammate(const ADimhallowCharacter* Teammate) const;
+
+	/** Server: lifts a downed teammate onto this player's shoulder, or with nullptr sets the carried one down in front. Returns true if it changed */
+	bool SetCarriedTeammateOnServer(ADimhallowCharacter* Teammate);
+
+	/** How far E has been held on a downed teammate to lift them, 0 to 1, or -1 when not holding */
+	float GetCarryHoldProgress() const;
+
+	/** Arms-only mesh drawn in the player's own view in place of the whole body. Others still see the whole body, and its shadow shows to the player too.
+	 *  Left empty (or missing), the first-person mesh keeps whatever the blueprint gives it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|FirstPerson")
+	TSoftObjectPtr<USkeletalMesh> FirstPersonArmsMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Characters/Player/SKM_Player_Arms.SKM_Player_Arms")));
+
+	/** Upper-body motion while something rides on the left shoulder. The legs keep walking */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder")
+	TObjectPtr<UAnimSequenceBase> ShoulderCarryAnimation;
+
+	/** How fast the shoulder carry motion blends in and out, in full blends per second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder", meta = (ClampMin = 0.1))
+	float ShoulderCarryBlendSpeed = 4.0f;
+
+	/** Shoulder bone the seat for the load is taken from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder")
+	FName ShoulderSeatBone = TEXT("upperarm_l");
+
+	/** Neck bone the seat for the load is taken toward */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder")
+	FName ShoulderSeatNeckBone = TEXT("neck_01");
+
+	/** Where the seat sits between the shoulder bone (0) and the neck bone (1) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder", meta = (ClampMin = 0, ClampMax = 1))
+	float ShoulderSeatTowardNeck = 0.35f;
+
+	/** How long E is held on a downed teammate to lift them onto the shoulder */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "s"))
+	float CarryTeammateHoldTime = 1.0f;
+
+	/** Fastest a player carrying a teammate can move: walking, never running */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "cm/s"))
+	float CarryTeammateMoveSpeed = 250.0f;
+
+	/** How far past the interaction distance a downed teammate can still be lifted, from the carrier's middle to theirs */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "cm"))
+	float CarryTeammateReachSlack = 100.0f;
+
+	/** How far the carried teammate's middle sits above the seat on the shoulder */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (Units = "cm"))
+	float CarriedTeammateLift = 0.0f;
+
+	/** Turn of the carried teammate from the way the carrier faces: 180 lays the head down the carrier's back */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (Units = "deg"))
+	float CarriedTeammateYaw = 180.0f;
+
+	/** How far in front of the carrier, past both bodies, the teammate is set down */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "cm"))
+	float CarryTeammateDropDistance = 20.0f;
+
+	/** How far the carried teammate's upper body folds over the shoulder */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, ClampMax = 120, Units = "deg"))
+	float CarriedFoldAngle = 72.0f;
+
+	/** How far the carried teammate's head drops on top of the fold */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float CarriedHeadDrop = 30.0f;
+
+	/** How far the carried teammate's arms and legs sway */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "deg"))
+	float CarriedSwingAngle = 9.0f;
+
+	/** How many times a second the carried teammate's arms and legs sway */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0))
+	float CarriedSwingRate = 1.3f;
+
+	/** How far the carried teammate's legs trail, as a share of hanging straight down */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, ClampMax = 1))
+	float CarriedLegTrail = 0.55f;
+
 	/** The little hop back after the mask is torn off: how fast backwards, and how high */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mask|Pull", meta = (ClampMin = 0, Units = "cm/s"))
 	float MaskPulledStaggerSpeed = 120.0f;
@@ -198,8 +346,26 @@ public:
 	UFUNCTION(Client, Reliable)
 	void ClientStaggerBack(FVector Launch);
 
+	/** Owner: blood floods in from the screen edges after a monster's hit the player lived through, then fades */
+	UFUNCTION(Client, Reliable)
+	void ClientMonsterHitBlood();
+
+	/** How far blood creeps in from the screen edges when a monster hits you and you live */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Hurt", meta = (ClampMin = 0, ClampMax = 1))
+	float MonsterHitBlood = 0.7f;
+
+	/** Blood still to be shown from a monster's hit, taken up on the next tick */
+	float PendingHitBlood = 0.0f;
+
 	/** The face clinger on this player's face, on every machine, or nullptr */
 	AActor* GetClingingMask() const { return ClingingMask; }
+
+private:
+	/** Body this player is dragging or helping drag, on every machine so movement prediction uses the same speed */
+	UPROPERTY(Replicated)
+	TObjectPtr<class AMonsterBase> DraggingCorpse;
+
+public:
 
 	/** True while this machine shows this character's own third-person body rather than its first-person view: the orbit test camera, or spectating someone else */
 	bool IsShowingOwnBody() const;
@@ -223,6 +389,10 @@ public:
 	/** How strong the blood at the edges of the view is while a face clinger is on, pulsing a little around it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, ClampMax = 1))
 	float ClingBlood = 0.55f;
+
+	/** How far blood creeps in from the screen edges when a teammate knocks you over; it fades while you get back up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta = (ClampMin = 0, ClampMax = 1))
+	float KnockDownBlood = 0.6f;
 
 	/** Share of the time to going down, with a face clinger on, after which the victim's own view starts to turn red */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Downed|FaceClinger", meta = (ClampMin = 0, ClampMax = 1))
@@ -376,6 +546,11 @@ public:
 
 	UInventoryComponent* GetInventory() const { return Inventory; }
 
+	/** Returns the hidden sanity */
+	class UFearComponent* GetFear() const { return Fear; }
+	class UVoiceMimicComponent* GetVoiceMimic() const { return VoiceMimic; }
+	class UFearSymptomComponent* GetFearSymptoms() const { return FearSymptoms; }
+
 	/** The copy of the held item's mesh in the first person view, which only this player sees. Items that change their look while held,
 	 *  such as the map, put their material on it */
 	UStaticMeshComponent* GetLocalHeldMesh() const { return LocalHeldMesh; }
@@ -400,6 +575,13 @@ protected:
 	/** Set by the server when a downed player is not revived within BleedOutTime. Stays downed as well, so everything that counts
 	 *  downed players still does; a dead player cannot move or be revived and watches the others instead */
 	UPROPERTY(ReplicatedUsing=OnRep_Dead) bool bDead = false;
+	/** Whether the player has the field map (M) open, which slows them to a walk. Replicated so movement prediction agrees */
+	UPROPERTY(Replicated) bool bReadingMap = false;
+	/** Fastest the player walks while the field map is open; running is not possible */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Field Map", meta = (ClampMin = 0, Units = "cm/s"))
+	float MapReadingMoveSpeed = 150.0f;
+	/** Server: the owner opened or closed the field map */
+	UFUNCTION(Server, Reliable) void ServerSetReadingMap(bool bReading);
 	/** Server time the player went down, for the countdown every machine shows; negative while standing */
 	UPROPERTY(Replicated) double DownedServerTime = -1.0;
 	/** How long a downed player can wait for a medkit before dying. 0 never dies */
@@ -410,6 +592,317 @@ protected:
 	/** Server: the downed player dies */
 	void DieOnServer();
 	UFUNCTION() void OnRep_Dead();
+	/** Bumped by the server each time a teammate knocks this player over; every machine starts the motion when it changes */
+	UPROPERTY(ReplicatedUsing=OnRep_KnockDownCount) uint8 KnockDownCount = 0;
+	/** World yaw the player faced when knocked over, so every machine lays the motion out the same way whatever the actor's rotation is doing */
+	UPROPERTY(Replicated) float KnockDownYaw = 0.0f;
+	UFUNCTION() void OnRep_KnockDownCount();
+	/** Bumped by the server each time this player throws a punch; every machine plays it when it changes */
+	UPROPERTY(ReplicatedUsing=OnRep_PunchCount) uint8 PunchCount = 0;
+	UFUNCTION() void OnRep_PunchCount();
+	UFUNCTION(Server, Reliable) void ServerPunch();
+
+	/** Bare hand held on a floor item: grabs it and drags it along where the player looks */
+	UFUNCTION(Server, Reliable) void ServerStartGrab(AItemBase* Item);
+
+	/** Lets go of the item dragged by hand, or the cart pushed */
+	UFUNCTION(Server, Reliable) void ServerStopGrab();
+
+	/** Bare hand held on a shopping cart: takes the handle and pushes it in front */
+	UFUNCTION(Server, Reliable) void ServerStartPushCart(class AShoppingCartActor* Cart);
+
+	/** Server: keeps the pushed cart in front and lets go when the player can't push any more */
+	void UpdateCartPushOnServer(float DeltaSeconds);
+
+	/** Shopping cart pushed by this player, on every machine so movement prediction uses the same speed cap */
+	UPROPERTY(Replicated)
+	TObjectPtr<class AShoppingCartActor> PushingCart;
+
+	/** Server: lets go of the dragged item, if any */
+	void StopGrabOnServer();
+
+	/** Server: moves the dragged item's target along the look direction and lets go when it can't follow */
+	void UpdateGrabOnServer(float DeltaSeconds = 0.0f);
+
+	/** Server: pulls a heavy dragged item along the ground towards a point in front of the feet. Returns false when it is left behind */
+	bool UpdateHeavyDragOnServer(float DeltaSeconds);
+
+	/** Returns true if this item is too heavy to hold up and is dragged along the ground instead (or is carried in both arms) */
+	bool IsDraggedAlongGround(const AItemBase* Item) const;
+
+	/** Pulls the item dragged by hand towards a point in front of the eyes */
+	UPROPERTY(VisibleAnywhere, Category="Player|Grab")
+	TObjectPtr<class UPhysicsHandleComponent> GrabHandle;
+
+	/** Item dragged by hand, on every machine (the grab hand on screen, the arm reaching out), or null */
+	UPROPERTY(Transient, Replicated)
+	TObjectPtr<AItemBase> GrabbedItem;
+
+	/** Loops while a heavy item is dragged along the ground */
+	UPROPERTY(EditDefaultsOnly, Category="Player|Grab")
+	TObjectPtr<class USoundBase> HeavyDragSound;
+
+	/** How far players hear the dragging */
+	UPROPERTY(EditDefaultsOnly, Category="Player|Grab", meta = (ClampMin = 1, Units = "cm"))
+	float HeavyDragSoundRadius = 2000.0f;
+
+	/** Dragging sound on this machine */
+	FMovingSound DraggingSound;
+
+	/** Where the right hand reaches while dragging an item or pushing a cart, from the eyes along the look direction (X forward, Y right, Z up) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (Units = "cm"))
+	FVector GrabHandOffset = FVector(56.0f, 14.0f, -18.0f);
+
+	/** How far each finger joint bends while the hand holds on, in degrees */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float GrabFingerCurl = 28.0f;
+
+	/** How far each thumb joint bends while the hand holds on, in degrees */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float GrabThumbCurl = 14.0f;
+
+	/** How fast the right arm reaches out when a grab starts and comes back after, in full poses per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.1))
+	float GrabPoseBlendSpeed = 6.0f;
+
+	/** How far the reaching arm is applied right now, 0 to 1 */
+	float GrabPoseAlpha = 0.0f;
+
+	/** Reaches the right arm forward while grabbing, on whichever body mesh this machine shows */
+	void ApplyGrabArm(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha);
+
+	/** True on the owning machine while right click holds a grab, so letting go releases it */
+	bool bGrabInputHeld = false;
+
+	/** How far from the eyes the dragged item is held, picked when it's grabbed */
+	float GrabHoldDistance = 0.0f;
+
+	/** Turn of the dragged item relative to the player's facing when it was grabbed */
+	FQuat GrabTurnFromFacing = FQuat::Identity;
+
+	/** Nearest the dragged item is held to the eyes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 20, Units = "cm"))
+	float GrabMinHoldDistance = 70.0f;
+
+	/** Farthest the dragged item is held from the eyes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 20, Units = "cm"))
+	float GrabMaxHoldDistance = 160.0f;
+
+	/** How far the dragged item may lag behind where it's held, such as when it's stuck behind a wall, before the hand lets go */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm"))
+	float GrabBreakDistance = 110.0f;
+
+	/** Heaviest item a bare hand holds up in the air. Heavier items, and those carried in both arms, are dragged along the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "kg"))
+	float GrabMaxMassKg = 15.0f;
+
+	/** Heaviest item that can be dragged along the ground at all */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "kg"))
+	float GrabDragMaxMassKg = 60.0f;
+
+	/** Walking speed while dragging an item just over GrabMaxMassKg along the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm/s"))
+	float GrabDragMoveSpeedLight = 200.0f;
+
+	/** Walking speed while dragging an item of GrabDragMaxMassKg along the ground. Speeds in between follow the weight */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm/s"))
+	float GrabDragMoveSpeedHeavy = 90.0f;
+
+	/** How far in front of the feet a heavy item is dragged */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 30, Units = "cm"))
+	float GrabDragDistance = 110.0f;
+
+	/** How eagerly a heavy item slides towards where it is dragged: speed per cm it is off, per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.1))
+	float GrabDragPull = 5.0f;
+
+	/** Strongest push the hand gives a heavy item, as acceleration. Ground friction takes part of it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "CentimetersPerSecondSquared"))
+	float GrabDragMaxAccel = 1600.0f;
+
+	/** How far a heavy item may lag behind where it is dragged before the hand lets go, such as when it is stuck on a rock */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm"))
+	float GrabDragBreakDistance = 220.0f;
+
+	/** Extra slack before letting go, per cm/s the player moves: a moving player's item trails a little behind */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "s"))
+	float GrabBreakSpeedSlack = 0.25f;
+
+	/** How long the item must stay too far from the hand before it slips, so a bump or a quick turn does not drop it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "s"))
+	float GrabBreakGraceTime = 0.4f;
+
+	/** Most the held point reaches ahead to make up for the item trailing behind a moving player */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "cm"))
+	float GrabMaxLead = 120.0f;
+
+	/** How long the dragged item has been too far from the hand, on the server */
+	float GrabTooFarTime = 0.0f;
+
+	/** How fast a light item follows the hand. Heavier items follow slower */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.1))
+	float GrabFollowSpeed = 14.0f;
+
+	/** Weight up to which items follow the hand at full GrabFollowSpeed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.01, Units = "kg"))
+	float GrabLightMassKg = 1.0f;
+
+	/** Share of GrabFollowSpeed the heaviest items still get */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.05, ClampMax = 1))
+	float GrabHeavyFollowShare = 0.3f;
+
+	/** Downed and held Space (or E) long enough: dies right away instead of waiting out the bleed-out */
+	UFUNCTION(Server, Reliable) void ServerGiveUp();
+
+	/** How long a downed player holds Space (or E) to give up and die at once */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0.2, Units = "s"))
+	float GiveUpHoldTime = 2.0f;
+
+	/** When this player started holding Space or E to give up, or -1 */
+	double GiveUpHoldStart = -1.0;
+	UFUNCTION(NetMulticast, Unreliable) void MulticastPunchHit(FVector_NetQuantize Where);
+
+	/** Tells the punched player's machine to jerk their view along the blow and flash the screen white. Direction is where the fist was going */
+	UFUNCTION(Client, Reliable) void ClientPunched(FVector_NetQuantizeNormal Direction);
+	/** Server: checks what the fist met when the punch lands */
+	void LandPunch();
+	/** Local time this machine started the current punch, or negative */
+	double PunchStart = -1.0;
+	/** Server time of the last punch, to space them out */
+	double LastPunchServerTime = -100.0;
+	FTimerHandle PunchTimer;
+	/** Hidden copy of the body holding the punch pose, read by ApplyPunchPose */
+	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> PunchPoseMesh;
+
+	/** Where the right fist starts and ends on the player's own screen, from the eyes along the look: X forward, Y right, Z up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch")
+	FVector PunchFirstPersonPullBack = FVector(28.0f, 15.0f, -13.0f);
+
+	/** Where the right fist is at full reach on the player's own screen, from the eyes along the look: X forward, Y right, Z up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch")
+	FVector PunchFirstPersonOffset = FVector(66.0f, 8.0f, -10.0f);
+
+	/** Seconds the fist takes to shoot out on the player's own screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0.01, Units = "s"))
+	float PunchFirstPersonOutTime = 0.09f;
+
+	/** Seconds the fist stays out on the player's own screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "s"))
+	float PunchFirstPersonHoldTime = 0.08f;
+
+	/** Seconds the fist takes to come back on the player's own screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0.01, Units = "s"))
+	float PunchFirstPersonBackTime = 0.25f;
+
+	/** Bend of the four fingers' joints for the fists on the player's own screen: X the knuckle, Y the middle joint, Z the tip joint */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (Units = "Degrees"))
+	FVector PunchFistFingerCurl = FVector(75.0f, 90.0f, 60.0f);
+
+	/** Bend of the thumb's outer joints for the fists on the player's own screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (Units = "Degrees"))
+	float PunchFistThumbCurl = 35.0f;
+
+
+	/** Seconds into the punch (after the start trim, at play rate) the fist on the player's own screen starts out */
+	float PunchFirstPersonElapsed = 0.0f;
+
+	/** Seconds the punch's motion freezes when it lands on a teammate, on everyone's screen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "s"))
+	float PunchHitStopTime = 0.07f;
+
+	/** Degrees the puncher's view dips when the punch lands */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "Degrees"))
+	float PunchCameraKick = 1.6f;
+
+	/** How far the puncher's view lunges forward when the punch lands */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "cm"))
+	float PunchCameraPush = 3.0f;
+
+	/** Seconds the puncher's view takes to settle after the punch lands */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "s"))
+	float PunchCameraKickTime = 0.25f;
+
+	/** World time the last punch landed on a teammate on this machine, or negative */
+	double PunchHitStopStart = -1.0;
+
+	/** The punch only lowers a teammate's fear when their fear is at least this high, out of 100 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, ClampMax = 100))
+	float PunchFearReliefMinFear = 70.0f;
+
+	/** Speed the punched teammate is shoved along the blow as they go down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "CentimetersPerSecond"))
+	float PunchKnockback = 450.0f;
+
+	/** Upward speed added to the shove so the teammate leaves the ground a little instead of sliding on it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "CentimetersPerSecond"))
+	float PunchKnockbackLift = 150.0f;
+
+	/** Degrees the punched player's view snaps along the blow */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "Degrees"))
+	float PunchedViewJerk = 9.0f;
+
+	/** Seconds the punched player's view takes to come back from the snap */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0.01, Units = "s"))
+	float PunchedViewJerkTime = 0.4f;
+
+	/** How white the punched player's screen flashes, 0 to 1 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, ClampMax = 1))
+	float PunchedFlashAmount = 0.55f;
+
+	/** Seconds the punched player's white flash takes to fade */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Punch", meta = (ClampMin = 0, Units = "s"))
+	float PunchedFlashTime = 0.3f;
+
+	/** World time this player was last punched, on their own machine, or negative */
+	double PunchedStart = -1.0;
+
+	/** Which way the punched view snaps: X yaw (+ right), Y pitch (+ up) */
+	FVector2D PunchedJerkDirection = FVector2D::ZeroVector;
+
+	/** Seconds from the start of a punch to the fist landing: when the motion's fist is furthest out, the blow is checked and the thud plays */
+	float GetPunchHitDelay() const;
+
+	/** True in the lobby level, where held items can't be used */
+	bool IsInLobbyLevel() const;
+
+	/** How long "can't use it here" stays on screen after clicking with an item in the lobby */
+	UPROPERTY(EditAnywhere, Category="Player|Lobby", meta = (ClampMin = 0, Units = "s"))
+	float LobbyUseHintTime = 1.5f;
+
+	/** Local: world time of the last item click refused in the lobby, or negative */
+	double LobbyUseRefusedTime = -1.0;
+
+	/** Weight of the punch over the normal pose this frame, and how much of the legs it takes (1 standing still, 0 walking) */
+	float PunchAlpha = 0.0f;
+	float PunchLegAlpha = 1.0f;
+	void UpdatePunch(float DeltaSeconds);
+	/** Lays the punch over PoseMesh: the whole body when standing, the upper body when walking. On the first person arms only the arms */
+	void ApplyPunchPose(USkeletalMeshComponent* PoseMesh, bool bFirstPerson);
+	/** Local time this machine started the current knockdown, or negative */
+	double KnockDownStart = -1.0;
+	/** Whether this machine already turned the view round and played the get-up sound for the current knockdown */
+	bool bKnockDownGetUpDone = false;
+	/** Whether the first person arms were hidden for the knockdown */
+	bool bKnockDownHidArms = false;
+	/** The first-person arms and the parts on them that were showing when the knockdown hid them; only these come back */
+	TArray<TWeakObjectPtr<USceneComponent>> KnockDownHiddenParts;
+	/** Hidden copies of the body holding the fall and the get-up poses, read by ApplyKnockDownPose */
+	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> KnockDownPoseMesh;
+	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> GetUpPoseMesh;
+	/** Weights this frame: of the motion over the normal pose, and of the get-up over the fall */
+	float KnockDownAlpha = 0.0f;
+	float KnockDownGetUpAlpha = 0.0f;
+	/** Seconds since the knockdown started, or negative */
+	float GetKnockDownElapsed() const;
+	float GetKnockDownFallLength() const;
+	float GetKnockDownTotalLength() const;
+	/** Server: knocks this player over */
+	void StartKnockDown();
+	void UpdateKnockDown(float DeltaSeconds);
+	void ApplyKnockDownPose(USkeletalMeshComponent* PoseMesh);
+	/** World transform of one bone of the knockdown pose, for the first person camera */
+	bool GetKnockDownBoneWorld(FName Bone, FTransform& Out) const;
+	USkeletalMeshComponent* MakeKnockDownPoseMesh(const TCHAR* Name);
 	/** Slow movement while awaiting revival; animation may be added independently. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed|Movement", meta=(ClampMin="0", Units="cm/s"))
 	float DownedMoveSpeed = 45.f;
@@ -419,6 +912,89 @@ protected:
 	/** Bone the mask motion takes over from, with everything above it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation")
 	FName MaskClawRootBone = TEXT("spine_01");
+	/** Bone a held item's use motion (a crowbar swing) takes over from, with everything above it. The legs keep walking */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Animation")
+	FName UseAnimationRootBone = TEXT("spine_01");
+	/** Full-body motion played when a teammate's hit (a shotgun or a crowbar) knocks this player over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown")
+	TObjectPtr<UAnimSequenceBase> KnockDownAnimation;
+	/** Full-body motion played after KnockDownAnimation to stand back up. It starts lying the other way round, so the player ends up facing back the way they fell from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown")
+	TObjectPtr<UAnimSequenceBase> GetUpAnimation;
+	/** Time in KnockDownAnimation the fall is over and the get-up motion takes over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float KnockDownEndTime = 3.6f;
+	/** Time in GetUpAnimation the get-up starts from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float GetUpStartTime = 0.2f;
+	/** Time in GetUpAnimation the player is up; the rest of the clip (arms spreading out) is skipped */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float GetUpEndTime = 1.8f;
+	/** How long the fall motion takes over from the normal pose */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float KnockDownBlendInTime = 0.15f;
+	/** How long the fall motion fades into the get-up motion */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float KnockDownCrossFadeTime = 0.4f;
+	/** How long the get-up motion fades back into the normal pose. The player can move again once it starts */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="s"))
+	float KnockDownBlendOutTime = 0.4f;
+	/** Punch thrown by a left click with empty hands. It only hurts other players, never monsters */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch")
+	TObjectPtr<UAnimSequenceBase> PunchAnimation;
+	/** Time in PunchAnimation the punch starts from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchStartTime = 0.27f;
+	/** Time in PunchAnimation the fist is furthest out and the blow lands */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchHitTime = 1.07f;
+	/** Time in PunchAnimation the punch is over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchEndTime = 1.73f;
+	/** How fast the punch motion plays */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0.1))
+	float PunchPlayRate = 1.4f;
+	/** Shortest time between two punches */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchInterval = 1.0f;
+	/** Health a punch takes from the teammate it hits. It also knocks them over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0))
+	float PunchDamage = 10.0f;
+	/** Fear a punch knocks out of the teammate it hits */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0))
+	float PunchFearRelief = 10.0f;
+	/** How far in front of the eyes a punch reaches */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="cm"))
+	float PunchReach = 150.0f;
+	/** Thickness of the punch check */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="cm"))
+	float PunchHitRadius = 25.0f;
+	/** How long the punch takes over from the normal pose, and gives it back */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchBlendInTime = 0.15f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="s"))
+	float PunchBlendOutTime = 0.3f;
+	/** Below this speed the whole body punches; above it the legs keep walking and only the upper body punches */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0, Units="cm/s"))
+	float PunchStillSpeed = 40.0f;
+	/** How long the legs take to switch between punching and walking */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch", meta=(ClampMin=0.01, Units="s"))
+	float PunchLegBlendTime = 0.25f;
+	/** Whoosh of a punch, and the thud when it lands */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch")
+	TObjectPtr<USoundBase> PunchSwingSound;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Punch")
+	TObjectPtr<USoundBase> PunchHitSound;
+
+	/** Groan when a teammate's hit knocks this player over */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown")
+	TObjectPtr<USoundBase> KnockDownSound;
+	/** Effort sound as the player gets back up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown")
+	TObjectPtr<USoundBase> GetUpSound;
+	/** How far the knockdown sounds carry */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|Knockdown", meta=(ClampMin=0, Units="cm"))
+	float KnockDownSoundRadius = 2500.0f;
 	/** How far the arms swing down from the shoulders on top of the mask motion, whose hands grip above the head, so they come down to the face */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mask|Animation", meta=(Units="deg"))
 	float MaskClawShoulderDrop = 40.0f;
@@ -707,6 +1283,18 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
 	TObjectPtr<UInventoryComponent> Inventory;
 
+	/** Hidden sanity: drops at frightening sights and in the dark, comes back in light, by music and from a sedative */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fear")
+	TObjectPtr<class UFearComponent> Fear;
+
+	/** Fear symptom: says again, out loud, a sentence the player said earlier. Only the others hear it */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fear")
+	TObjectPtr<class UVoiceMimicComponent> VoiceMimic;
+
+	/** Fear symptoms other than the voice mimic: hallucinations, screams, walking off the wrong way, teammates seen as monsters */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fear")
+	TObjectPtr<class UFearSymptomComponent> FearSymptoms;
+
 	/** Builds the navmesh around the player while the game runs, so monsters can be placed and move near players. Tile radii are set on the component */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Navigation")
 	TObjectPtr<class UNavigationInvokerComponent> NavInvoker;
@@ -786,6 +1374,11 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
 	FTransform ThirdPersonHeldItemOffset = FTransform::Identity;
+
+public:
+	/** Development only: extra third-person grip shift added to every item, to try values without rebuilding (TestGripShift) */
+	FVector DebugThirdPersonGripShift = FVector::ZeroVector;
+protected:
 
 	// 1인칭 팔의 오른손 본/소켓에 장착합니다. 없으면 카메라 오른쪽 아래에 표시합니다.
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory|Equipment")
@@ -1094,6 +1687,67 @@ protected:
 	/** Lays the mask motion over the third-person body's upper body. Called last from ApplyBodyPose */
 	void ApplyMaskClawPose(USkeletalMeshComponent* PoseMesh);
 
+	/** Hidden copy of the body showing the held item's use motion (a crowbar swing), read by ApplyUseAnimationPose. Made on first use, never on a dedicated server */
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> UseAnimPoseMesh;
+
+	/** How much of the upper body follows the held item's use motion this frame, 0 to 1 */
+	float UseAnimAlpha = 0.0f;
+
+	/** Moves the hidden copy to the point of the held item's use motion shown this frame */
+	void UpdateUseAnimation();
+
+	/** Lays the held item's use motion over the third-person body's upper body. The right hand's fingers keep gripping the item */
+	void ApplyUseAnimationPose(USkeletalMeshComponent* PoseMesh);
+
+	/** Hidden copy of the body playing ShoulderCarryAnimation, read by ApplyShoulderCarryPose. Made on first use, never on a dedicated server */
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> ShoulderCarryPoseMesh;
+
+	/** How much of the upper body follows the shoulder carry motion, 0 to 1 */
+	float ShoulderCarryAlpha = 0.0f;
+
+	/** Blends the shoulder carry motion in while something rides on the shoulder and keeps its hidden copy playing */
+	void UpdateShoulderCarry(float DeltaSeconds);
+
+	/** Lays the shoulder carry motion over the body (the whole upper body) or the first-person arms (the arms only, so the camera stays still),
+	 *  then puts a shoulder-carried item on the shoulder */
+	void ApplyShoulderCarryPose(USkeletalMeshComponent* PoseMesh);
+
+	/** Seat on the shoulder in world space, taken between ShoulderSeatBone and ShoulderSeatNeckBone of the given body */
+	FVector GetShoulderSeat(const USkeletalMeshComponent* Body) const;
+
+	/** Downed teammate riding on this player's shoulder, or null */
+	UPROPERTY(Replicated)
+	TObjectPtr<ADimhallowCharacter> CarriedTeammate;
+
+	/** Teammate this downed player rides on, or null */
+	UPROPERTY(ReplicatedUsing=OnRep_ShoulderCarrier)
+	TObjectPtr<ADimhallowCharacter> ShoulderCarrier;
+
+	/** Lets the carried body pass through the carrier, stops the crawl and hides the first-person arms while carried */
+	UFUNCTION()
+	void OnRep_ShoulderCarrier();
+
+	/** Whether the controller turned this pawn before it was lifted onto a shoulder */
+	bool bYawBeforeShoulder = true;
+
+	/** Keeps the carried teammate on the shoulder (every machine). The server sets them down once either of us can't go on */
+	void UpdateCarriedTeammate();
+
+	/** Lifts (or with nullptr sets down) a downed teammate */
+	UFUNCTION(Server, Reliable)
+	void ServerSetCarriedTeammate(ADimhallowCharacter* Teammate);
+
+	/** Local: when E started being held on a downed teammate, or negative */
+	double CarryHoldStart = -1.0;
+
+	/** Local: the downed teammate E is held on */
+	TWeakObjectPtr<ADimhallowCharacter> CarryHoldTarget;
+
+	/** Downed teammate within reach, roughly in view, that this player could lift, or nullptr. Local */
+	ADimhallowCharacter* FindCarryableTeammate() const;
+
 	/** Face clinger this character is pulling off a teammate, on every machine, refreshed every tick */
 	TWeakObjectPtr<class AFaceClingerMonster> PulledMask;
 
@@ -1217,6 +1871,9 @@ protected:
 	/** Local: true while E is held to search a trash pile */
 	bool bSearchingTrash = false;
 
+	/** Local: true while E is held to perform the ritual at an altar */
+	bool bChantingRitual = false;
+
 	/** Starts (or with nullptr stops) turning a well crank */
 	UFUNCTION(Server, Reliable)
 	void ServerCrankWinch(class AWellWinchActor* Winch);
@@ -1224,6 +1881,10 @@ protected:
 	/** Starts searching a trash pile, or stops when null */
 	UFUNCTION(Server, Reliable)
 	void ServerSearchTrash(class ATrashPileActor* Trash);
+
+	/** Starts performing the ritual at an altar, or stops when null */
+	UFUNCTION(Server, Reliable)
+	void ServerChantRitual(class ARitualAltarActor* Altar);
 
 	/** Puts the returned player's own body and view at the spot, so the server's move doesn't snap them */
 	UFUNCTION(Client, Reliable)
@@ -1276,6 +1937,15 @@ protected:
 	void UseItemPressed();
 	void UseItemReleased();
 	void ReloadItemInput();
+
+	// 우클릭은 맨손으로 바닥 아이템을 잡아 끌기, 카트 밀기입니다. 좌클릭(주먹)과 겹치지 않습니다.
+	/** Local: true when bare-handed and looking at a floor item that can be dragged */
+	bool CanGrabFocusedItem() const;
+
+	/** Local: the cart in focus when bare-handed and it can be pushed, or null */
+	class AShoppingCartActor* GetPushableFocusedCart() const;
+	void GrabPressed();
+	void GrabReleased();
 
 	bool bDisconnectDropPending = false;
 	float DisconnectDropRetrySeconds = 0.0f;

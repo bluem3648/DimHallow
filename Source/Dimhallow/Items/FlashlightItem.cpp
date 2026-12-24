@@ -9,6 +9,8 @@
 
 AFlashlightItem::AFlashlightItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(손전등)
+	ItemMassKg = 1.2f;
 	SpotLight = CreateDefaultSubobject<USpotLightComponent>(TEXT("SpotLight"));
 	SpotLight->SetupAttachment(ItemMesh);
 
@@ -54,8 +56,14 @@ void AFlashlightItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 
 FText AFlashlightItem::GetSlotLabel() const
 {
-	return WithShockLabel(FText::Format(NSLOCTEXT("Item", "FlashlightLabel", "{0} ({1})"), DisplayName,
+	return WithShockLabel(FText::Format(NSLOCTEXT("Item", "FlashlightLabel", "{0} ({1})"), GetLeveledName(),
 		bOn ? NSLOCTEXT("Item", "On", "켜짐") : NSLOCTEXT("Item", "Off", "꺼짐")));
+}
+
+void AFlashlightItem::OnUpgradeChanged()
+{
+	if (BaseBeamRadius < 0.0f) BaseBeamRadius = SpotLight->AttenuationRadius;
+	SpotLight->SetAttenuationRadius(BaseBeamRadius * ForUpgrade(UpgradeRangeScale));
 }
 
 void AFlashlightItem::BeginPlay()

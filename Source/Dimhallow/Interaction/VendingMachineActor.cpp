@@ -4,6 +4,10 @@
 #include "Shop/RoomBank.h"
 #include "DimhallowCharacter.h"
 #include "Inventory/InventoryComponent.h"
+#include "Items/AmmoItem.h"
+#include "Items/ShotgunItem.h"
+#include "Shop/ShopSettings.h"
+#include "EngineUtils.h"
 #include "DimhallowPlayerState.h"
 #include "Dimhallow.h"
 #include "Components/BoxComponent.h"
@@ -15,6 +19,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
+#include "Multiplayer/MultiplayerSessionSubsystem.h"
 #include "Sound/SoundBase.h"
 
 AVendingMachineActor::AVendingMachineActor()
@@ -162,6 +167,16 @@ void AVendingMachineActor::Tick(float DeltaSeconds)
 
 FText AVendingMachineActor::GetInteractionText_Implementation() const
 {
+	if (bBuysFromPlayers)
+	{
+		// 이 화면의 내 캐릭터가 들고 있는 아이템을 봅니다
+		const auto* Me = Cast<ADimhallowCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+		const AItemBase* Held = Me && Me->GetInventory() ? Me->GetInventory()->GetEquippedItem() : nullptr;
+		if (!Held) return NSLOCTEXT("Shop", "SellNothing", "팔 아이템을 손에 드세요");
+		const int32 SellPrice = GetSellPrice(Held);
+		if (SellPrice < 0) return FText::Format(NSLOCTEXT("Shop", "SellRefused", "{0}은(는) 팔 수 없습니다"), Held->GetDisplayName());
+		return FText::Format(NSLOCTEXT("Shop", "SellPrompt", "{0} 하나 판매 (+${1})"), Held->GetDisplayName(), FText::AsNumber(SellPrice));
+	}
 	const AItemBase* Item = GetItemDefaults();
 	if (!Item) return FText::GetEmpty();
 
@@ -175,6 +190,12 @@ FText AVendingMachineActor::GetInteractionText_Implementation() const
 
 bool AVendingMachineActor::CanBuyLocally() const
 {
+	if (bBuysFromPlayers)
+	{
+		const auto* Me = Cast<ADimhallowCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+		const AItemBase* Held = Me && Me->GetInventory() ? Me->GetInventory()->GetEquippedItem() : nullptr;
+		return Held && GetSellPrice(Held) >= 0;
+	}
 	const ARoomBank* Bank = ARoomBank::Find(this);
 	if (!ItemClass || !Bank || !Bank->CanAfford(Price))
 	{
@@ -184,8 +205,71 @@ bool AVendingMachineActor::CanBuyLocally() const
 	return true;
 }
 
+int32 AVendingMachineActor::GetSellPrice(const AItemBase* Item) const
+{
+	// 같은 레벨에서 그 물건을 파는 자판기 가격 그대로 쳐 줍니다. 강화는 쳐 주지 않습니다. 파는 자판기가 없으면 못 팝니다
+	if (!Item || !GetWorld()) return -1;
+	auto Listed = [this](const UClass* Kind)
+	{
+		for (TActorIterator<AVendingMachineActor> It(GetWorld()); It; ++It)
+			if (!It->bBuysFromPlayers && It->ItemClass == Kind) return It->Price;
+		return -1;
+	};
+	const int32 Base = Listed(Item->GetClass());
+	const AShotgunItem* Shotgun = Cast<AShotgunItem>(Item);
+	const APawn* Holder = Item->GetHolder();
+	const UInventoryComponent* Inventory = Holder ? Holder->FindComponentByClass<UInventoryComponent>() : nullptr;
+	if (Base < 0 || !Shotgun || !Inventory) return Base;
+
+	// 샷건 값에는 기본 탄(총에 든 것 + 기본 예비탄)이 들어 있습니다. 남은 탄이 그보다 많으면 한 발에 탄 값만큼 더 주고, 적으면 깎습니다
+	const UClass* AmmoClass = UShopSettings::Get()->AmmoItemClass.LoadSynchronous();
+	const int32 BoxPrice = AmmoClass ? Listed(AmmoClass) : -1;
+	if (BoxPrice < 0) return Base;
+	const int32 PerBox = FMath::Max(1, GetDefault<AAmmoItem>(AmmoClass)->GetShellCount());
+	const int32 Included = GetDefault<AShotgunItem>(Shotgun->GetClass())->GetLoadedShells() + Inventory->GetStartingReserveShells();
+	const int32 Has = Shotgun->GetLoadedShells() + Inventory->GetReserveShells();
+	return FMath::Max(0, Base + (Has - Included) * BoxPrice / PerBox);
+}
+
+bool AVendingMachineActor::TrySell(ADimhallowCharacter* Seller)
+{
+	UInventoryComponent* Inventory = IsValid(Seller) ? Seller->GetInventory() : nullptr;
+	AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr;
+	const int32 SellPrice = GetSellPrice(Item);
+	ARoomBank* Bank = ARoomBank::Get(this);
+	if (!HasAuthority() || !Item || SellPrice < 0 || !Bank) return false;
+
+	// 한 번에 하나만 팝니다. 샷건탄은 한 상자(자판기에서 한 번 사는 만큼), 붕대·진정제는 한 개입니다
+	bool bKeepsRest = false;
+	if (AAmmoItem* Ammo = Cast<AAmmoItem>(Item))
+	{
+		const int32 PerBox = FMath::Max(1, GetDefault<AAmmoItem>(Ammo->GetClass())->GetShellCount());
+		if (Ammo->GetShellCount() > PerBox) { Ammo->SetShellCount(Ammo->GetShellCount() - PerBox); bKeepsRest = true; }
+	}
+	else bKeepsRest = Item->ConsumeOneFromStack();
+	const bool bShotgun = Item->IsA<AShotgunItem>();
+	if (!bKeepsRest)
+	{
+		Inventory->RemoveItem(Item);
+		Item->Destroy();
+	}
+	// 샷건을 팔면 탄도 값을 쳐 받았으니 예비탄을 기본만큼으로 되돌립니다
+	if (bShotgun)
+	{
+		const int32 Extra = Inventory->GetReserveShells() - Inventory->GetStartingReserveShells();
+		if (Extra > 0) Inventory->TakeReserveShells(Extra);
+		else if (Extra < 0) Inventory->AddReserveShells(-Extra);
+	}
+	Bank->AddMoney(SellPrice);
+	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] %s sold one %s for %d / Room money: %d"),
+		*GetNameSafe(Seller->GetPlayerState()), *GetNameSafe(Item->GetClass()), SellPrice, Bank->GetMoney());
+	MulticastPurchaseEffect(Seller);
+	return true;
+}
+
 bool AVendingMachineActor::TryPurchase(ADimhallowCharacter* Buyer)
 {
+	if (bBuysFromPlayers) return TrySell(Buyer);
 	if (!HasAuthority() || !IsValid(Buyer) || !ItemClass) return false;
 
 	// 돈은 서버가 방 돈에서 뺍니다. 두 사람이 동시에 사도 먼저 도착한 요청만 남은 돈으로 계산됩니다.
@@ -197,7 +281,8 @@ bool AVendingMachineActor::TryPurchase(ADimhallowCharacter* Buyer)
 	}
 
 	// 쉘터 자판기는 판이 진행 중일 때 쓰므로 다음 판으로 미루지 않고 그 자리에서 바닥에 내려놓습니다.
-	if (bDeliverNow)
+	// 로비 자판기는 산 사람 인벤토리에 바로 넣습니다. 들고 있던 아이템은 판에도 그대로 들고 갑니다
+	if (bDeliverNow || IsInLobby())
 	{
 		if (!DeliverItem(Buyer))
 		{
@@ -228,6 +313,7 @@ AItemBase* AVendingMachineActor::DeliverItem(ADimhallowCharacter* Buyer)
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AItemBase* Item = World->SpawnActor<AItemBase>(ItemClass, Buyer->GetActorTransform(), Spawn);
 	if (!Item) return nullptr;
+	if (IsInLobby() && Inventory->TryAddItem(Item) != INDEX_NONE) return Item;
 
 	// 자판기 쪽 바닥에 먼저 놓아 보고, 그 자리가 막혀 있으면 발밑에 놓습니다. 둘 다 안 되면 구매를 되돌립니다.
 	const FVector Toward = (GetActorLocation() - Buyer->GetActorLocation()).GetSafeNormal2D() * DeliverDistance;
@@ -248,9 +334,15 @@ void AVendingMachineActor::MulticastPurchaseEffect_Implementation(APawn* Buyer)
 	if (PurchaseSound) UGameplayStatics::PlaySoundAtLocation(this, PurchaseSound, GetActorLocation(), PurchaseSoundVolume);
 }
 
+bool AVendingMachineActor::IsInLobby() const
+{
+	return UGameplayStatics::GetCurrentLevelName(this, true) == UMultiplayerSessionSubsystem::GetLobbyMapName();
+}
+
 const AItemBase* AVendingMachineActor::GetItemDefaults() const
 {
-	return ItemClass ? GetDefault<AItemBase>(ItemClass) : nullptr;
+	// 판매(매입) 자판기는 진열창을 비워 둡니다
+	return ItemClass && !bBuysFromPlayers ? GetDefault<AItemBase>(ItemClass) : nullptr;
 }
 
 void AVendingMachineActor::RefreshDisplay()
@@ -317,7 +409,8 @@ void AVendingMachineActor::RefreshSign()
 	{
 		Widget->SetPainted(CabinetModel != nullptr);
 		const AItemBase* Item = GetItemDefaults();
-		Widget->SetLines(Item ? Item->GetDisplayName() : FText::GetEmpty(),
+		if (bBuysFromPlayers) Widget->SetLines(NSLOCTEXT("Shop", "SellSignName", "아이템 판매"), NSLOCTEXT("Shop", "SellSignPrice", "산 값 그대로"));
+		else Widget->SetLines(Item ? Item->GetDisplayName() : FText::GetEmpty(),
 			FText::Format(NSLOCTEXT("Shop", "SignPrice", "${0}"), FText::AsNumber(Price)));
 	}
 }

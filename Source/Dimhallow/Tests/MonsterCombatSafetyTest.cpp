@@ -36,7 +36,7 @@ bool FMonsterCombatSafetyTest::RunTest(const FString& Parameters)
     AMonsterBase* Monster = World->SpawnActor<ALightFearMonster>(ALightFearMonster::StaticClass(), FVector(0,0,100), FRotator::ZeroRotator, Spawn);
     Monster->AttackHitRadius = 250;
     Monster->AttackDirection = FVector::ForwardVector;
-    Monster->AttackDamage = 10;
+    Monster->AttackDamage = 100;
     auto* Wall = World->SpawnActor<AActor>();
     auto* Box = NewObject<UBoxComponent>(Wall); Wall->SetRootComponent(Box);
     Box->SetBoxExtent(FVector(10,150,200)); Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -46,6 +46,13 @@ bool FMonsterCombatSafetyTest::RunTest(const FString& Parameters)
     Monster->DealAttackDamage();
     TestEqual(TEXT("Wall blocks melee damage"), Health->GetCurrentHealth(), Before);
     Box->SetCollisionEnabled(ECollisionEnabled::NoCollision); Wall->Destroy();
+    // 한 대를 버틸 체력이 남아 있으면 잡지 않고 공격력만큼 피해만 줍니다
+    Monster->AttackDamage = 30;
+    Monster->DealAttackDamage();
+    TestFalse(TEXT("A hit the player survives doesn't execute"), Monster->IsExecuting());
+    TestEqual(TEXT("A hit the player survives only hurts"), Health->GetCurrentHealth(), Before - 30.0f);
+    Health->Heal(30.0f);
+    Monster->AttackDamage = 100;
     // 달려가며 몸이 돌아간 상태(뒤를 봄)에서 잡아도 처형은 플레이어 쪽을 보고 해야 합니다.
     Monster->SetActorRotation(FRotator(0, 180, 0));
     Monster->DealAttackDamage();

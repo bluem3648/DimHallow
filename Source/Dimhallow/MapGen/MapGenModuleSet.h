@@ -22,7 +22,9 @@ enum class EMapGenModuleRole : uint8
 	/** Where the players begin the round. Placed right after the exit, away from it. Holds AMapGenStartPoint actors */
 	Start,
 	/** Shop and safe zone. Placed after the generators: shelters keep away from each other and stay near a generator */
-	Shelter
+	Shelter,
+	/** Corpse lift standing on its own out in the woods. Placed after the shelters, far from them and from each other, only while the room turns it on in the lobby */
+	CorpseLift
 };
 
 /** One hand-made module that the map generator can place in a slot */

@@ -281,6 +281,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp")
 	FName PoweredLightTag = TEXT("GeneratorPowered");
 
+	/**
+	 *  Whether the beacon and the yard lamps also bounce light around (Lumen global illumination). Off by default:
+	 *  the bounce is hard to see at night but recomputing it is what made switching the generator on hitch
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Lamp")
+	bool bPoweredLightsBounce = false;
+
 	/** How long the start-up takes: the engine catching with jolts and a burst of black smoke, the needles swinging past the top,
 	 *  the lamp flashing, then the beacon and the yard lights coming on */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generator|Motion", meta=(ClampMin="0.5", Units="s"))

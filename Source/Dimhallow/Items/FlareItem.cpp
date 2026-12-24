@@ -20,6 +20,8 @@
 
 AFlareItem::AFlareItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(조명탄)
+	ItemMassKg = 0.6f;
 	PointLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("PointLight"));
 	PointLight->SetupAttachment(ItemMesh);
 
@@ -119,11 +121,17 @@ void AFlareItem::StartUse()
 		UE_LOG(LogDimhallow, Warning, TEXT("[Flare][Server] %s has no mesh collision; it stays where it was released"), *GetName());
 	}
 
-	GetWorldTimerManager().SetTimer(BurnOutTimer, this, &AFlareItem::BurnOut, BurnDuration, false);
+	GetWorldTimerManager().SetTimer(BurnOutTimer, this, &AFlareItem::BurnOut, GetBurnDuration(), false);
 	ForceNetUpdate();
 
 	UE_LOG(LogDimhallow, Log, TEXT("[Flare][Server] %s threw %s / burns for %.1f s"),
-		*GetNameSafe(Thrower), *GetName(), BurnDuration);
+		*GetNameSafe(Thrower), *GetName(), GetBurnDuration());
+}
+
+void AFlareItem::OnUpgradeChanged()
+{
+	if (BaseLightRadius < 0.0f) BaseLightRadius = PointLight->AttenuationRadius;
+	PointLight->SetAttenuationRadius(BaseLightRadius * ForUpgrade(UpgradeRangeScale));
 }
 
 void AFlareItem::OnRep_Lit()

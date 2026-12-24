@@ -1,4 +1,5 @@
 #include "Monster/SoundSeekerMonster.h"
+#include "Items/MonsterDropItem.h"
 #include "Monster/SoundSourceComponent.h"
 #include "Monster/MonsterSafeZone.h"
 #include "Engine/World.h"
@@ -20,6 +21,10 @@
 
 ASoundSeekerMonster::ASoundSeekerMonster()
 {
+	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
+	CorpseValue = 250;
+	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
+	DropItemClass = ASpiderEarItem::StaticClass();
 	// the body hangs off a pivot, so it can be lifted onto a trunk or wall while the capsule waits on the ground below
 	PerchPivot = CreateDefaultSubobject<USceneComponent>(TEXT("PerchPivot"));
 	PerchPivot->SetupAttachment(GetCapsuleComponent());
@@ -62,6 +67,20 @@ ASoundSeekerMonster::ASoundSeekerMonster()
 	{
 		IdleAnimation = IdleAnim.Object;
 	}
+
+	// 맞으면 앞몸을 뒤로 젖히며 앞다리를 들어 움츠렸다가 제자리로 돌아옵니다. 맞은 반대쪽으로 반걸음 물러납니다
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitAnim(TEXT("/Game/Monster/SoundSeeker/A_SoundSeeker_Hit.A_SoundSeeker_Hit"));
+	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
+	HitReactDuration = 0.83f;
+	HitReactRate = 1.0f;
+	HitStepBack = 50.0f;
+	HitStepDelay = 0.03f;
+	HitStepTime = 0.35f;
+	// 맞으면 짧게 끼익하고, 죽을 때는 공격 소리를 늘여 길게 웁니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> HurtCry(TEXT("/Game/Audio/Monster/SoundSeeker/SS_Hit.SS_Hit"));
+	if (HurtCry.Succeeded()) HitSound = HurtCry.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DeathCry(TEXT("/Game/Audio/Monster/SoundSeeker/SS_Death.SS_Death"));
+	if (DeathCry.Succeeded()) DeathSound = DeathCry.Object;
 
 	// a lunge with the whole body, the front arms furthest forward 0.44 s in
 	if (AttackAnim.Succeeded())
@@ -130,6 +149,10 @@ ASoundSeekerMonster::ASoundSeekerMonster()
 	ExecuteAnimation = IdleAnimation;
 	ExecuteAnimationRate = 1.0f;
 	ExecuteHoldDistance = 150.0f;
+	// 맞으면 30씩 깎이고, 체력이 0이 되는 한 대에서 손바닥으로 덮어 처형합니다
+	AttackDamage = 30.0f;
+	// 쓰러진 몸이 지형을 뚫고 빠지지 않게 늘 시체 밑에 보이지 않는 판을 깝니다
+	RagdollFloorMinBoneScale = 0.0f;
 
 	// a scurrying walk, paused mid step, looks frozen; stand idle when blocked while hunting
 	bIdleWhenStoppedHunting = true;
@@ -210,6 +233,13 @@ void ASoundSeekerMonster::ApplyStride(TArray<FTransform>& Pose)
 	}
 }
 
+void ASoundSeekerMonster::ApplyDeadPose(TArray<FTransform>& Pose)
+{
+	// 죽은 몸은 손을 바닥에 붙이지 않습니다(축 늘어진 시체 손이 움직여 보였습니다). 쓰러지기 전 잠깐은 팔을 오그립니다
+	USkeletalMeshComponent* Body = GetMesh();
+	if (Body && Body->GetSkeletalMeshAsset() && HandBones.Num() > 0 && !Body->IsSimulatingPhysics() && DeathStartTime >= 0.0f) ApplyDeathCurl(Pose);
+}
+
 void ASoundSeekerMonster::ApplyChasePose(TArray<FTransform>& Pose)
 {
 	USkeletalMeshComponent* Body = GetMesh();
@@ -217,6 +247,7 @@ void ASoundSeekerMonster::ApplyChasePose(TArray<FTransform>& Pose)
 	{
 		return;
 	}
+	if (IsDead()) return;
 
 	// the chase look comes in on every machine; State is replicated
 	ChaseAlpha = FMath::FInterpTo(ChaseAlpha, GetState() == EMonsterState::Chase && Perch == ESoundSeekerPerch::None ? 1.0f : 0.0f, GetWorld()->GetDeltaSeconds(), ChaseBlendSpeed);
@@ -548,6 +579,12 @@ void ASoundSeekerMonster::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+bool ASoundSeekerMonster::CanSwingBack() const
+{
+	// 나무나 벽에 붙어 있거나 오르내리는 중에는 되받아치지 않습니다. 땅에 있을 때만 휘두릅니다
+	return SoundPerch == ESoundSeekerPerch::None && Super::CanSwingBack();
+}
+
 void ASoundSeekerMonster::UpdateState()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -723,6 +760,17 @@ void ASoundSeekerMonster::HearSound(const FMonsterSound& Sound)
 		return;
 	}
 
+	// 목소리는 마이크 음량으로 판단합니다. 일정 데시벨보다 작으면 가까워도 흘려듣고, 그 이상이면 반응합니다.
+	// 음량을 모르는 목소리와 다른 소리는 들리는 거리로 크기를 봅니다
+	if (Sound.Kind == EMonsterSoundKind::Voice && Sound.Decibels <= 0.0f)
+	{
+		if (Sound.Decibels < MinVoiceDecibels) return;
+	}
+	else if (Sound.Radius < QuietestHeardRadius)
+	{
+		return;
+	}
+
 	// close enough to hear?
 	if (FVector::DistSquared(GetActorLocation(), Sound.Location) > FMath::Square(Sound.Radius * HearingScale))
 	{
@@ -777,6 +825,8 @@ void ASoundSeekerMonster::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 void ASoundSeekerMonster::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	// 죽은 몸은 쓰러진 채로 아무것도 하지 않습니다
+	if (IsDead()) return;
 
 	UpdateGrabSounds();
 	UpdateIdleAndLandSounds();
@@ -1818,5 +1868,54 @@ void ASoundSeekerMonster::UpdateGrabSounds()
 		Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(GrabSoundRadius);
 		UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, FRotator::ZeroRotator, GrabSoundVolume, FMath::FRandRange(0.85f, 1.15f), 0.0f, Attenuation);
 		++GrabSoundsPlayed;
+	}
+}
+
+void ASoundSeekerMonster::ApplyDeathCurl(TArray<FTransform>& Pose)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const float Time = GetWorld()->GetTimeSeconds() - DeathStartTime;
+	// 처음 0.3초 사이에 확 오그라들고, 그동안 떨림은 점점 잦아듭니다
+	const float Curl = FMath::SmoothStep(0.0f, FMath::Max(DeathThrashTime * 0.35f, 0.05f), Time);
+	const float Shudder = DeathShudderAngle * (1.0f - FMath::Clamp(Time / FMath::Max(DeathThrashTime, 0.05f), 0.0f, 1.0f));
+	// 포즈는 메시 자기 공간이고 몸 바닥이 Z = 0입니다. 팔 끝이 위·안쪽으로 접히는 방향으로 굽힙니다
+	const FVector Up = FVector::UpVector;
+	// 여러 팔이 함께 매달린 뼈(몸통)는 굽히지 않습니다. 굽히면 몸 전체가 뒤집힙니다
+	TMap<int32, int32> Shared;
+	for (const FName& Name : HandBones)
+		for (int32 Bone = Skeleton.FindBoneIndex(Name); Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone)) ++Shared.FindOrAdd(Bone);
+	// 팔이 접혀 몸을 받치지 못하니 몸통이 바닥으로 내려앉습니다. 모든 팔이 매달린 가장 아래 뼈를 내립니다
+	int32 Torso = INDEX_NONE;
+	for (int32 Bone = Skeleton.FindBoneIndex(HandBones[0]); Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone))
+		if (Shared.FindRef(Bone) >= HandBones.Num()) { Torso = Bone; break; }
+	if (Pose.IsValidIndex(Torso))
+	{
+		const FTransform Before = Pose[Torso];
+		const float Height = Before.GetLocation().Z;
+		Pose[Torso].SetLocation(Before.GetLocation() - FVector(0.0f, 0.0f, Height * DeathDropShare * Curl * Curl));
+		CarryPoseChildren(Skeleton, Pose, Torso, Before);
+	}
+	for (int32 Arm = 0; Arm < HandBones.Num(); ++Arm)
+	{
+		const int32 Wrist = Skeleton.FindBoneIndex(HandBones[Arm]);
+		if (Wrist == INDEX_NONE || !Pose.IsValidIndex(Wrist)) continue;
+		TArray<int32, TInlineAllocator<6>> Chain;
+		for (int32 Bone = Wrist; Bone != INDEX_NONE && Chain.Num() < DeathCurlJoints && Shared.FindRef(Bone) < 2; Bone = Skeleton.GetParentIndex(Bone)) Chain.Insert(Bone, 0);
+		if (Chain.Num() < 2) continue;
+		const FVector Out = (Pose[Wrist].GetLocation() - Pose[Chain[0]].GetLocation()).GetSafeNormal2D();
+		if (Out.IsNearlyZero()) continue;
+		const FVector Axis = FVector::CrossProduct(Up, Out).GetSafeNormal();
+		// 팔마다 떨림 박자를 엇갈려 제각각 경련하듯 보이게 합니다
+		const float Twitch = Shudder * FMath::Sin(Time * 38.0f + Arm * 1.7f);
+		for (int32 Joint = 0; Joint < Chain.Num(); ++Joint)
+		{
+			const int32 Bone = Chain[Joint];
+			const float Angle = -(DeathCurlAngle * Curl + Twitch);
+			const FQuat Bend(Axis, FMath::DegreesToRadians(Angle));
+			const FTransform Before = Pose[Bone];
+			Pose[Bone].SetRotation(Bend * Before.GetRotation());
+			CarryPoseChildren(Skeleton, Pose, Bone, Before);
+		}
 	}
 }

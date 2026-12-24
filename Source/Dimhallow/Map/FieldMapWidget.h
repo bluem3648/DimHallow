@@ -13,7 +13,7 @@ class UTexture2D;
  *  generators, the exit and the players, all live.
  *  The paper and the icons are textures; the forest, the grid and the marks are drawn from the generated layout, so new modules
  *  and new maps need no map art beyond an icon.
- *  Shown over the whole screen while the player reads the map (AMapItem): the view dims and the sheet lies in the middle.
+ *  Shown over the whole screen while the player has the map open (M, ADimhallowPlayerController::ToggleFieldMap): the view dims and the sheet lies in the middle.
  *  The same widget also draws the sheet in the holder's hand (SetDrawnOnItem), filling its whole area
  */
 UCLASS()
@@ -103,7 +103,7 @@ protected:
 
 	/** Written under the sheet */
 	UPROPERTY(EditDefaultsOnly, Category="Field Map|Text")
-	FText CloseHint = NSLOCTEXT("FieldMap", "CloseHint", "좌클릭 · 지도 접기");
+	FText CloseHint = NSLOCTEXT("FieldMap", "CloseHint", "M · 지도 접기");
 
 private:
 	/** Builds aged paper for a seed: stains, fibres, folds and singed torn edges. Only used when PaperTexture is missing */

@@ -22,6 +22,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Medkit", meta = (ClampMin = 0.1, Units = "s"))
 	float ReviveDuration = 5.0f;
 
+	/** Revive time at upgrade levels 1, 2 and 3, as a multiple of ReviveDuration */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Upgrade")
+	TArray<float> UpgradeReviveTimeScale = { 1.0f, 0.75f, 0.5f };
+
+	/** Time a revive takes after the upgrade */
+	float GetReviveDuration() const { return ReviveDuration * ForUpgrade(UpgradeReviveTimeScale); }
+
 	/** Maximum distance between the healer and the downed teammate */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Medkit", meta = (ClampMin = 0, Units = "cm"))
 	float ReviveDistance = 200.0f;
@@ -53,6 +60,10 @@ protected:
 	/** Checks the revive while it's in progress */
 	FTimerHandle ReviveCheckTimer;
 
+	/** Fastest the healer may move while reviving */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Medkit", meta = (ClampMin = 0, Units = "cm/s"))
+	float ReviveMoveSpeed = 120.0f;
+
 public:
 
 	/** Constructor */
@@ -63,6 +74,12 @@ public:
 
 	/** Adds the reviving state to the slot label */
 	virtual FText GetSlotLabel() const override;
+
+	/** Upgrades this kind of item can take at the station: levels 1 to 3 */
+	virtual int32 GetMaxUpgradeLevel() const override { return 3; }
+
+	/** Slows the healer while reviving */
+	virtual float GetUseMoveSpeed() const override { return ReviveTarget ? ReviveMoveSpeed : -1.0f; }
 
 	/** Returns the teammate being revived, or null */
 	UFUNCTION(BlueprintPure, Category="Item|Medkit")

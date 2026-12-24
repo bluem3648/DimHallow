@@ -144,7 +144,7 @@ void URoundResultsWidget::SetSummary(const FRoundSummary& Summary)
 		AddRow(MoneyList, TEXT("승리 보상"), FormatMoney(Summary.VictoryReward, true), SilentFog::Ember);
 	else
 		AddRow(MoneyList, TEXT("전멸해 승리 보상 없음"), FormatMoney(0, true), SilentFog::Muted);
-	AddRow(MoneyList, TEXT("판매 수익"), FormatMoney(Summary.SaleReward, true), Summary.SaleReward > 0 ? SilentFog::Ember : SilentFog::Muted);
+	AddRow(MoneyList, TEXT("판매·의뢰 수입"), FormatMoney(Summary.SaleReward, true), Summary.SaleReward > 0 ? SilentFog::Ember : SilentFog::Muted);
 	AddRow(MoneyList, TEXT("방 잔액"), FormatMoney(Summary.RoomMoney, false), SilentFog::Ivory, true);
 
 	// 기록: 진행 시간, 켠 발전기, 판 물건
@@ -152,6 +152,25 @@ void URoundResultsWidget::SetSummary(const FRoundSummary& Summary)
 	AddRow(RecordList, TEXT("진행 시간"), FString::Printf(TEXT("%d:%02d"), Summary.DurationSeconds / 60, Summary.DurationSeconds % 60), SilentFog::Ivory);
 	AddRow(RecordList, TEXT("켠 발전기"), FString::Printf(TEXT("%d / %d"), Summary.GeneratorsPowered, Summary.GeneratorsTotal), SilentFog::Ivory);
 	AddRow(RecordList, TEXT("판매한 물건"), FString::Printf(TEXT("%d개 (%s)"), Summary.ItemsSold, *FormatMoney(Summary.SoldValue, false)), SilentFog::Ivory);
+	if (Summary.Quota > 0)
+	{
+		AddRow(RecordList, TEXT("할당량"), FString::Printf(TEXT("%s / %s"), *FormatMoney(Summary.QuotaProgress, false), *FormatMoney(Summary.Quota, false)),
+			Summary.QuotaProgress >= Summary.Quota ? SilentFog::Ember : SilentFog::Ivory);
+		// 할당량은 여러 판에 걸쳐 모읍니다. 판을 다 쓰면 채웠을 때는 다음 할당량이, 못 채웠을 때는 방이 처음부터 시작합니다
+		if (Summary.bRoomWiped)
+			AddRow(RecordList, TEXT("할당량 실패"), FString::Printf(TEXT("%d판 안에 못 채움 · 방이 처음으로 돌아갑니다"), Summary.QuotaRounds), SilentFog::RedInk);
+		else if (Summary.bQuotaFilled)
+			AddRow(RecordList, TEXT("할당량 달성 · 다음 할당량"), FormatMoney(Summary.NextQuota, false), SilentFog::Ember);
+		else
+		{
+			const int32 Left = Summary.QuotaRounds - Summary.QuotaRoundsPlayed;
+			if (!Summary.bVictory && Summary.SaleReward > 0 && Summary.QuotaProgress < Summary.Quota)
+				AddRow(RecordList, TEXT("탈출하지 못한 판의 수입"), TEXT("할당량에 안 쌓임"), SilentFog::Muted);
+			const bool bFilled = Summary.QuotaProgress >= Summary.Quota;
+			AddRow(RecordList, bFilled ? TEXT("할당량 달성 · 남은 판") : TEXT("할당량까지 남은 판"), FString::Printf(TEXT("%d / %d"), Left, Summary.QuotaRounds),
+				bFilled ? SilentFog::Ember : Left <= 1 ? SilentFog::RedInk : SilentFog::Ivory);
+		}
+	}
 }
 
 void URoundResultsWidget::NativeConstruct()

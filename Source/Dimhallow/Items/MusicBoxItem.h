@@ -60,10 +60,20 @@ public:
 	/** Whether the music is playing */
 	bool IsPlaying() const;
 
+	/** How much more it calms than a plain music box */
+	float GetCalmScale() const { return ForUpgrade(UpgradeCalmScale); }
+
+	/** Upgrades this kind of item can take at the station: levels 1 to 3 */
+	virtual int32 GetMaxUpgradeLevel() const override { return 3; }
+
+
 	/** Seconds of winding stored in the spring right now */
 	float GetSpring() const;
 
 protected:
+
+	/** A music box keeps playing after it is put down and stops by itself, so it stays awake on the network until then */
+	virtual bool IsBusyOnFloor() const override { return bWinding || bUnwinding || IsPlaying(); }
 
 	/** Longest the crank can be wound */
 	UPROPERTY(EditAnywhere, Category="Item|Music Box", meta = (ClampMin = 0.1, Units = "s"))
@@ -72,6 +82,17 @@ protected:
 	/** Seconds of music for each second of winding */
 	UPROPERTY(EditAnywhere, Category="Item|Music Box", meta = (ClampMin = 0.1))
 	float PlayTimePerWindSecond = 2.0f;
+
+	/** Play time at upgrade levels 1, 2 and 3, as a multiple of PlayTimePerWindSecond */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Upgrade")
+	TArray<float> UpgradePlayTimeScale = { 1.0f, 1.5f, 2.0f };
+
+	/** Fear it takes away from to players nearby at upgrade levels 1, 2 and 3, as a multiple of UFearComponent::MusicRecoveryPerSecond */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Upgrade")
+	TArray<float> UpgradeCalmScale = { 1.0f, 1.5f, 2.0f };
+
+	/** Seconds of music per second of winding, after the upgrade */
+	float GetPlayTimePerWindSecond() const { return PlayTimePerWindSecond * ForUpgrade(UpgradePlayTimeScale); }
 
 	/** How far the crank turns for each second of winding. It turns back the same way while the music plays */
 	UPROPERTY(EditAnywhere, Category="Item|Music Box", meta = (ClampMin = 0, Units = "deg"))

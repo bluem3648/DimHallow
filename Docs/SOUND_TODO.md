@@ -22,3 +22,21 @@
 | 제단에 유골함 올리기 | `Altar_UrnPlace` | `AChurchAltarActor` → `PlaceSound` |
 | 부활 기다리는 동안 | `Altar_Bell` | `AChurchAltarActor` → `BeatSound` |
 | 부활하는 순간 | `Altar_Return` | `AChurchAltarActor` → `ReturnSound` |
+
+# 의뢰·카트·아이템 물리 소리 (2026-12-24)
+
+사용자가 듣고 고른 소리다. BigSoundBank(CC0)와 전에 받아 둔 후보를 잘라 만들었다(출처는 `SourceArt/Audio/CREDITS.md`).
+드럼통 내려놓는 소리는 `Battery_Drop` 그대로다. 괴물이 듣는 소리의 범위는 바꾸지 않았다.
+
+| 쓰는 곳 | 소리 | 바꾸는 곳 |
+|---|---|---|
+| 의식 주문(반복) | `Ritual_ChantLoop` | `ARitualAltarActor` → `ChantSound` |
+| 의식 촛불 켜짐 / 재물 올림 / 끝남 | `Ritual_CandleIgnite` / `Ritual_PlaceOffering` / `Ritual_FinishBell` | `ARitualAltarActor` → `CandleSound` / `OfferingSound` / `FinishSound` |
+| 카트 구르기(반복) / 부딪힘 | `Cart_RollLoop` / `Cart_Bump` | `AShoppingCartActor` → `RollSound` / `BumpSound` |
+| 아이템 떨어짐(3kg 미만 / 이상) | `Item_LandLight` / `Item_LandHeavy` | `AItemBase` → `LandingLightSound` / `LandingHeavySound`, 아이템별 `LandingSound` |
+| 폐기물 자루 / 재물 내려놓기 | `Waste_SackDrop` / `Offering_Drop` | `ASmallWasteItem` → `LandingSound`, `AOfferingItem` → `DropSound` |
+| 무거운 물건 끌기(반복) | `Heavy_DragLoop` | `ADimhallowCharacter` → `HeavyDragSound` |
+| 폐기물 묻힘 | `Landfill_Bury` | `ALandfillPitActor` → `BurySound` |
+| 의뢰 수주·완료 | `Commission_Bell` | `ARoundState` → `CommissionSound` |
+| 키카드 발권 / 부활 단말기 | `Keycard_Print` / `Revive_Switch` | `AKeycardDispenserActor` → `PrintSound`, `AReviveTerminalActor` → `CallSound` |
+| 시작 리프트 올리기 / 돌려줌 / 의뢰 물건 도착 | `Lift_Place` / `Lift_Reject` / `Lift_Delivery` | `AStartLiftActor` → `PlaceSound` / `RejectSound` / `DeliverySound` |

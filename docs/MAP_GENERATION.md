@@ -73,24 +73,31 @@
 | Logging | M | Normal | 2 | `Modules/Logging/Lv_Logging_M01` |
 | Church | L | Normal | 1 | `Modules/Church/Lv_Church_L01` |
 | Forest_S / M / L | S / M / L | Normal | 3 / 2 / 1 | `Modules/Forest/Lv_Forest_{S01,M01,L01}` (가중치 1.5 / 1.0 / 1.0) |
-| Start | M | Start | - | `Modules/Start/Lv_Start_M01` (시작 지점 리프트, 아래 "시작 모듈" 참고) |
 | Clearing_S / M / L | S / M / L | Normal | 2 / 2 / 1 | `Modules/Clearing/Lv_Clearing_{S01,M01,L01}` (가중치 1.0 / 0.7 / 0.7) |
-| Shelter | **M** | **Shelter** | `ShelterCount` 3 | `Modules/Shelter/Lv_Shelter_L01` (땅에 묻힌 벙커, 상점·안전 구역, 아래 "쉘터 모듈" 참고). 2026-11-25 병합에서 `DA_MapGen_Modules`의 항목이 빠졌고, 2026-11-26에 다시 등록했다 |
+| Shelter | **L** (2026-12-19, 원래 M) | **Shelter** | `ShelterCount` 1 (2026-12-16, 원래 3. 2026-12-19부터 최대 1) | `Modules/Shelter/Lv_Shelter_L01` (땅에 묻힌 벙커, 상점·안전 구역, **판이 시작되는 리프트**, 아래 "쉘터 모듈" 참고). 2026-12-19에 시작 모듈 `Start`(`Lv_Start_M01`, M)를 목록에서 빼고 쉘터에 합쳤다 — 레벨 파일은 남아 있다. 2026-11-25 병합에서 `DA_MapGen_Modules`의 항목이 빠졌고, 2026-11-26에 다시 등록했다 |
 | Pylon | M | Normal | 1 | `Modules/Pylon/Lv_Pylon_M01` (쓰러진 송전탑, 가중치 1.0. 폴더 이름표가 코드에 없어서 `MapLabel`을 "송전탑"으로 넣음) |
 | Greenhouse | S | Normal | 1 | `Modules/Greenhouse/Lv_Greenhouse_S01` (버려진 유리온실 + 분갈이 헛간, 가중치 1.0, `MapLabel` "온실") |
 | Hunter | S | Normal | 1 | `Modules/Hunter/Lv_Hunter_S01` (버려진 사냥꾼 작업장 + 훈제실, 가중치 1.0, `MapLabel` "사냥꾼 작업장") |
 | Campsite | S | Normal | 1 | `Modules/Campsite/Lv_Campsite_S01` (버려진 야영지, 가중치 1.0, `MapLabel` "야영지") |
 | Ritual | S | Normal | 1 | `Modules/Ritual/Lv_Ritual_S01` (제단과 궤짝이 있는 의식터, 가중치 1.0, `MapLabel` "의식터") |
+| CorpseLift | S | **CorpseLift** | 2 | `Modules/CorpseLift/Lv_CorpseLift_S01` (빈터 가운데 시체 리프트 `ACorpseLiftActor` 하나만. 로비에서 켠 방에서만 들어감, 아래 "시체 판매기 모듈" 참고. 지도 이름 "시체 판매기") |
+| Landfill | M | Normal | 1 | `Modules/Landfill/Lv_Landfill_M01` (흙둑으로 두른 매립 구덩이, 폐기물 의뢰의 목적지, 가중치 1.0, `MapLabel` "매립지") |
+| Altar | S | Normal | 1 | `Modules/Altar/Lv_Altar_S01` (의식터를 복제해 제단에 `ARitualAltarActor`를 넣은 것, 의식 의뢰의 목적지, 가중치 1.0, `MapLabel` "제단") |
 
 - 배치 순서 (같은 시드 → 항상 같은 결과)
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
-  2. 필수 모듈: 탈출구 `ExitCount`(1)개 → 시작 모듈 `StartCount`(1)개 → 발전기 `GeneratorCount`(3)개 순서로 `bCanHostRequired` 슬롯 중 등급이 맞는 곳에 무작위로 넣는다. 자리가 모자라면 경고 로그를 남긴다.
-     - 시작 모듈은 탈출구에서 `StartMinExitDistance`(400m) 이상 떨어진 슬롯 중에서 고른다. 그런 슬롯이 없으면 가장 먼 슬롯을 쓴다. 메인 맵 배치에서는 M 필수 슬롯 4곳 중 3곳이 항상 조건을 만족한다.
-     - 쉘터는 발전기를 모두 놓은 **뒤에** 한 개씩 들어간다(`ShelterCount` 3, 2026-11-26). **서로 떨어지는 것이 규칙이고, 발전기와 가까운 것은 그 안에서의 기준이다**:
+  2. 필수 모듈: 탈출구 `ExitCount`(1)개 → 발전기 `GeneratorCount`(3)개 순서로 `bCanHostRequired` 슬롯 중 등급이 맞는 곳에 무작위로 넣는다. 자리가 모자라면 경고 로그를 남긴다.
+     - 시작 모듈은 2026-12-19에 쉘터와 합쳤다(`StartCount` 삭제). 판은 쉘터의 시작 리프트에서 시작하므로 **첫 쉘터는 탈출구에서 `StartMinExitDistance`(400m) 이상 떨어진 슬롯 중에서** 고르고(그중에서 아래 발전기 기준을 적용), 그런 슬롯이 없으면 탈출구에서 가장 먼 슬롯을 쓰고 경고를 남긴다. 메인 맵의 L 필수 슬롯 셋(0·1·12)은 서로 553m 이상 떨어져 있어 탈출구가 어디에 놓이든 조건을 만족하는 L 슬롯이 둘 남는다.
+     - 모듈 근처 괴물 배치(`SpawnMonsters`)는 시작 자리인 쉘터를 뺀다.
+     - 쉘터는 발전기를 모두 놓은 **뒤에** 한 개씩 들어간다(`ShelterCount` 1, 2026-12-16 회의 결정으로 3에서 줄임). **서로 떨어지는 것이 규칙이고, 발전기와 가까운 것은 그 안에서의 기준이다**:
        - **서로 멀리**(규칙): 이미 선 쉘터에서 `ShelterMinSelfDistance`(250m) 이상 떨어진 빈 슬롯만 후보로 쓴다. 그만큼 떨어진 자리가 하나도 없으면 남은 자리 중 가장 먼 곳을 쓰고 경고를 남긴다. 첫 쉘터는 모든 빈 슬롯이 후보다.
        - **발전기 곁**(기준): 그 후보 가운데 가장 가까운 발전기까지의 거리가 제일 짧은 자리를 고른다. 거리가 `ShelterMaxGeneratorDistance`(300m)를 넘으면 경고만 남긴다 — 자리가 모자라 두 규칙을 같이 지킬 수 없다는 뜻이고, 배치는 그대로 진행한다.
        - 등급이 맞는 필수 슬롯이 모자라면 놓은 개수만큼만 들어가고 경고가 남는다.
        - 2026-11-26에 순서를 뒤집었다. 처음에는 200m 안을 후보로 걸러 놓고 그중 가장 먼 자리를 골랐는데, 메인 맵 18칸으로 시뮬레이션해 보니 **쉘터 배치의 45%에서 200m 안에 빈 M 슬롯이 아예 없어** 근접 규칙이 통째로 버려졌고, 가장 가까운 발전기까지 중앙값 348m였다. 지금 방식은 간격 250m를 100% 지키면서 그 거리를 중앙값 269m로 줄인다. 그래도 200m 안에 셋 다 들어가는 배치는 18%뿐인데, M 슬롯 아홉 칸 중 넷(시작 1 + 발전기 3)이 먼저 차는 배치에서는 "250m 떨어지고 200m 안"을 동시에 만족할 수 없는 경우가 많기 때문이다. 더 줄이려면 M 슬롯을 더 촘촘히 깔아야 한다
+     - **시체 판매기 모듈**(2026-12-19, 시험 중인 방식): 방장이 로비 행선지 모니터의 "판 설정 → 숲 곳곳 시체 판매기 2곳"을 켠 방에서만 쉘터 **다음에** `CorpseLiftCount`(2)개가 S 자리에 들어간다. 시체를 쉘터 하나까지 끌고 오기 힘들어서 숲 곳곳에 판매기를 두는 방식이고, 몬스터가 죽으면 드랍템을 떨구는 다른 방식과 견주어 보려고 켜고 끌 수 있게 했다. 쉘터 입구 옆 시체 리프트는 켜도 그대로 남는다.
+       - 자리 묶음마다 "쉘터까지 거리와 판매기끼리 거리 중 가장 짧은 것"을 점수로 매기고, 가장 좋은 점수의 `CorpseLiftScoreShare`(0.8) 이상인 묶음 중 하나를 시드로 고른다. 늘 멀지만 판마다 자리가 조금씩 바뀐다(메인 맵 S 6칸 → 15묶음).
+       - 꺼져 있으면 시드의 무작위 흐름을 건드리지 않아 예전과 같은 시드는 같은 맵이다. 설정은 방 세이브(`URoomSaveGame::bCorpseLiftModules`, 처음에는 꺼짐)에 남고, 디렉터의 `bCorpseLiftModules`가 시드와 함께 복제되어 클라이언트도 같은 맵을 만든다. 개발 빌드에서는 `-CorpseLiftModules=1/0` 명령줄, 로비에서는 `TestCorpseLiftModules 1/0` 명령으로도 바꿀 수 있다.
+       - 시체 리프트는 땅을 판다. 판매기 2곳과 우물 2개가 같이 서는 판(시드 20)에서도 쉘터 몫까지 6칸을 써서, 2026-12-19에 지형 구멍을 6칸에서 10칸으로 늘린 뒤로는 넉넉하다(아래 "땅 파기").
   3. 빈 슬롯: 남은 슬롯 중 `EmptySlotRatio`만큼 비운다(기본값 0.25, `Lv_MapGen_Main` 디렉터는 0). 단 필수 포함 총 모듈 수가 `MinModuleCount`(6) 아래로 내려가지 않게 한다.
   4. 일반 모듈: 나머지 슬롯을 순서대로 같은 등급의 Normal 모듈로 채운다(가중치, `MaxCount` 적용). 맞는 모듈이 없으면 빈 슬롯으로 남는다.
 - 실행
@@ -141,23 +148,23 @@
 
 | Index | 등급 | 위치 (x, y) | 필수 후보 |
 |---|---|---|---|
-| 0 | L | (-280, 260) | ★ 탈출구 |
-| 1 | L | (300, -270) | ★ 탈출구 |
-| 2 | M | (0, 0) | ★ 시작·발전기·쉘터 |
-| 3 | M | (-300, -200) | ★ 시작·발전기·쉘터 |
-| 4 | M | (270, 220) | ★ 시작·발전기·쉘터 |
-| 5 | M | (50, -340) | ★ 시작·발전기·쉘터 |
-| 6 | M | (-50, 330) | ★ 시작·발전기·쉘터 (2026-11-26에 켰다) |
+| 0 | L | (-280, 260) | ★ 탈출구·쉘터(시작) |
+| 1 | L | (300, -270) | ★ 탈출구·쉘터(시작) |
+| 2 | M | (0, 0) | ★ 발전기 |
+| 3 | M | (-300, -200) | ★ 발전기 |
+| 4 | M | (270, 220) | ★ 발전기 |
+| 5 | M | (50, -340) | ★ 발전기 |
+| 6 | M | (-50, 330) | ★ 발전기 (2026-11-26에 켰다) |
 | 7 | S | (-360, 30) | |
 | 8 | S | (360, -20) | |
 | 9 | S | (140, 120) | |
 | 10 | S | (-140, -90) | |
 | 11 | S | (160, -140) | |
-| 12 | L | (-250, -330) | ★ 탈출구 |
-| 13 | M | (-370, -90) | ★ 시작·발전기·쉘터 |
-| 14 | M | (-170, 90) | ★ 시작·발전기·쉘터 |
-| 15 | M | (180, -300) | ★ 시작·발전기·쉘터 |
-| 16 | M | (150, 340) | ★ 시작·발전기·쉘터 |
+| 12 | L | (-250, -330) | ★ 탈출구·쉘터(시작) |
+| 13 | M | (-370, -90) | ★ 발전기 |
+| 14 | M | (-170, 90) | ★ 발전기 |
+| 15 | M | (180, -300) | ★ 발전기 |
+| 16 | M | (150, 340) | ★ 발전기 |
 | 17 | S | (-80, 180) | |
 
 ### 지형과 슬롯
@@ -208,11 +215,12 @@
 | `Lv_Barn_L01` | 5 | 모두 헛간 안. 칸막이 속 상자 위 2(01, 02), 칸막이 속 나무 통 위(03), 정면 입구 옆 벽에 붙인 작업대 위(04, `Workbench_01`), 칸막이 속 상자 위(05). 2026-11-13에 바깥(우리, 트랙터 옆)에 있던 03~05를 안으로 옮김. 나무 통 `BarrelWood_01`과 상자 `Crate_A_01`도 같이 옮겼고, 트랙터 옆 쌓은 상자(`Crate_03`, `Crate_04`)는 장식으로 남김 |
 | `Lv_Church_L01` | 4 | 모두 예배당 안. 신자석 `Pew_02`·`Pew_07`·`Pew_04` 앉는 판 위(01~03, z 56, 영역을 신자석 방향으로 길게 110×9), 동쪽 구석 상자 위(04, `Crate_A_01`). 묘지 나무 통·작은 상자는 장식으로 남김 |
 | `Lv_Shelter_L01` | 0 | 없음(2026-11-21에 제거). 선반·상자·작업대는 장식으로 남김 |
-| `Lv_Clearing_S01` / `M01` / `L01` | 1 | 모닥불 옆 상자 위 (2.3m 떨어진 곳) |
+| `Lv_Clearing_S01` / `M01` / `L01` | 3 / 4 / 5 | 모두 모닥불 둘레(2026-12-20에 1곳에서 늘림). 공통: 모닥불 옆 상자 A 위(01). S: 상자 B 위(02, `Crate_B_01` (430, 140)), 그루터기 옆 맨땅(03, (−120, 60) 반 크기 60×60). M: 상자 B 위(02, (200, −80)), 나무 통 위(03, `BarrelWood_01` (760, −700)), 쓰러진 통나무 옆 맨땅(04, (−1450, −380) 120×50). L: 상자 B 위(02, (−1300, 40)), 나무 통 위(03, (−760, −640)), 상자 A 위(04, `Crate_A_02` (−1550, −700)), 쓰러진 통나무 옆 맨땅(05, (1400, 350) 120×50). 새 소품은 `Props` 폴더 |
 | `Lv_Pylon_M01` | 3 | 케이블 드럼 윗면(01, `CableDrum_01`, 윗면 96 → 영역 z 111, 90×90), 드럼 옆 상자 위(02, `Crate_A_01`), 기초 옆 상자 위(03, `Crate_A_02`). 상자 영역은 z 77. 드럼 옆 작은 상자 `Crate_B_01`은 장식 |
 | `Lv_Greenhouse_S01` | 3 | 모두 건물 안. 유리온실 재배대 위 2(01 +Y 쪽, 02 −Y 쪽, 윗면 85), 헛간 작업대 위(03, `Workbench_01`, 윗면 98). 헛간 나무 통과 바깥 빗물통은 장식 |
 | `Lv_Hunter_S01` | 4 | 모두 건물 안. 작업장 작업대 위(01, `Workbench_01`, 윗면 110), 탄약 장전대 왼쪽(02, `ReloadBench_01`, 110, 오른쪽 압착기는 피함), 궤짝 위(03, `Trunk_01`, 75), 훈제실 나무 통 위(04, `BarrelWood_01`, 86) |
 | `Lv_Ritual_S01` | 2 | 건물 없음. 제단 윗면(01, `Altar_01`, 80, 양 끝 초를 피해 가운데 50×80), 뿌리 사이 궤짝 뚜껑(02, `Chest_01`, 36) |
+| `Lv_Landfill_M01` | 4 | 경사로 아래 −Y 마당. 상자 A·B 위, 드럼통 위, 팔레트 위. 구덩이 안에는 두지 않음 |
 | `Lv_Forest_*` | 0 | 없음 |
 
 - 맨바닥에는 영역을 두지 않는다. 상자·나무 통·책상·의자·서랍장·작업대·제단·신자석처럼 가구 윗면에 둔다.
@@ -235,8 +243,9 @@
 
 - 모듈 12개 안팎이면 한 판에 영역이 17~27개쯤 들어오고 아이템은 대략 3~11개 놓인다(2026-11-12 세 판 확인). 표가 비어 있으면 경고 로그만 남기고 아무것도 놓지 않는다.
 
-### 시작 모듈 `Lv_Start_M01` (올라온 리프트) [확정]
+### 시작 모듈 `Lv_Start_M01` (올라온 리프트) [2026-12-19 쉘터에 합침, 목록에서 뺌]
 
+- **2026-12-19부터 쓰지 않는다.** 시작 리프트·시작 지점·보급 상자는 쉘터(`Lv_Shelter_L01`)로 옮겼고(아래 "쉘터 모듈"의 "시작 리프트" 참고) `DA_MapGen_Modules`에서 `Start` 항목을 뺐다. 레벨 파일은 참고용으로 남겨 두었다. 아래는 그때까지의 기록이다.
 - 플레이어가 지하에서 리프트를 타고 막 올라온 자리. 매 판 다른 M 슬롯에 놓여서 시작 위치가 바뀐다(위 배치 순서 참고).
 - 출구 모듈 메시를 그대로 쓰되 출구와 헷갈리지 않게 바꿨다
   - 해치가 열려 있다: 동쪽 짝은 수직을 지나 젖혀져 서 있고, 서쪽 짝은 바깥으로 뒤집혀 누워 있다
@@ -285,6 +294,7 @@
 
 ### 쉘터 모듈 `Lv_Shelter_L01` (땅에 묻힌 벙커) [확정]
 
+- **판이 시작되는 곳**이기도 하다(2026-12-19). 따로 있던 시작 모듈을 합쳐, 플레이어는 쉘터 방 바닥의 시작 리프트를 타고 지하에서 올라온다. 아래 "시작 리프트" 참고.
 - 판 도중에 쓰는 **상점 + 괴물이 들어오지 못하는 안전 구역**이다. 로비와 같은 시설 느낌(CMU·콘크리트, 로비 소품 재사용)으로 만들었다.
 - Landscape가 z=0에서 땅을 막아 구덩이를 팔 수 없으므로, **모듈이 흙 둔덕을 직접 가져온다.** 콘크리트 몸체를 지면 높이(z=0)에 세우고 그 위를 흙으로 덮어서, 밖에서는 둔덕에 참호 하나가 난 것처럼 보인다. z=0 아래로 내려가는 것은 바닥판 밑면뿐이다. 둔덕 바닥은 29.5×30.7m다. 처음에는 L 슬롯(60m)에 넣었지만, 쉘터를 한 맵에 셋 두기로 하면서 2026-11-26에 **M 슬롯(40m)**으로 옮겼다 — 둘레 여유가 사방 4.7m로 권장 전이 구간(5~10m)보다 조금 좁지만, L을 넷(탈출구 1 + 쉘터 3) 깔면 헛간·교회가 들어갈 L 자리가 남지 않는다.
 - 원본: `SourceArt/MapGen/Shelter/build_shelter.py` → FBX 6개(`.blend`는 없고 스크립트가 원본이다). 메시는 `/Game/MapGen/Modules/Shelter/Meshes`
@@ -323,9 +333,30 @@
 | 참호 가로등 `StreetLamp` + `SL_StreetLamp` | 참호 바닥 (900, −240, 4), yaw 90이라 팔이 문 쪽(+Y)으로 뻗는다. 라이트는 전구 6cm 아래 (900, −65, 482), Pitch −90 | `SM_Prop_LampPost_Iron`. SpotLight 2200K, 1,500lm, 감쇠 1200, 원뿔 25°/62°. 진열대 값(2000K·2,200lm·감쇠 1600)은 좁은 참호에서 너무 진해 낮췄다 |
 
 - 가로등은 안전 구역 **밖**(참호)에 서 있다. 빛 감지 컴포넌트가 없어 괴물을 끌어들이지는 않지만, 참호는 안전하지 않다는 것을 눈에 띄게 알려 주는 표시이기도 하다.
-- 땅 파기 (2026-11-28): 메인 맵 지형이 쉘터 바닥과 같은 높이(z 0)로 지나가서 바닥이 지형과 겹쳐 깜빡였고, 판매 리프트의 12m 통로도 막혀 판이 내려가면 맨땅이 드러났다. 슬롯이 매 판 바뀌어 지형에 구멍을 미리 칠할 수 없으므로 게임 중에 판다. `UGroundCutSubsystem`이 직사각형을 모아 지형 재질(`M_MapGen_Ground`, 스위치 `UseGroundCut` — `MI_Ground_Main`만 켜고 Masked로 덮어씀)의 `GroundCut0A~5B`로 넘기면 그 안의 지형을 그리지 않는다(최대 6칸, 다른 칸 안에 들어가는 칸은 빠짐). 지형에는 `bUseDynamicMaterialInstance`를 켰다. 쉘터는 `AMonsterSafeZone` 상자(`bCutGround`), 판매 리프트는 틀(±84cm)을 판다. 지형 10cm 아래의 바닥 평면 `Ground_Placeholder`도 같은 재질이라 구멍 속에 보였으므로, `MI_Ground_Main`을 쓰는 메시에도 동적 재질로 같은 값을 넣는다. 지형 **충돌은 남으므로** 판매 리프트가 0.1초마다(`ShaftCheckInterval`) 구멍 위 기둥을 검사해 그 안의 캐릭터는 지형과 바닥 평면에 부딪히지 않게 해서(`IgnoreActorWhenMoving`) 판과 함께 내려가 깊은 곳에서 죽는 기믹이 동작한다
+- 땅 파기 (2026-11-28): 메인 맵 지형이 쉘터 바닥과 같은 높이(z 0)로 지나가서 바닥이 지형과 겹쳐 깜빡였고, 판매 리프트의 12m 통로도 막혀 판이 내려가면 맨땅이 드러났다. 슬롯이 매 판 바뀌어 지형에 구멍을 미리 칠할 수 없으므로 게임 중에 판다. `UGroundCutSubsystem`이 직사각형을 모아 지형 재질(`M_MapGen_Ground`, 스위치 `UseGroundCut` — `MI_Ground_Main`만 켜고 Masked로 덮어씀)의 `GroundCut0A~9B`로 넘기면 그 안의 지형을 그리지 않는다(최대 10칸 `MaxCuts`, 다른 칸 안에 들어가는 칸은 빠짐. 2026-12-19에 시체 판매기 모듈 때문에 6칸에서 늘렸다. 재질의 Custom 노드 하나가 칸 값을 배열로 받으므로, 더 늘릴 때는 그 노드의 코드·입력과 `GroundCutNA/B` 벡터 파라미터를 같이 늘린다 — 파라미터는 반드시 **RGBA 출력**에 이어야 한다. RGB에 이으면 지형 셰이더 컴파일이 실패해 땅이 체크무늬 기본 재질로 나온다). 개발 빌드에서는 `TestGroundCut X Y [반폭]`으로 게임 중에 구멍을 하나 더 낼 수 있다. 지형에는 `bUseDynamicMaterialInstance`를 켰다. 쉘터는 `AMonsterSafeZone` 상자(`bCutGround`), 판매 리프트는 틀(±84cm)을 판다. 지형 10cm 아래의 바닥 평면 `Ground_Placeholder`도 같은 재질이라 구멍 속에 보였으므로, `MI_Ground_Main`을 쓰는 메시에도 동적 재질로 같은 값을 넣는다. 지형 **충돌은 남으므로** 판매 리프트가 0.1초마다(`ShaftCheckInterval`) 구멍 위 기둥을 검사해 그 안의 캐릭터는 지형과 바닥 평면에 부딪히지 않게 해서(`IgnoreActorWhenMoving`) 판과 함께 내려가 깊은 곳에서 죽는 기믹이 동작한다
 - 바닥 데칼도 없다. 둔덕과 참호 콘크리트가 지면을 덮기 때문이다.
 - 미리보기: `Lv_Modules`의 `LI_Shelter_L01`(16000, 4500), `Modules` 폴더
+
+#### 시작 리프트 합침과 방 넓히기 (2026-12-19)
+- 시작 모듈을 쉘터에 합쳤다. 판이 시작되는 자리가 곧 상점·안전 구역이다. 그래서 쉘터는 **L 슬롯**으로 옮기고(`DA_MapGen_Modules` Shelter: Size L, MaxCount 1), 첫 쉘터가 탈출구에서 `StartMinExitDistance`(400m) 이상 떨어지게 했다(위 "배치 순서"). 쉘터마다 시작 지점과 보급 상자가 들어 있어 `ShelterCount`는 최대 1이다.
+- 방을 서쪽과 남북으로 넓혔다: 방 **X −1400~200, Y ±700**(16×14m, 전에는 11.6×10m), 몸체 겉 X −1440~240, Y ±740. 둔덕은 중심 (−600, 0), 평지 반폭 (840, 740)로 키웠다. 현관·참호·문은 그대로다.
+- 메시를 다시 가져왔다(같은 경로, 슬롯 재질·충돌 설정 복원): `SM_Shelter_Mound` 7,470삼각형, `SM_Shelter_Shell` 1,680삼각형·UCX 59개, `SM_Shelter_Pipes` 2,512삼각형(충돌 지움). 덮어 가져오기가 안 되어 `__NEW`로 가져와 레벨 액터를 옮겨 꽂고, 옛 메시를 지운 뒤 이름을 바꿨다. 같은 폴더에 `*__NEW` 리다이렉터 3개가 남는다(정리하려면 에디터에서 Fix Up Redirectors).
+- 바닥판은 시작 리프트 구멍(`START_HOLE`)을 피해 격자로 자른다(`floor_holes`). 판매 리프트 구멍(`LIFT_HOLE`)은 2026-12-19에 메웠다가, 판매 리프트를 되살리면서 새 자리 (−1290, 390)에 다시 뚫었다(2026-12-24). 몸체만 다시 뽑을 때는 `run_shell.py`를 쓴다. **가져올 때는 예전 FBX 임포터를 쓴다**(`Interchange.FeatureFlags.Import.FBX 0`): 기본 임포터는 `UCX_` 충돌을 빠뜨려 바닥이 뚫린다(볼록 충돌 59개인지 확인). 시작 리프트 아래에는 깊이 3.95m 갱도(`build_start_shaft`: 바닥, 30cm 벽 4면·UCX, 귀퉁이 레일, 15cm 철 테두리, 40cm 노랑·검정 경고 띠)가 있다.
+- 시작 리프트 (`Start` 폴더)
+  - `Start_LiftPlatform`: `SM_Shelter_StartLift` (−450, 0, **−350**), yaw 0이라 앞쪽(+X)이 문을 본다. 2026-12-19에 `SM_Exit_LiftPlatform`에서 바꿨다: 앞쪽 쇠줄을 없애고 앞에도 난간을 둘렀으며, 가운데 130cm만 걸어 들어가는 통로로 뚫었다. 버튼은 안쪽 기둥 대신 통로 옆(−Y쪽) 앞 난간 위 상자에 밖을 보고 붙어 있다(발판 원점에서 (201, −87, 124)). 그래서 물건만 올려 두고 밖에서 눌러 팔 수 있다. 원본 `SourceArt/MapGen/Shelter/run_start_lift.py`(`build_exit.py`의 `build_lift_platform`에 `front_gap`·`front_button`), 충돌은 상자 6개(바닥, 난간 3면, 앞 난간 두 쪽). `AStartLiftActor`는 두 메시를 다 찾고, 메시에 따라 버튼 자리를 고른다. 버튼과 같이 내려가므로 리프트가 움직이는 동안은 누를 수 없다. `MI_Start_PaintFaded` 덮어쓰기, `bReceivesDecals` 끔.
+  - `Start_LiftDriver`: `AStartLiftActor`, `LiftTravel` 350, `RiseTime` 9. 로딩이 끝나면 화면이 밝아지면서 플랫폼이 방 바닥(z 0)까지 올라온다.
+  - `StartPoint_0~3`: 플랫폼 위 (−545/−415, ±75, −350), yaw 0.
+  - 보급 상자 `Start_SupplyChest_01`(−560, −440, yaw 180)·`_02`(−380, −445, yaw 173)와 그 위 기본 아이템 영역 `ItemArea_Start_01~03`(z 63, 값은 시작 모듈과 같다).
+  - 구매품 탁자 영역 `ItemArea_BoughtTable_0~3`: (−630/−450/−270/−90, 440, 114), 북쪽.
+  - 지형 충돌: 리프트는 지형(z 0)보다 아래에서 출발한다. 판매 리프트와 같은 방식으로 `AStartLiftActor`가 0.1초마다(`ShaftCheckInterval`) 플랫폼 위 기둥(반폭 `ShaftHalfWidth` 210, 내려간 플랫폼 1m 아래부터 다 올라간 플랫폼 2m 위까지)을 검사해, 그 안의 캐릭터는 땅(`UGroundCutSubsystem::GetGroundActors`)에 부딪히지 않게 한다. 그리기는 안전 구역의 땅 파기가 덮는다.
+- 소품 이동: 상점 창구 (−1398, 0), 판매 리프트 (−1309, −356), 선반 (−1290/−1140/−990, 675), 간이침대 (−1035/−948, 598), 보급 상자 (−815, 655), 작업대 (−1100, −663), 나무 상자 X −330~−512·Y −655 언저리. 입구 쪽 사물함·게시판·탁자는 그대로다. 환기구 (−150, 330, 477.8)·(−610, −330, 490.5), 해치 (−700, 0, 480.3)는 새 둔덕 높이에 맞췄다.
+- 보충 요청 단말기 `Start_ReviveTerminal` (`AReviveTerminalActor`, (−140, −250, 0), yaw 0으로 문 쪽을 본다): **방 공용 돈을 내고 완전히 죽은 동료를 되살린다**(2026-12-19).
+  - 규칙: 고정 가격 `Price` 300, 한 판에 횟수 제한 없음, 유골함 필요 없음. E를 누르면 시작 리프트가 갱도 바닥으로 내려가(`CallDownTime` 3초) 잠시 멈췄다가(`CallWaitTime` 1초) 동료를 태우고 올라온다(`CallRiseTime` 6초). 동료는 바닥에 선 리프트 위에 빈손으로 나타난다(`ReturnFromDeathOnServer`). 그 사이에 나갔거나 교회 제단에서 먼저 살아났으면 돈을 방에 돌려준다. 죽은 사람이 여럿이면 플레이어 목록 순서대로 한 명씩 부르고, 안내 문구에 이름이 나온다
+  - 리프트가 다녀오는 동안 단말기 위 경광등(`Beacon`)이 깜빡인다. 리프트 호출은 `AStartLiftActor::CallOnServer`(`CallStartTime` 복제, 각 컴퓨터가 같은 시각표로 움직이고 소리를 낸다)
+  - 메시 `SM_Shelter_ReviveTerminal`(2,928삼각형, UCX 3개): 초록 칠 통신 단말기. 기울어진 앞판에 주황 표시창 `MI_Revive_Screen`, 노란 테두리의 빨간 버튼, 황동 동전 투입구, 옆에 꼬인 선이 달린 수화기, 위에 철망 씌운 빨간 경광등 `MI_Revive_Beacon`. 원본 `SourceArt/MapGen/Shelter/build_revive_terminal.py`(`run_revive_terminal.py`로 FBX). 재질은 `Modules/Shelter/Materials`(`MI_Lamp_Sodium`/`MI_Lamp_BulbWarm` 복제)
+  - 유골함(`ARelicItem`)은 이제 `AValuableItem`이라 판매 리프트(지금은 시작 리프트)에서 100에 팔린다. 교회 제단에도 그대로 쓴다
+  - 보충 요청으로 리프트를 부를 때 발판에 물건이 있으면 그것도 같이 팔린다(왕복마다 판다)
+- 형광등 5개: (−50, 300), (−50, −450), (−750, ±430), (−1180, 0). 안전 구역은 (−440, 0, 150), 배율 (2.5, 1.85, 0.85)로 X −1440~560, Y ±740을 덮는다.
 
 - 리프트를 넓히고 거절 소리를 바꿈 (2026-11-24)
   - 승강판이 80×80cm라 좁아서 **140×140cm**(넓이 3.1배)까지 키웠다. 80 → 113 → 124 → 140으로 세 번에 걸쳐 늘렸는데, 매번 걸린 것이 주변 물건이었다. 113에서는 창구(Y −250)와 드럼통(Y −411) 사이에 들어가지 않아 리프트를 Y −310 → −330으로 물렸고, 124가 그 자리에서의 한계였다(전선관이 턱보다 4cm 더 나간다). 140은 **드럼통 4개를 아예 빼고** 나서야 들어갔고, 리프트도 (−869, −356)로 옮겼다. 레일(±66)·조작대(105, −105)·`LIFT_HOLE`은 모두 구멍 크기에서 계산해 따라간다.
@@ -418,7 +449,51 @@
 - 놓는 규칙은 아이템 버리기와 같다(`UInventoryComponent::GiveItemOnFloor`). 자리를 못 찾으면 아이템을 지우고 구매를 실패 처리해서 기존 환불 경로(`ClientRefundPurchase`)로 돈이 돌아간다.
 - 꺼 두면(기본값) 예전처럼 다음 판에 지급된다. 로비 자판기 7대는 그대로 꺼져 있다.
 
-### 판매 리프트 `ASellMachineActor`
+### 판매 리프트 `ASellMachineActor` — 2026-12-24에 되살림, 시작 리프트로도 팔 수 있음
+
+> **지금 규칙 (2026-12-24)**: 쉘터에 판매 리프트(`Shop_SellLift`, (−1290, 390, 0), 상점 창구 북쪽)를 다시 놓았다. 시작 리프트로 파는 기능도 그대로 남아 둘 중 아무 데서나 판다.
+> - 값과 정산은 시작 리프트와 같다: 판매 가격표(`FShopRules::GetSellPrice`)대로 사고, 값이 0인 것은 도로 올려 보낸다. 판 돈은 바로 방 돈에 들어가고 할당량에도 쌓인다.
+> - 카트를 판에 올리면 카트는 같이 다녀오고 안에 든 물건만 팔린다.
+> - 내려가다 죽은 사람의 유골함은 팔지 않고 올려 보낸다. 일부러 올려 둔 유골함은 판다.
+> - 키카드는 이 리프트로 오지 않는다(키카드 발권기). 할당량 모니터는 시작 리프트가 남쪽 벽에 하나만 세운다(`QuotaMonitorOffset` (390, −699, 0), `QuotaMonitorYaw` 90).
+> - 테스트: `Dimhallow.Interaction.SellMachine`, `Dimhallow.Interaction.StartLiftSell`.
+>
+> 아래는 2026-12-19에 한 번 없앴을 때의 기록이다.
+
+> **이 절은 기록용이다.** 2026-12-19에 판매 리프트 클래스(`SellMachineActor.h/.cpp`)와 테스트를 지우고, 쉘터의 **시작 리프트 `AStartLiftActor`가 판매 리프트를 겸하게** 했다. 지금 규칙은 아래와 같다.
+> - 리프트 발판(4m 짜리 시작 리프트)을 보고 E: 손에 든 것을 발판에 올려놓는다. 가운데부터 45cm 격자로 빈자리를 찾는다. 올려둔 것은 평범한 아이템처럼 다시 주울 수 있다.
+> - 앞 난간 통로 옆 상자의 **빨간 버튼**을 보고 E(리프트 밖에서 누른다, 2026-12-19까지는 발판 뒤쪽 난간 기둥에 있었다): 리프트가 갱도 바닥까지 내려갔다 올라오며 실린 물건을 판다. 판이 진행 중이고(라운드가 있고 `Playing`) 발판에 물건이 있을 때만 듣는다. 값은 **전부 바로 방 돈에 들어가고**, 같은 금액이 이번 판 할당량에도 쌓인다(2026-12-19부터. 그 전에는 할당량을 먼저 채우고 넘친 만큼만 방 돈이 됐다). 할당량은 키카드가 나오는 기준일 뿐이다(`ARoundState::AddQuotaProgress`, `EarnedPaid`).
+> - **무엇이든 판다** (2026-12-19): 판매품이 아니어도 판매가 표 `/Game/Shop/DT_ItemSellPrice`(원본 시트 `SourceArt/Shop/ItemSellPrice.csv`, 행 구조 `FItemSellPriceRow`)에 값이 있으면 판다. 값 0은 팔지 않음(키카드). 표에 없는 판매품은 자기 `Price`, 그 밖은 `UnlistedSellPrice`(10). 겹친 아이템은 1개 값 × 개수. 계산은 `FShopRules::GetSellPrice`, 설정은 Project Settings → Game → Shop → Selling. 첫 값은 쉘터 창구 구매가의 약 40%라 사서 되팔면 손해다.
+> - **할당량·환금 값 조정** (2026-12-19): 할당량 첫 판 $1000, 클리어마다 +$300(지금은 +$250~400 무작위, `UShopSettings::FirstQuota`/`QuotaIncreaseMin`/`QuotaIncreaseMax`, 예전 300/+150). 환금 값은 동전 100→**150**, 옥 토템 300→**400**, 유골함 100→**200**(표와 `ARelicItem` 기본값). 괴물 시체(200~450)와 발전기 의뢰 보상(300)은 그대로라, 보물만으로는 못 채우고 괴물 사냥이나 의뢰를 해야 키카드가 나온다. **2026-12-24에 다시 바꿈**: 동전 **100**, 옥 토템 **150**. 할당량은 3판(`QuotaRounds`)에 걸쳐 모으고, 키카드는 그 판에서 할당량의 5분의 1만 벌면 나온다(자세한 규칙은 README).
+> - **올라오는 동안 버린 물건** (2026-12-19): 리프트는 매 프레임 자리를 옮길 뿐 물리로 밀어 올리지 않으므로, 판 시작 연출로 올라오는 동안 발판에 떨어진 물건은 발판에 파묻혀 갱도로 빠졌다. 이제 올라오는 동안에도 판매 왕복처럼 발판 위 물건과 카트를 붙잡아 같이 올리고 다 올라오면 놓는다(`UpdateRiseOnServer`, 테스트 `Dimhallow.Interaction.StartLiftRise`).
+- **쇼핑 카트** (2026-12-19): 로비에서 "전리품 줍기"를 고른 방에서만 나온다(2026-12-24, 시체 끌기를 고르면 수레도 없고 우클릭으로 아이템을 잡는 것도 안 된다: `ARoomBank::IsHaulingOn`. 아이템 물리는 늘 켜져 있다). 판이 진행되는 맵이면 시작 리프트(`AStartLiftActor`)가 BeginPlay에서 옆에 카트(`AShoppingCartActor`)를 한 대 세운다. 자리는 `CartOffset`(330, 150, 2), 방향 `CartYaw` 180이라 코가 리프트를 향한다. 맨손으로 카트를 보고 우클릭을 누르고 있으면 몸 앞(`PushHoldDistance` 105cm)에 두고 밀며, 걷는 속도는 `PushMoveSpeed` 300으로 묶인다. 바구니 속 물건은 물리로 같이 실려 가고 급히 꺾으면 쏟아질 수 있다. 안내 문구는 띄우지 않고(아이템 끌기도 마찬가지), 잡고 있는 동안만 화면 가운데 조준점 자리에 작은 손(`/Game/UI/SilentFog/T_Icon_grab_hand`, 원본 `SourceArt/UI/make_grab_hand.py`)이 뜬다. 시선을 빨리 돌려도 놓치지 않고, 사람과 `PushHoldDistance + PushBreakDistance`(215cm)보다 멀어질 때만 놓친다. 카트째 리프트 발판에 올리고 버튼을 누르면 카트도 같이 내려갔다 오고, 안의 물건만 팔린다. 메시 `/Game/Items/ShoppingCart/SM_ShoppingCart`(원본 `SourceArt/Items/ShoppingCart/build_cart.py` → `blender -b --python`), 충돌은 속이 빈 바구니 7조각.
+- **아이템 끌기 보강** (2026-12-20)
+  - 달릴 때 놓치던 것: 손잡이(`UPhysicsHandleComponent`)는 목표를 `InterpolationSpeed`만큼 늦게 따라가서, 달리면 `속도 ÷ 따라가는 빠르기`만큼 뒤처졌다(5kg 자루는 약 140cm). 이게 놓치는 거리 `GrabBreakDistance`(110)를 넘어 바로 놓쳤다. 이제 그만큼 앞을 잡고(`GrabMaxLead` 최대 120cm), 놓치는 거리에 `움직이는 속도 × GrabBreakSpeedSlack`(0.25초)을 더하며, `GrabBreakGraceTime`(0.4초) 동안 계속 멀어야 놓친다
+  - 무거운 물건 끌기: `GrabMaxMassKg`(15kg)보다 무겁거나 두 팔로 안는 아이템(배터리·드럼통·재물)은 우클릭하면 손잡이 없이 **바닥을 따라 끈다**. 발 앞 `GrabDragDistance`(110cm)로 수평으로만 당기고(높이는 중력에 맡김), 미는 힘은 `GrabDragMaxAccel`(1600cm/s²)까지라 땅의 마찰이 그만큼 깎는다. 끄는 동안 걸음은 무게에 따라 `GrabDragMoveSpeedLight` 200(15kg) ~ `GrabDragMoveSpeedHeavy` 90(`GrabDragMaxMassKg` 60kg) cm/s. 드럼통(30kg)은 약 170, 재물(40kg)은 약 140. 발 앞에서 `GrabDragBreakDistance`(220cm)보다 처지면 놓친다
+> - **왕복할 때마다** 판다: 판매 버튼, 보충 요청 단말기, 의뢰 배송 모두 같은 왕복(`CallOnServer`)이다. 팔지 않는 것(값 없는 물건, `ImportantItemClasses`)은 발판에 그대로 실려 다시 올라온다.
+> - 탄 사람은 다치지 않고 같이 돌아온다(갱도 3.5m). 예전의 "6m 아래는 죽음" 규칙은 없어졌다.
+> - 왕복 시간은 판매·보충 요청 모두 약 5초: `CallDownTime` 2 + `CallWaitTime` 0.5 + `CallRiseTime` 2.5.
+> - **배송** (2026-12-19): 의뢰가 물건을 보내면(`ARoundState::DeliverItems` → `AStartLiftActor::RequestDelivery`) 리프트가 비는 대로 혼자 내려가 바닥에서 싣고 올라온다. 이미 내려가는 중이면 그 바닥에서 싣는다. 리프트가 없는 맵에서는 살아 있는 첫 사람 앞 바닥에 놓는다. 지금은 발전기 의뢰의 배터리만 이 길로 온다.
+> - 키카드는 2026-12-19부터 리프트로 오지 않는다. 아래 "키카드 발권기와 의뢰 단말기" 참고.
+> - 버튼과 발판은 이 액터의 시선 전용 상자(`ButtonHit`, `DeckHit`, Visibility만 막음)로 겨눈다. 캐릭터의 요청 전 검사와 안내 문구는 단말기처럼 `GetPromptFor`를 쓴다.
+> - 할당량 모니터는 시작 리프트가 `QuotaMonitorOffset`(−300, 0, 0)에 세운다. 쉘터에서는 리프트 서쪽(버튼 기둥 뒤)에 옮겨 둔 작업대(`Workbench`, (−755, 0), yaw −90으로 앞면이 리프트를 본다) 위다.
+> - 쉘터 바닥의 판매 갱도 구멍(`LIFT_HOLE`)은 메웠다. `SM_Prop_SellLift`/`SM_Prop_SellLiftPlate` 메시는 레벨에서 쓰이지 않지만 시체 리프트가 판매 리프트 메시를 참고했던 기록이 있어 지우지 않았다.
+> - 테스트: `Dimhallow.Interaction.StartLiftSell`(예전 `Dimhallow.Interaction.SellMachine` 대신).
+
+### 키카드 발권기와 의뢰 단말기 (2026-12-19)
+- 단말기 화면 글은 2026-12-20에 줄였다: 목록(이름 + 보상 또는 "수주 중"·"완료")과 고른 의뢰의 이름, 버튼 "수주하기" / "수주 중"(한 번 더 누르면 포기) / "완료"만 둔다. 설명·보상 설명·안내 문구는 뺐고(진행 수는 맨 위 "수주 중 이름 2/3" 줄에만 남김), 나중에 그림으로 채울 예정이다
+
+- **탈출 조건**: 탈출구는 **키카드만** 꽂으면 열린다(`AExitGateActor::RefreshObjectives`). 발전기는 더 이상 탈출 조건이 아니고 돈을 버는 의뢰 하나다. 제어함이 없는 시험 맵의 출구는 처음부터 열려 있다. 탈출구 표시등은 키카드를 꽂으면 모두 켜지고, 위 표지판과 안내는 "키카드 필요"만 말한다. 발전기 수(`PoweredCount`/`RequiredCount`)는 결산 화면용으로 계속 센다.
+- **키카드 발권기 `AKeycardDispenserActor`**: 쉘터 상점 창구 남쪽, 예전 판매 리프트 자리(`Shop_KeycardDispenser`, (−1368, −400), 앞면 +X). 그 판에서 할당량의 5분의 1(`UShopSettings::KeycardShare`)을 벌면 `KeycardState`가 `Ready`가 되고, 발권기를 보고 E를 누르면 앞쪽 받침(`TrayOffset` (25, 0, 74))에 키카드가 한 장 나온다(`Delivered`). 판마다 한 장. 지붕 등은 할당량을 채우는 중이면 붉게, 키카드가 기다리면 호박색으로 깜빡이고, 뽑으면 꺼진다. 발권기가 없는 맵에서는 할당량을 채우는 즉시 살아 있는 첫 사람 앞에 키카드를 놓는다.
+  - 메시 `/Game/MapGen/Modules/Shelter/Meshes/SM_Shelter_KeycardDispenser`(원본 `SourceArt/MapGen/Shelter/build_keycard_dispenser.py` → `run_keycard_dispenser.py`). 재질은 보충 요청 단말기와 같다. 충돌은 상자 7개(받침 포함, FBX의 UCX가 안 들어와서 직접 넣었다).
+- **의뢰 단말기 `ACommissionTerminal`**: 쉘터 남쪽 벽, 상점 쪽(`Shop_CommissionTerminal`, (−1150, −668), 화면 +Y). 로비 행선지 모니터처럼 나무 상자 위 CRT이고, E로 화면 안을 들여다보며 마우스로 고른다(`UCommissionScreenWidget`). 누구나 수주·포기할 수 있고 요청은 `ADimhallowPlayerController::ServerAcceptSubMission`/`ServerAbandonSubMission`으로 간다(서버에서 단말기 `UseRange` 400cm 안인지 확인).
+  - 판마다 `UShopSettings::SubMissions`에서 `SubMissionOffers`(5)개까지 무작위로 올라온다(목록이 짧으면 전부). 그 맵에서 할 수 없는 의뢰(`PrepareOffer`가 false, 예: 발전기가 없는 맵의 발전기 의뢰)는 빠진다.
+  - **한 번에 하나**만 진행한다(`ARoundState::ActiveSubMission`). 진행 중인 의뢰만 일을 센다. 끝나면 보상이 바로 방 금고에 들어가고(할당량에도 쌓임) 다음 의뢰를 받을 수 있다. 포기는 두 번 눌러야 하고, 포기한 의뢰는 그 판에 다시 받을 수 없다.
+  - 할당량 모니터는 할당량 10초, 진행 중인 의뢰 6초를 번갈아 보여 준다.
+- **발전기 돌리기 의뢰 `URepairGeneratorsMission`**: 맵의 발전기를 모두 켜기, 보상 300. 수주하면 지도에 발전기가 보이고(`ARoundState::bGeneratorsOnMap`, 그 전에는 지도에 없음) 배터리가 없는 발전기 수만큼 배터리가 시작 리프트로 올라온다(`BatteriesPerGenerator` 1, `SpareBatteries` 0). 이미 켜 둔 발전기도 센다. 맵 생성 때 배터리를 아이템 자리에 깔던 것은 `AMapGenDirector::bScatterBatteries`(기본 꺼짐)로 막았다.
+- 개발용 명령: `TestCommission 번호`(어디서든 수주, −1은 포기), `TestSubMission 이벤트 개수`.
+- 테스트: `Dimhallow.Match.Commission`(목록, 수주·포기, 발전기 의뢰, 발권기), `Dimhallow.Escape.Exit`(키카드만으로 열림).
+
 
 - 쉘터 바닥의 판매기(`Source/Dimhallow/Interaction/SellMachineActor.h/.cpp`). 손에 든 것을 E로 승강판 위에 **올려놓고**, 올려둔 것은 평범한 아이템처럼 E로 다시 주워 갈 수 있다. 조작대의 **빨간 버튼**을 E로 눌러야 판이 내려간다(판이 진행 중일 때만).
 - 한 액터에 승강판과 버튼이 같이 있어서, 서버가 바라보는 지점의 **로컬 Z가 60cm를 넘는지**로 둘을 가른다(승강판은 높아야 7cm, 조작대 머리는 88cm부터). 승강판 위에 물건이 놓이면 「눈 → 액터 중심」 선이 막히므로, `ProcessInteractionRequest`의 일반 검사 앞에서 `HandleInteractionRequest`로 넘기고 거기서 시선을 따로 검사한다.
@@ -455,6 +530,23 @@
 - 바닥에 테스트용 아이템 8개가 `TestItems` 폴더에 있다. 창구 왼쪽(−Y)에 **팔 물건** 4개(해골 2 · 토템 2), 오른쪽(+Y)에 **칸을 채울 물건** 4개(무전기 · 구급상자 · 조명탄 · 오르골)다. 인벤토리가 4칸이라, 오른쪽 4개를 다 들면 구매품이 판매대 위에 놓이는 것을 볼 수 있다.
 - 돈은 처음 들어가면 `StartingMoney` 1000으로 시작한다(내 PC의 저장 슬롯에 남는다). **판매 대금은 클리어할 때** 들어오므로, 승강판에 물건을 올리고 버튼을 누른 뒤 콘솔에서 `TestEscape`를 치면 혼자 탈출한 것이 되어 판이 끝나고 `VictoryReward + 판 수익`이 지갑에 들어온다. 그 돈으로 다시 사면 된다.
 
+#### 의뢰 테스트 레벨 (2026-12-20)
+
+의뢰 하나씩 따로 해 보려고 `Shop_test`를 복제해 만든 레벨이다. 셋 다 같은 틀이다.
+- 쉘터 `LI_Shelter_L01`(원점)과 하늘·안개·시작 지점은 `Shop_test` 그대로이고, 테스트 아이템(`TestItems`)은 뺐다. 기본 게임모드라 판이 진행 중인 상태로 시작한다
+- 바닥: 쉘터 둔덕 자리(x −2330~1100, y ±1740)를 비우고 둘레에 `Ground/Floor_North·South·West·East`(큐브, z −7, `MI_Ground_Main`)를 깔았다. 둔덕 아래를 덮지 않은 것은 시작 리프트가 바닥 밑으로 내려가기 때문이다
+- 목적지 모듈은 쉘터 참호(+X) 앞에 레벨 인스턴스로 넣어(`Commission` 폴더) 모듈을 고치면 그대로 반영된다. `NavBounds`(x −4200~8200, y ±4100)가 있어 `TestSpawnMonster`로 괴물을 불러 의식·쿵 소리에 끌려오는지 볼 수 있다
+- 의뢰는 평소처럼 무작위로 뜨지만, 맵에 목적지가 없는 의뢰는 빠지므로 그 레벨의 의뢰(+ 보물 판매)만 뜬다. 단말기에 가지 않고 `TestCommission 번호`로 받을 수도 있다(`-1`은 포기)
+
+| 레벨 | 목적지 모듈 | 위치 | 뜨는 의뢰 |
+|---|---|---|---|
+| `/Game/Levels/Commission_Generator_test` | `LI_Generator_M01` | (4500, 0), yaw 0 | 발전기 1대 돌리기 |
+| `/Game/Levels/Commission_Waste_test` | `LI_Landfill_M01` | (5000, 0), yaw 180 — 경사로가 쉘터 쪽 | 폐기물 묻기 쉬움·보통·어려움 |
+| `/Game/Levels/Commission_Ritual_test` | `LI_Altar_S01` | (3500, 0), yaw 180 — 제단 앞이 쉘터 쪽 | 제단에서 의식 치르기 |
+
+- 에디터에서 바로 띄운 맵에는 로딩 화면이 없어, 예전에는 서버가 `MaxPlayerWait`(60초)를 다 기다린 뒤에야 의뢰를 만들었다(그 전에는 단말기가 비어 있음). 2026-12-20부터 로딩 화면 없이 시작하면 레벨 인스턴스가 다 보일 때 바로 준비 완료를 알린다(`ADimhallowPlayerController::BeginPlay`). 모듈이 불려 오기 전에 알리면 그 모듈의 의뢰가 빠진다
+- 확인: `-game -nullrhi`로 각 레벨을 띄워 0.2초 만에 위 의뢰가 뜨는 것까지 로그로 봤다. 화면으로 걸어 다니며 해 보는 것은 아직 하지 않았다
+
 ### 모듈 제작 규칙
 
 - 모듈 하나는 레벨 에셋 하나다. 경로는 `Content/MapGen/Modules/<모듈명>/Lv_<모듈명>_<등급><번호>` (예: `Lv_Cabin_S01`).
@@ -462,7 +554,7 @@
 - 모듈 레벨에는 지면, 조명, 하늘, 안개를 넣지 않는다. 지면은 Landscape가, 조명은 메인 레벨이 담당한다.
   - 예외: **소품이 켜는 불**(가로등, 형광등, 난로처럼 그 자리에 있어야 하는 불)은 소품 옆에 라이트 액터로 둔다. 범위를 소품 주변으로 좁히고 Movable·Lumens로 넣는다. 쉘터 모듈이 이렇게 한다.
   - 예외: 모듈 바닥(흙길, 진흙, 자갈, 톱밥)은 바닥판을 놓지 않고 **데칼**(`MI_GroundDecal_*`, 아래 "모듈 바닥 데칼")로 넣는다. 데칼은 그 아래 Landscape에 투영되므로 지형 높이와 상관없이 바닥에 붙는다.
-- 미리보기는 `Lv_Modules`에 Level Instance로 배치해서 확인한다. 송전탑부터의 모듈은 `Lv_Modules2`에서 미리본다.
+- 미리보기는 `Lv_Modules`에 Level Instance로 배치해서 확인한다. 송전탑~의식터는 `Lv_Modules2`에서 미리본다. **매립지(2026-12-19)부터 새로 만드는 모듈은 다시 `Lv_Modules`의 빈 자리에 놓는다**(한 곳에서 모두 보려고). 각 모듈 절에 놓은 자리를 적는다
   - `Lv_Modules2`(`/Game/MapGen/Level/Lv_Modules2`, 2026-11-22): `Lv_Modules`를 복제한 뒤 보기용 환경만 남기고 모듈 Level Instance·갤러리·진열 소품·이름표·숲 샘플은 모두 지웠다. 남긴 환경 액터는 `Lighting` 폴더의 `Moonlight`(Directional Light), `SkyLight`, `SkyAtmosphere`, `HeightFog`, 그리고 `Preview/PlayerStart`(1500, −1500, yaw 135로 옮김)와 WorldSettings 등 레벨 기본 액터. `Lv_Modules`에는 Post Process Volume이나 `Preview_DayLight` 같은 야간 미리보기 액터가 원래 없어서 따로 남은 것은 없다
   - 원점에 40m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Pylon`(`/Engine/BasicShapes/Cube`, 스케일 (40, 40, 0.1), z −7, `MI_Ground_Main`. 기존 `Showcase_Floor_Start`를 옮겨 이름을 바꿈)과 그 위 `Modules/LI_Pylon_M`(원점)
   - (4000, 0)에 20m 바닥판 `Showcase_Floor_Greenhouse`와 `Modules/LI_Greenhouse_S` (아래 "버려진 온실" 참고)
@@ -694,7 +786,7 @@
 | 벌목장 | M | `/Game/MapGen/Modules/Logging/Lv_Logging_M01` | 1차 모델 | 숲을 베어 낸 빈터에 잘린 그루터기 30개(3종: 평평하게 잘림, 부러져 쪼개진 조각이 남은 굵은 것, 비스듬히 잘림. 숲 나무 굵기에 맞춘 반지름 0.65~1m, 뿌리가 땅을 움켜쥠)를 흩뿌림. 앞이 트인 연장 헛간(작업대, 톱날), 녹슨 원형톱 작업대와 톱밥 더미, 통나무 더미 2, 긴 통나무 4, 통나무 실은 트레일러, 통나무 받침대, 도끼가 꽂힌 장작 받침. +X 쪽 통로는 비워 둠. 메시 11종은 `Modules/Logging/Meshes`, 생성 스크립트 `SourceArt/MapGen/Logging/build_logging.py`. 중간 디테일로 다시 깎음(그루터기: 골진 나무껍질과 뿌리 돌기, 평평한 것은 찢긴 경첩 섬유 띠, 부러진 것은 높은 나무 가시, 비스듬한 것은 기운 단면 / 통나무: 양끝 나이테 단면, 잘린 가지 / 연장 헛간: 골함석 지붕(한 장 빠지고 한 장 밀려남), 서까래·도리·가새, 덧댄 판자벽, 작업대·바이스·톱날·톱·도끼·기름통, 약 9천 삼각형 / 원형톱: 판자 상판, 톱니 날·덮개, 냉각핀 모터와 벨트 / 트레일러: H빔 프레임, 버팀목과 말뚝, 판스프링 2축 4바퀴, A형 견인봉과 받침 다리, 통나무와 묶음 사슬 / 장작 받침: 도끼, 쪼갠 장작 / 톱질 모탕: X자 다리, 통나무에 꽂힌 활톱 / 톱밥 더미: 나뭇조각). 재질은 나무 `MI_Lib_Wood`, 쇠 `MI_Lib_Rust`·`MI_Lib_Iron`, 칠 `MI_Lib_PaintGreen`. `SM_Log_Long`은 숲·빈터 모듈에서도 씀 |
 | 폐교회 | L | `/Game/MapGen/Modules/Church/Lv_Church_L01` | 1차 모델 | 돌로 쌓은 본당(22×11m, 처마 7.8m, 용마루 13.5m)과 정면(+X) 종탑(20m, 첨탑과 철 십자가, 꼭대기 30m). 양옆 벽에 뾰족 아치 창 5개씩, 제단 쪽 박공에 큰 창. 남쪽(-Y) 벽 일부가 들쭉날쭉 무너졌고 지붕은 절반 이상 내려앉아 서까래만 남음. 종탑 아래 정문(문짝 하나 열림, 하나 떨어져 누움)과 계단. 내부: 신도석 10개(일부 쓰러지고 부서짐), 제단과 나무 십자가, 무너진 벽 아래 돌무더기와 들보, 떨어진 종. 바깥: 묘지(비석 3종 40기, 기울어진 것 포함), 철제 울타리 둘레(+X 입구, 빠지거나 쓰러진 칸), 자갈길, 고사목. 소품 9종은 중간 디테일로 다시 깎음(신도석: 곡선 옆판·둥근 좌석·등판 3장·책 선반, 부서진 것은 꺾여 처진 조각과 나뭇조각 / 제단: 2단 단상, 아치 패널 3개, 상판, 나무 십자가, 촛대 / 비석: 둥근 머리 비석과 봉분 테두리·금 간 덮개돌, 끝이 퍼진 십자가, 계단 받침 오벨리스크 / 철제 울타리: 돌 기둥과 창끝 살, 빠진 살 2개 / 돌무더기: 둔덕 위 깬 돌·부러진 서까래·슬레이트 / 종: 속이 빈 회전체 종, 추, 나무 헤드스톡, 약 3천 삼각형). 재질은 `MI_Lib_*`(신도석 WoodDark, 제단 StoneDark·WoodDark·Bronze, 비석 Stone, 울타리 Iron·StoneDark, 종 Bronze·WoodDark·Iron). 떨어진 종은 본당 벽에 묻혀 있어 종탑 바닥(1330,-90)으로 옮김. 메시 11종은 `Modules/Church/Meshes`, 생성 스크립트 `SourceArt/MapGen/Church/build_church.py`. 외벽: 본당 벽(슬롯 `M_Stone`)은 `MI_Wall_Rubble`, 종탑 벽(슬롯 `M_WallTower`)은 `MI_Wall_Ashlar`. 벽 상자는 `world_uv`로 만들어 40cm 기둥 사이에서 무늬가 이어진다 |
 | 숲 | S/M/L | `/Game/MapGen/Modules/Forest/Lv_Forest_{S01,M01,L01}` | 1차 모델 | 슬롯을 주변 숲처럼 채우는 "빈 자리" 모듈. `PCG_Forest`와 같은 밀도(30㎡당 1그루, 간격 3.5m, V3 나무 5종을 가문비 35·소나무 25·부러진 나무 15·그루터기 15·고사목 10 비율로, 20~40cm 묻음, 크기 0.85~1.15), 쓰러진 통나무 1/2/3개, 바위(120㎡당 1개). 아이템 영역 없음. 액터 수 S 22, M 72, L 156 |
-| 공터 | S/M/L | `/Game/MapGen/Modules/Clearing/Lv_Clearing_{S01,M01,L01}` | 1차 모델 | 숲 속 빈터. 가운데 근처에 꺼진 모닥불 자리(작은 돌 8개 원, 탄 나뭇가지 3개, 그을린 바닥·밟힌 풀 데칼), 바깥 28% 띠에만 숲의 12% 밀도로 나무를 둬서 숲으로 이어짐. 그루터기 2/3/5, 쓰러진 통나무 1/1/2, 작은 바위 3/5/8, 풀 덤불(14㎡당 1개). 아이템 영역 1곳(모닥불 옆) |
+| 공터 | S/M/L | `/Game/MapGen/Modules/Clearing/Lv_Clearing_{S01,M01,L01}` | 1차 모델 | 숲 속 빈터. 가운데 근처에 꺼진 모닥불 자리(2026-12-19부터 메시 하나 `Clearing/Meshes/SM_Clearing_Firepit`: 지름 약 2.6m 큰 돌 11개 고리, 밝은 회색 재(`MI_Clearing_Ash`), 돌에 걸친 굵은 숯 통나무 3개, 숯 덩어리·반쯤 탄 나뭇가지. 재질 슬롯 M_Rock `MI_Forest_Rock`, M_Ash `MI_Clearing_Ash`, M_Char `MI_Clearing_Char`, M_EndGrain `MI_Forest_EndGrain`. 충돌은 돌마다 UCX 1개. 생성 스크립트 `SourceArt/MapGen/Clearing/build_clearing_fire.py` — 예전엔 `SM_Forest_Rock_D` 0.2배 돌 8개와 `SM_Well_Log` 3개라 작아서 안 보였음. 같은 날 공터 바위 `Rock_*`도 1.4배로 키움(이때 바위 위치·회전이 모두 원점으로 초기화되는 실수가 있어 2026-12-20에 이전 커밋의 위치·회전으로 되돌리고 1.4배 크기는 유지함). 그을린 바닥 데칼 `GroundDecal_Burnt`는 반 크기 230으로 키워 모닥불 중심에 맞춤. 둘레의 밟힌 풀 데칼 `GroundDecal_Trampled`는 네모난 황토색 판으로 떠 보여서 2026-12-19에 빼고 숲 바닥을 그대로 보이게 함), 바깥 28% 띠에만 숲의 12% 밀도로 나무를 둬서 숲으로 이어짐. 그루터기 2/3/5, 쓰러진 통나무 1/1/2, 작은 바위 3/5/8, 풀 덤불(14㎡당 1개). 아이템 영역 1곳(모닥불 옆) |
 | 쉘터 | L | `/Game/MapGen/Modules/Shelter/Lv_Shelter_L01` | 1차 모델 | 흙 둔덕에 묻힌 콘크리트 벙커. 참호로 들어가 철문을 지나면 벽으로 나뉘지 않은 한 공간(11.6×10m)이 나오고, 정면 벽에 상점 창구가 묻혀 있고 그 판매대 옆 바닥에 판매 리프트가 있다. 안전 구역 액터 하나. 둔덕 위로 환기구 2개와 비상 해치가 솟아 있다. 메시 6종은 `Modules/Shelter/Meshes`, 생성 스크립트 `SourceArt/MapGen/Shelter/build_shelter.py`. 자세한 내용은 위 "쉘터 모듈" |
 | 상점 | — | `/Game/MapGen/Modules/Shop/Lv_Shop_S01` | 쉘터에 들어감(작업용 원본) | 구매 창구 `SM_Prop_ShopBooth`와 바닥 판매 리프트 `ASellMachineActor` 한 묶음. 슬롯에 뽑히는 모듈이 아니라 쉘터에 넣는 부품이라 `DA_MapGen_Modules`에는 넣지 않았다. 2026-11-23에 쉘터로 옮겨 넣었고 이 레벨은 작업용으로 남아 있다. 자세한 내용은 위 "상점 모듈" |
 | 쓰러진 송전탑 | M | `/Game/MapGen/Modules/Pylon/Lv_Pylon_M01` | 1차 모델 | 154kV급 사각 격자탑(몸체 36.5m, 완금 3단, 가공지선 꼭대기)이 9m에서 꺾여 윗부분이 경사로처럼 땅에 박힌 모습(시안 2 "허리 꺾임"). 아래 "쓰러진 송전탑" 참고 |
@@ -703,7 +795,7 @@
 | 버려진 야영지 | S | `/Game/MapGen/Modules/Campsite/Lv_Campsite_S01` | 1차 모델 | 큰 바위에 기댄 타프 은신처, 한쪽이 처지고 세 줄로 찢긴 벨 텐트, 꺼진 모닥불, 나무 사이에 매단 얼룩진 자루. 아래 "버려진 야영지" 참고 |
 | 숲속 의식터 | S | `/Game/MapGen/Modules/Ritual/Lv_Ritual_S01` | 1차 모델 | 무릎 높이 돌 고리 안 거대한 죽은 참나무, 뿌리 사이 돌 제단과 촛농, 가지마다 매단 나무 인형과 뼈 풍경, 줄기에 새긴 문양. 아래 "숲속 의식터" 참고 |
 
-- 숲·공터 미리보기: `Lv_Modules`의 Y −17000 줄(기존 갤러리 남쪽)에 Level Instance 6개(`LI_Forest_L/M/S`, `LI_Clearing_S/M/L`)와 바닥판 `Showcase_Floor_ForestClearing`. 그 동쪽 (23000, −17000)에 시작 모듈 `LI_Start_M`
+- 숲·공터 미리보기: `Lv_Modules`의 Y −17000 줄(기존 갤러리 남쪽)에 숲 Level Instance 3개(`LI_Forest_L/M/S`)와 바닥판 `Showcase_Floor_Forest`(x −11000~4500). 공터 3개(`LI_Clearing_S/M/L`, X 6000/10000/16000)는 숲과 섞여 보여서 2026-12-20에 남쪽 Y −27000 줄로 떼어 내고 바닥판 `Showcase_Floor_Clearing`(x 4000~20000, y −31000~−23000, `MI_Ground_Main`)을 따로 깔았다. 그 동쪽 (23000, −17000)에 시작 모듈 `LI_Start_M`
 
 ### 쓰러진 송전탑 `Pylon_M01`
 - 원본: `SourceArt/MapGen/Pylon/build_pylon.py` → `Pylon_M01.blend`, FBX 5개. 백그라운드 실행은 `blender -b --python SourceArt/MapGen/Pylon/run_pylon.py`
@@ -886,7 +978,7 @@
 
 | 메시 | 내용 | 삼각형 | UCX |
 |---|---|---|---|
-| `SM_Ritual_Oak` | 높이 약 9m 죽은 참나무. 밑동 지름 2.6m(판근 5갈래), 4.4m에서 갈라지는 굵은 가지 6개와 낮은 가지 1개, 꺾인 원줄기(쪼개진 가시), 부러진 가지 토막, 땅 위로 드러났다 묻히는 뿌리 9개(제단 옆으로 비켜 감). +X 면 높이 1.5~2.8m에 원과 세로 획의 문양을 새김(`M_Carve`) | 약 8.9천 | 3 (밑동 상자 2개 45° 엇갈림, 위 줄기 1) |
+| `SM_Ritual_Oak` | 높이 약 9m 죽은 참나무. 밑동 지름 2.6m(판근 5갈래), 4.4m에서 갈라지는 굵은 가지 6개와 낮은 가지 1개, 꺾인 원줄기(쪼개진 가시), 부러진 가지 토막, 땅 위로 드러났다 묻히는 뿌리 9개(제단 옆으로 비켜 감). +X 면 높이 1.5~2.8m에 원과 세로 획의 문양을 새김(`M_Carve`) | 약 8.9천 | 6 (줄기 링 구간마다 볼록 껍질, 껍질보다 3cm 바깥. 높이 −37~38·31~93·87~162·158~243·237~392·388~442) |
 | `SM_Ritual_Hangings` | 가지에 밧줄로 매단 18개: 목을 맨 나무 인형 10(일부는 붉은 천옷, 불에 지진 눈), 나뭇가지를 묶은 인형 5, 뼈 풍경 3(작은 짐승 두개골). 밑단 높이 1.9~3.3m, 넷 중 하나는 머리 높이까지 내려옴. 제단·궤짝 위(반지름 1.2m / 0.9m)에는 매달지 않음. **충돌 없음** | 약 1.1만 | 0 |
 | `SM_Ritual_Stones` | 무릎~허벅지 높이(0.6~0.95m) 선돌 13개. 넓은 면 두 개와 비스듬한 윗면을 깎은 모양, 하나는 22° 기욺 | 약 5.5천 | 13 (돌마다 하나) |
 | `SM_Ritual_Altar` | 막돌 받침 2개 위 두꺼운 판석(180×100, 윗면 80 평평). 양 끝과 뒤쪽 가장자리에 초 동강과 촛농, 옆·뒤로 흘러내린 촛농, 앞면으로 흘러내린 오래된 얼룩, 끝에 뼈 2개. 가운데(아이템 자리)는 비움. 피벗 바닥 중앙 | 약 3.8천 | 1 |
@@ -898,7 +990,7 @@
 - 주의: 빌더 좌표의 bmesh에서 `BVHTree.FromBMesh`로 레이를 쏠 때는 먼저 `bm.normal_update()`를 해야 한다. 안 하면 히트 법선이 0이라 표면에 붙이는 획(문양)이 하나도 안 만들어진다
 
 #### UE 배치 (2026-11-23)
-- 메시: `/Game/MapGen/Modules/Ritual/Meshes`에 FBX 6개. Nanite 끔, LightMapResolution 64. UCX가 그대로 들어왔다(Oak 3, Stones 13, Altar 1, Chest 1). `SM_Ritual_Hangings`·`SM_Ritual_Clutter`는 자동 충돌을 지우고 바디 설정(`NoCollision`, Visibility·Camera 무시)과 레벨 컴포넌트를 `NoCollision`으로 했다
+- 메시: `/Game/MapGen/Modules/Ritual/Meshes`에 FBX 6개. Nanite 끔, LightMapResolution 64. UCX가 그대로 들어왔다(Oak 6, Stones 13, Altar 1, Chest 1). `SM_Ritual_Hangings`·`SM_Ritual_Clutter`는 자동 충돌을 지우고 바디 설정(`NoCollision`, Visibility·Camera 무시)과 레벨 컴포넌트를 `NoCollision`으로 했다
 - 새 인스턴스 `/Game/MapGen/Modules/Ritual/Materials`
 
 | 인스턴스 | 원본 | 바꾼 값 |
@@ -915,6 +1007,51 @@
 - `DA_MapGen_Modules`: `Ritual / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "의식터"
 - 미리보기: `Lv_Modules2`의 (13000, 0)에 `Modules/LI_Ritual_S`와 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Ritual`(큐브 스케일 (20, 20, 0.1), z −7, `MI_Ground_Main`)
 - 확인: 입구 쪽 전경과 제단 앞(아이템 영역 2곳, 문양, 매단 인형, 촛농)을 에디터 화면으로 봤다. 주변 숲 V3 나무(20m 넘음)에 비해 참나무(9m)가 낮아서 "거대한 고목" 느낌은 줄기 굵기와 가지 폭으로만 난다. 게임(PIE)에서 아이템이 실제로 놓이는지는 아직 확인하지 않았다
+
+### 매립지 `Landfill_M01` (폐기물 의뢰, Blender 1차 모델, 2026-12-19)
+- M 등급(40m). 폐기물 의뢰(`UDumpWasteMission`)의 목적지. Landscape는 0 아래로 팔 수 없어서 **흙둑으로 둘러 구덩이를 만들었다**: 높이 2.6m 흙둑이 쓰레기 바닥(x −900~200, y ±700, 높이 30)을 둘러싸고, +X(오솔길 쪽)에서 긴 경사로(약 13°)가 둑 위 콘크리트 하역장으로 올라간다. 하역장 끝에 노란 바퀴 멈춤대와 경고 기둥 2개. 안쪽 경사(약 34°)는 걸을 수 있어서 구덩이에 빠져도 걸어 나온다
+- 원본: `SourceArt/MapGen/Landfill/build_landfill.py` → `Landfill_M01.blend`, FBX 4개. 실행은 `blender -b --python SourceArt/MapGen/Landfill/run_landfill.py`(`LF_PREVIEW_DIR`를 주면 검토 렌더 4장). 모든 메시는 원점 (0,0,0), yaw 0
+
+| 메시 | 내용 | 삼각형 | 충돌 |
+|---|---|---|---|
+| `SM_Landfill_Berm` | 흙둑·경사로·쓰레기 바닥을 높이 격자(50cm) 한 장으로 만든 열린 껍데기. 바닥과 아래쪽 안쪽 경사는 `M_Rubbish`, 나머지는 `M_Dirt`. 하역장 아래는 평평하게 고름 | 약 9천 | `CTF_UseComplexAsSimple`(쉘터 둔덕과 같음) |
+| `SM_Landfill_Deck` | 하역장 콘크리트판, 바퀴 멈춤대, 경고 기둥 2 | 약 0.4천 | 박스 4(손으로 넣음) |
+| `SM_Landfill_Debris` | 바닥과 아래 경사의 쓰레기 자루·납작한 상자·판자·깡통 150개 | 약 9천 | 없음(레벨 컴포넌트 `NoCollision`) |
+| `SM_Landfill_Sign` | 경사로 아래 경고판 | 96 | 박스 3(손으로 넣음) |
+
+- 재질: `M_Dirt`→`MI_Shelter_Mound`, `M_Rubbish`→`MI_Landfill_Rubbish`(새로, `MI_Lib_Stone` 복제, Tint (0.2, 0.19, 0.16)), `M_Bag`→`MI_Landfill_Bag`(새로, `MI_Lib_Rubber` 복제, Tint (0.05, 0.06, 0.05), Wetness 0.8), `M_Card`→`MI_Lib_Canvas`, `M_Wood`→`MI_Lib_WoodDark`, `M_Concrete`→`MI_Exit_Concrete`, `M_Paint`→`MI_Exit_PaintYellow`, `M_Galv`→`MI_Lib_Galv`, `M_Rust`→`MI_Lib_Rust`, `M_White`→`MI_Lib_PaintWhite`, `M_Red`→`MI_Lib_PaintRed`. 새 인스턴스는 `/Game/MapGen/Modules/Landfill/Materials`
+- 레벨 `Lv_Landfill_M01`: `Lv_Ritual_S01`을 복제해 데칼만 남기고 새로 놓았다
+  - `Landfill`: 메시 4개(원점), **`LandfillPit`(`ALandfillPitActor`) (−350, 0, 0)**, `DumpZone` 반 크기 (750, 900, 180), 상대 높이 150 — 바닥과 아래쪽 안쪽 경사를 덮고 하역장(x 555~)은 뺀다
+  - `Rubbish`(구덩이 안, 쓰레기장 소품 재사용): 고철 더미 0.7배, 냉장고, 드럼통 4(하나는 누움), 타이어 4
+  - `ItemProps`(경사로 아래 −Y 쪽 마당): 팔레트 2단, 상자 A·B, 드럼통 / `ItemAreas` 4곳: 상자 A 위 (1620, −650, 77), 상자 B 위 (1420, −1050, 61.3), 드럼통 위 (1700, −1000, 103.6), 팔레트 위 (1500, −850, 41.5). 모두 Z 반 크기 30
+  - `Ground` 데칼: 오솔길 `GroundDecal_Path`(Trampled, (2150, 0), 200×500), 마당 `GroundDecal_Yard`(Dirt, (1600, −850), 520×520), 경사로 아래 `GroundDecal_RampFoot`(Mud, (1950, 0), 260×220)
+- 미리보기: `Lv_Modules`의 (23000, −4000)에 `Modules/LI_Landfill_M01`과 40m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Landfill`(큐브 스케일 (40, 40, 0.1), z −7, `MI_Ground_Main`). 상점 미리보기(23000, 4500) 남쪽, 시작 모듈(23000, −17000) 북쪽
+- `DA_MapGen_Modules`: `Landfill / M / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "매립지". 지도 그림 `T_MapIcon_Landfill`(`SourceArt/FieldMap/build_icon_landfill.py`로 그림)
+- 확인: Blender 검토 렌더로 전경·하역장·구덩이·경사로를 봤다. 에디터 화면과 게임(PIE)에서 실제로 걷고 던져 보는 것은 아직 하지 않았다. 아이템 영역 바닥 트레이스는 커맨드릿에서 결과가 나오지 않아 소품 높이로만 맞췄다
+
+#### 폐기물 의뢰 `UDumpWasteMission`
+- 쉬움 `UDumpWasteEasyMission`(자루 3, $200) / 보통 `UDumpWasteNormalMission`(자루 2 + 드럼통 1, $350) / 어려움 `UDumpWasteHardMission`(자루 2 + 드럼통 3, $650). 보상 = 자루 수 × `SmallReward`(50) + 드럼통 수 × `HeavyReward`(150) + `BonusReward`(50/100/100). 셋 다 의뢰 목록(Project Settings → Game → Shop → Sub Missions)에 있어 한 판에 여러 난이도가 함께 뜰 수 있다. 맵에 `ALandfillPitActor`가 없으면 내지 않는다
+- 수주하면 폐기물이 시작 리프트로 올라오고(`DeliverItems`), `ARoundState::bLandfillOnMap`이 켜져 지도의 구덩이에 붉은 동그라미와 "폐기물 버리는 곳"이 그려진다. 끝나거나 포기하면 꺼진다
+- 구덩이(`DumpZone`) 안에 아무도 들지 않은 폐기물이 0.6초(`SettleTime`) 머물면 쿵 소리(괴물이 12m 안에서 들음)와 함께 묻히고 `WasteDumped`로 하나씩 센다. 종류마다 맡은 수까지만 세서 자루를 더 버려도 드럼통을 대신하지 않는다. 던져 넣어도, 카트로 굴려 넣어도, 구덩이 안에서 내려놓아도 된다
+- 아이템: `ASmallWasteItem` 폐기물 자루(한 손, 5kg, `SM_Item_WasteSack`) / `AHeavyWasteItem` 폐기물 드럼통(두 팔, 30kg, 들고 있으면 최고 170cm/s, 내려놓으면 18m 안 괴물이 들음, `SM_Item_WasteDrum`). 원본 `SourceArt/Items/Waste/build_waste.py`. 판매가 표에 `WasteItem` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
+- 배터리에만 있던 "두 팔로 안기"(주우면 바로 손에, 다른 아이템 못 씀, 기절하면 떨어뜨림)를 `AItemBase::bHeavyCarry`·`CarryMoveSpeed`로 옮겨 드럼통도 같이 쓴다
+
+### 제단 `Altar_S01` (의식 의뢰, 의식터 복제, 2026-12-20)
+- S 등급. 의식 의뢰(`URitualMission`)의 목적지. 의식터 `Lv_Ritual_S01`을 `/Game/MapGen/Modules/Altar/Lv_Altar_S01`로 복제했고 원본 의식터는 그대로 둬서 둘 다 뽑힐 수 있다
+- 복제본에서 바꾼 것: 제단 판석 위 아이템 영역 `ItemArea_01`을 지움(제단 시선 박스와 겹쳐서). 궤짝 위 `ItemArea_02`는 남김. 폴더 `Ritual`에 **`RitualAltar`(`ARitualAltarActor`) (5, 0, 44)**, yaw 0 — 박스 중심이 판석(180×100, 윗면 80) 가운데 오도록 땅 위 44
+- `ARitualAltarActor`: 시선(Visibility)만 막는 `HitBox`(반 크기 52×92×44), 재물을 올리면 보이는 `OfferingMesh`(판석 위 긴 쪽으로 눕힘), 촛불 `CandleLight_0~2`(의식 중에만 켜지고 흔들림, 끝나면 3배로 타올랐다 3초에 꺼짐), 빛 미끼 `CandleLure`(반경 30m), 소리 `ChantNoise`(반경 60m)
+- 미리보기: `Lv_Modules`의 (23000, −10500)에 `Modules/LI_Altar_S01`과 20m 숲 바닥판 `Showcase/Ground/Showcase_Floor_Altar`(큐브 스케일 (20, 20, 0.1), z −7). 매립지(23000, −4000) 남쪽, 시작 모듈(23000, −17000) 북쪽
+- `DA_MapGen_Modules`: `Altar / S / Normal / MaxCount 1 / Weight 1.0`, `MapLabel` "제단". 지도 그림 `T_MapIcon_Altar`(`SourceArt/FieldMap/build_icon_altar.py`로 그림: 판석 위 묶인 짐승과 촛불)
+- 확인: 커맨드릿에서 배치와 등록만 확인했다. 에디터 화면과 PIE에서 제단 위 재물 위치·촛불 높이는 아직 보지 않았다
+
+#### 의식 의뢰 `URitualMission`
+- "제단에서 의식 치르기", 목표 1, 보상 00. 맵에 끝나지 않은 `ARitualAltarActor`가 없으면 내지 않는다
+- 수주하면 재물 하나가 시작 리프트로 올라오고(제단에 이미 재물이 있으면 안 보냄), `ARoundState::bAltarOnMap`이 켜져 지도의 제단에 "의식 치르는 곳"이 그려진다. 끝나거나 포기하면 꺼진다
+- 재물을 안고 제단을 보며 E → 재물이 제단 위로 옮겨진다(손에서 사라짐, 12m 안 괴물이 들음). 그다음 제단 앞 2.8m(`ChantReach`) 안에서 **E를 꾹 누르면** 의식이 진행된다(`RitualSeconds` 20초). 여럿이 눌러도 빨라지지 않는다. 손을 떼거나 기절하거나 멀어지면 멈추고, 한 만큼은 남는다
+- 의식 중 위험: 촛불이 빛 미끼가 되고 소리가 60m까지 퍼져 주변 괴물을 부른다. 의식 전용 괴물은 나중에 만들 예정. 주문 소리 에셋(`ChantSound`)은 아직 없어 귀에는 들리지 않는다
+- 아이템 `AOfferingItem` 재물(묶인 짐승): 두 팔, 40kg, 들고 있으면 최고 160cm/s, 내려놓으면 15m 안 괴물이 들음. 메시 `/Game/Items/Meshes/Offering/SM_Item_Offering`(옆으로 누운 어린 사슴, 앞다리·뒷다리를 밧줄로 묶음, 약 94×57×31cm, 박스 충돌 2). 원본 `SourceArt/Items/Offering/build_offering.py`. 재질 `M_Hide`→`MI_Hunter_Hide`, `M_Dark`→`MI_Hunter_Smoked`, `M_Belly`→`MI_Ritual_Wax`, `M_Rope`→`MI_Lib_Rope`. 판매가 표에 `Offering` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
+- 드는 자세(2026-12-20): 처음에는 묶은 다리(+Y)가 플레이어 쪽을 향해 가슴에 박혀 보였다. 메시를 Y로 뒤집어 다리를 -Y(들면 앞쪽)로 돌리고, `HeldOffset` (55, 0, −32)로 등 쪽이 눈에서 40cm 앞에 오게 했다. 아래를 보면 화면에 고정된 물건이 몸 쪽으로 돌아 들어와서, `AItemBase::HeldViewMinPitch`(재물 −20°, 드럼통 −25°)보다 더 숙여도 따라 내려가지 않게 했다
+- 테스트 `Dimhallow.Match.Ritual`
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
@@ -1053,8 +1190,9 @@
 | 구역 | 범위 | 내용 |
 |---|---|---|
 | 리프트 홀 | X −450~450, Y −450~450, 천장 4.2m | 바닥에 2.2m 리프트 구덩이(깊이 6.2m, 경고 띠). 위로 18m 수직갱, 맨 위는 닫힌 해치와 3cm 틈(`RL_ShaftCrack`). 벽에 사다리 발판. `SM_Lobby_LiftPlatform`이 바닥 높이에 있다. 탈출 모듈의 리프트와 같은 모델인데 열린 쪽의 체인만 뺐다(`build_lift_platform(chain=False)`) |
-| 대기실 | X 480~1580, Y −550~550, 천장 3.4m | 간이침대 4(Y 470 벽을 따라 X 620·850·1080·1310에 일렬, 머리(베개)가 모두 +X = 무너진 계단 쪽. yaw는 0 / 3 / −2 / 0으로, 몇 도의 흔들림만 남겨 자연스럽게 두었다), 테이블과 무전기, 난로, 사물함, 지도 게시판. PlayerStart 4개(X 650~1250, Y 200, 리프트 쪽을 봄) |
-| 보급실(상점) | X 650~1350, Y −1130~−580 | 상점. 대기실 남쪽 벽의 출입구(문 없이 열어 둠)로 들어간다. `AVendingMachineActor` 7대를 `L_Lobby`와 같은 설정(아이템·가격·색)으로 놓았다: 안쪽 벽에 조명탄 30·무전기 60·구급상자 80·탄약 10, 동쪽 벽에 손전등 40·오르골 50·산탄총 150. 대기실에서는 철망 창구(폭 3m, 높이 0.95~2.15m) 너머로 자판기가 보인다 |
+| 대기실 | X 480~1580, Y **−1300**~550, 천장 3.4m (2026-12-19에 남쪽으로 넓힘) | 간이침대 4(Y 470 벽을 따라 X 620·850·1080·1310에 일렬, 머리(베개)가 모두 +X = 무너진 계단 쪽. yaw는 0 / 3 / −2 / 0으로, 몇 도의 흔들림만 남겨 자연스럽게 두었다), 테이블과 무전기, 난로, 사물함, 지도 게시판. PlayerStart 4개(X 650~1250, Y 200, 리프트 쪽을 봄) |
+| 상점 (대기실 남쪽 절반) | X 480~1580, Y −1300~−550 | **2026-12-19에 벽을 없애고 대기실과 한 공간으로 합쳤다.** 예전에는 대기실 남쪽 벽의 철망 창구(`ShopCounter`) 너머 보급실(X 650~1350, Y −1130~−580, 천장 3.0m)에 자판기가 몰려 있었다. 창구·벽·보급실을 모두 없애고 자판기를 넓어진 방 벽을 따라 놓았다: 남쪽 벽(Y −1258, yaw 90)에 조명탄·무전기·구급상자·탄약·손전등·오르골·산탄총(X 670~1390, 120 간격), 서쪽 벽(X 522, yaw 0)에 붕대·진정제·쇠지렛대(Y −1150·−1030·−910), 동쪽 벽(X 1538, yaw 180)에 판매 자판기(Y −1000). 형광등 `Fluo_Shop`은 (1030, −950), 벽등 `Lamp_Supply`는 남쪽 벽 (1030, −1300, 230) |
+| 넓힌 방 채우기 (2026-12-19) | 대기실·상점 | 방을 넓히고 비어 보여서 기존 소품 메시로 채웠다(아웃라이너 `Props` 폴더). 서쪽 벽: 지도 게시판 아래 책상과 의자(`Desk_Plan`, `Chair_Plan`), 출입구 남쪽 작업대(`Workbench_W`), 선반 2개(`Shelf_W1/2`, Y −640·−770). 상점 가운데: 궤짝(`Footlocker_Shop`)과 드럼통(두 번째 탁자는 대기실 탁자와 똑같아 반복돼 보여서 뺐다), 보급 상자 2단(`Chest_Stack_1/2`, (1250, −690)), 나무 상자 더미(`Crate_C1/2`). 동쪽 벽: 팔레트 위 상자 2단과 상자 하나(`Pallet_E`, `Crate_E1~3`), 나무통(`Barrel_E`), 남동쪽 구석 타이어 3단(`Tire_1~3`) |
 | 무너진 계단 | X 1610~2050, Y −160~160 | 지상으로 가는 계단 14단을 흙더미가 막고, 입구는 판자로 막았다. 리프트 말고는 나갈 길이 없다는 설정 |
 
 - 조명: 로비는 안전한 곳이라 밝고 따뜻하게 했다. 리프트 홀 벽등 2(3000K, 2000lm), 대기실 형광등 2(3800K, 3200/2800lm), 난로(1700K), 보급실 전구(2800K)와 형광등(3800K, 3000lm), 수직갱 틈만 차가운 햇빛(9000K). 모두 Movable, Lumens 단위
@@ -1069,7 +1207,7 @@
 | `Lift_Spot_1..4` (±80, ±80) | `LobbyLiftSpot` | 리프트에 탄 플레이어가 설 자리 |
 | `Lift_Platform` | `LobbyLiftPlatform` | 움직일 플랫폼 메시 |
 | `Lift_Panel`, `Lift_ControlBox` | `LobbyLiftPanel` | 출발 버튼(상호작용) 자리 |
-| `VM_*` 자판기 7대 | `LobbyShop` | 상점(자판기에 가서 상호작용으로 구매) |
+| `VM_*` 자판기 11대 | `LobbyShop` | 상점(자판기에 가서 상호작용으로 구매) |
 
 - 2026-11-12부터 실제 로비로 쓴다(`UMultiplayerSessionSubsystem::LobbyMap`). `L_Lobby`의 H/F/J 테스트 단축키는 로비 메뉴 위젯이 대신해서 옮기지 않았고, GameMode는 프로젝트 기본값과 같아 오버라이드가 필요 없다
 - 바닥 데칼이 없는 레벨이라 소품의 `Receives Decals`는 기본값 그대로다.
@@ -1088,7 +1226,7 @@
   - 전기 모양은 `UElectricArcComponent`(재질 `M_ElectricArc`). 각 컴퓨터가 따로 그린다
   - 탑에서 튀는 전기는 푸른빛(`ArcLightIntensity` 60, `ArcLightRadius` 12m)으로 주변 철골과 땅을 번쩍 비춘다. 26m 밖에서도 탑 모양이 잠깐 드러난다
   - 전기가 닿는 자리에서 용접하듯 불꽃이 쏟아진다(`USparkShowerComponent`, 한 번에 1~3덩이, 덩이마다 25~40개). 흰 노랑으로 튀어 주황으로 식으며 떨어진다. 수치는 `Pylon|Arcs`의 `SparkShower`. 나이아가라 없이 `M_ElectricArc`에 색만 바꿔 그린다
-  - `DA_MapGen_Modules`의 `bAlwaysHasBattery`가 켜진 모듈(송전탑)에는 발전기 배터리 하나가 꼭 놓인다(전체 배터리 수는 그대로)
+  - `DA_MapGen_Modules`의 `bAlwaysHasBattery`가 켜진 모듈(송전탑)에는 발전기 배터리 하나가 꼭 놓인다(전체 배터리 수는 그대로). 2026-12-19부터 배터리를 맵에 깔지 않으므로(`bScatterBatteries` 꺼짐) 지금은 효과가 없다
 - **쓰레기장 `ATrashPileActor`**: `Lv_Junkyard_M01`의 `Search` 폴더에 자리 10곳. 판마다 4~6곳만 무작위로 나타나고 생김새 5종을 섞는다. E를 5초 누르면 한 번 뒤질 수 있다(한 명씩, 손을 떼거나 눈을 돌리면 처음부터)
   - 결과: 아이템 45 / 없음 25 / 깡통 13 / 쥐 12 / 가면 괴물 5 (모두 `Trash|Chance`). 깡통은 반경 50m 괴물에게 들린다. 쥐는 놀라게만 한다. 아이템 종류는 `Items` 표
   - 위에 얹힌 잡동사니와 깡통은 각 컴퓨터가 따로 물리로 떨어뜨리고 6초 뒤 멈춘다. 사람과 괴물을 막지 않는다
@@ -1190,7 +1328,7 @@
 - 발전기·탈출문 연결: `Lv_Generator_M01`에 `BP_Generator`(`Generator_Interact`), `Lv_Exit_L01`의 제어함에 `BP_ExitGate`(`ExitGate_Interact`)를 넣었다. 둘 다 그레이박스 모형을 감싸는 크기로 키우고 상자 모양만 숨겨서(충돌은 그대로) 모형을 보고 상호작용하면 작동한다. 탈출문은 0.25초마다 발전기 수를 다시 세므로 모듈이 스트리밍된 뒤 자동으로 `0 / 3`이 된다.
 - 상점 구매 아이템: 생성 맵에서는 게임 모드가 처음 스폰 자리에 놓지 않고, 디렉터가 플레이어를 시작 모듈로 옮긴 직후 놓는다. 시작 모듈의 보급 상자 뒤에 구매 테이블 자리 `ItemArea_BoughtTable_0~3`(`bBoughtItems`, `TableOrder` 순서)이 한 줄로 있고, 플레이어가 아이템을 받을 때마다 다음 자리를 하나 맡아 그 아래 땅에 나무 보급 테이블 `SM_Prop_SupplyTable`(Meshy 생성, `TableScale`로 1.6×0.8m, 원본 `SourceArt/MapGen/Props/SupplyTable`)을 서버에서 만들어(`ABoughtItemTable`) 모두에게 복제한다. 그래서 테이블은 사람 수만큼만 생긴다. 테이블 앞 가로대에는 크림색 판(`MI_Lib_PaintCream`)을 덧대고 주인의 스팀 이름을 한글 UI 글꼴로 적는다(긴 이름은 판에 맞게 줄어듦). 산 아이템은 자기 테이블 위 빈 자리에 놓이고, 탄약은 산 개수만큼의 탄을 담은 상자 하나로 합쳐진다. 자리가 모자라면 남은 것만 플레이어 앞 바닥에 놓는다. 이 자리들은 랜덤 아이템 추첨에서 빠진다. 시작 조명 `Start_Light`는 시작 지점·보급 상자·테이블 줄까지만 비춘다.
 - 내비메시: 메인 맵 전체(1km)를 `NavMeshBounds_Map`이 덮고, 내비메시는 실행 중에 만든다(`RuntimeGeneration=Dynamic`). 1km를 다 굽지 않도록 괴물(반경 60m, 80m 밖에서 지움)과 플레이어(반경 40m) 주변만 만든다(`bGenerateNavigationOnlyAroundNavigationInvokers`, 각자의 `NavInvoker` 컴포넌트). 모듈이 스트리밍된 뒤 붙은 건물·소품도 그대로 반영된다.
-- 괴물 배치: 맵이 준비되면 서버의 디렉터가 괴물 `MonsterCount`(25)마리를 6종(`MonsterClasses`)이 각각 최소 `MonsterMinPerKind`(2)마리씩 나오게 하고 나머지는 무작위(중복 허용)로 골라 놓고, 판이 끝날 때까지 그대로 둔다(항상 활성). `ModuleMonsterCount`(8)마리는 시작 모듈을 뺀 모듈을 섞어 한 곳에 한 마리씩, 모듈 가장자리 밖 `ModuleMonsterGap`(5~30m) 둘레에 두고, 나머지는 맵 안쪽(`MonsterAreaHalfSize` 460m) 아무 데나 둔다. 시작 지점에서 `MonsterMinStartDistance`(150m) 안, 다른 괴물과 `MonsterMinSpacing`(30m) 안은 피하고, 지형(랜드스케이프) 위의 평평한 땅이면서 몸이 들어가고, 둘레 8방향 중 6방향 이상으로 `MonsterClearance`(2m)만큼 움직일 수 있는 자리만 쓴다(건물 지붕·소품 위, 나무·벽 사이 틈 제외). 시드에서 뽑아서 같은 시드면 같은 배치다.
+- 괴물 배치: 맵이 준비되면 서버의 디렉터가 괴물 `MonsterCount`(25)마리를 6종(`MonsterClasses`)이 각각 최소 `MonsterMinPerKind`(2)마리씩 나오게 하고 나머지는 무작위(중복 허용)로 골라 놓고, 판이 끝날 때까지 그대로 둔다(항상 활성). `ModuleMonsterCount`(8)마리는 시작 모듈을 뺀 모듈을 섞어 한 곳에 한 마리씩, 모듈 가장자리 밖 `ModuleMonsterGap`(5~30m) 둘레에 두고, 나머지는 맵 안쪽(`MonsterAreaHalfSize` 460m)에서 어느 모듈이든 중심까지 `MonsterMaxModuleDistance`(90m) 안인 곳에 둔다. 후보 중 다른 괴물·시작 지점에서 가장 먼 자리를 고르는데, 맵 끝도 피할 대상으로 쳐서 가장자리에 몰리지 않게 한다(2026-12-24, 전에는 25마리 중 평균 9마리쯤이 맵 끝 60m 안에 섰다). 시작 지점에서 `MonsterMinStartDistance`(150m) 안, 다른 괴물과 `MonsterMinSpacing`(30m) 안은 피하고, 지형(랜드스케이프) 위의 평평한 땅이면서 몸이 들어가고, 둘레 8방향 중 6방향 이상으로 `MonsterClearance`(2m)만큼 움직일 수 있는 자리만 쓴다(건물 지붕·소품 위, 나무·벽 사이 틈 제외). 시드에서 뽑아서 같은 시드면 같은 배치다.
 - 모듈 안 바닥 데칼(흙·진흙·자갈 등)은 숲 바닥(랜드스케이프)에만 찍힌다. 모듈이 보이게 되면 디렉터가 모듈 안 메시(건물·소품·바닥)의 데칼 받기를 끈다(`bModuleMeshesReceiveDecals`, 기본 꺼짐). 데칼 상자 높이(±80cm) 안의 벽 아랫부분·건초·상자에 흙이 묻던 문제 때문.
 - 아직 연결하지 않은 것: 리프트 올라오는 연출
 

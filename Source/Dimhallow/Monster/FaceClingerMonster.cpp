@@ -14,6 +14,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Monster/HealthComponent.h"
 #include "Monster/SoundSourceSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundAttenuation.h"
@@ -24,6 +25,10 @@
 
 AFaceClingerMonster::AFaceClingerMonster()
 {
+	// 죽일 수 없는 괴물이라 팔 시체도 없습니다
+	CorpseValue = 0;
+	// 휘둘러 공격하는 괴물이 아니라 맞아도 되받아치지 않습니다
+	bSwingBackWhenHit = false;
 	// a small thing crawling low; players walk straight through it so they can't bump into what they can't see
 	SetBaseCapsuleSize(18.0f, 14.0f);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -240,6 +245,8 @@ void AFaceClingerMonster::PlaceMaskOnVictim()
 void AFaceClingerMonster::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	// 죽은 몸은 쓰러진 채로 아무것도 하지 않습니다
+	if (IsDead()) return;
 
 	if (HasAuthority())
 	{
@@ -352,7 +359,7 @@ void AFaceClingerMonster::UpdateBlood(float DeltaTime)
 	const float SinceStart = Execute >= 0.0f ? Execute * ExecuteTime : -1.0f;
 
 	// spurts from the moment the mask rams in, until it lets go: every so often a few thick jets gush out for a moment
-	if (SinceStart >= ExecuteRamTime * 0.6f && Now >= NextSpurtTime && ClingVictim)
+	if (bBloodSpurts && SinceStart >= ExecuteRamTime * 0.6f && Now >= NextSpurtTime && ClingVictim)
 	{
 		NextSpurtTime = Now + FMath::FRandRange(BloodSpurtInterval.X, BloodSpurtInterval.Y);
 		SpurtUntil = Now + BloodSpurtLength;
@@ -469,6 +476,11 @@ FTransform AFaceClingerMonster::GetHeldTransform() const
 bool AFaceClingerMonster::IsHopping() const
 {
 	return HopStartServerTime >= 0.0 && ServerNow() - HopStartServerTime < HopTime;
+}
+
+bool AFaceClingerMonster::IsFrighteningToSee() const
+{
+	return Super::IsFrighteningToSee() && MaskMesh && MaskMesh->IsVisible();
 }
 
 void AFaceClingerMonster::PlaceMaskOffFace()
@@ -644,7 +656,7 @@ void AFaceClingerMonster::LatchOnServer(ADimhallowCharacter* Victim)
 	ClingStartTime = GetWorld()->GetTimeSeconds();
 	ClingStartServerTime = ServerNow();
 	ExecuteStartServerTime = -1.0;
-	CurrentClingDownTime = ClingDownTime;
+	StartClingClock(Victim, ClingDownTime);
 	Puller = nullptr;
 	Holder = nullptr;
 	HopStartServerTime = -1.0;
@@ -747,7 +759,7 @@ void AFaceClingerMonster::EndHoldOnServer()
 	{
 		SetActorLocation(From.GetLocation());
 		LatchOnServer(Held);
-		CurrentClingDownTime = ClingDownTimeOnPuller;
+		StartClingClock(Held, ClingDownTimeOnPuller);
 		UE_LOG(LogDimhallow, Log, TEXT("[FaceClinger][Server] %s jumped from the hands onto %s (down in %.0f s)"), *GetName(), *Held->GetName(), CurrentClingDownTime);
 		return;
 	}
@@ -766,6 +778,16 @@ void AFaceClingerMonster::EndHoldOnServer()
 	RunOffOnServer(Held->GetActorLocation());
 	ForceNetUpdate();
 	UE_LOG(LogDimhallow, Log, TEXT("[FaceClinger][Server] %s hopped off %s's hands and ran"), *GetName(), *Held->GetName());
+}
+
+void AFaceClingerMonster::StartClingClock(ADimhallowCharacter* Victim, float FullDownTime)
+{
+	// 남은 체력이 적을수록 빨리 쓰러집니다. 체력은 이 시간 동안 같은 빠르기로 줄어듭니다
+	ClingFullDownTime = FullDownTime;
+	const UHealthComponent* Health = Victim ? Victim->FindComponentByClass<UHealthComponent>() : nullptr;
+	const float Share = Health && Health->GetMaxHealth() > 0.0f ? FMath::Clamp(Health->GetCurrentHealth() / Health->GetMaxHealth(), 0.0f, 1.0f) : 1.0f;
+	CurrentClingDownTime = FMath::Max(FullDownTime * Share, MinClingDownTime);
+	ForceNetUpdate();
 }
 
 void AFaceClingerMonster::TickClingOnServer()
@@ -813,6 +835,10 @@ void AFaceClingerMonster::TickClingOnServer()
 		}
 		return;
 	}
+
+	// 붙어 있는 동안 체력을 조금씩 빨아먹습니다. 다 빨아먹는 순간(시계가 다 되는 순간) 처형하고, 그 전에 떼면 깎인 체력은 그대로 남습니다
+	if (UHealthComponent* Health = Victim->FindComponentByClass<UHealthComponent>())
+		Health->Drain(Health->GetMaxHealth() / FMath::Max(ClingFullDownTime, 0.01f) * GetWorld()->GetDeltaSeconds(), 1.0f);
 
 	// long enough on the face: it kills them. A teammate still pulling just loses their grip
 	if (GetWorld()->GetTimeSeconds() - ClingStartTime >= CurrentClingDownTime)

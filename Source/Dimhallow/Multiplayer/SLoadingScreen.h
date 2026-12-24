@@ -87,7 +87,7 @@ private:
 class SLoadingScreen : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SLoadingScreen) : _bMapCard(false), _MapImage(nullptr) {}
+	SLATE_BEGIN_ARGS(SLoadingScreen) : _bMapCard(false), _MapImage(nullptr), _TipInterval(5.0f) {}
 		/** Short line under the spinner, or above the progress bar on the map card. */
 		SLATE_ARGUMENT(FText, Message)
 		/** Shows the map card layout instead of the centered spinner. */
@@ -102,6 +102,10 @@ public:
 		SLATE_ARGUMENT(UTexture2D*, MapImage)
 		/** Progress shown by the bar and the percentage along the bottom. */
 		SLATE_ARGUMENT(TSharedPtr<FLoadingProgress>, Progress)
+		/** Hints shown one at a time above the progress bar, in random order. None hides the line */
+		SLATE_ARGUMENT(TArray<FText>, Tips)
+		/** Seconds each hint stays */
+		SLATE_ARGUMENT(float, TipInterval)
 	SLATE_END_ARGS()
 
 	/** Builds the centered spinner layout or the map card layout. */
@@ -116,6 +120,12 @@ private:
 
 	/** Progress shown along the bottom. */
 	TSharedPtr<FLoadingProgress> Progress;
+	/** Hints in the order they are shown, shuffled when the screen is built */
+	TArray<FText> Tips;
+	/** Seconds each hint stays */
+	float TipInterval = 5.0f;
+	/** Wall-clock time the screen was built, so the hint also changes on the loading thread */
+	double TipStart = 0.0;
 	/** Near-black screen fill, the same tone as the settings panel. */
 	FSlateColorBrush BackgroundBrush{FLinearColor(0.003f, 0.004f, 0.0045f)};
 	/** Faint hairline used for dividers. */
