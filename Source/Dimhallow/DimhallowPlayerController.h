@@ -167,6 +167,10 @@ public:
 
 	/** Development only, host: turns the room's corpse lift modules out in the woods on (1) or off (0), as the lobby map monitor does */
 	UFUNCTION(Exec) void TestCorpseLiftModules(int32 bOn);
+	/** Development only, host: turns the room's monster drops on (1) or off (0), as the lobby map monitor does */
+	UFUNCTION(Exec) void TestMonsterDrops(int32 bOn);
+	/** Development only: opens the lobby map monitor full size for this player, as pressing the interaction key on it does */
+	UFUNCTION(Exec) void TestMapMonitor();
 	/** Development only, host: after Delay seconds, Rounds times brings the kidnapper 15 m in front, shoots it as this player 0.5 s later,
 	 *  and logs how far it gets from where it was shot each second ([Test] SantaShotFlee). For tuning how far a shot sends it */
 	UFUNCTION(Exec) void TestSantaShotFlee(int32 Rounds = 3, float Delay = 0.0f);

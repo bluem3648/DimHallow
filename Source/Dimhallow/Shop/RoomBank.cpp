@@ -44,6 +44,7 @@ void URoomLedger::Reset(int32 StartingMoney, const FString& InSaveSlot)
 	Loadouts.Reset();
 	SavedLoadouts.Reset();
 	bCorpseLiftModules = bSavedCorpseLiftModules = false;
+	bMonsterDrops = bSavedMonsterDrops = true;
 }
 
 void URoomLedger::SetLoadout(const FString& PlayerKey, const TArray<FSavedItem>& Items)
@@ -81,6 +82,7 @@ bool URoomLedger::Load(const FString& InSaveSlot)
 	FailStreak = SavedFailStreak = FMath::Max(0, Saved->FailStreak);
 	Loadouts = SavedLoadouts = Saved->Loadouts;
 	bCorpseLiftModules = bSavedCorpseLiftModules = Saved->bCorpseLiftModules;
+	bMonsterDrops = bSavedMonsterDrops = Saved->bMonsterDrops;
 	return true;
 }
 
@@ -94,8 +96,9 @@ void URoomLedger::Commit()
 	SavedFailStreak = FailStreak;
 	SavedLoadouts = Loadouts;
 	bSavedCorpseLiftModules = bCorpseLiftModules;
+	bSavedMonsterDrops = bMonsterDrops;
 	if (SaveSlot.IsEmpty()) return;
-	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedRounds, Loadouts, FailStreak, bCorpseLiftModules))
+	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedRounds, Loadouts, FailStreak, bCorpseLiftModules, bMonsterDrops))
 	{
 		UE_LOG(LogDimhallow, Error, TEXT("[Money][Server] Could not save %s"), *SaveSlot);
 		return;
@@ -113,6 +116,7 @@ void URoomLedger::Revert()
 	FailStreak = SavedFailStreak;
 	Loadouts = SavedLoadouts;
 	bCorpseLiftModules = bSavedCorpseLiftModules;
+	bMonsterDrops = bSavedMonsterDrops;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -172,7 +176,7 @@ bool URoomSaveSubsystem::ContinueRoom(int32 SlotIndex)
 }
 
 bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
-	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedRounds, const TArray<FPlayerLoadout>& Loadouts, int32 FailStreak, bool bCorpseLiftModules)
+	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedRounds, const TArray<FPlayerLoadout>& Loadouts, int32 FailStreak, bool bCorpseLiftModules, bool bMonsterDrops)
 {
 	auto* Data = Cast<URoomSaveGame>(UGameplayStatics::CreateSaveGameObject(URoomSaveGame::StaticClass()));
 	Data->Money = Money;
@@ -182,6 +186,7 @@ bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArra
 	Data->Loadouts = Loadouts;
 	Data->FailStreak = FailStreak;
 	Data->bCorpseLiftModules = bCorpseLiftModules;
+	Data->bMonsterDrops = bMonsterDrops;
 	Data->SavedAt = FDateTime::UtcNow();
 	for (const FPurchasedItem& Entry : Purchases)
 	{
@@ -255,6 +260,7 @@ void ARoomBank::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(ARoomBank, bDebugMapMode);
 	DOREPLIFETIME(ARoomBank, ClearedRounds);
 	DOREPLIFETIME(ARoomBank, bCorpseLiftModules);
+	DOREPLIFETIME(ARoomBank, bMonsterDrops);
 }
 
 ARoomBank* ARoomBank::Find(const UObject* WorldContext)
@@ -403,6 +409,15 @@ void ARoomBank::SetCorpseLiftModules(bool bOn)
 	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Corpse lift modules %s"), bOn ? TEXT("on") : TEXT("off"));
 }
 
+void ARoomBank::SetMonsterDrops(bool bOn)
+{
+	if (!HasAuthority() || GetLedger()->bMonsterDrops == bOn) return;
+	GetLedger()->bMonsterDrops = bOn;
+	PullFromLedger();
+	CommitIfSafe();
+	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Monster drops %s"), bOn ? TEXT("on") : TEXT("off"));
+}
+
 void ARoomBank::AddClearedRound()
 {
 	if (!HasAuthority()) return;
@@ -421,10 +436,12 @@ bool ARoomBank::AddFailedRound()
 	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round lost: %d in a row of %d"), Room->FailStreak, Max);
 	if (Max <= 0 || Room->FailStreak < Max) { PullFromLedger(); return false; }
 	// 연속으로 할당량을 못 채우면 완전 패배입니다. 같은 슬롯에서 새 방처럼 처음부터 다시 시작합니다
-	// 시체 판매기 같은 방 설정은 테스트하던 방식이 그대로 이어지도록 남깁니다
+	// 시체 판매기·전리품 드랍 같은 방 설정은 테스트하던 방식이 그대로 이어지도록 남깁니다
 	const bool bKeepCorpseLifts = Room->bCorpseLiftModules;
+	const bool bKeepMonsterDrops = Room->bMonsterDrops;
 	Room->Reset(UShopSettings::Get()->StartingMoney, Room->GetSaveSlot());
 	Room->bCorpseLiftModules = bKeepCorpseLifts;
+	Room->bMonsterDrops = bKeepMonsterDrops;
 	PullFromLedger();
 	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] %d rounds lost in a row: the room starts over"), Max);
 	return true;
@@ -460,6 +477,7 @@ void ARoomBank::PullFromLedger()
 	bDebugMapMode = Room->bDebugMapMode;
 	ClearedRounds = Room->ClearedRounds;
 	bCorpseLiftModules = Room->bCorpseLiftModules;
+	bMonsterDrops = Room->bMonsterDrops;
 	ForceNetUpdate();
 	OnBankChanged.Broadcast();
 }

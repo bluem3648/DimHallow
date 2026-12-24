@@ -1,4 +1,5 @@
 #include "Monster/ShotFearMonster.h"
+#include "Items/MonsterDropItem.h"
 #include "Monster/HealthComponent.h"
 #include "DimhallowCharacter.h"
 #include "Engine/World.h"
@@ -26,6 +27,8 @@ AShotFearMonster::AShotFearMonster()
 {
 	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
 	CorpseValue = 450;
+	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
+	DropItemClass = AShotFearAntlerItem::StaticClass();
 	// a long, four legged body, but the capsule stays as narrow as the nav mesh expects, or paths hug walls it can't fit past.
 	// The touch margin below reaches out to the head and the rump instead
 	SetBaseCapsuleSize(35.0f, 100.0f);

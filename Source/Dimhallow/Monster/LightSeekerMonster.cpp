@@ -1,4 +1,5 @@
 #include "Monster/LightSeekerMonster.h"
+#include "Items/MonsterDropItem.h"
 #include "Monster/LightSourceComponent.h"
 #include "Monster/LightSourceSubsystem.h"
 #include "Monster/HealthComponent.h"
@@ -16,6 +17,8 @@ ALightSeekerMonster::ALightSeekerMonster()
 {
 	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
 	CorpseValue = 200;
+	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
+	DropItemClass = ALightSeekerEyeItem::StaticClass();
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/LightSeeker/SK_LightSeeker.SK_LightSeeker"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnimation(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Run2.A_LightSeeker_Run2"));
 

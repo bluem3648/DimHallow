@@ -6,6 +6,7 @@
 #include "Match/SubMission.h"
 #include "Match/RoundState.h"
 #include "Interaction/CorpseLiftActor.h"
+#include "Multiplayer/LobbyMapMonitor.h"
 #include "Multiplayer/LobbyNameTagsWidget.h"
 #include "NavigationSystem.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
@@ -656,6 +657,24 @@ void ADimhallowPlayerController::TestCorpseLiftModules(int32 bOn)
 #if !UE_BUILD_SHIPPING
 	if (!HasAuthority()) return;
 	if (ARoomBank* Bank = ARoomBank::Get(this)) Bank->SetCorpseLiftModules(bOn != 0);
+#endif
+}
+
+void ADimhallowPlayerController::TestMonsterDrops(int32 bOn)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority()) return;
+	if (ARoomBank* Bank = ARoomBank::Get(this)) Bank->SetMonsterDrops(bOn != 0);
+#endif
+}
+
+void ADimhallowPlayerController::TestMapMonitor()
+{
+#if !UE_BUILD_SHIPPING
+	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
+	TActorIterator<ALobbyMapMonitor> It(GetWorld());
+	if (!PlayerPawn || !It) { UE_LOG(LogDimhallow, Log, TEXT("[Test] No lobby map monitor on this map")); return; }
+	It->BeginLocalUse(PlayerPawn);
 #endif
 }
 
