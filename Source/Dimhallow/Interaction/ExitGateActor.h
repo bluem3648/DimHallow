@@ -6,7 +6,7 @@
 #include "Interaction/LiftCage.h"
 #include "ExitGateActor.generated.h"
 
-// 맵에 배치된 모든 발전기가 켜지면 탈출할 수 있는 출구입니다.
+// 제어함에 키카드를 꽂으면 탈출할 수 있는 출구입니다. 발전기는 2026-12-19부터 탈출 조건이 아니라 의뢰입니다(발전기 수는 결산용으로만 셉니다).
 UCLASS(Blueprintable)
 class DIMHALLOW_API AExitGateActor : public AActor, public IInteractable
 {

@@ -56,6 +56,7 @@ namespace
 			{ EKeys::MouseScrollDown, TEXT("아이템 전환") },
 			{ EKeys::G, TEXT("아이템 버리기") },
 			{ EKeys::LeftMouseButton, TEXT("아이템 사용") },
+			{ EKeys::RightMouseButton, TEXT("아이템 끌기") },
 			{ EKeys::R, TEXT("재장전") },
 			{ EKeys::X, TEXT("맨손") },
 			{ EKeys::Tab, TEXT("메뉴") },

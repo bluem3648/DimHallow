@@ -45,9 +45,9 @@ void AQuotaMonitor::OnConstruction(const FTransform& Transform)
 	const FRotator Turn(0.0f, MonitorYaw, 0.0f);
 	Body->SetRelativeTransform(FTransform(Turn, Foot, FVector(MonitorScale)));
 	// 위젯 판은 +X를 보므로 유리 바로 앞에 같은 각도로 세웁니다
-	const FVector Glass = Foot + Turn.RotateVector(ScreenOffset * MonitorScale);
+	const FVector GlassSpot = Foot + Turn.RotateVector(ScreenOffset * MonitorScale);
 	const FRotator GlassRotation(ScreenPitch, MonitorYaw, 0.0f);
-	Screen->SetRelativeLocationAndRotation(Glass, GlassRotation);
+	Screen->SetRelativeLocationAndRotation(GlassSpot, GlassRotation);
 	Screen->SetRelativeScale3D(FVector(1.0f, ScreenSize.X * MonitorScale / UQuotaScreenWidget::DrawSize.X, ScreenSize.Y * MonitorScale / UQuotaScreenWidget::DrawSize.Y));
 	Screen->SetTintColorAndOpacity(FLinearColor(ScreenBrightness, ScreenBrightness, ScreenBrightness, 1.0f));
 	// 차양 아래 형광등 줄에서 수직 아래쪽(유리와 콘솔)으로만 부드럽게 비춥니다 (천장에 빛이 새지 않도록 -90도)

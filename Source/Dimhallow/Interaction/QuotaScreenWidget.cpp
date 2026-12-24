@@ -1,4 +1,5 @@
 #include "Interaction/QuotaScreenWidget.h"
+#include "Shop/ShopSettings.h"
 #include "Match/RoundState.h"
 #include "MapGen/MapGenDirector.h"
 #include "SilentFogStyle.h"
@@ -86,7 +87,10 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 
 	const UWorld* World = GetWorld();
 	const ARoundState* Round = ARoundState::Find(World);
+	const int32 QuotaRounds = UShopSettings::Get()->QuotaRounds;
 	Text(TEXT("QUOTA  /  할당량"), FVector2D(ContentL, 64), 38, Ink);
+	if (Round) Text(FString::Printf(TEXT("%d판 중 %d번째"), QuotaRounds, Round->QuotaRound), FVector2D(ContentR, 68), 34,
+		Round->QuotaRound >= QuotaRounds ? Warning : Ink, 1.0f);
 	Text(TEXT("STATUS  /  상태"), FVector2D((StatusL + TableR) * 0.5f, 64), 34, Ink, 0.5f);
 	if (!Round)
 	{
@@ -96,15 +100,21 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 	const float Elapsed = Round->GetElapsedSeconds();
 	const bool bBlink = FMath::Fmod(Elapsed, 1.0f) < 0.6f;
 
-	// 판 금액 / 할당량, 초과분
+	// 판 금액 / 할당량, 이번 판 수입
 	Text(Money(Round->QuotaProgress), FVector2D(ContentL, 194), 108, Ink, 0.0f, 0.5f, true);
-	Text(FString::Printf(TEXT("초과 판매 → 방 금고  +%s"), *Money(Round->SurplusPaid)), FVector2D(ContentR, 142), 28, InkDim, 1.0f);
+	Text(FString::Printf(TEXT("이번 판 수입 → 방 금고  +%s"), *Money(Round->EarnedPaid)), FVector2D(ContentR, 142), 28, InkDim, 1.0f);
 	Text(TEXT("/ ") + Money(Round->Quota), FVector2D(ContentR, 224), 60, Ink, 1.0f, 0.5f, true);
 
 	// 막대와 퍼센트
 	const float Fill = Round->Quota > 0 ? FMath::Clamp(float(Round->QuotaProgress) / Round->Quota, 0.0f, 1.0f) : 1.0f;
 	Box(FVector2D(ContentL, 301), FVector2D(740, 44), InkDim * FLinearColor(1, 1, 1, 0.45f));
 	Box(FVector2D(ContentL + 6, 307), FVector2D(728 * Fill, 32), Ink);
+	// 키카드가 나오는 자리에 눈금을 세웁니다. 앞 판에서 쌓은 만큼 뒤에서 시작합니다
+	if (Round->KeycardState == EKeycardState::Waiting && Round->Quota > 0)
+	{
+		const float Mark = FMath::Clamp(float(Round->QuotaProgress + Round->GetKeycardMoneyLeft()) / Round->Quota, 0.0f, 1.0f);
+		Box(FVector2D(ContentL + 6 + 728 * Mark - 2, 295), FVector2D(4, 56), Warning);
+	}
 	Text(FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Fill * 100.0f)), FVector2D(ContentR, 323), 46, Ink, 1.0f, 0.5f, true);
 
 	// 키카드 단계
@@ -112,42 +122,44 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 	switch (Round->KeycardState)
 	{
 	case EKeycardState::Waiting:
-		Status = FString::Printf(TEXT("남은 할당량 %s"), *Money(FMath::Max(0, Round->Quota - Round->QuotaProgress)));
-		Detail = TEXT("판매 리프트로 보물을 내려보내세요");
+		Status = FString::Printf(TEXT("키카드까지 %s"), *Money(Round->GetKeycardMoneyLeft()));
+		Detail = TEXT("리프트로 물건을 팔아 주세요");
 		break;
-	case EKeycardState::Coming:
-		Status = TEXT("할당량 달성");
-		Detail = TEXT("키카드가 판매 리프트로 올라옵니다");
+	case EKeycardState::Ready:
+		Status = TEXT("키카드 발급 가능");
+		Detail = TEXT("발권기에서 뽑고, 나갈지 더 벌지 정하세요");
 		break;
 	case EKeycardState::Delivered:
-		Status = TEXT("키카드 지급됨");
-		Detail = TEXT("탈출구 제어함에 키카드를 꽂으세요");
+		Status = Round->IsQuotaMet() ? FString(TEXT("할당량 달성")) : FString::Printf(TEXT("남은 할당량 %s"), *Money(Round->Quota - Round->QuotaProgress));
+		Detail = Round->bQuotaFilledBefore ? TEXT("더 버는 돈은 모두 방 금고에 남습니다") : TEXT("탈출해야 번 돈이 할당량에 쌓입니다");
 		break;
 	case EKeycardState::Inserted:
 		Status = TEXT("키카드 꽂힘");
-		Detail = TEXT("발전기를 모두 켜면 탈출구가 열립니다");
+		Detail = TEXT("탈출구가 열렸습니다");
 		break;
 	}
 	Text(Status, FVector2D(ContentL, 412), 42, Ink);
 	Text(TEXT("> ") + Detail + (bBlink ? TEXT("_") : TEXT("")), FVector2D(ContentL, 470), 30, Ink);
 
-	// 서브 미션: 한 줄에 둘씩, 더 많으면 6초마다 다음 둘
-	if (Round->SubMissions.Num() > 0)
+	// 의뢰: 진행 중인 하나, 없으면 단말기 안내
+	if (Round->SubMissions.IsValidIndex(Round->ActiveSubMission))
 	{
-		const int32 Pages = (Round->SubMissions.Num() + 1) / 2;
-		const int32 First = (FMath::FloorToInt32(Elapsed / 6.0f) % Pages) * 2;
-		for (int32 i = 0; i < 2 && First + i < Round->SubMissions.Num(); ++i)
-		{
-			const FSubMissionStatus& Mission = Round->SubMissions[First + i];
-			const FLinearColor Color = Mission.bDone ? InkDim : Ink;
-			const float X = ContentL + i * 480.0f;
-			Text(FString::Printf(TEXT("%s %s  %d/%d"), Mission.bDone ? TEXT("[■]") : TEXT("[  ]"), *Mission.Title, Mission.Progress, Mission.Target), FVector2D(X, 550), 28, Color);
-			Text(TEXT("보상 +") + Money(Mission.Reward), FVector2D(X + 46, 596), 24, InkDim);
-		}
+		const FSubMissionStatus& Mission = Round->SubMissions[Round->ActiveSubMission];
+		Text(TEXT("의뢰  ") + Mission.Title, FVector2D(ContentL, 548), 34, Ink);
+		Text(FString::Printf(TEXT("%d / %d"), Mission.Progress, Mission.Target), FVector2D(ContentR, 548), 34, Ink, 1.0f, 0.5f, true);
+		Text(TEXT("보상 +") + Money(Mission.Reward) + TEXT("  (방 금고·할당량)"), FVector2D(ContentL, 598), 26, InkDim);
+	}
+	else if (Round->SubMissions.Num() > 0)
+	{
+		int32 Done = 0;
+		for (const FSubMissionStatus& Mission : Round->SubMissions) Done += Mission.IsDone() ? 1 : 0;
+		Text(TEXT("진행 중인 의뢰 없음"), FVector2D(ContentL, 548), 34, Ink);
+		Text(FString::Printf(TEXT("완료 %d / %d"), Done, Round->SubMissions.Num()), FVector2D(ContentR, 548), 30, InkDim, 1.0f);
+		Text(TEXT("의뢰 단말기에서 의뢰를 받으세요"), FVector2D(ContentL, 598), 26, InkDim);
 	}
 	else
 	{
-		Text(TEXT("서브 미션 없음"), FVector2D(ContentL, 570), 32, InkDim);
+		Text(TEXT("의뢰 없음"), FVector2D(ContentL, 570), 32, InkDim);
 	}
 
 	// 시간 제한
@@ -166,8 +178,8 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 	const EKeycardState Card = Round->KeycardState;
 	const float Cell = (Bottom - RowY[1]) / 4.0f;
 	auto Mid = [&](int32 Index) { return RowY[1] + Cell * (Index + 0.5f); };
-	Lamp(Mid(0), TEXT("할당량"), Card == EKeycardState::Waiting ? LampAmber : LampGreen, true);
-	Lamp(Mid(1), TEXT("키카드"), Card == EKeycardState::Coming ? LampAmber : LampGreen, Card == EKeycardState::Delivered || Card == EKeycardState::Inserted || (Card == EKeycardState::Coming && bBlink));
+	Lamp(Mid(0), TEXT("할당량"), Round->IsQuotaMet() ? LampGreen : LampAmber, true);
+	Lamp(Mid(1), TEXT("키카드"), Card == EKeycardState::Ready ? LampAmber : LampGreen, Card == EKeycardState::Delivered || Card == EKeycardState::Inserted || (Card == EKeycardState::Ready && bBlink));
 	Lamp(Mid(2), TEXT("탈출구 제어함"), LampGreen, Card == EKeycardState::Inserted);
 	Lamp(Mid(3), TEXT("괴물 경계"), bOvertime ? LampRed : LampGreen, !bOvertime || bBlink);
 	for (int32 i = 1; i < 4; ++i) Box(FVector2D(StatusL, RowY[1] + Cell * i), FVector2D(TableR - StatusL, 2), Rule * FLinearColor(1, 1, 1, 0.5f));

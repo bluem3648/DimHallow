@@ -19,6 +19,8 @@
 
 ABandageItem::ABandageItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(붕대 한 롤)
+	ItemMassKg = 0.4f;
 	InteractionText = NSLOCTEXT("Item", "PickupBandage", "붕대 줍기");
 	DisplayName = NSLOCTEXT("Item", "Bandage", "붕대");
 	// 샷건 탄처럼 여러 개가 한 칸에 겹칩니다

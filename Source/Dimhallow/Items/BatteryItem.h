@@ -19,9 +19,6 @@ public:
 	/** Sets up the battery's mesh, name and two-handed grip */
 	ABatteryItem();
 
-	/** Fastest the holder can move while carrying it */
-	float GetCarryMoveSpeed() const { return CarryMoveSpeed; }
-
 	/** Server: puts it down where it is, played with a heavy thud that monsters hear */
 	virtual void OnDropped(const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator) override;
 
@@ -34,8 +31,4 @@ protected:
 	/** How far monsters hear the battery being put down */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Battery", meta = (ClampMin = 0, Units = "cm"))
 	float DropNoiseRadius = 1500.0f;
-
-	/** Fastest the holder can move while carrying it. 0 sets no limit: they walk and run as usual, only other items are off */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Battery", meta = (ClampMin = 0, Units = "cm/s"))
-	float CarryMoveSpeed = 0.0f;
 };

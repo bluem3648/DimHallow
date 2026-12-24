@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
 #include "Interaction/RepairSkillCheck.h"
+#include "Interaction/MovingSound.h"
 #include "DimhallowCharacter.generated.h"
 
 class UInputComponent;
@@ -32,6 +33,8 @@ class ADimhallowCharacter : public ACharacter
 {
 	GENERATED_BODY()
 	friend class FDisconnectInventoryTest;
+	friend class FItemPhysicsTest;
+	friend class FShoppingCartTest;
 	friend class FHolsterTest;
 	friend class FGeneratorInteractionTest;
 	friend class FItemUseTest;
@@ -40,6 +43,7 @@ class ADimhallowCharacter : public ACharacter
 	friend class FDownedTest;
 	friend class FPlayerLifeTest;
 	friend class FVendingMachineTest;
+	friend class FStartLiftSellTest;
 	friend class FSellMachineTest;
 	friend class FFaceClingerPullTest;
 	friend class FPurchaseCarryOverTest;
@@ -160,6 +164,18 @@ public:
 	/** Speed cap while dragging or helping drag a monster's body, or a negative value while not */
 	float GetCorpseDragMoveSpeed() const;
 
+	/** Speed cap while pushing a shopping cart, or a negative value while not */
+	float GetCartPushMoveSpeed() const;
+
+	/** Speed cap while dragging a heavy item along the ground, or a negative value while not */
+	float GetGrabDragMoveSpeed() const;
+
+	/** The shopping cart this player pushes, on every machine, or null */
+	class AShoppingCartActor* GetPushingCart() const { return PushingCart; }
+
+	/** True while this player drags an item or pushes a cart by hand, as the server has it (on the server and the owning machine) */
+	bool IsGrabbing() const { return GrabbedItem != nullptr || PushingCart != nullptr; }
+
 	/** Server: remembers which body this player is dragging or helping drag. Set by the body itself */
 	void SetDraggingCorpse(class AMonsterBase* Corpse) { DraggingCorpse = Corpse; }
 
@@ -229,6 +245,96 @@ public:
 
 	/** Returns how far this player can reach an interactable */
 	float GetInteractionDistance() const { return InteractionDistance; }
+
+	/** Downed teammate this player carries over the shoulder, on every machine, or null */
+	ADimhallowCharacter* GetCarriedTeammate() const { return CarriedTeammate; }
+
+	/** Teammate carrying this downed player over the shoulder, on every machine, or null */
+	ADimhallowCharacter* GetShoulderCarrier() const { return ShoulderCarrier; }
+
+	/** True while something rides on this player's left shoulder: a downed teammate, or a load such as the drum */
+	bool IsShoulderCarrying() const;
+
+	/** Speed cap while carrying a teammate over the shoulder, or a negative value while not */
+	float GetTeammateCarryMoveSpeed() const;
+
+	/** Whether this player could lift that downed teammate onto the shoulder right now */
+	bool CanCarryTeammate(const ADimhallowCharacter* Teammate) const;
+
+	/** Server: lifts a downed teammate onto this player's shoulder, or with nullptr sets the carried one down in front. Returns true if it changed */
+	bool SetCarriedTeammateOnServer(ADimhallowCharacter* Teammate);
+
+	/** How far E has been held on a downed teammate to lift them, 0 to 1, or -1 when not holding */
+	float GetCarryHoldProgress() const;
+
+	/** Arms-only mesh drawn in the player's own view in place of the whole body. Others still see the whole body, and its shadow shows to the player too.
+	 *  Left empty (or missing), the first-person mesh keeps whatever the blueprint gives it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player|FirstPerson")
+	TSoftObjectPtr<USkeletalMesh> FirstPersonArmsMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Characters/Player/SKM_Player_Arms.SKM_Player_Arms")));
+
+	/** Upper-body motion while something rides on the left shoulder. The legs keep walking */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder")
+	TObjectPtr<UAnimSequenceBase> ShoulderCarryAnimation;
+
+	/** How fast the shoulder carry motion blends in and out, in full blends per second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder", meta = (ClampMin = 0.1))
+	float ShoulderCarryBlendSpeed = 4.0f;
+
+	/** Shoulder bone the seat for the load is taken from */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder")
+	FName ShoulderSeatBone = TEXT("upperarm_l");
+
+	/** Neck bone the seat for the load is taken toward */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder")
+	FName ShoulderSeatNeckBone = TEXT("neck_01");
+
+	/** Where the seat sits between the shoulder bone (0) and the neck bone (1) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Shoulder", meta = (ClampMin = 0, ClampMax = 1))
+	float ShoulderSeatTowardNeck = 0.35f;
+
+	/** How long E is held on a downed teammate to lift them onto the shoulder */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "s"))
+	float CarryTeammateHoldTime = 1.0f;
+
+	/** Fastest a player carrying a teammate can move: walking, never running */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "cm/s"))
+	float CarryTeammateMoveSpeed = 250.0f;
+
+	/** How far past the interaction distance a downed teammate can still be lifted, from the carrier's middle to theirs */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "cm"))
+	float CarryTeammateReachSlack = 100.0f;
+
+	/** How far the carried teammate's middle sits above the seat on the shoulder */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (Units = "cm"))
+	float CarriedTeammateLift = 0.0f;
+
+	/** Turn of the carried teammate from the way the carrier faces: 180 lays the head down the carrier's back */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (Units = "deg"))
+	float CarriedTeammateYaw = 180.0f;
+
+	/** How far in front of the carrier, past both bodies, the teammate is set down */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "cm"))
+	float CarryTeammateDropDistance = 20.0f;
+
+	/** How far the carried teammate's upper body folds over the shoulder */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, ClampMax = 120, Units = "deg"))
+	float CarriedFoldAngle = 72.0f;
+
+	/** How far the carried teammate's head drops on top of the fold */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float CarriedHeadDrop = 30.0f;
+
+	/** How far the carried teammate's arms and legs sway */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, Units = "deg"))
+	float CarriedSwingAngle = 9.0f;
+
+	/** How many times a second the carried teammate's arms and legs sway */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0))
+	float CarriedSwingRate = 1.3f;
+
+	/** How far the carried teammate's legs trail, as a share of hanging straight down */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Carry|Teammate", meta = (ClampMin = 0, ClampMax = 1))
+	float CarriedLegTrail = 0.55f;
 
 	/** The little hop back after the mask is torn off: how fast backwards, and how high */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mask|Pull", meta = (ClampMin = 0, Units = "cm/s"))
@@ -496,14 +602,163 @@ protected:
 	UFUNCTION() void OnRep_PunchCount();
 	UFUNCTION(Server, Reliable) void ServerPunch();
 
-	/** Downed and held E long enough: dies right away instead of waiting out the bleed-out */
+	/** Bare hand held on a floor item: grabs it and drags it along where the player looks */
+	UFUNCTION(Server, Reliable) void ServerStartGrab(AItemBase* Item);
+
+	/** Lets go of the item dragged by hand, or the cart pushed */
+	UFUNCTION(Server, Reliable) void ServerStopGrab();
+
+	/** Bare hand held on a shopping cart: takes the handle and pushes it in front */
+	UFUNCTION(Server, Reliable) void ServerStartPushCart(class AShoppingCartActor* Cart);
+
+	/** Server: keeps the pushed cart in front and lets go when the player can't push any more */
+	void UpdateCartPushOnServer(float DeltaSeconds);
+
+	/** Shopping cart pushed by this player, on every machine so movement prediction uses the same speed cap */
+	UPROPERTY(Replicated)
+	TObjectPtr<class AShoppingCartActor> PushingCart;
+
+	/** Server: lets go of the dragged item, if any */
+	void StopGrabOnServer();
+
+	/** Server: moves the dragged item's target along the look direction and lets go when it can't follow */
+	void UpdateGrabOnServer(float DeltaSeconds = 0.0f);
+
+	/** Server: pulls a heavy dragged item along the ground towards a point in front of the feet. Returns false when it is left behind */
+	bool UpdateHeavyDragOnServer(float DeltaSeconds);
+
+	/** Returns true if this item is too heavy to hold up and is dragged along the ground instead (or is carried in both arms) */
+	bool IsDraggedAlongGround(const AItemBase* Item) const;
+
+	/** Pulls the item dragged by hand towards a point in front of the eyes */
+	UPROPERTY(VisibleAnywhere, Category="Player|Grab")
+	TObjectPtr<class UPhysicsHandleComponent> GrabHandle;
+
+	/** Item dragged by hand, on every machine (the grab hand on screen, the arm reaching out), or null */
+	UPROPERTY(Transient, Replicated)
+	TObjectPtr<AItemBase> GrabbedItem;
+
+	/** Loops while a heavy item is dragged along the ground */
+	UPROPERTY(EditDefaultsOnly, Category="Player|Grab")
+	TObjectPtr<class USoundBase> HeavyDragSound;
+
+	/** How far players hear the dragging */
+	UPROPERTY(EditDefaultsOnly, Category="Player|Grab", meta = (ClampMin = 1, Units = "cm"))
+	float HeavyDragSoundRadius = 2000.0f;
+
+	/** Dragging sound on this machine */
+	FMovingSound DraggingSound;
+
+	/** Where the right hand reaches while dragging an item or pushing a cart, from the eyes along the look direction (X forward, Y right, Z up) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (Units = "cm"))
+	FVector GrabHandOffset = FVector(56.0f, 14.0f, -18.0f);
+
+	/** How far each finger joint bends while the hand holds on, in degrees */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float GrabFingerCurl = 28.0f;
+
+	/** How far each thumb joint bends while the hand holds on, in degrees */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, ClampMax = 90, Units = "deg"))
+	float GrabThumbCurl = 14.0f;
+
+	/** How fast the right arm reaches out when a grab starts and comes back after, in full poses per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.1))
+	float GrabPoseBlendSpeed = 6.0f;
+
+	/** How far the reaching arm is applied right now, 0 to 1 */
+	float GrabPoseAlpha = 0.0f;
+
+	/** Reaches the right arm forward while grabbing, on whichever body mesh this machine shows */
+	void ApplyGrabArm(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha);
+
+	/** True on the owning machine while right click holds a grab, so letting go releases it */
+	bool bGrabInputHeld = false;
+
+	/** How far from the eyes the dragged item is held, picked when it's grabbed */
+	float GrabHoldDistance = 0.0f;
+
+	/** Turn of the dragged item relative to the player's facing when it was grabbed */
+	FQuat GrabTurnFromFacing = FQuat::Identity;
+
+	/** Nearest the dragged item is held to the eyes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 20, Units = "cm"))
+	float GrabMinHoldDistance = 70.0f;
+
+	/** Farthest the dragged item is held from the eyes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 20, Units = "cm"))
+	float GrabMaxHoldDistance = 160.0f;
+
+	/** How far the dragged item may lag behind where it's held, such as when it's stuck behind a wall, before the hand lets go */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm"))
+	float GrabBreakDistance = 110.0f;
+
+	/** Heaviest item a bare hand holds up in the air. Heavier items, and those carried in both arms, are dragged along the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "kg"))
+	float GrabMaxMassKg = 15.0f;
+
+	/** Heaviest item that can be dragged along the ground at all */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "kg"))
+	float GrabDragMaxMassKg = 60.0f;
+
+	/** Walking speed while dragging an item just over GrabMaxMassKg along the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm/s"))
+	float GrabDragMoveSpeedLight = 200.0f;
+
+	/** Walking speed while dragging an item of GrabDragMaxMassKg along the ground. Speeds in between follow the weight */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm/s"))
+	float GrabDragMoveSpeedHeavy = 90.0f;
+
+	/** How far in front of the feet a heavy item is dragged */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 30, Units = "cm"))
+	float GrabDragDistance = 110.0f;
+
+	/** How eagerly a heavy item slides towards where it is dragged: speed per cm it is off, per second */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.1))
+	float GrabDragPull = 5.0f;
+
+	/** Strongest push the hand gives a heavy item, as acceleration. Ground friction takes part of it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "CentimetersPerSecondSquared"))
+	float GrabDragMaxAccel = 1600.0f;
+
+	/** How far a heavy item may lag behind where it is dragged before the hand lets go, such as when it is stuck on a rock */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 10, Units = "cm"))
+	float GrabDragBreakDistance = 220.0f;
+
+	/** Extra slack before letting go, per cm/s the player moves: a moving player's item trails a little behind */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "s"))
+	float GrabBreakSpeedSlack = 0.25f;
+
+	/** How long the item must stay too far from the hand before it slips, so a bump or a quick turn does not drop it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "s"))
+	float GrabBreakGraceTime = 0.4f;
+
+	/** Most the held point reaches ahead to make up for the item trailing behind a moving player */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0, Units = "cm"))
+	float GrabMaxLead = 120.0f;
+
+	/** How long the dragged item has been too far from the hand, on the server */
+	float GrabTooFarTime = 0.0f;
+
+	/** How fast a light item follows the hand. Heavier items follow slower */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.1))
+	float GrabFollowSpeed = 14.0f;
+
+	/** Weight up to which items follow the hand at full GrabFollowSpeed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.01, Units = "kg"))
+	float GrabLightMassKg = 1.0f;
+
+	/** Share of GrabFollowSpeed the heaviest items still get */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (ClampMin = 0.05, ClampMax = 1))
+	float GrabHeavyFollowShare = 0.3f;
+
+	/** Downed and held Space (or E) long enough: dies right away instead of waiting out the bleed-out */
 	UFUNCTION(Server, Reliable) void ServerGiveUp();
 
-	/** How long a downed player holds E to give up and die at once */
+	/** How long a downed player holds Space (or E) to give up and die at once */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Downed", meta = (ClampMin = 0.2, Units = "s"))
 	float GiveUpHoldTime = 2.0f;
 
-	/** When this player started holding E to give up, or -1 */
+	/** When this player started holding Space or E to give up, or -1 */
 	double GiveUpHoldStart = -1.0;
 	UFUNCTION(NetMulticast, Unreliable) void MulticastPunchHit(FVector_NetQuantize Where);
 
@@ -1445,6 +1700,54 @@ protected:
 	/** Lays the held item's use motion over the third-person body's upper body. The right hand's fingers keep gripping the item */
 	void ApplyUseAnimationPose(USkeletalMeshComponent* PoseMesh);
 
+	/** Hidden copy of the body playing ShoulderCarryAnimation, read by ApplyShoulderCarryPose. Made on first use, never on a dedicated server */
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> ShoulderCarryPoseMesh;
+
+	/** How much of the upper body follows the shoulder carry motion, 0 to 1 */
+	float ShoulderCarryAlpha = 0.0f;
+
+	/** Blends the shoulder carry motion in while something rides on the shoulder and keeps its hidden copy playing */
+	void UpdateShoulderCarry(float DeltaSeconds);
+
+	/** Lays the shoulder carry motion over the body (the whole upper body) or the first-person arms (the arms only, so the camera stays still),
+	 *  then puts a shoulder-carried item on the shoulder */
+	void ApplyShoulderCarryPose(USkeletalMeshComponent* PoseMesh);
+
+	/** Seat on the shoulder in world space, taken between ShoulderSeatBone and ShoulderSeatNeckBone of the given body */
+	FVector GetShoulderSeat(const USkeletalMeshComponent* Body) const;
+
+	/** Downed teammate riding on this player's shoulder, or null */
+	UPROPERTY(Replicated)
+	TObjectPtr<ADimhallowCharacter> CarriedTeammate;
+
+	/** Teammate this downed player rides on, or null */
+	UPROPERTY(ReplicatedUsing=OnRep_ShoulderCarrier)
+	TObjectPtr<ADimhallowCharacter> ShoulderCarrier;
+
+	/** Lets the carried body pass through the carrier, stops the crawl and hides the first-person arms while carried */
+	UFUNCTION()
+	void OnRep_ShoulderCarrier();
+
+	/** Whether the controller turned this pawn before it was lifted onto a shoulder */
+	bool bYawBeforeShoulder = true;
+
+	/** Keeps the carried teammate on the shoulder (every machine). The server sets them down once either of us can't go on */
+	void UpdateCarriedTeammate();
+
+	/** Lifts (or with nullptr sets down) a downed teammate */
+	UFUNCTION(Server, Reliable)
+	void ServerSetCarriedTeammate(ADimhallowCharacter* Teammate);
+
+	/** Local: when E started being held on a downed teammate, or negative */
+	double CarryHoldStart = -1.0;
+
+	/** Local: the downed teammate E is held on */
+	TWeakObjectPtr<ADimhallowCharacter> CarryHoldTarget;
+
+	/** Downed teammate within reach, roughly in view, that this player could lift, or nullptr. Local */
+	ADimhallowCharacter* FindCarryableTeammate() const;
+
 	/** Face clinger this character is pulling off a teammate, on every machine, refreshed every tick */
 	TWeakObjectPtr<class AFaceClingerMonster> PulledMask;
 
@@ -1568,6 +1871,9 @@ protected:
 	/** Local: true while E is held to search a trash pile */
 	bool bSearchingTrash = false;
 
+	/** Local: true while E is held to perform the ritual at an altar */
+	bool bChantingRitual = false;
+
 	/** Starts (or with nullptr stops) turning a well crank */
 	UFUNCTION(Server, Reliable)
 	void ServerCrankWinch(class AWellWinchActor* Winch);
@@ -1575,6 +1881,10 @@ protected:
 	/** Starts searching a trash pile, or stops when null */
 	UFUNCTION(Server, Reliable)
 	void ServerSearchTrash(class ATrashPileActor* Trash);
+
+	/** Starts performing the ritual at an altar, or stops when null */
+	UFUNCTION(Server, Reliable)
+	void ServerChantRitual(class ARitualAltarActor* Altar);
 
 	/** Puts the returned player's own body and view at the spot, so the server's move doesn't snap them */
 	UFUNCTION(Client, Reliable)
@@ -1627,6 +1937,15 @@ protected:
 	void UseItemPressed();
 	void UseItemReleased();
 	void ReloadItemInput();
+
+	// 우클릭은 맨손으로 바닥 아이템을 잡아 끌기, 카트 밀기입니다. 좌클릭(주먹)과 겹치지 않습니다.
+	/** Local: true when bare-handed and looking at a floor item that can be dragged */
+	bool CanGrabFocusedItem() const;
+
+	/** Local: the cart in focus when bare-handed and it can be pushed, or null */
+	class AShoppingCartActor* GetPushableFocusedCart() const;
+	void GrabPressed();
+	void GrabReleased();
 
 	bool bDisconnectDropPending = false;
 	float DisconnectDropRetrySeconds = 0.0f;

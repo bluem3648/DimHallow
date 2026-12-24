@@ -5,6 +5,8 @@
 
 AAmmoItem::AAmmoItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(샷건탄 한 줌)
+	ItemMassKg = 0.4f;
 	InteractionText = NSLOCTEXT("Item", "PickupAmmo", "샷건탄 줍기");
 	DisplayName = NSLOCTEXT("Item", "Ammo", "샷건탄");
 }

@@ -53,7 +53,7 @@
 | `TestFailGenerator` | 수리 중인 발전기 스킬 체크 실패 (불꽃·움찔 확인) |
 | `TestInsertKeycard` | 출구 제어함에 탈출 카드 넣기 |
 | `TestEscape` | 바로 탈출 |
-| `TestQuota 금액` | 판매한 것처럼 할당량에 금액 더하기 (차면 카드가 올라옴) |
+| `TestQuota 금액` | 판매한 것처럼 할당량에 금액 더하기 (이번 판에 할당량의 5분의 1이 넘으면 발권기에서 키카드를 뽑을 수 있음) |
 | `TestSubMission [이벤트] [횟수]` | 서브 미션 이벤트 보고 (`ItemSold`, `CorpseSold`, `MonsterKilled`, `GeneratorRepaired`) |
 | `TestOvertimeMonster` | 시간 제한 괴물 하나를 지금 플레이어 근처에 |
 | `TestDepart` | 호스트: 로비에서 고른 맵으로 바로 출발 |

@@ -38,11 +38,14 @@
 #include "Multiplayer/LobbyHUDWidget.h"
 #include "Shop/ShopStatusWidget.h"
 #include "Interaction/SurvivalHUDWidget.h"
+#include "Interaction/CommissionTerminal.h"
 #include "Inventory/InventoryWidget.h"
 #include "Inventory/ShellDropWidget.h"
 #include "Variant_Horror/UI/CarriedBarWidget.h"
 #include "Voice/MicrophoneIndicatorWidget.h"
 #include "Multiplayer/LoadingScreenSubsystem.h"
+#include "Engine/LevelStreaming.h"
+#include "TimerManager.h"
 #include "Multiplayer/GameSettingsWidget.h"
 #include "Multiplayer/EscapeMenuWidget.h"
 #include "Engine/GameInstance.h"
@@ -197,6 +200,23 @@ void ADimhallowPlayerController::BeginPlay()
 		FRoundSummary Summary;
 		auto* Results = GetGameInstance()->GetSubsystem<URoundSummarySubsystem>();
 		if (Sessions->IsLobbyWorld() && Results && Results->TakePending(Summary)) ShowRoundResults(Summary);
+		// 맵 이동 없이 에디터에서 바로 띄운 맵(시험 레벨 PIE)은 로딩 화면이 없어 준비 완료를 알릴 곳이 없습니다.
+		// 그대로 두면 서버가 MaxPlayerWait(60초)를 다 기다린 뒤에야 판을 시작해 의뢰가 그동안 비어 있으므로,
+		// 레벨 인스턴스(모듈)가 다 불려 오기를 기다렸다가 알립니다. 의뢰는 맵에 목적지가 있는지 보고 고르기 때문입니다
+		const auto* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenSubsystem>();
+		if (!Loading || !Loading->IsShowing())
+		{
+			TSharedRef<FTimerHandle> Poll = MakeShared<FTimerHandle>();
+			GetWorldTimerManager().SetTimer(*Poll, FTimerDelegate::CreateWeakLambda(this, [this, Poll]()
+			{
+				const UWorld* World = GetWorld();
+				if (World->IsVisibilityRequestPending() || !World->AreAlwaysLoadedLevelsLoaded()) return;
+				for (const ULevelStreaming* Streaming : World->GetStreamingLevels())
+					if (Streaming && Streaming->ShouldBeLoaded() && !Streaming->IsLevelVisible()) return;
+				GetWorldTimerManager().ClearTimer(*Poll);
+				ReportLoadingReady();
+			}), 0.1f, true);
+		}
 	}
 
 	
@@ -849,8 +869,8 @@ void ADimhallowPlayerController::ServerTestLogItems_Implementation()
 		for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
 			if (const AItemBase* Item = Inventory->GetSlotItem(Slot)) Items += FString::Printf(TEXT("%s(lv%d) "), *Item->GetClass()->GetName(), Item->GetUpgradeLevel());
 	const ARoomBank* Bank = ARoomBank::Get(this);
-	UE_LOG(LogDimhallow, Log, TEXT("[Test] Items of %s on %s: %s/ money %d, lost in a row %d"), *FShopRules::GetPlayerKey(PlayerState),
-		*UGameplayStatics::GetCurrentLevelName(this), *Items, Bank ? Bank->GetMoney() : -1, Bank ? Bank->GetFailStreak() : -1);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Items of %s on %s: %s/ money %d, quota rounds played %d"), *FShopRules::GetPlayerKey(PlayerState),
+		*UGameplayStatics::GetCurrentLevelName(this), *Items, Bank ? Bank->GetMoney() : -1, Bank ? Bank->GetQuotaRoundsPlayed() : -1);
 #endif
 }
 
@@ -974,10 +994,52 @@ void ADimhallowPlayerController::ServerTestSubMission_Implementation(FName Event
 	if (const ARoundState* Round = ARoundState::Find(GetWorld()))
 	{
 		for (const FSubMissionStatus& Mission : Round->SubMissions)
-			UE_LOG(LogDimhallow, Log, TEXT("[Test] SubMission %s %d/%d reward %d done %d"), *Mission.Title, Mission.Progress, Mission.Target, Mission.Reward, Mission.bDone);
+			UE_LOG(LogDimhallow, Log, TEXT("[Test] SubMission %s %d/%d reward %d state %s"), *Mission.Title, Mission.Progress, Mission.Target, Mission.Reward, *UEnum::GetValueAsString(Mission.State));
 		UE_LOG(LogDimhallow, Log, TEXT("[Test] Quota %d/%d"), Round->QuotaProgress, Round->Quota);
 	}
 #endif
+}
+
+void ADimhallowPlayerController::TestCommission(int32 Index)
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Index]() { ServerTestCommission(Index); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestCommission_Implementation(int32 Index)
+{
+#if !UE_BUILD_SHIPPING
+	ARoundState* Round = ARoundState::Find(GetWorld());
+	if (!Round) return;
+	const bool bOk = Index < 0 ? Round->AbandonSubMission() : Round->AcceptSubMission(Index);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Commission %d: %s"), Index, bOk ? TEXT("ok") : TEXT("refused"));
+	ServerTestSubMission_Implementation(NAME_None, 0);
+#endif
+}
+
+bool ADimhallowPlayerController::CanUseCommissionTerminal() const
+{
+	const ADimhallowCharacter* User = Cast<ADimhallowCharacter>(GetPawn());
+	if (!User || !User->CanPlay()) return false;
+	// 클라이언트의 화면 조작만 믿지 않고, 서버에서 단말기 가까이 서 있는지 봅니다
+	for (TActorIterator<ACommissionTerminal> It(GetWorld()); It; ++It)
+		if (FVector::Dist(It->GetActorLocation(), User->GetActorLocation()) <= It->UseRange) return true;
+	return false;
+}
+
+void ADimhallowPlayerController::ServerAcceptSubMission_Implementation(int32 Index)
+{
+	ARoundState* Round = ARoundState::Find(GetWorld());
+	if (!Round || !CanUseCommissionTerminal()) return;
+	if (Round->AcceptSubMission(Index)) UE_LOG(LogDimhallow, Log, TEXT("[Commission][Server] %s took commission %d"), *GetNameSafe(GetPawn()), Index);
+}
+
+void ADimhallowPlayerController::ServerAbandonSubMission_Implementation()
+{
+	ARoundState* Round = ARoundState::Find(GetWorld());
+	if (!Round || !CanUseCommissionTerminal()) return;
+	if (Round->AbandonSubMission()) UE_LOG(LogDimhallow, Log, TEXT("[Commission][Server] %s gave up the commission"), *GetNameSafe(GetPawn()));
 }
 
 void ADimhallowPlayerController::TestGrabbed(float Seconds)

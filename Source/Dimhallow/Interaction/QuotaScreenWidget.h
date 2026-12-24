@@ -6,8 +6,8 @@
 /**
  *  Screen of the quota board (AQuotaMonitor), drawn in code like a command post status board: a table of white glowing
  *  lines and text on dark glass with a column of status lamps on the right, laid out 2:1 for the console's 260 x 130 cm glass.
- *  It shows the quota and how much of it is filled, where the keycard is, money paid into the room past the quota, the sub
- *  missions and the time limit
+ *  It shows the quota and how much of it is filled, where the keycard is, money the round has paid into the room, the
+ *  commission being worked on and the time limit
  */
 UCLASS()
 class DIMHALLOW_API UQuotaScreenWidget : public UUserWidget

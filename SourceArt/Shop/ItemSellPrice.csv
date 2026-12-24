@@ -1,0 +1,18 @@
+﻿---,ItemClass,Price,Note
+Coin,/Game/Items/BP_Item_Valuable_Coin.BP_Item_Valuable_Coin_C,100,동전 (판매품)
+Totem,/Game/Items/BP_Item_Valuable_Totem.BP_Item_Valuable_Totem_C,150,옥 토템 (판매품)
+Relic,/Script/Dimhallow.RelicItem,200,유골함
+Battery,/Script/Dimhallow.BatteryItem,35,배터리 (창구 90~160)
+Ammo,/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C,15,샷건탄 1발 (창구 40~75)
+Medkit,/Game/Items/BP_Item_Medkit.BP_Item_Medkit_C,50,구급상자 (창구 120~210)
+Bandage,/Script/Dimhallow.BandageItem,20,붕대 (창구 50~90)
+Sedative,/Script/Dimhallow.SedativeItem,30,진정제 (창구 70~130)
+Flare,/Game/Items/BP_Item_Flare.BP_Item_Flare_C,25,조명탄 (창구 60~110)
+Flashlight,/Game/Items/BP_Item_Flashlight.BP_Item_Flashlight_C,60,손전등 (창구 150)
+Radio,/Game/Items/BP_Item_Radio.BP_Item_Radio_C,70,무전기 (창구 180)
+MusicBox,/Game/Items/BP_Item_MusicBox.BP_Item_MusicBox_C,100,오르골 (창구 250)
+Shotgun,/Game/Items/BP_Item_Shotgun.BP_Item_Shotgun_C,160,샷건 (창구 400)
+Crowbar,/Script/Dimhallow.CrowbarItem,70,쇠지렛대 (창구 180~280)
+Keycard,/Script/Dimhallow.KeycardItem,0,탈출구 키카드: 0이라 팔지 않음
+Waste,/Script/Dimhallow.WasteItem,0,매립지 의뢰 폐기물: 0이라 팔지 않음
+Offering,/Script/Dimhallow.OfferingItem,0,의식 의뢰 재물: 0이라 팔지 않음

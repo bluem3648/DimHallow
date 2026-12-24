@@ -153,6 +153,10 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	const int32 AfterVictory = StartMoney + Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped;
 	TestEqual(TEXT("Room gets the base reward and one share for the escaped player"), Bank->GetMoney(), AfterVictory);
 
+	TestEqual(TEXT("Won and lost rounds both use up the quota's rounds"), Bank->GetQuotaRoundsPlayed(), 2);
+	Ledger->QuotaRoundsPlayed = 0;
+	Ledger->QuotaBanked = 300;
+
 	// 판 도중 포기: 전원 사망과 똑같이 정산합니다. 판 중에 쓰고 번 돈은 그대로, 들고 있던 아이템은 모두 잃습니다
 	ARoundState* Round = World->SpawnActor<ARoundState>();
 	TestTrue(TEXT("Room money is spent during the round"), Bank->TrySpend(100));
@@ -169,16 +173,19 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	Round->Outcome = ERoundOutcome::Playing;
 	Bank->AddMoney(60);
 
-	// 연속 실패: 포기가 1번째 실패였습니다. 2번째까지는 방이 그대로이고, 3번째에 방이 처음으로 돌아갑니다
-	TestEqual(TEXT("Giving up counts as a lost round"), Bank->GetFailStreak(), 1);
+	// 포기가 할당량의 첫 판이었습니다. 진 판은 할당량에 쌓이지 않고, 3판 안에 못 채우면 방이 처음으로 돌아갑니다
+	TestEqual(TEXT("Giving up uses up one of the quota's rounds"), Bank->GetQuotaRoundsPlayed(), 1);
 	Bank->GetLedger()->UnlockedMaps.Add(TEXT("/Game/Test/SomeMap"));
+	Round->QuotaProgress = 700;
 	FShopRules::SettleRound(World, ERoundOutcome::Defeat);
-	TestEqual(TEXT("Second loss in a row is counted"), Bank->GetFailStreak(), 2);
-	TestTrue(TEXT("Room is kept after two losses"), Bank->GetLedger()->UnlockedMaps.Num() > 0);
+	TestEqual(TEXT("A lost round uses up another"), Bank->GetQuotaRoundsPlayed(), 2);
+	TestEqual(TEXT("What a lost round earned doesn't count towards the quota"), Bank->GetQuotaBanked(), 300);
+	TestTrue(TEXT("Room is kept while rounds are left"), Bank->GetLedger()->UnlockedMaps.Num() > 0);
 	FShopRules::SettleRound(World, ERoundOutcome::Defeat);
-	TestEqual(TEXT("Third loss starts the room over with the starting money"), Bank->GetMoney(), Settings->StartingMoney);
+	TestEqual(TEXT("Running out of rounds starts the room over with the starting money"), Bank->GetMoney(), Settings->StartingMoney);
 	TestEqual(TEXT("Started over room has no unlocked maps"), Bank->GetLedger()->UnlockedMaps.Num(), 0);
-	TestEqual(TEXT("Started over room has no streak"), Bank->GetFailStreak(), 0);
+	TestEqual(TEXT("Started over room has all its rounds"), Bank->GetQuotaRoundsPlayed(), 0);
+	TestEqual(TEXT("Started over room has nothing towards the quota"), Bank->GetQuotaBanked(), 0);
 	Bank->AddMoney(AfterVictory - Settings->StartingMoney);
 	Bank->Commit();
 

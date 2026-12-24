@@ -418,7 +418,7 @@ void ULobbyMapScreenWidget::RefreshDetails()
 	// 판 설정은 디버그 모드 행선지에도 그대로 쓰이므로 어느 줄을 보든 먼저 맞춥니다
 	const bool bCanSet = bInteractive && IsLocalHost() && !IsLocked();
 	const bool bMonsterDrops = !Room || Room->AreMonsterDropsOn();
-	MonsterDropText->SetText(bMonsterDrops ? NSLOCTEXT("LobbyMap", "MonsterDropsOn", "(*) 전리품 줍기") : NSLOCTEXT("LobbyMap", "MonsterDropsOff", "( ) 전리품 줍기"));
+	MonsterDropText->SetText(bMonsterDrops ? NSLOCTEXT("LobbyMap", "MonsterDropsOn", "(*) 전리품 줍기 + 수레·우클릭 들기") : NSLOCTEXT("LobbyMap", "MonsterDropsOff", "( ) 전리품 줍기 + 수레·우클릭 들기"));
 	MonsterDropText->SetColorAndOpacity(bMonsterDrops ? Phosphor : PhosphorDim);
 	MonsterDropButton->SetIsEnabled(bCanSet);
 	CorpseDragText->SetText(bMonsterDrops ? NSLOCTEXT("LobbyMap", "CorpseDragOff", "( ) 시체 끌기") : NSLOCTEXT("LobbyMap", "CorpseDragOn", "(*) 시체 끌기"));

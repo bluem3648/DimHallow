@@ -16,7 +16,7 @@ class DIMHALLOW_API AValuableItem : public AItemBase
 
 protected:
 
-	/** Money this valuable is worth */
+	/** Money this valuable is worth when the sell price table (Project Settings > Game > Shop) has no row for it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Valuable", meta = (ClampMin = 0))
 	int32 Price = 100;
 

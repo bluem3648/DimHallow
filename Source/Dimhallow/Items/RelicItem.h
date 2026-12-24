@@ -1,17 +1,18 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Items/ItemBase.h"
+#include "Items/ValuableItem.h"
 #include "RelicItem.generated.h"
 
 class ADimhallowCharacter;
 
 /**
  *  Cremation urn a player leaves behind when they die for good. A teammate carries it to the church altar
- *  (AChurchAltarActor) to bring that player back. It is carried in one hand and shows whose it is
+ *  (AChurchAltarActor) to bring that player back, or sells it like any valuable on the shelter's sell lift.
+ *  The shelter's revive terminal does not need it. It is carried in one hand and shows whose it is
  */
 UCLASS()
-class DIMHALLOW_API ARelicItem : public AItemBase
+class DIMHALLOW_API ARelicItem : public AValuableItem
 {
 	GENERATED_BODY()
 

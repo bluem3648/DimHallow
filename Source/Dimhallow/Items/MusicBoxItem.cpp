@@ -13,6 +13,8 @@
 
 AMusicBoxItem::AMusicBoxItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(오르골)
+	ItemMassKg = 2.0f;
 	// 바닥에 놓인 오르골의 크랭크·드럼을 돌리고, 서버는 재생이 끝나는 때를 확인합니다.
 	PrimaryActorTick.bCanEverTick = true;
 
