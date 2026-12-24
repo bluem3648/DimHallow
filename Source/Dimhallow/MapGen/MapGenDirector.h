@@ -227,6 +227,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
 	float MonsterAreaHalfSize = 46000.0f;
 
+	/** Monsters put anywhere stay within this distance of the centre of some module, so they stand where players walk
+	 *  instead of in the empty rim of the map. 0 lets them stand anywhere in the area */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
+	float MonsterMaxModuleDistance = 9000.0f;
+
 	/** A spot is used only if the body can move this far in at least 6 of 8 directions, so monsters do not start wedged between trees or walls */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
 	float MonsterClearance = 200.0f;
