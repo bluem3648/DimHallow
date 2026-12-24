@@ -138,7 +138,7 @@ FText AExitKeySlot::GetPromptFor(const ADimhallowCharacter* Character, bool& bOu
 	if (Inventory && Cast<AKeycardItem>(Inventory->GetEquippedItem()))
 	{
 		bOutActionable = true;
-		return NSLOCTEXT("Escape", "InsertKeycard", "키카드 꽂기");
+		return FText::FromString(AExitGateActor::GetWipeWarning(GetWorld()) + NSLOCTEXT("Escape", "InsertKeycard", "키카드 꽂기").ToString());
 	}
 	return NSLOCTEXT("Escape", "NeedKeycard", "탈출구 키카드가 필요합니다");
 }

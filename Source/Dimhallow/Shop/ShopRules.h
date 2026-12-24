@@ -81,8 +81,8 @@ struct DIMHALLOW_API FShopRules
 
 	/**
 	 *  Server: settles a decided round. The team keeps what the escaped players carried out, less the team's starting
-	 *  items, as its bought items for the next round; a lost round keeps nothing. A won round pays the room
-	 *  VictoryRewardBase plus VictoryRewardPerEscaped for each escaped player. Saves the room afterwards.
+	 *  items, as its bought items for the next round; a lost round keeps nothing. Escaping itself pays
+	 *  nothing: money only comes from sales and commissions, which went in as they were earned. Saves the room afterwards.
 	 *  Call once when the round result is decided
 	 */
 	static void SettleRound(UWorld* World, ERoundOutcome Outcome);

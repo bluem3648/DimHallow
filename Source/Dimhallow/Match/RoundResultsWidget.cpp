@@ -140,10 +140,6 @@ void URoundResultsWidget::SetSummary(const FRoundSummary& Summary)
 
 	// 정산: 방 돈에 들어온 내역과 지금 방 돈. 판매 리프트 돈은 팔 때마다 이미 들어갔습니다.
 	MoneyList->ClearChildren();
-	if (Summary.bVictory)
-		AddRow(MoneyList, TEXT("승리 보상"), FormatMoney(Summary.VictoryReward, true), SilentFog::Ember);
-	else
-		AddRow(MoneyList, TEXT("전멸해 승리 보상 없음"), FormatMoney(0, true), SilentFog::Muted);
 	AddRow(MoneyList, TEXT("판매·의뢰 수입"), FormatMoney(Summary.SaleReward, true), Summary.SaleReward > 0 ? SilentFog::Ember : SilentFog::Muted);
 	AddRow(MoneyList, TEXT("방 잔액"), FormatMoney(Summary.RoomMoney, false), SilentFog::Ivory, true);
 

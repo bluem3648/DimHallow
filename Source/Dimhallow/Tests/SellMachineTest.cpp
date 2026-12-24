@@ -130,12 +130,10 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("The top of the shaft is survivable"), Shallow->IsDead());
 	TestFalse(TEXT("Standing clear of the opening is never touched"), Character->IsDead());
 
-	// 클리어 정산: 판매 대금은 이미 들어갔고, 승리 보상만 더해집니다. 이 월드의 플레이어 컨트롤러 셋 중 탈출은 한 명입니다.
+	// 클리어 정산: 판매 대금은 이미 들어갔고, 탈출 보상은 없습니다.
 	Character->EscapeOnServer();
 	FShopRules::SettleRound(World, ERoundOutcome::Victory);
-	const UShopSettings* Settings = UShopSettings::Get();
-	TestEqual(TEXT("Room gets the victory reward on top of the takings"), Bank->GetMoney(),
-		StartMoney + Round->SoldValue + Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped);
+	TestEqual(TEXT("Room keeps the takings and nothing more"), Bank->GetMoney(), StartMoney + Round->SoldValue);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

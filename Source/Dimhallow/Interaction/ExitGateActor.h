@@ -30,6 +30,8 @@ public:
     bool UsesLift() const { return LiftActor != nullptr; }
     /** Server time the lift of this world was sent down, or negative while it wasn't. From then on nobody can be revived. Same on every machine */
     static double GetDepartTime(const UWorld* World);
+    /** Words put before the exit's prompts while leaving would start the room over (last round, quota short), or empty */
+    static FString GetWipeWarning(const UWorld* World);
     /** Whether a character stands on the lift deck */
     bool IsOnLift(const class ADimhallowCharacter* Character) const;
     /** Development only: where a test command puts a player. On the lift facing its button once the lift is all the way up,

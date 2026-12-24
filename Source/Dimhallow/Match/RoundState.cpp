@@ -72,6 +72,7 @@ void ARoundState::StartKeycard()
     if (HasAuthority() && bQuotaFilledBefore) DeliverKeycard();
 }
 int32 ARoundState::GetKeycardTarget() const { return FShopRules::GetKeycardTarget(Quota); }
+bool ARoundState::WouldLeavingWipeRoom() const { return !IsQuotaMet() && QuotaRound >= UShopSettings::Get()->QuotaRounds; }
 int32 ARoundState::GetKeycardMoneyLeft() const
 {
     // 마지막 몇 푼만 남은 판에서는 할당량을 다 채우면 5분의 1이 안 돼도 나갈 수 있습니다

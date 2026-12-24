@@ -138,8 +138,15 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 		Detail = TEXT("탈출구가 열렸습니다");
 		break;
 	}
-	Text(Status, FVector2D(ContentL, 412), 42, Ink);
-	Text(TEXT("> ") + Detail + (bBlink ? TEXT("_") : TEXT("")), FVector2D(ContentL, 470), 30, Ink);
+	// 마지막 판에 할당량이 모자라면, 키카드가 있어도 나가는 순간 방이 초기화된다고 알립니다
+	const bool bWipeWarning = Round->WouldLeavingWipeRoom() && Round->KeycardState != EKeycardState::Waiting;
+	if (bWipeWarning)
+	{
+		Status = FString::Printf(TEXT("할당량 부족  %s"), *Money(Round->Quota - Round->QuotaProgress));
+		Detail = TEXT("지금 나가면 방이 초기화됩니다");
+	}
+	Text(Status, FVector2D(ContentL, 412), 42, bWipeWarning ? Warning : Ink);
+	Text(TEXT("> ") + Detail + (bBlink ? TEXT("_") : TEXT("")), FVector2D(ContentL, 470), 30, bWipeWarning ? Warning : Ink);
 
 	// 의뢰: 진행 중인 하나, 없으면 단말기 안내
 	if (Round->SubMissions.IsValidIndex(Round->ActiveSubMission))
