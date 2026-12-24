@@ -116,6 +116,8 @@ public:
     void SetKeycardState(EKeycardState State);
     /** Returns true once the quota is filled */
     bool IsQuotaMet() const { return Quota <= 0 || QuotaProgress >= Quota; }
+    /** Returns true while this is the quota's last round and it is still short: leaving now starts the room over */
+    bool WouldLeavingWipeRoom() const;
     /** Server: readies the keycard at once if the quota was filled in an earlier round. Called once when everyone has loaded */
     void StartKeycard();
     /** Money to earn this round before the escape keycard is printed */

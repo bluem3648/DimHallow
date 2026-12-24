@@ -203,10 +203,9 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	else if (ARoomBank* Room = ARoomBank::Get(World))
 		for (ADimhallowPlayerState* State : States) Room->GetLedger()->SetLoadout(GetPlayerKey(State), GetStartingLoadout());
 
-	// 판매 리프트에 판 돈은 그때그때 방 돈에 들어갔습니다. 이기면 기본 보상에 살아 나온 사람 수만큼 더해 방 돈에 넣습니다.
+	// 판매와 의뢰로 번 돈은 그때그때 방 돈에 들어갔습니다. 탈출 자체에는 보상이 없습니다
 	const UShopSettings* Settings = UShopSettings::Get();
 	const ARoundState* Round = ARoundState::Find(World);
-	const int32 Reward = Outcome == ERoundOutcome::Victory ? Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped * Escaped : 0;
 	ARoomBank* Bank = ARoomBank::Get(World);
 	EQuotaResult QuotaResult = EQuotaResult::Ongoing;
 	int32 QuotaTotal = Round ? Round->QuotaProgress : 0;
@@ -215,7 +214,6 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	if (Bank)
 	{
 		Bank->SetPurchases(FItemCounts());
-		Bank->AddMoney(Reward);
 		// 할당량은 여러 판에 걸쳐 모읍니다. 탈출한 판에서 번 돈만 쌓이고, 진 판도 한 판을 씁니다
 		const bool bWon = Outcome == ERoundOutcome::Victory;
 		if (!bWon) QuotaTotal = Bank->GetQuotaBanked();
@@ -229,7 +227,6 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	Summary.bVictory = Outcome == ERoundOutcome::Victory;
 	Summary.SoldValue = Round ? Round->SoldValue : 0;
 	Summary.ItemsSold = Round ? Round->SoldCount : 0;
-	Summary.VictoryReward = Reward;
 	Summary.SaleReward = Round ? Round->EarnedPaid : 0;
 	Summary.Quota = RoundQuota;
 	Summary.QuotaProgress = QuotaTotal;
@@ -260,8 +257,8 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 			PC->ClientReceiveRoundSummary(Mine);
 		}
 	}
-	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Round settled: escaped %d/%d, reward %d, room money %d"),
-		Escaped, States.Num(), Reward, Summary.RoomMoney);
+	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Round settled: escaped %d/%d, room money %d"),
+		Escaped, States.Num(), Summary.RoomMoney);
 }
 
 TArray<AItemBase*> FShopRules::SpawnItemsInFront(UWorld* World, const FTransform& Start, const TArray<TSubclassOf<AItemBase>>& Items)

@@ -40,8 +40,6 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 	Starting.Add(MusicBox, 1);
 	const UShopSettings* Settings = UShopSettings::Get();
 	TestEqual(TEXT("A new room starts with 500"), Settings->StartingMoney, 500);
-	TestEqual(TEXT("Victory pays 100"), Settings->VictoryRewardBase, 100);
-	TestEqual(TEXT("And 50 for each escaped player"), Settings->VictoryRewardPerEscaped, 50);
 
 	// 전원 사망: 들고 있던 것과 관계없이 모두 잃습니다.
 	{
@@ -150,8 +148,8 @@ bool FPurchaseCarryOverTest::RunTest(const FString& Parameters)
 		[&Medkit](const FSavedItem& Item) { return Item.ItemClass == Medkit->GetPathName(); }));
 	TestTrue(TEXT("Items of a player who did not escape are lost"), LeftItems && LeftItems->Items.IsEmpty());
 	TestEqual(TEXT("The team list of bought items is no longer used"), Bank->GetPurchases().Num(), 0);
-	const int32 AfterVictory = StartMoney + Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped;
-	TestEqual(TEXT("Room gets the base reward and one share for the escaped player"), Bank->GetMoney(), AfterVictory);
+	const int32 AfterVictory = StartMoney;
+	TestEqual(TEXT("Escaping itself pays the room nothing"), Bank->GetMoney(), AfterVictory);
 
 	TestEqual(TEXT("Won and lost rounds both use up the quota's rounds"), Bank->GetQuotaRoundsPlayed(), 2);
 	Ledger->QuotaRoundsPlayed = 0;

@@ -619,6 +619,11 @@ void AExitGateActor::Tick(float DeltaSeconds)
     }
     UpdateLift();
 }
+FString AExitGateActor::GetWipeWarning(const UWorld* World)
+{
+    const ARoundState* Round = ARoundState::Find(World);
+    return Round && Round->WouldLeavingWipeRoom() ? FString(TEXT("할당량 부족: 지금 나가면 방이 초기화됩니다 · ")) : FString();
+}
 FText AExitGateActor::GetInteractionText_Implementation() const
 {
     if (LiftActor)
@@ -630,9 +635,9 @@ FText AExitGateActor::GetInteractionText_Implementation() const
         int32 Aboard = 0, Alive = 0;
         CountRiders(Aboard, Alive);
         return FText::FromString(Aboard < Alive ? FString::Printf(TEXT("모두 탑승해야 출발합니다 (%d/%d)"), Aboard, Alive)
-            : FString::Printf(TEXT("리프트 출발 (%d/%d 탑승)"), Aboard, Alive));
+            : FString::Printf(TEXT("%s리프트 출발 (%d/%d 탑승)"), *GetWipeWarning(GetWorld()), Aboard, Alive));
     }
-    return FText::FromString(bUnlocked ? TEXT("출구로 탈출") : TEXT("출구 잠김 (키카드 필요)"));
+    return FText::FromString(bUnlocked ? GetWipeWarning(GetWorld()) + TEXT("출구로 탈출") : TEXT("출구 잠김 (키카드 필요)"));
 }
 void AExitGateActor::OnRep_Objectives()
 {
