@@ -4888,8 +4888,16 @@ void ADimhallowCharacter::LandPunch()
 	{
 		ADimhallowCharacter* Mate = Cast<ADimhallowCharacter>(Hit.GetActor());
 		if (bWall && Wall.Distance + 1.0f < Hit.Distance && Wall.GetActor() != Hit.GetActor()) break;
-		// 괴물은 주먹에 꿈쩍도 하지 않습니다. 막지 않고 지나쳐 뒤의 동료를 찾지도 않습니다
-		if (Cast<AMonsterBase>(Hit.GetActor())) break;
+		// 괴물은 주먹에 꿈쩍도 하지 않습니다(제단 괴물처럼 작고 약한 것만 맞습니다). 막지 않고 지나쳐 뒤의 동료를 찾지도 않습니다
+		if (AMonsterBase* Monster = Cast<AMonsterBase>(Hit.GetActor()))
+		{
+			if (Monster->IsDead()) continue;
+			if (!Monster->IsHurtByPunch()) break;
+			UGameplayStatics::ApplyPointDamage(Monster, PunchDamage, Direction, Hit, GetController(), this, UDamageType::StaticClass());
+			MulticastPunchHit(Hit.ImpactPoint);
+			UE_LOG(LogDimhallow, Log, TEXT("[Punch][Server] %s punched %s: %.0f damage"), *GetName(), *Monster->GetName(), PunchDamage);
+			return;
+		}
 		if (!Mate || Mate == this || !Mate->CanPlay()) continue;
 		UGameplayStatics::ApplyPointDamage(Mate, PunchDamage, Direction, Hit, GetController(), this, UDamageType::StaticClass());
 		// 맞은 쪽으로 살짝 밀려나며 쓰러집니다. 누워 있을 때 맞아도 밀립니다(쓰러지는 모션만 다시 나오지 않음). 이 주먹에 기절했으면 밀지 않습니다

@@ -1497,6 +1497,9 @@ public:
 	/** Returns true if gunshots do something to this monster: every living monster loses health to them */
 	virtual bool ReactsToShots() const { return !bDead; }
 
+	/** Returns true if a player's bare fist hurts this monster. The big ones don't even notice it */
+	virtual bool IsHurtByPunch() const { return false; }
+
 	/** Returns true once the monster has died. It lies where it fell */
 	UFUNCTION(BlueprintPure, Category="Monster|Health")
 	bool IsDead() const { return bDead; }
@@ -1664,6 +1667,9 @@ protected:
 
 	/** Lets the body go limp under physics, if it has a physics asset and isn't limp already. Returns true if it is limp now */
 	bool StartRagdoll();
+
+	/** Called on every machine right after the body goes limp under physics, so a monster can throw it around */
+	virtual void OnWentLimp() {}
 
 	/** Server time a stun from a hit wears off */
 	float StunEndTime = -1.0f;
