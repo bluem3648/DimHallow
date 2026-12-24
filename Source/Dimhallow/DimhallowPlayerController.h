@@ -54,6 +54,10 @@ public:
 	UFUNCTION(Exec) void TestLookAtPlayer();
 	/** Development only: interacts with whatever you are looking at, like pressing E. */
 	UFUNCTION(Exec) void TestInteract();
+	/** Development only: holds (1) or lets go of (0) the grab button on whatever you are looking at, like right click */
+	UFUNCTION(Exec) void TestGrab(int32 bHold = 1);
+	/** Development only: drops the item in hand, like tapping G */
+	UFUNCTION(Exec) void TestDrop();
 	/** Development only: grabs or lets go of the nearest monster body, like pressing E on it (host only) */
 	UFUNCTION(Exec) void TestDragCorpse();
 	/** Development only: moves the held item in the third-person hand by this much in item space, on top of its own setting */

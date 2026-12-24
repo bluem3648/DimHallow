@@ -952,6 +952,13 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 	}
 }
 
+/** True for a dead monster nobody can sell or drag, which must not block the aim at what lies behind or under it */
+static bool IsUselessCorpse(const AActor* Actor)
+{
+	const AMonsterBase* Monster = Cast<AMonsterBase>(Actor);
+	return Monster && Monster->IsDead() && !Monster->CanBeSoldAsCorpse();
+}
+
 void ADimhallowCharacter::UpdateInteractionTarget()
 {
     AActor* NewTarget = nullptr;
@@ -980,13 +987,19 @@ void ADimhallowCharacter::UpdateInteractionTarget()
 
         // 시점에서 정면으로 선을 쏴서 가장 먼저 막는 물체를 찾습니다.
         // Visibility를 막는 벽이 있으면 그 뒤 아이템은 탐지되지 않습니다.
-        const bool bHit = GetWorld()->LineTraceSingleByChannel(
+        bool bHit = GetWorld()->LineTraceSingleByChannel(
             Hit,
             ViewLocation,
             TraceEnd,
             ECC_Visibility,
             QueryParams
         );
+        // 팔 수 없는 시체는 할 일이 없으므로 뚫고 봅니다. 시체에 가린 전리품을 겨눌 수 있어야 합니다
+        for (int32 Try = 0; Try < 4 && bHit && IsUselessCorpse(Hit.GetActor()); ++Try)
+        {
+            QueryParams.AddIgnoredActor(Hit.GetActor());
+            bHit = GetWorld()->LineTraceSingleByChannel(Hit, ViewLocation, TraceEnd, ECC_Visibility, QueryParams);
+        }
 
         if (bHit)
         {
@@ -1309,8 +1322,8 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		const FText LiftText = StartLift->GetPromptFor(this, bActionable);
 		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), LiftText) : LiftText;
 	}
-	// 카트: 안내 없이 우클릭으로 밉니다
-	if (Cast<AShoppingCartActor>(Target)) return FText::GetEmpty();
+	// 카트: 우클릭으로 민다는 것과, 지금 못 밀면 그 까닭을 보여 줍니다
+	if (const AShoppingCartActor* Cart = Cast<AShoppingCartActor>(Target)) return Cart->GetPushPrompt(this);
 	// 배터리를 안고 있는 동안은 다른 것을 주울 수 없습니다
 	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem())
 		return NSLOCTEXT("Interaction", "HandsFull", "두 팔이 차서 주울 수 없습니다");
@@ -1563,13 +1576,19 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 
 	FHitResult Hit;
 
-	const bool bHit = GetWorld()->LineTraceSingleByChannel(
+	bool bHit = GetWorld()->LineTraceSingleByChannel(
 		Hit,
 		Start,
 		End,
 		ECC_Visibility,
 		QueryParams
 	);
+	// 겨눌 때와 같이 팔 수 없는 시체는 뚫고 봅니다
+	for (int32 Try = 0; Try < 4 && bHit && IsUselessCorpse(Hit.GetActor()); ++Try)
+	{
+		QueryParams.AddIgnoredActor(Hit.GetActor());
+		bHit = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, QueryParams);
+	}
 
 	// 선이 가장 먼저 맞힌 물체가 요청한 대상이어야 합니다.
 	// 벽이나 다른 물체가 먼저 맞으면 상호작용을 거부합니다.

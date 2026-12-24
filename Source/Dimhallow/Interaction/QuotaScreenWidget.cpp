@@ -152,8 +152,14 @@ int32 UQuotaScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 	if (Round->SubMissions.IsValidIndex(Round->ActiveSubMission))
 	{
 		const FSubMissionStatus& Mission = Round->SubMissions[Round->ActiveSubMission];
-		Text(TEXT("의뢰  ") + Mission.Title, FVector2D(ContentL, 548), 34, Ink);
-		Text(FString::Printf(TEXT("%d / %d"), Mission.Progress, Mission.Target), FVector2D(ContentR, 548), 34, Ink, 1.0f, 0.5f, true);
+		const FString Name = TEXT("의뢰  ") + Mission.Title;
+		const FString Count = FString::Printf(TEXT("%d / %d"), Mission.Progress, Mission.Target);
+		// 긴 이름이 오른쪽 개수를 덮지 않게, 남는 폭에 들어갈 때까지 글자를 줄입니다
+		const double Room = ContentR - ContentL - Measure->Measure(Count, SilentFog::LatinFont(34)).X - 24.0;
+		int32 NameSize = 34;
+		while (NameSize > 16 && Measure->Measure(Name, SilentFog::Font(NameSize)).X > Room) --NameSize;
+		Text(Name, FVector2D(ContentL, 548), NameSize, Ink);
+		Text(Count, FVector2D(ContentR, 548), 34, Ink, 1.0f, 0.5f, true);
 		Text(TEXT("보상 +") + Money(Mission.Reward) + TEXT("  (방 금고·할당량)"), FVector2D(ContentL, 598), 26, InkDim);
 	}
 	else if (Round->SubMissions.Num() > 0)

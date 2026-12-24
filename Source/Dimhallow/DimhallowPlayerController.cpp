@@ -712,6 +712,30 @@ void ADimhallowPlayerController::TestCorpseLift()
 #endif
 }
 
+void ADimhallowPlayerController::TestGrab(int32 bHold)
+{
+#if !UE_BUILD_SHIPPING
+	// TestInteract와 같은 이유로 다음 틱에 누릅니다
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, bHold]()
+	{
+		ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
+		if (PlayerPawn && bHold) PlayerPawn->GrabPressed();
+		else if (PlayerPawn) PlayerPawn->GrabReleased();
+	}));
+#endif
+}
+
+void ADimhallowPlayerController::TestDrop()
+{
+#if !UE_BUILD_SHIPPING
+	// TestInteract와 같은 이유로 다음 틱에 누릅니다
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) { PlayerPawn->DropItemInput(); PlayerPawn->DropItemReleased(); }
+	}));
+#endif
+}
+
 void ADimhallowPlayerController::TestInteract()
 {
 #if !UE_BUILD_SHIPPING
