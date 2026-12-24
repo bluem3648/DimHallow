@@ -21,6 +21,18 @@
 | `MapDebug.Battery 0\|1` | 1: 모든 발전기에 배터리를 바로 넣고 계속 유지. 0: 배터리 없이 다시 불러옴 |
 | `MapDebug.Go 슬롯` | 그 슬롯 위로 순간이동 |
 
+## 플레이테스트 기록 (`Playtest.*`)
+
+2명 이상이 모이면 각자 PC의 `Saved/Playtest/<시작 시각>/stats.csv`에 1초마다 한 줄씩 저절로 기록합니다 (프레임, 게임·렌더·GPU 시간, 핑, 괴물 수, 발전기·조명탄·처형 같은 사건). 에디터 안 플레이(PIE)에서는 기록하지 않습니다.
+
+| 명령·키 | 설명 |
+|---|---|
+| `F10` 또는 `Playtest.Mark` | "방금 렉" 표시. 화면에 `LAG MARK 번호`가 뜸 |
+| `Playtest.Trace [분]` | Unreal Insights 기록을 이 길이마다 새 파일(`trace_01.utrace`…)로 나눠 저장 (생략하면 5분, 0은 중지). 디스크가 10GB 미만이면 멈춤 |
+
+실행 인자: `-PlaytestTrace[=분]` 켤 때부터 Insights 기록 (방장만 쓰면 충분), `-PlaytestRecord` 혼자여도 표 기록, `-NoPlaytestRecord` 자동 표 기록 끄기.
+표의 `trace_file`과 `trace_seconds`가 그 순간이 담긴 Insights 파일 번호와 파일 안의 시각입니다.
+
 ## 이동
 
 | 명령 | 설명 |

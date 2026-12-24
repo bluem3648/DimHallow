@@ -35,6 +35,9 @@ UCLASS(abstract)
 class DIMHALLOW_API AMonsterBase : public ACharacter, public IInteractable
 {
 	GENERATED_BODY()
+
+	/** Counts hunting and executing monsters for the playtest recording */
+	friend class UPlaytestRecorderSubsystem;
 	friend class FMonsterCombatSafetyTest;
 	friend class FMonsterSwingBackTest;
 	friend class FDeerExecutionTest;
