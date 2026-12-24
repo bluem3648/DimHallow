@@ -28,6 +28,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
@@ -125,6 +126,9 @@ void AStartLiftActor::BeginPlay()
 	if (LiftActor && Terrain.Num() > 0)
 		GetWorldTimerManager().SetTimer(ShaftTimer, this, &AStartLiftActor::UpdateShaftRiders, ShaftCheckInterval, true);
 
+	if (HasAuthority() && LiftActor)
+		GetWorldTimerManager().SetTimer(DeckWatchTimer, this, &AStartLiftActor::WatchDeck, DeckWatchInterval, true);
+
 	// 할당량 모니터는 화면에만 보이는 것이라 컴퓨터마다 따로 세웁니다. 판이 진행되는 맵(라운드 상태가 있는 곳)에서만 둡니다
 	if (LiftActor && GetNetMode() != NM_DedicatedServer && QuotaMonitorClass && ARoundState::Find(GetWorld()))
 	{
@@ -151,9 +155,53 @@ void AStartLiftActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (QuotaMonitor) QuotaMonitor->Destroy();
 	GetWorldTimerManager().ClearTimer(ShaftTimer);
+	GetWorldTimerManager().ClearTimer(DeckWatchTimer);
 	for (const TWeakObjectPtr<UPrimitiveComponent>& Body : ShaftRiders) SetIgnoreTerrain(Body.Get(), false);
 	ShaftRiders.Reset();
 	Super::EndPlay(EndPlayReason);
+}
+
+bool AStartLiftActor::IsOverDeck(const UWorld* World, const FVector& Location)
+{
+	for (TActorIterator<AStartLiftActor> It(World); It; ++It)
+	{
+		if (!It->LiftActor) continue;
+		const FVector Local = It->LiftActor->GetActorTransform().InverseTransformPosition(Location);
+		if (FMath::Abs(Local.X) <= DeckHalf && FMath::Abs(Local.Y) <= DeckHalf && Local.Z > -10.0f && Local.Z < DeckBoxHeight) return true;
+	}
+	return false;
+}
+
+void AStartLiftActor::WatchDeck()
+{
+	// 오르내리는 동안은 리프트가 물건을 붙잡고 있으므로, 위에 멈춰 있을 때만 봅니다
+	if (!IsReadyForCall(ServerNow()))
+	{
+		WatchedItems.Reset();
+		return;
+	}
+	TArray<AItemBase*> Now;
+	FindItemsOnDeck(Now);
+	const FTransform Lift = LiftActor->GetActorTransform();
+	for (const TWeakObjectPtr<AItemBase>& Watched : WatchedItems)
+	{
+		AItemBase* Item = Watched.Get();
+		if (!Item || Now.Contains(Item) || Item->GetHolder() || Item->GetGrabbedBy()) continue;
+		const UStaticMeshComponent* Mesh = Item->GetItemMesh();
+		const FVector Local = Lift.InverseTransformPosition(Mesh->Bounds.Origin);
+		UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] %s left the deck by itself, now at %s from the lift"), *Item->GetName(), *Local.ToCompactString());
+		if (Local.Z > -DeckFallDepth || !Mesh->GetStaticMesh()) continue;
+		// 발판 밑으로 빠진 것은 다시 올려놓습니다
+		const FRotator Rotation(0.0f, Item->GetActorRotation().Yaw, 0.0f);
+		const FBoxSphereBounds Bounds = Mesh->GetStaticMesh()->GetBounds().TransformBy(FTransform(FQuat::Identity, FVector::ZeroVector, Mesh->GetRelativeScale3D()));
+		FVector Centre;
+		if (!FindFreeSpot(Item, Bounds.BoxExtent.ComponentMax(FVector(1.0f)), Rotation, Centre)) continue;
+		Item->OnDropped(Centre - Rotation.RotateVector(Bounds.Origin), Rotation);
+		Now.Add(Item);
+		UE_LOG(LogDimhallow, Log, TEXT("[Start][Server] %s fell under the deck and was put back"), *Item->GetName());
+	}
+	WatchedItems.Reset();
+	for (AItemBase* Item : Now) WatchedItems.Add(Item);
 }
 
 void AStartLiftActor::UpdateShaftRiders()

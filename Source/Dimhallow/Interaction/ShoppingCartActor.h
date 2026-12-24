@@ -8,6 +8,7 @@
 #include "Interaction/MovingSound.h"
 #include "ShoppingCartActor.generated.h"
 
+class AItemBase;
 class ADimhallowCharacter;
 class UPhysicalMaterial;
 class USoundBase;
@@ -31,7 +32,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	/** The cart shows no prompt: it's pushed with right click, without a hint on screen */
+	/** Nothing for the E key: the right click hint comes from GetPushPrompt */
 	virtual FText GetInteractionText_Implementation() const override;
 
 	/** True when nobody else pushes it and the lift isn't carrying it */
@@ -51,6 +52,12 @@ public:
 
 	/** Server: stops the physics while the lift carries the cart, and starts it again afterwards */
 	void SetPhysicsFrozen(bool bFrozen);
+
+	/** What the screen says to a player looking at the cart: how to push it, or why they can't right now */
+	FText GetPushPrompt(const ADimhallowCharacter* Player) const;
+
+	/** Server: someone walked into the cart. Rolls it slowly in Direction, never faster than BodyNudgeSpeed */
+	void NudgeByBody(const FVector& Direction);
 
 	/** How fast a player pushing the cart may walk */
 	float GetPushMoveSpeed() const { return PushMoveSpeed; }
@@ -106,6 +113,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cart|Push", meta = (ClampMin = 50, Units = "cm/s"))
 	float MaxPushSpeed = 500.0f;
 
+	/** When the pusher turns quickly, the cart swings around them aiming at most this far ahead at a time, so it doesn't cut through them */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cart|Push", meta = (ClampMin = 5, ClampMax = 90, Units = "deg"))
+	float PushSwingStep = 30.0f;
+
 	/** Fastest the cart may turn while pushed */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cart|Push", meta = (ClampMin = 30, Units = "deg/s"))
 	float MaxPushTurnRate = 220.0f;
@@ -118,6 +129,18 @@ protected:
 	/** How fast a player pushing the cart walks (sprinting is capped to this too) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cart|Push", meta = (ClampMin = 50, Units = "cm/s"))
 	float PushMoveSpeed = 300.0f;
+
+	/** Fastest a player walking into the cart, without holding it, makes it roll */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cart|Physics", meta = (ClampMin = 0, Units = "cm/s"))
+	float BodyNudgeSpeed = 30.0f;
+
+	/** Share of an item's own sliding in the basket that is left each frame while the cart moves. 0 makes items ride as if glued, 1 lets them slide freely */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cart|Contents", meta = (ClampMin = 0, ClampMax = 1))
+	float ContentsSlip = 0.5f;
+
+	/** Fastest an item in the basket may hop up while the cart moves, so it stays in */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cart|Contents", meta = (ClampMin = 0, Units = "cm/s"))
+	float ContentsMaxHop = 20.0f;
 
 	/** Loops while the cart rolls */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cart|Sound")
@@ -161,6 +184,16 @@ private:
 	/** Floor surface made at play from FloorFriction */
 	UPROPERTY(Transient)
 	TObjectPtr<UPhysicalMaterial> FloorSurface;
+
+	/** Server: loose items whose middle is inside the basket */
+	TArray<AItemBase*> GetLooseContents() const;
+
+	/** Server: items fixed to the basket while someone pushes the cart */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AItemBase>> RidingItems;
+
+	/** Server: makes the items in the basket move along with the cart, so starts, stops and turns don't throw them out */
+	void CarryContents();
 
 	/** Server: turns the physics on, awake or asleep */
 	void StartPhysics(bool bAwake);

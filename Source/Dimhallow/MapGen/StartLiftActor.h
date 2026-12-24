@@ -89,6 +89,9 @@ public:
 	 */
 	bool RequestDelivery(TSubclassOf<AItemBase> Class, int32 Count);
 
+	/** True when Location is over the deck of a start lift, where people's feet don't kick items away */
+	static bool IsOverDeck(const UWorld* World, const FVector& Location);
+
 	/** Returns the item in the character's hands that could be laid on the deck, or null */
 	static AItemBase* GetPlaceableItem(const ADimhallowCharacter* Character);
 
@@ -100,6 +103,23 @@ protected:
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** How often the deck is checked for items that slipped off it, which are put back if they fell under it */
+	UPROPERTY(EditAnywhere, Category="Start|Sell", meta = (ClampMin = 0.05, Units = "s"))
+	float DeckWatchInterval = 0.5f;
+
+	/** How far under the deck an item has to be to count as fallen through */
+	UPROPERTY(EditAnywhere, Category="Start|Sell", meta = (ClampMin = 1, Units = "cm"))
+	float DeckFallDepth = 15.0f;
+
+	/** Server: logs items that left the deck without being taken, and puts back the ones that fell under it */
+	void WatchDeck();
+
+	/** Server: items seen on the deck at the last check */
+	TArray<TWeakObjectPtr<AItemBase>> WatchedItems;
+
+	/** Runs WatchDeck */
+	FTimerHandle DeckWatchTimer;
 
 	/** How often the shaft over the lift is checked for people who must pass through the map's ground */
 	UPROPERTY(EditAnywhere, Category="Start|Lift", meta = (ClampMin = 0.02, Units = "s"))
