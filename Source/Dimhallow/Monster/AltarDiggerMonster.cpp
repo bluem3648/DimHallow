@@ -10,6 +10,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Interaction/RitualAltarActor.h"
+#include "Monster/SmokePuffActor.h"
 #include "Net/UnrealNetwork.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "TimerManager.h"
@@ -41,6 +42,8 @@ AAltarDiggerMonster::AAltarDiggerMonster()
 	if (AttackAnim.Succeeded()) AttackAnimation = AttackAnim.Object;
 	if (EmergeAnim.Succeeded()) EmergeAnimation = EmergeAnim.Object;
 	if (BurrowAnim.Succeeded()) BurrowAnimation = BurrowAnim.Object;
+
+	VanishSmokeClass = ASmokePuffActor::StaticClass();
 
 	// 사람 뼈대가 아니라서 자세 보정 없이 만든 동작 그대로 씁니다
 	bPlayClipsAsMade = true;
@@ -173,7 +176,20 @@ void AAltarDiggerMonster::OnDied()
 {
 	Super::OnDied();
 	// 파고들던 중에 죽었어도 날아간 몸이 도중에 없어지지 않게 시간을 새로 잽니다
-	RemoveAfter(CorpseVanishTime);
+	// 연기 속에서 몸이 가려진 뒤에 없앱니다. 클라이언트가 조금 늦어도 연기가 먼저 나오게 여유를 둡니다
+	RemoveAfter(CorpseVanishTime + VanishHideDelay + 0.5f);
+}
+
+void AAltarDiggerMonster::Vanish()
+{
+	// 날아간 몸은 액터 자리에 없고 컴퓨터마다 떨어진 곳도 달라서, 이 컴퓨터에 보이는 몸 가운데에서 피웁니다
+	if (VanishSmokeClass && GetNetMode() != NM_DedicatedServer)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		GetWorld()->SpawnActor<ASmokePuffActor>(VanishSmokeClass, GetMesh()->Bounds.Origin, FRotator::ZeroRotator, Params);
+	}
+	GetWorldTimerManager().SetTimer(VanishTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { GetMesh()->SetVisibility(false, true); }), VanishHideDelay, false);
 }
 
 ARitualAltarActor* AAltarDiggerMonster::FindAltar()
@@ -298,6 +314,7 @@ float AAltarDiggerMonster::TakeDamage(float Damage, const FDamageEvent& DamageEv
 
 void AAltarDiggerMonster::OnWentLimp()
 {
+	GetWorldTimerManager().SetTimer(VanishTimer, this, &AAltarDiggerMonster::Vanish, CorpseVanishTime, false);
 	// 이미 죽어 있던 몸이 나중에 보이게 된 컴퓨터에서는 다시 날리지 않습니다
 	const FVector Launch = LaunchVelocity;
 	// 땅에 반쯤 묻힌 채 맞았으면 몸을 바닥 위로 뽑아 올립니다. 그대로 두면 묻힌 뼈가 바닥 밑으로 빠져 버립니다

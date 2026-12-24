@@ -87,6 +87,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Death", meta = (ClampMin = 0.1, Units = "s"))
 	float CorpseVanishTime = 2.5f;
 
+	/** Smoke that swallows the body as it disappears. None makes it disappear without any */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Death")
+	TSubclassOf<class ASmokePuffActor> VanishSmokeClass;
+
+	/** How long after the smoke starts the body is taken away, so the smoke is thick enough to hide it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Death", meta = (ClampMin = 0.01, Units = "s"))
+	float VanishHideDelay = 0.3f;
+
 	/** How far out of the ground it is, on every machine */
 	UPROPERTY(ReplicatedUsing = OnRep_Phase, VisibleInstanceOnly, Category="Monster|Emerge")
 	EAltarDiggerPhase Phase = EAltarDiggerPhase::Buried;
@@ -182,6 +190,12 @@ private:
 
 	/** Server: world time it digs out for the ritual, or negative while nobody performed it yet */
 	float EmergeTime = -1.0f;
+
+	/** Every machine: smoke pours out where the body lies on this machine, then the body is hidden in it */
+	void Vanish();
+
+	/** Every machine: starts the smoke, then hides the body */
+	FTimerHandle VanishTimer;
 
 	/** Server: removes the actor after delay seconds, instead of any removal set before */
 	void RemoveAfter(float Delay);

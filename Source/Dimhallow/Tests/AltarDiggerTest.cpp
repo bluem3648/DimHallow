@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Monster/AltarDiggerMonster.h"
+#include "Monster/SmokePuffActor.h"
+#include "EngineUtils.h"
 #include "Monster/LightFearMonster.h"
 #include "Interaction/RitualAltarActor.h"
 #include "DimhallowCharacter.h"
@@ -84,6 +86,14 @@ bool FAltarDiggerTest::RunTest(const FString& Parameters)
 	for (int32 i = 0; i < 2; ++i) { ++GFrameCounter; World->GetTimerManager().Tick(10.0f); }
 	TestFalse(TEXT("Gone once it is under the ground"), IsValid(Waiting));
 	TestFalse(TEXT("A struck body disappears"), IsValid(Struck));
+	int32 Smokes = 0;
+	for (TActorIterator<ASmokePuffActor> It(World); It; ++It) ++Smokes;
+	// 앞에서 맞아 죽은 Digger와 Struck 둘이고, 땅을 파고 들어간 Waiting은 연기를 내지 않습니다
+	TestEqual(TEXT("Only the struck bodies go up in smoke"), Smokes, 2);
+	for (TActorIterator<ASmokePuffActor> It(World); It; ++It) It->Tick(10.0f);
+	Smokes = 0;
+	for (TActorIterator<ASmokePuffActor> It(World); It; ++It) ++Smokes;
+	TestEqual(TEXT("The smoke clears by itself"), Smokes, 0);
 
 	// 의식을 치르는 동안 제단이 정해진 수까지 계속 불러내고, 잡으면 채우고, 멈추면 더 부르지 않습니다
 	auto* Busy = World->SpawnActor<ARitualAltarActor>(ARitualAltarActor::StaticClass(), FVector(6000, 0, 44), FRotator::ZeroRotator, Spawn);
