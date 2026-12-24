@@ -83,6 +83,7 @@
 | CorpseLift | S | **CorpseLift** | 2 | `Modules/CorpseLift/Lv_CorpseLift_S01` (빈터 가운데 시체 리프트 `ACorpseLiftActor` 하나만. 로비에서 켠 방에서만 들어감, 아래 "시체 판매기 모듈" 참고. 지도 이름 "시체 판매기") |
 | Landfill | M | Normal | 1 | `Modules/Landfill/Lv_Landfill_M01` (흙둑으로 두른 매립 구덩이, 폐기물 의뢰의 목적지, 가중치 1.0, `MapLabel` "매립지") |
 | Altar | S | Normal | 1 | `Modules/Altar/Lv_Altar_S01` (의식터를 복제해 제단에 `ARitualAltarActor`를 넣은 것, 의식 의뢰의 목적지, 가중치 1.0, `MapLabel` "제단") |
+| Cave / CaveMine / CaveDen | M | Normal | 1 / 1 / 1 | `Modules/Cave/Lv_Cave_{M01,M02,M03}` (바위 언덕 속 굴: 자연 동굴 / 폐광 / 짐승 굴, 가중치 0.35씩, `MapLabel` "동굴" / "폐광" / "짐승 굴", 아래 "동굴" 참고) |
 
 - 배치 순서 (같은 시드 → 항상 같은 결과)
   1. 슬롯을 `SlotIndex` 순으로 정렬하고 `FRandomStream(Seed)` 하나로 모든 무작위 선택을 한다.
@@ -221,6 +222,7 @@
 | `Lv_Hunter_S01` | 4 | 모두 건물 안. 작업장 작업대 위(01, `Workbench_01`, 윗면 110), 탄약 장전대 왼쪽(02, `ReloadBench_01`, 110, 오른쪽 압착기는 피함), 궤짝 위(03, `Trunk_01`, 75), 훈제실 나무 통 위(04, `BarrelWood_01`, 86) |
 | `Lv_Ritual_S01` | 2 | 건물 없음. 제단 윗면(01, `Altar_01`, 80, 양 끝 초를 피해 가운데 50×80), 뿌리 사이 궤짝 뚜껑(02, `Chest_01`, 36) |
 | `Lv_Landfill_M01` | 4 | 경사로 아래 −Y 마당. 상자 A·B 위, 드럼통 위, 팔레트 위. 구덩이 안에는 두지 않음 |
+| `Lv_Cave_M01` / `M02` / `M03` | 4 / 5 / 4 | 모두 굴 안. 공통: 막다른 방 상자 2, 큰 방 상자나 나무 통, 뒷길 나무 통이나 상자. M02는 갈림길 상자 하나 더 |
 | `Lv_Forest_*` | 0 | 없음 |
 
 - 맨바닥에는 영역을 두지 않는다. 상자·나무 통·책상·의자·서랍장·작업대·제단·신자석처럼 가구 윗면에 둔다.
@@ -1052,6 +1054,28 @@
 - 아이템 `AOfferingItem` 재물(묶인 짐승): 두 팔, 40kg, 들고 있으면 최고 160cm/s, 내려놓으면 15m 안 괴물이 들음. 메시 `/Game/Items/Meshes/Offering/SM_Item_Offering`(옆으로 누운 어린 사슴, 앞다리·뒷다리를 밧줄로 묶음, 약 94×57×31cm, 박스 충돌 2). 원본 `SourceArt/Items/Offering/build_offering.py`. 재질 `M_Hide`→`MI_Hunter_Hide`, `M_Dark`→`MI_Hunter_Smoked`, `M_Belly`→`MI_Ritual_Wax`, `M_Rope`→`MI_Lib_Rope`. 판매가 표에 `Offering` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
 - 드는 자세(2026-12-20): 처음에는 묶은 다리(+Y)가 플레이어 쪽을 향해 가슴에 박혀 보였다. 메시를 Y로 뒤집어 다리를 -Y(들면 앞쪽)로 돌리고, `HeldOffset` (55, 0, −32)로 등 쪽이 눈에서 40cm 앞에 오게 했다. 아래를 보면 화면에 고정된 물건이 몸 쪽으로 돌아 들어와서, `AItemBase::HeldViewMinPitch`(재물 −20°, 드럼통 −25°)보다 더 숙여도 따라 내려가지 않게 했다
 - 테스트 `Dimhallow.Match.Ritual`
+
+### 동굴 `Cave_M01~M03` (지상 바위 언덕, Blender 1차 모델, 2026-12-24)
+- M 등급 3종. 지형은 0 아래로 팔 수 없어서, 땅 위에 선 바위 언덕(약 37×37m, 높이 9.2m) 속에 굴을 뚫었다. 입구에서 1.4m쯤 올라갔다가 큰 방으로 내려가 땅속으로 들어가는 느낌을 준다
+- 바위와 길은 셋이 같고 소품과 재질만 다르다. 특색 기능은 아직 없다(나중에 변형을 늘릴 예정)
+- 길: 정문 +X (1800, 60) → 갈림길 (420, −60) → 큰 방 (−560, 330). 갈림길에서 −Y로 도는 뒷길이 큰 방과 이어져 한 바퀴 돌 수 있고, 뒷문은 −Y (−600, −1800), 막다른 방은 (−1130, 860)
+- 원본: `SourceArt/MapGen/Cave/build_cave.py` → `Cave_M01.blend`, FBX 13개, `cave_layout.json`. 실행은 `blender -b --python SourceArt/MapGen/Cave/run_cave.py`(`CAVE_PREVIEW_DIR`를 주면 검토 렌더). UE 쪽은 `ue_import_cave.py`를 `-run=pythonscript`로 돌리면 메시·재질·레벨·목록·미리보기를 다시 만든다. **굴 레벨 3개는 새로 만들어지므로 레벨에서 직접 고친 것은 사라진다**
+
+| 메시 (`SM_Cave_*`) | 내용 | 쓰는 레벨 | 충돌 |
+|---|---|---|---|
+| `Shell` | 바위 겉·굴 벽·바닥, 약 6만 삼각형, Nanite | 전부 | `CTF_UseComplexAsSimple` |
+| `Core` | 바위 속을 채우는 상자 569개. 게임에서는 숨김 | 전부 | 상자만 |
+| `Dripstone`, `Camp`, `BonesFew` | 종유석·낙석, 야영 흔적, 뼈 조금 | M01 | |
+| `Timber`, `Rails`, `Cart`, `Lantern` | 갱목, 레일, 광차, 랜턴 2(포인트 라이트 45lm, 2100K, 반경 7.5m) | M02 | |
+| `Roots`, `Bones`, `Nest` | 뿌리, 뼈, 둥지 | M03 | |
+
+- 재질(`Modules/Cave/Materials`): `MI_Cave_{RockOut,Rock,Drip,Earth,FloorDirt,FloorGravel,FloorMud}`, 모두 `MI_Forest_Rock`의 자식. M03은 벽이 흙(`Earth`)
+- **벽을 고칠 때**: 바닥에서 약 2m(`UPRIGHT`)까지는 벽이 안쪽으로 기울면 안 된다. 오르막에서 어깨가 처마 아래 닿으면 캐릭터가 끼어 멈춘다. 그래서 그 높이까지는 세로로 곧거나 위로 갈수록 물러난다
+- **속 채움 상자**는 높이 144cm(내비 에이전트 키)보다 낮게 쪼갠다. 더 높으면 상자 속에 내비메시가 생긴다
+- 지도 그림 `T_MapIcon_Cave`(`SourceArt/FieldMap/build_icon_cave.py`) 하나를 셋이 같이 쓴다
+- 미리보기: `Lv_Modules`의 (30000, 4500 / −1500 / −7500)에 `LI_Cave_M01~M03`와 44m 숲 바닥판 `Showcase_Floor_Cave_*`
+- 테스트 `GameMap.CaveModule.{Natural,Mine,Den}`(`CaveModuleTest.cpp`): 맵 디버그 모드로 M-02·M-03·M-04 슬롯에 넣고, 정문에서 뒷문까지 내비메시가 이어지는지, 바위 속에 내비메시가 없는지, 실제 캐릭터가 모든 방을 걸어 다니는지 본다. 가장 큰 괴물(납치범)의 캡슐이 벽에 스치는 자리는 로그로만 남긴다
+- 아직 안 본 것: 괴물이 굴 안에서 쫓아오는 모습, 바위 언덕 위로 올라가 괴물을 피할 수 있는지, 굴이 여러 개 나올 때의 균형
 
 ### 숲 나무 에셋 (잎 없음)
 - 북유럽 침엽수림 느낌의 죽은 나무 5종을 Blender에서 절차적으로 만들었다. 원본은 `SourceArt/MapGen/Forest/Forest_Trees.blend`, 메시는 `/Game/MapGen/Forest/Meshes`에 있다. 모두 Nanite를 켰다.
