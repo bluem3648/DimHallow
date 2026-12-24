@@ -20,6 +20,8 @@
 
 AFlareItem::AFlareItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(조명탄)
+	ItemMassKg = 0.6f;
 	PointLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("PointLight"));
 	PointLight->SetupAttachment(ItemMesh);
 

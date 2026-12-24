@@ -8,10 +8,14 @@
 
 ABatteryItem::ABatteryItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(큰 배터리)
+	ItemMassKg = 4.0f;
 	InteractionText = NSLOCTEXT("Item", "PickupBattery", "배터리 들기");
 	DisplayName = NSLOCTEXT("Item", "Battery", "배터리");
 	bMetal = true;
 	bHeldWithBothHands = true;
+	// 두 팔로 안고 다닙니다. 걸음은 평소와 같습니다(CarryMoveSpeed 0)
+	bHeavyCarry = true;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Game/Items/Meshes/SM_Item_Battery.SM_Item_Battery"));
 	if (Mesh.Succeeded()) ItemMesh->SetStaticMesh(Mesh.Object);
@@ -19,6 +23,7 @@ ABatteryItem::ABatteryItem()
 	if (DefaultIcon.Succeeded()) Icon = DefaultIcon.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> Drop(TEXT("/Game/Audio/Items/Battery_Drop.Battery_Drop"));
 	if (Drop.Succeeded()) DropSound = Drop.Object;
+	LandingSound = DropSound;
 
 	// 양손으로 몸 앞 아래쪽에 안아 듭니다. 화면에 고정해 두고, 긴 쪽이 좌우로 놓이게 돌려 두 손이 아래 양쪽 모서리를 받칩니다
 	HeldOffset = FTransform(FRotator(0.0f, 90.0f, 0.0f), FVector(46.0f, 0.0f, -24.0f));
@@ -46,6 +51,8 @@ void ABatteryItem::OnDropped(const FVector& Location, const FRotator& Rotation)
 	if (!HasAuthority()) return;
 	// 무거워서 내려놓으면 쿵 하고, 근처 소리 괴물이 듣습니다
 	PlayItemSound(DropSound);
+	// 놓을 때 이미 소리가 났으므로 바로 바닥에 닿는 소리는 겹치지 않게 합니다
+	MuteLanding(0.8f);
 	if (USoundSourceSubsystem* Sounds = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
 		Sounds->ReportSound(GetActorLocation(), DropNoiseRadius, this);
 }

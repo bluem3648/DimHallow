@@ -245,7 +245,7 @@ void ACorpseLiftActor::Tick(float DeltaSeconds)
 				Total += Corpse->GetCorpseValue();
 				Corpse->MarkCorpseSold();
 			}
-			// 아이템 판매 리프트와 같이 판 할당량부터 채우고 넘친 만큼 방 돈이 됩니다
+			// 아이템 판매처럼 판 값은 전부 바로 방 돈에 들어가고, 할당량에도 같이 쌓입니다
 			if (Round && Round->Outcome == ERoundOutcome::Playing && Total > 0)
 			{
 				Round->AddSoldValue(Total);

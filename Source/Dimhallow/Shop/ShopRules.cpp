@@ -8,6 +8,8 @@
 #include "Items/CrowbarItem.h"
 #include "Items/AmmoItem.h"
 #include "Items/RelicItem.h"
+#include "Items/ValuableItem.h"
+#include "Engine/DataTable.h"
 #include "Items/KeycardItem.h"
 #include "Items/ItemBase.h"
 #include "Components/StaticMeshComponent.h"
@@ -20,6 +22,8 @@
 #include "EngineUtils.h"
 #include "MapGen/MapGenDirector.h"
 #include "Items/BatteryItem.h"
+#include "Items/WasteItem.h"
+#include "Items/OfferingItem.h"
 #include "GameFramework/PlayerState.h"
 
 TArray<FItemCounts> FShopRules::ComputeNextPurchases(ERoundOutcome Outcome, const TArray<FRoundCarry>& Players, const FItemCounts& TeamStartingItems)
@@ -95,19 +99,34 @@ FItemCounts FShopRules::GetTeamStartingItems()
 	return Counts;
 }
 
-int32 FShopRules::GetQuota(int32 ClearedRounds)
+int32 FShopRules::GetQuota(int32 Growth)
 {
 	const UShopSettings* Settings = UShopSettings::Get();
-	return FMath::Max(0, Settings->FirstQuota + Settings->QuotaIncrease * FMath::Max(0, ClearedRounds));
+	return FMath::Max(0, Settings->FirstQuota + FMath::Max(0, Growth));
 }
 
-int32 FShopRules::SplitTakings(int32 Amount, int32 Quota, int32& InOutProgress)
+int32 FShopRules::RollQuotaIncrease()
+{
+	const UShopSettings* Settings = UShopSettings::Get();
+	const int32 Low = FMath::Max(0, Settings->QuotaIncreaseMin);
+	const int32 High = FMath::Max(Low, Settings->QuotaIncreaseMax);
+	// 10 단위로 떨어뜨려 할당량과 그 5분의 1(키카드)이 깔끔한 숫자가 되게 합니다
+	return FMath::Clamp(FMath::RandRange(FMath::DivideAndRoundUp(Low, 10), FMath::Max(FMath::DivideAndRoundUp(Low, 10), High / 10)) * 10, Low, High);
+}
+
+int32 FShopRules::GetKeycardTarget(int32 Quota)
+{
+	// 1000의 0.2가 부동소수 오차로 201이 되지 않게 아주 조금 빼고 올림합니다
+	return FMath::Max(0, FMath::CeilToInt32(Quota * UShopSettings::Get()->KeycardShare - 0.01f));
+}
+
+int32 FShopRules::CountTowardsQuota(int32 Amount, int32 Quota, int32& InOutProgress)
 {
 	if (Amount <= 0) return 0;
-	// 할당량까지는 할당량에 채우고, 넘친 만큼만 방 돈이 됩니다(할당량 50에 100을 팔면 50이 방 돈)
+	// 할당량은 꽉 차면 더 오르지 않습니다. 돈은 이와 상관없이 전부 방 돈에 들어갑니다
 	const int32 Counted = FMath::Clamp(Quota - InOutProgress, 0, Amount);
 	InOutProgress += Counted;
-	return Amount - Counted;
+	return Counted;
 }
 
 FItemCounts FShopRules::GetPlayerStartingItems()
@@ -189,15 +208,18 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	const ARoundState* Round = ARoundState::Find(World);
 	const int32 Reward = Outcome == ERoundOutcome::Victory ? Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped * Escaped : 0;
 	ARoomBank* Bank = ARoomBank::Get(World);
-	bool bRoomWiped = false;
+	EQuotaResult QuotaResult = EQuotaResult::Ongoing;
+	int32 QuotaTotal = Round ? Round->QuotaProgress : 0;
+	const int32 RoundQuota = Bank ? Bank->GetQuota() : 0;
+	const int32 RoundsUsed = Bank ? Bank->GetQuotaRoundsPlayed() + 1 : 0;
 	if (Bank)
 	{
 		Bank->SetPurchases(FItemCounts());
 		Bank->AddMoney(Reward);
-		// 탈출했다는 것은 할당량을 채워 키카드를 꽂았다는 뜻입니다. 다음 판 할당량이 오릅니다. 지면 그대로입니다.
-		if (Outcome == ERoundOutcome::Victory) Bank->AddClearedRound();
-		// 지면(전원 사망·포기) 연속 실패가 쌓이고, 정해진 횟수가 되면 방이 처음으로 돌아갑니다
-		else bRoomWiped = Bank->AddFailedRound();
+		// 할당량은 여러 판에 걸쳐 모읍니다. 탈출한 판에서 번 돈만 쌓이고, 진 판도 한 판을 씁니다
+		const bool bWon = Outcome == ERoundOutcome::Victory;
+		if (!bWon) QuotaTotal = Bank->GetQuotaBanked();
+		QuotaResult = Bank->FinishQuotaRound(bWon ? QuotaTotal : INDEX_NONE);
 		// 판이 정상적으로 끝났을 때만 저장합니다. 판 도중의 변화는 여기서 처음 파일에 남습니다.
 		Bank->Commit();
 	}
@@ -208,14 +230,15 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	Summary.SoldValue = Round ? Round->SoldValue : 0;
 	Summary.ItemsSold = Round ? Round->SoldCount : 0;
 	Summary.VictoryReward = Reward;
-	Summary.SaleReward = Round ? Round->SurplusPaid : 0;
-	Summary.Quota = Round ? Round->Quota : 0;
-	Summary.QuotaProgress = Round ? Round->QuotaProgress : 0;
-	Summary.NextQuota = Bank ? GetQuota(Bank->GetClearedRounds()) : 0;
+	Summary.SaleReward = Round ? Round->EarnedPaid : 0;
+	Summary.Quota = RoundQuota;
+	Summary.QuotaProgress = QuotaTotal;
+	Summary.NextQuota = Bank ? Bank->GetQuota() : 0;
+	Summary.QuotaRoundsPlayed = RoundsUsed;
+	Summary.QuotaRounds = Settings->QuotaRounds;
+	Summary.bQuotaFilled = QuotaResult == EQuotaResult::Filled;
 	Summary.RoomMoney = Bank ? Bank->GetMoney() : 0;
-	Summary.FailStreak = Bank ? Bank->GetFailStreak() : 0;
-	Summary.MaxFailStreak = Settings->MaxFailStreak;
-	Summary.bRoomWiped = bRoomWiped;
+	Summary.bRoomWiped = QuotaResult == EQuotaResult::Failed;
 	if (Round) Summary.DurationSeconds = FMath::Max(0, FMath::RoundToInt32(World->GetTimeSeconds() - Round->RoundStartTime));
 	for (TActorIterator<AGeneratorActor> It(World); It; ++It)
 	{
@@ -342,8 +365,8 @@ TArray<FSavedItem> FShopRules::CaptureLoadout(const ADimhallowCharacter* Charact
 	for (int32 Index = 0; Index < Inventory->MaxSlots; ++Index)
 	{
 		const AItemBase* Item = Inventory->GetSlotItem(Index);
-		// 유골함·키카드·발전기 배터리는 그 판에만 쓰는 것이라 남기지 않습니다
-		if (!Item || Item->IsA<ARelicItem>() || Item->IsA<AKeycardItem>() || Item->IsA<ABatteryItem>()) continue;
+		// 유골함·키카드·발전기 배터리·폐기물은 그 판에만 쓰는 것이라 남기지 않습니다
+		if (!Item || Item->IsA<ARelicItem>() || Item->IsA<AKeycardItem>() || Item->IsA<ABatteryItem>() || Item->IsA<AWasteItem>() || Item->IsA<AOfferingItem>()) continue;
 		FSavedItem& Saved = Items.AddDefaulted_GetRef();
 		Saved.ItemClass = Item->GetClass()->GetPathName();
 		Saved.Level = Item->GetUpgradeLevel();
@@ -404,4 +427,23 @@ void FShopRules::RecordLoadouts(UWorld* World, const TSet<TWeakObjectPtr<APlayer
 		const bool bKeeps = Character && (!bEscapedOnly || Character->HasEscaped());
 		Ledger->SetLoadout(GetPlayerKey(State), bKeeps ? CaptureLoadout(Character) : TArray<FSavedItem>());
 	}
+}
+
+int32 FShopRules::GetSellPrice(const AItemBase* Item)
+{
+	if (!Item) return 0;
+	const UShopSettings* Settings = UShopSettings::Get();
+	// 판매 가격표에서 아이템 클래스에 가장 가까운 행을 찾습니다. 블루프린트 자식은 부모 클래스의 행을 물려받습니다
+	if (const UDataTable* Table = Settings->SellPriceTable.LoadSynchronous())
+	{
+		TArray<FItemSellPriceRow*> Rows;
+		Table->GetAllRows<FItemSellPriceRow>(TEXT("SellPrice"), Rows);
+		for (const UClass* Class = Item->GetClass(); Class && Class != AItemBase::StaticClass()->GetSuperClass(); Class = Class->GetSuperClass())
+			for (const FItemSellPriceRow* Row : Rows)
+				if (Row && Row->ItemClass.ToSoftObjectPath() == FSoftObjectPath(Class))
+					return Row->Price * FMath::Max(Item->GetStackCount(), 1);
+	}
+	// 표에 없는 판매품은 자기 값을, 그 밖의 물건은 기본값을 받습니다
+	if (const AValuableItem* Valuable = Cast<AValuableItem>(Item)) return Valuable->GetPrice();
+	return Settings->UnlistedSellPrice * FMath::Max(Item->GetStackCount(), 1);
 }

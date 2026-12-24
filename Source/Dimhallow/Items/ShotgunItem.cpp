@@ -24,6 +24,8 @@
 
 AShotgunItem::AShotgunItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(샷건)
+	ItemMassKg = 3.5f;
 	InteractionText = NSLOCTEXT("Item", "PickupShotgun", "샷건 줍기");
 	DisplayName = NSLOCTEXT("Item", "Shotgun", "샷건");
 	bMetal = true;

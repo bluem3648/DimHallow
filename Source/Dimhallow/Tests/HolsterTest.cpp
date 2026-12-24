@@ -53,6 +53,22 @@ bool FHolsterTest::RunTest(const FString& Parameters)
 	Inventory->ServerSelectSlot_Implementation(2);
 	TestTrue(TEXT("Number key brings an item back"), Inventory->IsSlotSelected(2) && Inventory->GetEquippedItem());
 
+	// 숫자 키: 이미 든 칸을 한 번 더 누르면 넣고 맨손, 다시 누르면 또 듭니다. 다른 칸 키는 그 칸으로 바꿉니다
+	Inventory->ServerToggleSlot_Implementation(0);
+	TestTrue(TEXT("A number key picks its slot"), Inventory->IsSlotSelected(0) && Inventory->GetEquippedItem());
+	Inventory->ServerToggleSlot_Implementation(0);
+	TestNull(TEXT("Pressing the held slot's key again puts it away"), Inventory->GetEquippedItem());
+	TestFalse(TEXT("Nothing is selected after putting it away"), Inventory->IsSlotSelected(0));
+	Inventory->ServerToggleSlot_Implementation(0);
+	TestTrue(TEXT("A third press takes it out again"), Inventory->IsSlotSelected(0) && Inventory->GetEquippedItem());
+	Inventory->ServerToggleSlot_Implementation(3);
+	TestTrue(TEXT("Another slot's key switches to it"), Inventory->IsSlotSelected(3) && Inventory->GetEquippedItem());
+	AItemBase* Fourth = Inventory->Slots[3];
+	Inventory->Slots[3] = nullptr;
+	Inventory->ServerToggleSlot_Implementation(3);
+	TestTrue(TEXT("An empty selected slot's key keeps it selected"), Inventory->SelectedSlotIndex == 3);
+	Inventory->Slots[3] = Fourth;
+
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

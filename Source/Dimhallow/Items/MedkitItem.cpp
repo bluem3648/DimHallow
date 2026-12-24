@@ -17,6 +17,8 @@
 
 AMedkitItem::AMedkitItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(구급상자)
+	ItemMassKg = 2.5f;
 	InteractionText = NSLOCTEXT("Item", "PickupMedkit", "구급상자 줍기");
 	DisplayName = NSLOCTEXT("Item", "Medkit", "구급상자");
 

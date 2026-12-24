@@ -7,19 +7,19 @@
 
 class ADimhallowCharacter;
 class AItemBase;
-class AValuableItem;
+class AShoppingCartActor;
 class UStaticMeshComponent;
 
 /**
  *  Sell lift set into the shelter floor that buys valuables, such as coins and totems, from players.
  *  Players lay the item in their hands on the plate with E, and take it back off the same way, until someone
  *  presses the red button on the control post. The plate then drops down the shaft, fast, carrying everything
- *  standing on it, and comes back up a moment later with whatever the machine would not buy: anything that is
- *  not a valuable, and anything listed in ImportantItemClasses. Nothing is ever thrown out of the opening.
+ *  standing on it, and comes back up a moment later with whatever the machine would not buy: anything the sell
+ *  price table prices at 0, and anything listed in ImportantItemClasses. Nothing is ever thrown out of the opening.
  *  The top of the shaft is survivable: down to SafeDepth you can ride the plate, or fall in, and come back up
  *  on it. Past that nobody comes back, riders included. The machine never says what is down there.
- *  Selling runs on the server: the item is destroyed and its price goes straight into the room money (ARoomBank),
- *  and is counted in the round's takings (ARoundState::SoldValue) for the results. Like every change during a round
+ *  Selling runs on the server: the item is destroyed and its price (FShopRules::GetSellPrice) goes straight into the room money
+ *  (ARoomBank) and counts towards the round's quota, the same as at the start lift (AStartLiftActor), which sells as well. Like every change during a round
  *  it is saved when the round is settled, and lost if the round is left halfway. The button does nothing outside a round
  */
 UCLASS(Blueprintable)
@@ -96,33 +96,8 @@ public:
 	/** Returns the item in the character's hands that could be laid on the plate, or null */
 	static AItemBase* GetPlaceableItem(const ADimhallowCharacter* Character);
 
-	/** Returns the valuable in the character's hands, or null when they hold nothing that can be sold */
-	static AValuableItem* GetSellableItem(const ADimhallowCharacter* Character);
-
 	/** True while the plate is anywhere but flush with the floor */
 	bool IsRunning() const { return bDown || PlateDrop > 0.0f; }
-
-	/**
-	 *  Server: the round's quota is filled. The plate goes down on its own as soon as it is up (or picks the card up at the bottom
-	 *  if it is already on its way down) and brings the escape keycard back up
-	 */
-	void RequestKeycard();
-
-	/** Quota monitor put beside the lift on this machine. Placed by QuotaMonitorOffset and QuotaMonitorYaw, in the machine's space */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Quota")
-	TSubclassOf<class AQuotaMonitor> QuotaMonitorClass;
-
-	/** Where the quota console stands, from the centre of the opening: on the floor against the back wall to the right of the lift */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Quota", meta = (Units = "cm"))
-	FVector QuotaMonitorOffset = FVector(339.0f, -144.0f, 0.0f);
-
-	/** Which way the quota monitor's screen faces, from the machine's front */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Quota", meta = (Units = "deg"))
-	float QuotaMonitorYaw = 90.0f;
-
-	/** Played at the machine as the plate sets off on its own to fetch the keycard */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shop|Sound")
-	TObjectPtr<class USoundBase> KeycardSound;
 
 	/** Items the machine refuses to buy, such as the ones a round cannot be finished without. They ride back up */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Sell")
@@ -183,23 +158,25 @@ protected:
 	/** How long the plate has stood at the bottom since it settled up */
 	float HoldTime = 0.0f;
 
-	/** Server: the keycard is to be fetched on the next trip, or picked up at the bottom of this one */
-	bool bKeycardPending = false;
-
-	/** Server: the keycard rides the plate on its way up */
-	UPROPERTY()
-	TObjectPtr<AItemBase> KeycardRider;
-
-	/** The quota monitor beside the lift on this machine */
-	UPROPERTY(Transient)
-	TObjectPtr<class AQuotaMonitor> QuotaMonitor;
-
 	/** Server: sends the plate down with whatever stands on it */
 	void StartRun();
 
 	/** Items riding the plate, moved by the server. What is left after the bottom comes back up */
 	UPROPERTY()
 	TArray<TObjectPtr<AItemBase>> Riders;
+
+	/** Server: what lay on the plate when it left. An urn that isn't among these fell in with whoever died on the way, and is brought back up unsold */
+	TArray<TWeakObjectPtr<AItemBase>> LaidItems;
+
+	/** Server: carts riding the plate, moved with it and kept (only what's inside is sold) */
+	UPROPERTY()
+	TArray<TObjectPtr<AShoppingCartActor>> CartRiders;
+
+	/** Server: freezes the carts standing on the plate and takes them along */
+	void GatherCarts();
+
+	/** Server: the plate is up again. Lets go of everything that rode it, so it lies on the plate by itself */
+	void ReleaseRiders();
 
 	/** Starts the plate moving on a machine that just heard the button, or that the plate is coming back */
 	UFUNCTION()
@@ -226,7 +203,7 @@ protected:
 	/** Server: kills everyone whose feet are past SafeDepth, riding the plate or not. Depth alone decides */
 	void KillDeepInShaft();
 
-	/** Server: pays the valuable's price into the room money, counts it in the round's takings and destroys it. False for anything it will not buy */
+	/** Server: pays the item's price into the room money, counts it towards the quota and destroys it. False for anything it will not buy */
 	bool Buy(AItemBase* Item);
 
 	/** Returns true if the machine pays for this item */
@@ -239,7 +216,7 @@ protected:
 	void FindItemsOnPlate(TArray<AItemBase*>& OutItems) const;
 
 	/** Returns a free spot on the plate for an item of this size, in world space, or false if the plate is full */
-	bool FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre, float Drop = 0.0f) const;
+	bool FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre) const;
 
 	/** Plays one of the machine's sounds on every machine, at the opening */
 	UFUNCTION(NetMulticast, Unreliable)

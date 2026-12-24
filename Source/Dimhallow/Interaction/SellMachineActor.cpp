@@ -1,12 +1,13 @@
 ﻿#include "Interaction/SellMachineActor.h"
 #include "Match/SubMission.h"
 #include "Inventory/InventoryComponent.h"
-#include "Items/ValuableItem.h"
-#include "Items/KeycardItem.h"
-#include "Interaction/QuotaMonitor.h"
+#include "Items/ItemBase.h"
+#include "Items/RelicItem.h"
+#include "Interaction/ShoppingCartActor.h"
 #include "DimhallowCharacter.h"
 #include "Match/RoundState.h"
 #include "Shop/RoomBank.h"
+#include "Shop/ShopRules.h"
 #include "Dimhallow.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -68,10 +69,6 @@ ASellMachineActor::ASellMachineActor()
 	// 올라올 때마다 11초 가까이 울렸습니다.
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReject(TEXT("/Game/Audio/Weapon/DryFire.DryFire"));
 	if (DefaultReject.Succeeded()) RejectSound = DefaultReject.Object;
-	// 할당량을 채워 판이 혼자 출발할 때 나는 짧은 신호음
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultKeycard(TEXT("/Game/Audio/Interaction/Generator_CheckSuccess.Generator_CheckSuccess"));
-	if (DefaultKeycard.Succeeded()) KeycardSound = DefaultKeycard.Object;
-	QuotaMonitorClass = AQuotaMonitor::StaticClass();
 
 	// 바닥에 박히는 틀과 그 아래 통로, 네 귀퉁이의 가이드 레일, 옆에 선 조작대입니다. 앞면이 이미 +X라 돌리지 않습니다.
 	Frame = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Frame"));
@@ -105,22 +102,11 @@ void ASellMachineActor::BeginPlay()
 	// 캐릭터 움직임은 서버와 그 캐릭터를 조종하는 컴퓨터가 같이 계산하므로 양쪽에서 똑같이 검사합니다.
 	if (Terrain.Num() > 0)
 		GetWorldTimerManager().SetTimer(ShaftTimer, this, &ASellMachineActor::UpdateShaftRiders, ShaftCheckInterval, true);
-
-	// 할당량 모니터는 화면에만 보이는 것이라 컴퓨터마다 따로 세웁니다. 판이 진행되는 맵(라운드 상태가 있는 곳)에서만 둡니다
-	if (GetNetMode() != NM_DedicatedServer && QuotaMonitorClass && ARoundState::Find(GetWorld()))
-	{
-		FActorSpawnParameters Spawn;
-		Spawn.Owner = this;
-		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		const FTransform Where(FRotator(0.0f, QuotaMonitorYaw, 0.0f), QuotaMonitorOffset);
-		QuotaMonitor = GetWorld()->SpawnActor<AQuotaMonitor>(QuotaMonitorClass, Where * GetActorTransform(), Spawn);
-	}
 }
 
 void ASellMachineActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UGroundCutSubsystem* Ground = UGroundCutSubsystem::Get(this)) Ground->RemoveCuts(this);
-	if (QuotaMonitor) QuotaMonitor->Destroy();
 	GetWorldTimerManager().ClearTimer(ShaftTimer);
 	for (const TWeakObjectPtr<UPrimitiveComponent>& Body : ShaftRiders) SetIgnoreTerrain(Body.Get(), false);
 	ShaftRiders.Reset();
@@ -183,7 +169,6 @@ void ASellMachineActor::Tick(float DeltaSeconds)
 		if (!bDown && PlateDrop <= 0.0f) SetActorTickEnabled(false);
 		return;
 	}
-	// 키카드를 기다리는 동안은 틱을 켜 둡니다. 판이 다 올라오면 혼자 다시 내려갑니다(아래)
 
 	// 올려놓은 물건은 승강판과 같이 움직입니다. 살아 있는 사람은 자기 발로 판 위에 실려 갑니다.
 	// 가는 도중 판 위에 떨어진 것(통로에서 죽은 사람의 아이템 등)도 그때부터 같이 실어 갑니다.
@@ -213,32 +198,9 @@ void ASellMachineActor::Tick(float DeltaSeconds)
 
 	if (PlateDrop <= 0.0f)
 	{
-		Riders.Reset();
-		// 키카드가 다 올라왔습니다. 이제 누구든 집어 갈 수 있습니다
-		if (IsValid(KeycardRider))
-		{
-			KeycardRider = nullptr;
-			if (ARoundState* Round = ARoundState::Find(GetWorld())) Round->SetKeycardState(EKeycardState::Delivered);
-		}
-		// 할당량이 찼는데 판이 아직 키카드를 가지러 가지 않았으면 바로 다시 내려갑니다
-		if (bKeycardPending && ARoundState::IsPlaying(GetWorld()))
-		{
-			MulticastPlaySound(KeycardSound ? KeycardSound.Get() : LiftSound.Get());
-			StartRun();
-			UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Sell lift goes down on its own for the keycard"));
-			return;
-		}
+		ReleaseRiders();
 		SetActorTickEnabled(false);
 	}
-}
-
-void ASellMachineActor::RequestKeycard()
-{
-	if (!HasAuthority()) return;
-	bKeycardPending = true;
-	// 판이 위에 있으면 지금 출발하고, 오가는 중이면 Tick이 이어서 처리합니다(내려가는 중이면 바닥에서, 올라오는 중이면 다 올라와서 다시)
-	SetActorTickEnabled(true);
-	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Keycard requested from the sell lift (running %d)"), IsRunning());
 }
 
 float ASellMachineActor::MovePlate(float DeltaSeconds)
@@ -268,27 +230,22 @@ FText ASellMachineActor::GetInteractionText_Implementation() const
 		FindItemsOnPlate(Items);
 		if (Items.Num() == 0) return NSLOCTEXT("Shop", "SellLiftEmpty", "승강판에 올려놓은 물건이 없습니다");
 		int32 Value = 0;
+		int32 Selling = 0;
 		for (const AItemBase* Item : Items)
 		{
-			const AValuableItem* Valuable = Cast<AValuableItem>(Item);
-			if (Valuable && CanBuy(Item)) Value += Valuable->GetPrice();
+			if (!CanBuy(Item)) continue;
+			Value += FShopRules::GetSellPrice(Item);
+			++Selling;
 		}
-		// 판 값은 할당량을 먼저 채우고 넘친 만큼만 방 돈이 됩니다
-		const ARoundState* Round = ARoundState::Find(GetWorld());
-		const int32 ToQuota = Round ? FMath::Clamp(Round->Quota - Round->QuotaProgress, 0, Value) : 0;
-		if (ToQuota <= 0)
-			return FText::Format(NSLOCTEXT("Shop", "SellButtonPrompt", "빨간 버튼을 눌러 {0}개 판매\n방 돈 +${1}"),
-				FText::AsNumber(Items.Num()), FText::AsNumber(Value));
-		if (ToQuota >= Value)
-			return FText::Format(NSLOCTEXT("Shop", "SellButtonQuotaPrompt", "빨간 버튼을 눌러 {0}개 판매\n할당량 +${1}"),
-				FText::AsNumber(Items.Num()), FText::AsNumber(Value));
-		return FText::Format(NSLOCTEXT("Shop", "SellButtonSplitPrompt", "빨간 버튼을 눌러 {0}개 판매\n할당량 +${1}, 방 돈 +${2}"),
-			FText::AsNumber(Items.Num()), FText::AsNumber(ToQuota), FText::AsNumber(Value - ToQuota));
+		if (Selling == 0) return NSLOCTEXT("Shop", "SellLiftNothing", "승강판 위에 팔 수 있는 물건이 없습니다");
+		// 판 값은 전부 바로 방 돈에 들어가고, 할당량에도 같이 쌓입니다
+		return FText::Format(NSLOCTEXT("Shop", "SellButtonPrompt", "빨간 버튼을 눌러 {0}개 판매\n방 돈 +${1}"),
+			FText::AsNumber(Selling), FText::AsNumber(Value));
 	}
 
 	if (IsRunning()) return NSLOCTEXT("Shop", "SellLiftWait", "승강판이 올라오기를 기다리세요");
 	const AItemBase* Item = GetPlaceableItem(Player);
-	if (!Item) return NSLOCTEXT("Shop", "NothingToSell", "판매할 상품(동전·토템)을 손에 드세요");
+	if (!Item) return NSLOCTEXT("Shop", "NothingToSell", "팔 물건을 손에 드세요");
 	return FText::Format(NSLOCTEXT("Shop", "SellPlacePrompt", "{0} 승강판에 올려놓기"), Item->GetDisplayName());
 }
 
@@ -390,7 +347,16 @@ void ASellMachineActor::TakeRiders()
 	FindItemsOnPlate(Items);
 
 	Riders.Reset();
-	for (AItemBase* Item : Items) Riders.Add(Item);
+	CartRiders.Reset();
+	LaidItems.Reset();
+	// 판이 직접 옮기는 동안은 물리를 멈춥니다. 다 올라와서 놓아주면 다시 물리로 자리 잡습니다
+	for (AItemBase* Item : Items)
+	{
+		Item->SetFloorPhysicsFrozen(true);
+		Riders.Add(Item);
+		LaidItems.Add(Item);
+	}
+	GatherCarts();
 	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Sell lift took %d item(s) down"), Riders.Num());
 }
 
@@ -409,6 +375,44 @@ void ASellMachineActor::CarryRiders(float DeltaDrop)
 		if (FMath::IsNearlyZero(DeltaDrop)) continue;
 		Item->AddActorWorldOffset(Offset);
 	}
+	for (int32 Index = CartRiders.Num() - 1; Index >= 0; --Index)
+	{
+		if (!IsValid(CartRiders[Index])) CartRiders.RemoveAt(Index);
+		else if (!FMath::IsNearlyZero(DeltaDrop)) CartRiders[Index]->AddActorWorldOffset(Offset);
+	}
+}
+
+void ASellMachineActor::GatherCarts()
+{
+	const UWorld* World = GetWorld();
+	if (!World) return;
+	const FVector Centre = GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, PlateTop - PlateDrop + PlateBoxHeight * 0.5f));
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SellMachineCarts), false, this);
+	World->OverlapMultiByChannel(Overlaps, Centre, GetActorQuat(), ECC_Visibility,
+		FCollisionShape::MakeBox(FVector(OpeningHalf, OpeningHalf, PlateBoxHeight * 0.5f)), Params);
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AShoppingCartActor* Cart = Cast<AShoppingCartActor>(Overlap.GetActor());
+		if (!Cart || CartRiders.Contains(Cart)) continue;
+		// 반 넘게 판 밖에 걸친 카트는 싣지 않습니다
+		const FVector Local = GetActorTransform().InverseTransformPosition(Cart->GetActorLocation());
+		if (FMath::Abs(Local.X) > OpeningHalf || FMath::Abs(Local.Y) > OpeningHalf) continue;
+		Cart->SetPhysicsFrozen(true);
+		CartRiders.Add(Cart);
+		UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Sell lift carries %s"), *GetNameSafe(Cart));
+	}
+}
+
+void ASellMachineActor::ReleaseRiders()
+{
+	// 카트를 먼저 놓아야 안에 든 물건이 카트 바닥에 다시 자리 잡습니다
+	for (AShoppingCartActor* Cart : CartRiders)
+		if (IsValid(Cart)) Cart->SetPhysicsFrozen(false);
+	CartRiders.Reset();
+	for (AItemBase* Rider : Riders)
+		if (IsValid(Rider) && !Rider->GetHolder()) Rider->SetFloorPhysicsFrozen(false);
+	Riders.Reset();
 }
 
 void ASellMachineActor::GatherNewRiders()
@@ -418,9 +422,11 @@ void ASellMachineActor::GatherNewRiders()
 	for (AItemBase* Item : Items)
 	{
 		if (Riders.Contains(Item)) continue;
+		Item->SetFloorPhysicsFrozen(true);
 		Riders.Add(Item);
 		UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Sell lift picked up %s on the way"), *GetNameSafe(Item));
 	}
+	GatherCarts();
 }
 
 void ASellMachineActor::SettleBottom()
@@ -458,33 +464,15 @@ void ASellMachineActor::SettleBottom()
 	bool bKept = false;
 	for (AItemBase* Item : Items)
 	{
-		if (Buy(Item)) continue;
+		// 내려가다 죽은 사람의 유골함은 팔지 않고 올려 보냅니다. 교회 제단에서 살릴 수 있어야 합니다. 일부러 올려 둔 유골함은 팝니다
+		const bool bFallenUrn = Item->IsA<ARelicItem>() && !LaidItems.Contains(Item);
+		if (!bFallenUrn && Buy(Item)) continue;
 		// 사지 않는 것은 판에 그대로 두고 같이 올려 보냅니다. 구멍 밖으로 뱉어 내지 않습니다.
+		Item->SetFloorPhysicsFrozen(true);
 		Riders.Add(Item);
 		bKept = true;
 	}
 	if (bKept) MulticastPlaySound(RejectSound);
-
-	// 할당량을 채웠으면 바닥에서 키카드를 실어 올려 보냅니다
-	if (bKeycardPending)
-	{
-		const FRotator Rotation(0.0f, GetActorRotation().Yaw + 180.0f, 0.0f);
-		FActorSpawnParameters Spawn;
-		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (AKeycardItem* Card = World->SpawnActor<AKeycardItem>(AKeycardItem::StaticClass(), GetActorLocation(), Rotation, Spawn))
-		{
-			const UStaticMeshComponent* Mesh = Card->GetItemMesh();
-			const FBoxSphereBounds Bounds = Mesh && Mesh->GetStaticMesh() ? Mesh->GetStaticMesh()->GetBounds() : FBoxSphereBounds(FVector::ZeroVector, FVector(6.0f, 4.0f, 0.2f), 7.0f);
-			FVector CardCentre;
-			if (!FindFreeSpot(Card, Bounds.BoxExtent, Rotation, CardCentre, PlateDrop))
-				CardCentre = GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, PlateTop - PlateDrop + Bounds.BoxExtent.Z + 0.5f));
-			Card->OnDropped(CardCentre - Rotation.RotateVector(Bounds.Origin), Rotation);
-			Riders.Add(Card);
-			KeycardRider = Card;
-			bKeycardPending = false;
-			UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] The keycard rides the sell lift up"));
-		}
-	}
 	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Sell lift settled up: %d item(s) come back up"), Riders.Num());
 }
 
@@ -524,15 +512,14 @@ bool ASellMachineActor::Buy(AItemBase* Item)
 {
 	if (!CanBuy(Item)) return false;
 
-	AValuableItem* Valuable = Cast<AValuableItem>(Item);
 	ARoundState* Round = ARoundState::Find(GetWorld());
 	// 내려가는 사이에 판이 끝났으면 사지 않고 도로 올려 보냅니다.
-	if (!Valuable || !Round || Round->Outcome != ERoundOutcome::Playing) return false;
+	if (!Round || Round->Outcome != ERoundOutcome::Playing) return false;
 
-	const int32 Price = Valuable->GetPrice();
+	const int32 Price = FShopRules::GetSellPrice(Item);
 	const FString ItemName = GetNameSafe(Item->GetClass());
 	Item->Destroy();
-	// 판 값은 먼저 이번 판 할당량을 채우고, 넘친 만큼만 방 돈에 들어갑니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
+	// 판 값은 전부 바로 방 돈에 들어가고, 이번 판 할당량에도 같이 쌓입니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
 	ARoomBank* Bank = ARoomBank::Get(this);
 	Round->AddSoldValue(Price);
 	Round->AddQuotaProgress(Price);
@@ -551,7 +538,8 @@ bool ASellMachineActor::CanBuy(const AItemBase* Item) const
 	{
 		if (*Important && Item->IsA(*Important)) return false;
 	}
-	return Item->IsA<AValuableItem>();
+	// 시작 리프트와 같은 가격표를 씁니다. 값이 0인 것(키카드, 의뢰 물건)은 사지 않습니다
+	return FShopRules::GetSellPrice(Item) > 0;
 }
 
 bool ASellMachineActor::TraceAimedPart(const ADimhallowCharacter* Player, FHitResult& Hit) const
@@ -584,7 +572,7 @@ void ASellMachineActor::FindItemsOnPlate(TArray<AItemBase*>& OutItems) const
 	}
 }
 
-bool ASellMachineActor::FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre, float Drop) const
+bool ASellMachineActor::FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre) const
 {
 	UWorld* World = GetWorld();
 	if (!World) return false;
@@ -600,7 +588,7 @@ bool ASellMachineActor::FindFreeSpot(const AItemBase* Item, const FVector& Exten
 
 	for (const FVector2D& Spot : Spots)
 	{
-		const FVector Centre = GetActorTransform().TransformPosition(FVector(Spot.X, Spot.Y, PlateTop - Drop + Extent.Z + 0.5f));
+		const FVector Centre = GetActorTransform().TransformPosition(FVector(Spot.X, Spot.Y, PlateTop + Extent.Z + 0.5f));
 		if (World->OverlapBlockingTestByChannel(Centre, Quat, ECC_Visibility, FCollisionShape::MakeBox(Extent), Params)) continue;
 		OutCentre = Centre;
 		return true;
@@ -617,9 +605,4 @@ AItemBase* ASellMachineActor::GetPlaceableItem(const ADimhallowCharacter* Charac
 {
 	const UInventoryComponent* Inventory = Character ? Character->GetInventory() : nullptr;
 	return Inventory ? Inventory->GetEquippedItem() : nullptr;
-}
-
-AValuableItem* ASellMachineActor::GetSellableItem(const ADimhallowCharacter* Character)
-{
-	return Cast<AValuableItem>(GetPlaceableItem(Character));
 }

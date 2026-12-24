@@ -27,6 +27,8 @@
 
 ACrowbarItem::ACrowbarItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(쇠지렛대)
+	ItemMassKg = 2.5f;
 	InteractionText = NSLOCTEXT("Item", "PickupCrowbar", "쇠지렛대 줍기");
 	DisplayName = NSLOCTEXT("Item", "Crowbar", "쇠지렛대");
 	bMetal = true;

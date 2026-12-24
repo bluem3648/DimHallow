@@ -40,3 +40,26 @@ freesound.org 미리듣기(128kbps mp3)를 받아 앞 정적을 자르고 크기
 | `Player_Scream_04` | Wounded man scream | [freesound.org #221544](https://freesound.org/s/221544/) (joseppujol) | CC0 | 소리 나는 구간(1.22초) |
 | `Player_PunchHit` | hits_and_punches hit21 | [OpenGameArt "37 hitspunches"](https://opengameart.org/content/37-hitspunches) (independent.nu ljudbank) | CC0 | 원본 그대로(1.2초) |
 | `Player_PunchSwing` | swishes swish-1 | [OpenGameArt "Swishes Sound Pack"](https://opengameart.org/content/swishes-sound-pack) (artisticdude) | CC0 | 원본 그대로(0.13초) |
+
+## 의뢰·카트·아이템 물리 (2026-12-24)
+
+모두 Joseph SARDIN - BigSoundBank.com의 CC0 음원입니다. 필요한 부분만 자르고 크기를 맞춰 16bit 48kHz wav로 만들었습니다.
+
+| 파일 | 출처 | 라이선스 |
+| --- | --- | --- |
+| `Ritual_ChantLoop` | [BigSoundBank #3255](https://bigsoundbank.com/whisper-1-s3255.html) | CC0 |
+| `Cart_RollLoop` | [BigSoundBank #0343](https://bigsoundbank.com/old-squeaky-stroller-3-s0343.html) | CC0 |
+| `Item_LandHeavy` | [BigSoundBank #3296](https://bigsoundbank.com/dumbbell-placed-2-s3296.html) | CC0 |
+| `Heavy_DragLoop` | [BigSoundBank #0756](https://bigsoundbank.com/bin-that-slides-s0756.html) | CC0 |
+| `Ritual_PlaceOffering` | [BigSoundBank #2453](https://bigsoundbank.com/body-fall-2-s2453.html) | CC0 |
+| `Waste_SackDrop` | [BigSoundBank #0576](https://bigsoundbank.com/canvas-bag-on-floor-s0576.html) | CC0 |
+| `Cart_Bump` | [BigSoundBank #1266](https://bigsoundbank.com/metal-trash-can-s1266.html) | CC0 |
+| `Commission_Bell` | [BigSoundBank #2844](https://bigsoundbank.com/typewriter-bell-s2844.html) | CC0 |
+| `Ritual_CandleIgnite` | [BigSoundBank #1340](https://bigsoundbank.com/gasoline-fire-1-s1340.html) | CC0 |
+| `Keycard_Print` | [BigSoundBank #3264](https://bigsoundbank.com/old-calculator-ticket-1-s3264.html) | CC0 |
+| `Revive_Switch` | [BigSoundBank #3061](https://bigsoundbank.com/industrial-switch-1-s3061.html) | CC0 |
+| `Lift_Place` | [BigSoundBank #3297](https://bigsoundbank.com/dumbbell-placed-3-s3297.html) | CC0 |
+| `Lift_Reject` | [BigSoundBank #1585](https://bigsoundbank.com/buzzer-3-s1585.html) | CC0 |
+| `Lift_Delivery` | [BigSoundBank #1269](https://bigsoundbank.com/industrial-doorbell-s1269.html) | CC0 |
+
+`Item_LandLight`, `Ritual_FinishBell`, `Landfill_Bury`, `Offering_Drop`은 전에 받아 둔 후보(대부분 Sonniss GDC Game Audio 묶음)에서 잘랐습니다.

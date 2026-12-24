@@ -8,9 +8,9 @@ props are built around their own pivot.
 Layout (top view, +X right):
     Lift hall   x -450..450,  y -450..450, ceiling 4.2 m. Lift pit 4.4 x 4.4 m in the middle (SM_Lobby_LiftPlatform = exit lift without the chain,
                 open side +X), shaft rises to 18 m and ends at the closed hatch with a crack of daylight.
-    Waiting room x 480..1580, y -550..550, ceiling 3.4 m. Cots, table, stove, lockers, map board.
-    Supply room x 650..1350, y -1130..-580, ceiling 3.0 m. Reached only through the counter window in the
-                waiting room's -Y wall (shop); its steel door is shut.
+    Waiting room x 480..1580, y -1300..550, ceiling 3.4 m. Cots, table, stove, lockers, map board in the north half,
+                the vending machines (shop) along the walls of the south half. Since 2026-12-19 this is one room: the
+                wall with the shop window and the separate supply room behind it (x 650..1350, y -1130..-580) are gone.
     Stair alcove x 1610..2050, y -160..160: stairs up to the surface, caved in and boarded over.
 
 Material slots (UE instances, see ue_lobby.py):
@@ -26,14 +26,12 @@ OUT = r"D:\Unreal_Project\project-temp\SourceArt\MapGen\Lobby"
 
 # room extents (cm)
 HALL = (-450, 450, -450, 450, 420)
-WAIT = (480, 1580, -550, 550, 340)
-SUPPLY = (650, 1350, -1130, -580, 300)
+WAIT = (480, 1580, -1300, 550, 340)
 ALCOVE = (1610, 2050, -160, 160, 560)
 PIT, PIT_D = 220, 620          # pit half size, depth
 SHAFT, SHAFT_TOP = 240, 1800   # shaft half size, hatch height
 DOOR_W, DOOR_H = 120, 260      # hall -> waiting room doorway half width, height
-WIN = (850, 1150, 95, 215)     # shop window in the waiting room's -Y wall: x0, x1, z0, z1
-SDOOR = (680, 780, 220)        # supply room steel door: x0, x1, height
+WIN = (850, 1150, 95, 215)     # size of the old shop window; only SM_Lobby_ShopCounter (no longer placed) uses it
 T = 30                         # wall thickness
 
 
@@ -90,7 +88,6 @@ def build_shell(rnd):
     s = Shell("SM_Lobby_Shell", ["M_Wall", "M_Floor", "M_Ceiling", "M_Hazard", "M_Black", "M_Steel"])
     hx0, hx1, hy0, hy1, hh = HALL
     wx0, wx1, wy0, wy1, wh = WAIT
-    sx0, sx1, sy0, sy1, sh = SUPPLY
     ax0, ax1, ay0, ay1, ah = ALCOVE
     F = 20   # floor / ceiling slab thickness
     # --- lift hall: floor around the pit, pit walls and bottom
@@ -144,14 +141,8 @@ def build_shell(rnd):
     s.box(wx0, wx1, wy0, wy1, -F, 0, "M_Floor")
     s.box(wx0, wx1, wy0, wy1, wh, wh + F, "M_Ceiling")
     s.box(hx1, wx1 + T, wy1, wy1 + T, 0, wh + F, "M_Wall")
-    wall_x(s, hx1, wx1 + T, wy0 - T, wy0, wh + F, holes=[(WIN[0], WIN[1], WIN[2], WIN[3]), (SDOOR[0], SDOOR[1], 0, SDOOR[2])])
+    wall_x(s, hx1, wx1 + T, wy0 - T, wy0, wh + F)
     wall_y(s, wx1, wx1 + T, wy0 - T, wy1 + T, wh + F, holes=[(ay0, ay1, 0, 300)])
-    # --- supply room
-    s.box(sx0, sx1, sy0, sy1, -F, 0, "M_Floor")
-    s.box(sx0, sx1, sy0, sy1, sh, sh + F, "M_Ceiling")
-    s.box(sx0 - T, sx1 + T, sy0 - T, sy0, 0, sh + F, "M_Wall")
-    s.box(sx0 - T, sx0, sy0, sy1, 0, sh + F, "M_Wall")
-    s.box(sx1, sx1 + T, sy0, sy1, 0, sh + F, "M_Wall")
     # --- stair alcove: stairs up to a caved-in landing
     s.box(ax0 - T, ax1, ay0, ay1, -F, 0, "M_Floor")
     s.box(ax0 - T, ax1 + T, ay1, ay1 + T, 0, ah + F, "M_Wall")
@@ -164,8 +155,7 @@ def build_shell(rnd):
         s.box(x, ax1, ay0, ay1, 0, (k + 1) * 18, "M_Floor")
     # floor under the door openings, so there is no slot in the floor where the walls are cut
     s.box(hx1, wx0, -DOOR_W, DOOR_W, -F, 0, "M_Floor")
-    s.box(SDOOR[0], SDOOR[1], wy0 - T, wy0, -F, 0, "M_Floor")
-    # steel frames round the doorway and the shop window. They stand 3 cm proud of the opening's faces so the
+    # steel frames round the doorway. They stand 3 cm proud of the opening's faces so the
     # two never share a plane (that flickers)
     for y in (-DOOR_W - 6, DOOR_W - 3):
         s.box(hx1 - 4, wx0 + 4, y, y + 9, 0, DOOR_H - 3, "M_Steel", col=False)

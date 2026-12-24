@@ -15,6 +15,8 @@
 
 ASedativeItem::ASedativeItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(진정제 병)
+	ItemMassKg = 0.4f;
 	InteractionText = NSLOCTEXT("Item", "PickupSedative", "진정제 줍기");
 	DisplayName = NSLOCTEXT("Item", "Sedative", "진정제");
 	// 샷건 탄처럼 여러 통이 한 칸에 겹칩니다

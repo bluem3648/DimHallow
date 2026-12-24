@@ -4,10 +4,10 @@
 #include "QuotaMonitor.generated.h"
 
 /**
- *  Floor-standing Cold War bunker command mainframe and status board against the shelter wall beside the sell lift,
- *  that shows the round's quota: how much has been sold towards it, where the escape keycard is, what went to the room money
- *  past the quota and how long until more monsters come. Only something to look at: every machine puts up its own
- *  (ASellMachineActor) and reads the replicated round state. The actor stands on the floor against the wall, facing out.
+ *  Floor-standing Cold War bunker command mainframe and status board against the shelter wall by the start lift,
+ *  that shows the round's quota: how much has been sold towards it, where the escape keycard is, what the round has paid into the
+ *  room money and how long until more monsters come. Only something to look at: every machine puts up its own
+ *  (AStartLiftActor) and reads the replicated round state. The actor stands on the floor against the wall, facing out.
  *  The model is SM_QuotaBoard (SourceArt/Interaction/QuotaBoard)
  */
 UCLASS(NotPlaceable)

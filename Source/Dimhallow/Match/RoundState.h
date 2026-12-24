@@ -11,11 +11,11 @@ enum class ERoundOutcome : uint8 { Playing, Victory, Defeat };
 UENUM(BlueprintType)
 enum class EKeycardState : uint8
 {
-	/** The quota is not filled yet */
+	/** The team has not earned enough this round yet */
 	Waiting,
-	/** The quota is filled and the sell lift is bringing the keycard up */
-	Coming,
-	/** The keycard came up on the sell lift and is somewhere on the map */
+	/** Enough of the quota was earned this round: the keycard dispenser in the shelter prints it at the press of a button */
+	Ready,
+	/** The keycard has been printed and is somewhere on the map */
 	Delivered,
 	/** The keycard is in the exit's control box */
 	Inserted
@@ -58,38 +58,75 @@ public:
     double RoundStartTime = 0;
     /** Server time everyone finished loading, the same on every machine; negative before that. The quota monitor counts from it */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") double RoundStartServerTime = -1.0;
-    /** Takings the team must hand to the sell lift (or earn otherwise) this round before the escape keycard comes up */
+    /** Money the team must earn over UShopSettings::QuotaRounds rounds, or the room starts over */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 Quota = 0;
-    /** How much of the quota is filled. Never more than Quota: the rest went to the room money */
+    /** Which of the quota's rounds this is, from 1 */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 QuotaRound = 1;
+    /** How much of the quota is filled, earlier rounds included. Never more than Quota. This round's part only stays if the team escapes */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 QuotaProgress = 0;
-    /** Money paid into the room this round because it was earned past the quota */
-    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 SurplusPaid = 0;
+    /** Whether the quota was already filled in an earlier round. The keycard is then ready from the start, and earnings are all extra */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") bool bQuotaFilledBefore = false;
+    /** Money paid into the room this round by sales and commissions. Everything earned goes in at once */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 EarnedPaid = 0;
     /** Where the escape keycard is */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") EKeycardState KeycardState = EKeycardState::Waiting;
     /**
-     *  Server: counts money earned this round towards the quota, from a sale or later a sub-mission. Whatever does not fit
-     *  under the quota goes into the room money. Filling the quota sends the escape keycard up the sell lift
+     *  Server: money earned this round, from a sale or a commission. All of it goes into the room money at once, and it also counts
+     *  towards the quota (up to the quota). Earning GetKeycardTarget() this round readies the escape keycard at the shelter's dispenser
      */
     void AddQuotaProgress(int32 Amount);
-    /** This round's sub-missions and how far along each is, for the monitors */
+    /** This round's commissions (sub-missions) on the terminal's list and where each stands, for the terminal and the monitors */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") TArray<FSubMissionStatus> SubMissions;
-    /** Server: passes Event to every running sub-mission. Use USubMission::Notify */
+    /** Bell every player hears when the team takes or finishes a commission */
+    UPROPERTY(EditDefaultsOnly, Category="Round|Sub Missions") TObjectPtr<class USoundBase> CommissionSound;
+    /** Every machine: rings the commission bell */
+    UFUNCTION(NetMulticast, Unreliable) void MulticastCommissionBell();
+    /** Commission the team has taken, as an index into SubMissions, or INDEX_NONE. Only one at a time */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") int32 ActiveSubMission = INDEX_NONE;
+    /** If true, the field map shows where the generators are. Set while the generator commission is taken */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") bool bGeneratorsOnMap = false;
+    /** True while a landfill commission is taken: the field map marks the landfill pits */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") bool bLandfillOnMap = false;
+    /** True while the ritual commission is taken: the field map marks the ritual altars */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") bool bAltarOnMap = false;
+    /** Server: passes Event to the commission in progress. Use USubMission::Notify */
     void NotifySubMissions(FName Event, AActor* Source, int32 Amount);
-    /** Server: a sub-mission moved along */
+    /** Server: a commission moved along, was taken or was given up */
     void OnSubMissionChanged(int32 Index, const FSubMissionStatus& Status);
-    /** Server: picks this round's sub-missions. Called once when everyone has loaded */
+    /** Server: puts this round's commissions on the terminal's list. Called once when everyone has loaded */
     void StartSubMissions();
-    /** Server: running sub-missions, in the same order as SubMissions */
-    UPROPERTY(Transient) TArray<TObjectPtr<class USubMission>> ActiveSubMissions;
+    /** Server: the team takes the commission at Index. False if one is already in progress or it is not on offer */
+    bool AcceptSubMission(int32 Index);
+    /** Server: the team gives up the commission in progress. It cannot be taken again. False if none is in progress */
+    bool AbandonSubMission();
+    /** Server: sets whether the field map shows the generators */
+    void SetGeneratorsOnMap(bool bShow);
+    /** Server: shows or hides the landfill pits on the field map */
+    void SetLandfillOnMap(bool bShow);
+    /** Server: shows or hides the ritual altars on the field map */
+    void SetAltarOnMap(bool bShow);
+    /**
+     *  Server: sends Count items of Class to the team: up the shelter's start lift, or laid in front of the first player standing
+     *  on maps without one. Returns the items laid at once (none when the lift brings them)
+     */
+    TArray<class AItemBase*> DeliverItems(TSubclassOf<class AItemBase> Class, int32 Count);
+    /** Server: commissions on the terminal's list, in the same order as SubMissions */
+    UPROPERTY(Transient) TArray<TObjectPtr<class USubMission>> OfferedSubMissions;
     /** Server: records where the keycard is now */
     void SetKeycardState(EKeycardState State);
     /** Returns true once the quota is filled */
     bool IsQuotaMet() const { return Quota <= 0 || QuotaProgress >= Quota; }
+    /** Server: readies the keycard at once if the quota was filled in an earlier round. Called once when everyone has loaded */
+    void StartKeycard();
+    /** Money to earn this round before the escape keycard is printed */
+    int32 GetKeycardTarget() const;
+    /** Money still to earn this round before the escape keycard is printed: 0 once the target is reached or the whole quota is filled */
+    int32 GetKeycardMoneyLeft() const;
     /** Seconds since everyone finished loading on this machine's clock, or 0 before that */
     float GetElapsedSeconds() const;
     virtual void BeginPlay() override;
 private:
-    /** Server: the quota has just been filled. Sends the keycard up the sell lift, or lays it by a player on maps without one */
+    /** Server: the quota has just been filled. Readies the keycard at the shelter's dispenser, or lays it by a player on maps without one */
     void DeliverKeycard();
     // 서버: 맵에 도착한 모든 플레이어가 로딩 완료를 알렸는지 확인합니다.
     void UpdatePlayersLoaded();

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DimhallowCharacter.h"
+#include "Interaction/SellMachineActor.h"
+#include "Shop/RoomBank.h"
+#include "Interaction/ShoppingCartActor.h"
+#include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Interaction/GeneratorBatteryBox.h"
 #include "Interaction/ExitKeySlot.h"
 #include "Interaction/DoorActor.h"
@@ -10,14 +14,18 @@
 #include "Engine/DamageEvents.h"
 #include "Interaction/ExitGateActor.h"
 #include "Interaction/ChurchAltarActor.h"
+#include "Interaction/ReviveTerminalActor.h"
+#include "Interaction/KeycardDispenserActor.h"
+#include "Interaction/CommissionTerminal.h"
 #include "Interaction/TrashPileActor.h"
+#include "Interaction/RitualAltarActor.h"
 #include "Interaction/WellWinchActor.h"
 #include "Items/RelicItem.h"
 #include "Monster/WellGhost.h"
 #include "Multiplayer/LobbyLiftActor.h"
 #include "Multiplayer/LobbyMapMonitor.h"
 #include "Interaction/VendingMachineActor.h"
-#include "Interaction/SellMachineActor.h"
+#include "MapGen/StartLiftActor.h"
 #include "Interaction/ShopBoothActor.h"
 #include "Net/UnrealNetwork.h"
 #include "Animation/AnimInstance.h"
@@ -80,6 +88,10 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 	bAlwaysRelevant = true;
 	// 슬롯 변경은 서버의 인벤토리 컴포넌트만 수행합니다.
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
+	// 맨손으로 바닥 아이템을 잡아 끄는 손. 서버에서만 씁니다
+	GrabHandle = CreateDefaultSubobject<UPhysicsHandleComponent>(TEXT("GrabHandle"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> HeavyDrag(TEXT("/Game/Audio/Items/Heavy_DragLoop.Heavy_DragLoop"));
+	if (HeavyDrag.Succeeded()) HeavyDragSound = HeavyDrag.Object;
 	// 숨겨진 공포 수치. 서버에서 보고 듣는 것에 따라 오르내립니다
 	Fear = CreateDefaultSubobject<UFearComponent>(TEXT("Fear"));
 	// 공포에 질리면 이 플레이어가 했던 말을 동료에게 다시 내뱉습니다
@@ -100,6 +112,8 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 	DownedCrawlAnimation = Crawl.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> MaskClaw(TEXT("/Game/Characters/Player/Anims/A_Player_MaskHeadHold.A_Player_MaskHeadHold"));
 	MaskClawAnimation = MaskClaw.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> ShoulderCarry(TEXT("/Game/Characters/Player/Anims/A_Player_ShoulderCarry.A_Player_ShoulderCarry"));
+	if (ShoulderCarry.Succeeded()) ShoulderCarryAnimation = ShoulderCarry.Object;
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> KnockDown(TEXT("/Game/Characters/Player/Anims/A_Player_KnockDown.A_Player_KnockDown"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> GetUp(TEXT("/Game/Characters/Player/Anims/A_Player_GetUp.A_Player_GetUp"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> KnockDownGroan(TEXT("/Game/Audio/Player/Player_KnockDown.Player_KnockDown"));
@@ -216,7 +230,9 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 
 	// configure the character comps
 	GetMesh()->SetOwnerNoSee(true);
-	GetMesh()->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+	// 1인칭 월드 표현(WorldSpaceRepresentation)으로 두면 엔진이 숨긴 그림자를 강제로 끄고 방향광 VSM에서만 따로 그려서,
+	// 손전등이나 전등 아래에서는 내 그림자가 안 보입니다. 몸은 일반 물체로 두고 숨긴 그림자로 그립니다
+	GetMesh()->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::None;
 
 	GetCapsuleComponent()->SetCapsuleSize(34.0f, 96.0f);
 
@@ -296,6 +312,17 @@ void ADimhallowCharacter::BeginPlay()
 		UFootstepNoiseComponent* Steps = NewObject<UFootstepNoiseComponent>(this, TEXT("Footsteps"));
 		Steps->RegisterComponent();
 	}
+	// 내 화면에는 내 몸 대신 두 팔만 그립니다. 팔 메시는 몸과 같은 스켈레톤이라 카메라가 붙은 머리뼈와 몸 자세 복사는 그대로 씁니다
+	if (FirstPersonMesh && GetNetMode() != NM_DedicatedServer && !FirstPersonArmsMesh.IsNull())
+	{
+		if (USkeletalMesh* Arms = FirstPersonArmsMesh.LoadSynchronous()) FirstPersonMesh->SetSkeletalMeshAsset(Arms);
+		else UE_LOG(LogDimhallow, Warning, TEXT("[FirstPerson] Arms mesh missing: %s"), *FirstPersonArmsMesh.ToString());
+	}
+	// 내 그림자는 다른 사람에게 보이는 몸이 드리웁니다. 팔만 있는 1인칭 메시가 그림자를 드리우면 팔 그림자가 겹쳐 떠 보입니다
+	if (FirstPersonMesh) FirstPersonMesh->SetCastShadow(false);
+	// 내 화면에서 숨긴(OwnerNoSee) 몸은 그대로 두면 그림자도 같이 사라지므로, 숨겨도 그림자는 드리우게 합니다.
+	// 값만 바꾸면 이미 만들어진 렌더 상태에 반영되지 않으므로 세터로 바꿉니다
+	if (GetMesh()) { GetMesh()->SetCastShadow(true); GetMesh()->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::None); GetMesh()->SetCastHiddenShadow(true); }
 	// 내 화면의 1인칭 몸은 머리를 숨깁니다. 카메라가 머리 안에 있어 위를 보면 모자 챙이 보였습니다.
 	if (FirstPersonMesh && FirstPersonMesh->GetBoneIndex(TEXT("head")) != INDEX_NONE) FirstPersonMesh->HideBoneByName(TEXT("head"), PBO_None);
 	GetCharacterMovement()->JumpZVelocity = JumpLaunchSpeed;
@@ -414,6 +441,8 @@ void ADimhallowCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 		PlayerInputComponent->BindKey(EKeys::G, IE_Released, this, &ADimhallowCharacter::DropItemReleased);
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ADimhallowCharacter::UseItemPressed);
 		PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &ADimhallowCharacter::UseItemReleased);
+		PlayerInputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ADimhallowCharacter::GrabPressed);
+		PlayerInputComponent->BindKey(EKeys::RightMouseButton, IE_Released, this, &ADimhallowCharacter::GrabReleased);
 		PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, this, &ADimhallowCharacter::ReloadItemInput);
 		PlayerInputComponent->BindKey(EKeys::X, IE_Pressed, this, &ADimhallowCharacter::HolsterInput);
 	}
@@ -477,6 +506,13 @@ void ADimhallowCharacter::DoMove(float Right, float Forward)
 
 void ADimhallowCharacter::DoJumpStart()
 {
+	// 기절해 있으면 스페이스바를 길게 눌러 바로 죽을 수 있습니다(E도 같습니다). 구조를 기다리지 않고 관전으로 넘어갑니다
+	if (bDowned && !bDead && !bEscaped && !Executor && IsLocallyControlled())
+	{
+		const APlayerController* DownedPC = Cast<APlayerController>(GetController());
+		if (DownedPC && !DownedPC->IsLookInputIgnored() && GiveUpHoldStart < 0.0) GiveUpHoldStart = GetWorld()->GetTimeSeconds();
+		return;
+	}
 	if (IsOutOfPlay()) return;
 	if (RepairGenerator)
 	{
@@ -494,6 +530,8 @@ void ADimhallowCharacter::DoJumpStart()
 
 void ADimhallowCharacter::DoJumpEnd()
 {
+	// 기절해 있는 동안 스페이스바를 떼면 포기를 취소합니다
+	if (bDowned && IsLocallyControlled()) GiveUpHoldStart = -1.0;
 	// pass StopJumping to the character
 	StopJumping();
 }
@@ -687,6 +725,11 @@ void ADimhallowCharacter::UpdateBlood(float DeltaSeconds)
 void ADimhallowCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+	if (GrabbedItem && HasAuthority()) UpdateGrabOnServer(DeltaSeconds);
+	if (PushingCart && HasAuthority()) UpdateCartPushOnServer(DeltaSeconds);
+	// 무거운 물건을 끄는 소리는 각자 컴퓨터에서 물건이 움직인 만큼 냅니다
+	if (IsValid(GrabbedItem) && IsDraggedAlongGround(GrabbedItem)) DraggingSound.Update(GrabbedItem->GetFloorBody(), HeavyDragSound, DeltaSeconds, GrabDragMoveSpeedLight, HeavyDragSoundRadius);
+	else DraggingSound.Stop();
 	UpdateExecutionWake();
 	// 가면 괴물이 얼굴에 붙어 있는 동안 화면 가장자리 피가 계속 맥박치듯 번집니다
 	if (ClingingMask && GetFirstPersonViewer())
@@ -707,9 +750,28 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 	UpdateDownedDarkness();
 	UpdateMaskClaw(DeltaSeconds);
 	UpdateUseAnimation();
+	UpdateCarriedTeammate();
+	UpdateShoulderCarry(DeltaSeconds);
+	// 쓰러진 동료를 보며 E를 다 누르고 있으면 어깨에 멥니다. 눈을 돌리거나 동료를 멜 수 없게 되면 처음부터 다시 누릅니다
+	if (CarryHoldStart >= 0.0)
+	{
+		ADimhallowCharacter* Target = CarryHoldTarget.Get();
+		if (!IsLocallyControlled() || !Target || FindCarryableTeammate() != Target)
+		{
+			CarryHoldStart = -1.0;
+			CarryHoldTarget.Reset();
+		}
+		else if (GetCarryHoldProgress() >= 1.0f)
+		{
+			CarryHoldStart = -1.0;
+			CarryHoldTarget.Reset();
+			ServerSetCarriedTeammate(Target);
+		}
+	}
 	UpdateKnockDown(DeltaSeconds);
 	UpdatePunch(DeltaSeconds);
 	HoldPoseAlpha = FMath::FInterpConstantTo(HoldPoseAlpha, ShouldHoldItemForward() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
+	GrabPoseAlpha = FMath::FInterpConstantTo(GrabPoseAlpha, IsGrabbing() && !IsOutOfPlay() && !IsKnockedDown() ? 1.0f : 0.0f, DeltaSeconds, GrabPoseBlendSpeed);
 	TwoHandAlpha = FMath::FInterpConstantTo(TwoHandAlpha, ShouldHoldItemForward() && IsHoldingTwoHanded() ? 1.0f : 0.0f, DeltaSeconds, HoldPoseBlendSpeed);
 	UpdateHeldItemGrip(LocalHeldMesh, HeldItemOffset, DisplayedItemClass);
 	UpdateHeldItemGrip(ThirdPersonHeldMesh, ThirdPersonHeldItemOffset, ThirdPersonDisplayedItemClass);
@@ -882,6 +944,12 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 		bSearchingTrash = false;
 		ServerSearchTrash(nullptr);
 	}
+	// 의식 중에 제단에서 눈을 돌리면 그만둡니다
+	if (bChantingRitual && !Cast<ARitualAltarActor>(FocusedInteractable.Get()))
+	{
+		bChantingRitual = false;
+		ServerChantRitual(nullptr);
+	}
 }
 
 void ADimhallowCharacter::UpdateInteractionTarget()
@@ -1007,7 +1075,7 @@ void ADimhallowCharacter::SetItemOutline(AActor* Target, bool bOutlined) const
 
 void ADimhallowCharacter::InteractInput()
 {
-	// 기절해 있으면 E를 길게 눌러 바로 죽을 수 있습니다(구조를 기다리지 않고 관전으로)
+	// 기절해 있으면 E(또는 스페이스바)를 길게 눌러 바로 죽을 수 있습니다(구조를 기다리지 않고 관전으로)
 	if (bDowned && !bDead && !bEscaped && !Executor && IsLocallyControlled())
 	{
 		const APlayerController* DownedPC = Cast<APlayerController>(GetController());
@@ -1030,6 +1098,19 @@ void ADimhallowCharacter::InteractInput()
 		ServerPullMask(Victim);
 		return;
 	}
+	// 어깨에 멘 동료는 E로 앞에 내려놓습니다
+	if (CarriedTeammate)
+	{
+		ServerSetCarriedTeammate(nullptr);
+		return;
+	}
+	// 쓰러진 동료를 보며 E를 꾹 누르면 어깨에 멥니다(Tick에서 다 눌렀는지 봅니다)
+	if (ADimhallowCharacter* Downed = FindCarryableTeammate())
+	{
+		CarryHoldStart = GetWorld()->GetTimeSeconds();
+		CarryHoldTarget = Downed;
+		return;
+	}
 	// 이전 프레임의 대상을 신뢰하지 않고, 키를 누른 시점의 거리와 시선을 재검사합니다.
 	UpdateInteractionTarget();
 	AActor* Target = FocusedInteractable.Get();
@@ -1041,6 +1122,12 @@ void ADimhallowCharacter::InteractInput()
 	if (ALobbyMapMonitor* Monitor = Cast<ALobbyMapMonitor>(Target))
 	{
 		Monitor->BeginLocalUse(this);
+		return;
+	}
+	// 쉘터의 의뢰 단말기도 이 컴퓨터에서 화면을 들여다봅니다. 수주와 포기는 플레이어 컨트롤러가 서버에 보냅니다
+	if (ACommissionTerminal* CommissionTerminal = Cast<ACommissionTerminal>(Target))
+	{
+		CommissionTerminal->BeginLocalUse(this);
 		return;
 	}
 	// 우물 손잡이는 E를 누르고 있는 동안 돌립니다
@@ -1055,6 +1142,20 @@ void ADimhallowCharacter::InteractInput()
 	{
 		bSearchingTrash = true;
 		ServerSearchTrash(Trash);
+		return;
+	}
+	// 의식 제단: 재물이 올라가 있으면 E를 누르고 있는 동안 의식을 치르고, 아니면 들고 있는 재물을 올립니다
+	if (ARitualAltarActor* RitualAltar = Cast<ARitualAltarActor>(Target))
+	{
+		if (RitualAltar->IsReadyForRitual())
+		{
+			bChantingRitual = true;
+			ServerChantRitual(RitualAltar);
+			return;
+		}
+		bool bActionable = false;
+		RitualAltar->GetPromptFor(this, bActionable);
+		if (bActionable) ServerRequestInteract(Target);
 		return;
 	}
 
@@ -1083,6 +1184,27 @@ void ADimhallowCharacter::InteractInput()
 	{
 		bool bActionable = false;
 		Altar->GetPromptFor(this, bActionable);
+		if (!bActionable) return;
+	}
+	// 보충 요청 단말기는 죽은 동료가 없거나 방 돈이 모자라 보이면 요청을 보내지 않습니다
+	if (const AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target))
+	{
+		bool bActionable = false;
+		Terminal->GetPromptFor(this, bActionable);
+		if (!bActionable) return;
+	}
+	// 키카드 발권기는 키카드가 준비됐을 때만 요청을 보냅니다
+	if (const AKeycardDispenserActor* Dispenser = Cast<AKeycardDispenserActor>(Target))
+	{
+		bool bActionable = false;
+		Dispenser->GetPromptFor(this, bActionable);
+		if (!bActionable) return;
+	}
+	// 시작 리프트(판매 리프트 겸)는 움직이는 중이거나 팔 것이 없으면 요청을 보내지 않습니다
+	if (const AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target))
+	{
+		bool bActionable = false;
+		StartLift->GetPromptFor(this, bActionable);
 		if (!bActionable) return;
 	}
 	// 키카드 없이 카드 슬롯을 누르면 아무 일도 없습니다
@@ -1123,6 +1245,14 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 			return FText::Format(NSLOCTEXT("Interaction", "PullingMask", "가면 떼는 중 {0}%"), FText::AsNumber(FMath::RoundToInt(Mask->GetPullProgress() * 100.0f)));
 		return NSLOCTEXT("Interaction", "PullMaskPrompt", "E 꾹: 가면 떼기");
 	}
+	if (CarriedTeammate) return NSLOCTEXT("Interaction", "PutDownTeammate", "E: 동료 내려놓기");
+	if (const ADimhallowCharacter* Downed = FindCarryableTeammate())
+	{
+		const float Progress = CarryHoldTarget.Get() == Downed ? GetCarryHoldProgress() : -1.0f;
+		if (Progress >= 0.0f)
+			return FText::Format(NSLOCTEXT("Interaction", "LiftingTeammate", "동료 메는 중 {0}%"), FText::AsNumber(FMath::RoundToInt(Progress * 100.0f)));
+		return NSLOCTEXT("Interaction", "LiftTeammatePrompt", "E 꾹: 동료 메기");
+	}
 	AActor* Target = FocusedInteractable.Get();
 	// 발전기를 바라볼 때는 조준점 둘레 원이 "E 수리 시작"을 따로 보여 주므로, 겹치는 일반 안내("E: 발전기 수리")는 띄우지 않습니다.
 	if (Cast<AGeneratorActor>(Target)) return FText::GetEmpty();
@@ -1148,9 +1278,42 @@ FText ADimhallowCharacter::GetInteractionPrompt() const
 		const FText AltarText = Altar->GetPromptFor(this, bActionable);
 		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), AltarText) : AltarText;
 	}
+	// 의식 제단: 재물을 올리거나(E) 의식을 치를 수 있을 때(E 꾹) 키가 붙고, 의식 중이면 진행도만 보여 줍니다
+	if (const ARitualAltarActor* RitualAltar = Cast<ARitualAltarActor>(Target))
+	{
+		bool bActionable = false;
+		const FText AltarText = RitualAltar->GetPromptFor(this, bActionable);
+		if (!bActionable) return AltarText;
+		return RitualAltar->IsReadyForRitual()
+			? FText::Format(NSLOCTEXT("Interaction", "HoldPrompt", "E 꾹: {0}"), AltarText)
+			: FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), AltarText);
+	}
+	// 보충 요청 단말기: 부를 수 있을 때만 E가 붙고, 아니면 왜 안 되는지와 올라오기까지 남은 시간을 보여 줍니다
+	if (const AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target))
+	{
+		bool bActionable = false;
+		const FText TerminalText = Terminal->GetPromptFor(this, bActionable);
+		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), TerminalText) : TerminalText;
+	}
+	// 키카드 발권기: 키카드가 준비됐을 때만 E가 붙고, 아니면 남은 할당량을 보여 줍니다
+	if (const AKeycardDispenserActor* Dispenser = Cast<AKeycardDispenserActor>(Target))
+	{
+		bool bActionable = false;
+		const FText DispenserText = Dispenser->GetPromptFor(this, bActionable);
+		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), DispenserText) : DispenserText;
+	}
+	// 시작 리프트: 발판에 올려놓거나 버튼으로 내려보낼 수 있을 때만 E가 붙고, 아니면 왜 안 되는지를 보여 줍니다
+	if (const AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target))
+	{
+		bool bActionable = false;
+		const FText LiftText = StartLift->GetPromptFor(this, bActionable);
+		return bActionable ? FText::Format(NSLOCTEXT("Interaction", "KeyboardPrompt", "E: {0}"), LiftText) : LiftText;
+	}
+	// 카트: 안내 없이 우클릭으로 밉니다
+	if (Cast<AShoppingCartActor>(Target)) return FText::GetEmpty();
 	// 배터리를 안고 있는 동안은 다른 것을 주울 수 없습니다
 	if (Cast<AItemBase>(Target) && Inventory->IsHoldingHeavyItem())
-		return NSLOCTEXT("Interaction", "HandsFull", "배터리를 들고 있어 주울 수 없습니다");
+		return NSLOCTEXT("Interaction", "HandsFull", "두 팔이 차서 주울 수 없습니다");
 
 	// 바라보는 대상이 없거나 파괴되었으면 빈 문구를 반환합니다.
 	if (!IsValid(Target) ||
@@ -1180,6 +1343,8 @@ void ADimhallowCharacter::InteractReleased()
 {
 	if (!IsLocallyControlled()) return;
 	GiveUpHoldStart = -1.0;
+	CarryHoldStart = -1.0;
+	CarryHoldTarget.Reset();
 	if (bCrankingWinch)
 	{
 		bCrankingWinch = false;
@@ -1189,6 +1354,11 @@ void ADimhallowCharacter::InteractReleased()
 	{
 		bSearchingTrash = false;
 		ServerSearchTrash(nullptr);
+	}
+	if (bChantingRitual)
+	{
+		bChantingRitual = false;
+		ServerChantRitual(nullptr);
 	}
 	if (!bPullingMask) return;
 	bPullingMask = false;
@@ -1252,6 +1422,18 @@ void ADimhallowCharacter::ServerSearchTrash_Implementation(ATrashPileActor* Tras
 	}
 	if (IsOutOfPlay() || !IsValid(Trash)) return;
 	Trash->StartSearchOnServer(this);
+}
+
+void ADimhallowCharacter::ServerChantRitual_Implementation(ARitualAltarActor* Altar)
+{
+	// 손을 떼면 의식을 멈춥니다. 한 만큼은 제단에 남습니다
+	if (!Altar)
+	{
+		for (TActorIterator<ARitualAltarActor> It(GetWorld()); It; ++It) It->StopChantOnServer(this);
+		return;
+	}
+	if (IsOutOfPlay() || !IsValid(Altar)) return;
+	Altar->StartChantOnServer(this);
 }
 
 void ADimhallowCharacter::StaggerBackOnServer(const FVector& From)
@@ -1323,7 +1505,6 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	AGeneratorActor* Generator = Cast<AGeneratorActor>(Target);
 	AExitGateActor* Exit = Cast<AExitGateActor>(Target);
 	AVendingMachineActor* Shop = Cast<AVendingMachineActor>(Target);
-	ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target);
 	AShopBoothActor* Booth = Cast<AShopBoothActor>(Target);
 	AGeneratorBatteryBox* BatteryBox = Cast<AGeneratorBatteryBox>(Target);
 	ALobbyLiftActor* LobbyLift = Cast<ALobbyLiftActor>(Target);
@@ -1335,7 +1516,19 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (AMonsterBase* Corpse = Cast<AMonsterBase>(Target)) return Corpse->HandleDragRequest(this);
 	// 시체 리프트도 판이 넓어 중심까지 선을 긋지 않고 리프트가 거리를 직접 검사합니다
 	if (ACorpseLiftActor* CorpseLift = Cast<ACorpseLiftActor>(Target)) return CorpseLift->HandleInteractionRequest(this);
-	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop) && !IsValid(SellShop)
+	// 보충 요청 단말기는 시선과 거리, 방 돈을 직접 검사합니다
+	if (AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target)) return Terminal->HandleInteractionRequest(this);
+	// 키카드 발권기도 시선과 거리를 직접 검사합니다
+	if (AKeycardDispenserActor* Dispenser = Cast<AKeycardDispenserActor>(Target)) return Dispenser->HandleInteractionRequest(this);
+	// 의식 제단도 시선과 거리를 직접 검사하고, 들고 있는 재물을 올립니다
+	if (ARitualAltarActor* RitualAltar = Cast<ARitualAltarActor>(Target)) return RitualAltar->HandleInteractionRequest(this);
+	// 시작 리프트에서도 팔 수 있습니다. 발판 위 물건이 선을 막으므로 겨누는 부위(버튼·발판)를 리프트가 직접 검사합니다
+	if (AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target)) return StartLift->HandleInteractionRequest(this);
+	// 판매 리프트도 올려놓은 물건이 선을 막으므로 겨누는 부위를 직접 검사합니다
+	if (ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target)) return SellShop->HandleInteractionRequest(this);
+	// 카트는 E가 아니라 우클릭으로 밉니다
+	if (Cast<AShoppingCartActor>(Target)) return false;
+	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop)
 		&& !IsValid(Booth) && !IsValid(BatteryBox) && !IsValid(LobbyLift) && !IsValid(Door) && !IsValid(Altar) && !IsValid(KeySlot) && !IsValid(UpgradeStation))
 	{
 		UE_LOG(LogDimhallow, Warning,
@@ -1347,9 +1540,6 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (Exit && Exit->UsesLift()) return Exit->TryEscape(this);
 	// 로비 리프트도 액터 위치가 아니라 버튼을 직접 검사합니다.
 	if (LobbyLift) return LobbyLift->TryDepart(this);
-
-	// 판매기는 해치 위에 물건이 놓이면 액터 중심까지 가는 선이 막히므로, 자기 쪽에서 보는 부위를 검사합니다.
-	if (SellShop) return SellShop->HandleInteractionRequest(this);
 
 	// 상점 창구도 중심이 벽 속에 있어 아래 검사가 맞지 않습니다. 겨누는 자리를 창구가 직접 찾습니다.
 	if (Booth) return Booth->HandleInteractionRequest(this);
@@ -1427,6 +1617,12 @@ bool ADimhallowCharacter::CanDropItems() const
 
 void ADimhallowCharacter::DropItemInput()
 {
+	// 어깨에 멘 동료는 G로도 앞에 내려놓습니다
+	if (CarriedTeammate && IsLocallyControlled())
+	{
+		ServerSetCarriedTeammate(nullptr);
+		return;
+	}
 	if (!CanDropItems() || IsKnockedDown()) return;
 	// 바로 버리지 않고 뗄 때 결정합니다. 짧게 누르면 지금처럼 통째로 버리고, 길게 누르면 탄 수를 고릅니다
 	bDropKeyHeld = true;
@@ -1494,8 +1690,196 @@ void ADimhallowCharacter::UseItemPressed()
 	// 로비에서는 아이템을 쓰지 않습니다(들고 다니기만 합니다). 맨손 주먹질은 됩니다
 	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && IsInLobbyLevel()) LobbyUseRefusedTime = GetWorld()->GetTimeSeconds();
 	else if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()) Item->RequestStartUse();
-	// 맨손이면 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다
-	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && PunchAnimation) ServerPunch();
+	// 맨손이면 주먹을 뻗습니다. 괴물에게는 소용없고 동료만 맞습니다. 바닥 아이템 잡기는 우클릭이고, 잡고 있는 동안은 주먹이 나가지 않습니다
+	else if (!Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && PunchAnimation && !bGrabInputHeld && !IsGrabbing()) ServerPunch();
+}
+
+bool ADimhallowCharacter::CanGrabFocusedItem() const
+{
+	const AItemBase* FloorItem = Cast<AItemBase>(FocusedInteractable.Get());
+	return FloorItem && FloorItem->CanBeGrabbed() && !Inventory->GetEquippedItem()
+		// 로비에서 시체 끌기를 고른 방에서는 우클릭으로 물건을 잡지 못합니다. 서버도 다시 봅니다
+		&& CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && ARoomBank::IsHaulingOn(this);
+}
+
+AShoppingCartActor* ADimhallowCharacter::GetPushableFocusedCart() const
+{
+	AShoppingCartActor* Cart = Cast<AShoppingCartActor>(FocusedInteractable.Get());
+	return Cart && Cart->CanBePushed() && !Inventory->GetEquippedItem() && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()
+		&& ARoomBank::IsHaulingOn(this) ? Cart : nullptr;
+}
+
+void ADimhallowCharacter::GrabPressed()
+{
+	if (!IsLocallyControlled()) return;
+	// 맨손으로 카트를 보고 우클릭하면 손잡이를 잡고, 누르고 있는 동안 앞에 두고 밉니다
+	if (AShoppingCartActor* Cart = GetPushableFocusedCart())
+	{
+		bGrabInputHeld = true;
+		ServerStartPushCart(Cart);
+		return;
+	}
+	// 맨손으로 바닥 아이템을 보고 우클릭하면 잡아서, 누르고 있는 동안 끌고 다닙니다
+	if (!CanGrabFocusedItem()) return;
+	bGrabInputHeld = true;
+	ServerStartGrab(Cast<AItemBase>(FocusedInteractable.Get()));
+}
+
+void ADimhallowCharacter::ServerStartPushCart_Implementation(AShoppingCartActor* Cart)
+{
+	StopGrabOnServer();
+	if (!IsValid(Cart) || Inventory->GetEquippedItem() || IsOutOfPlay() || IsKnockedDown() || RepairGenerator || !ARoomBank::IsHaulingOn(this)) return;
+	if (Cart->StartPush(this)) PushingCart = Cart;
+}
+
+void ADimhallowCharacter::UpdateCartPushOnServer(float DeltaSeconds)
+{
+	// 손에 다른 것을 들었거나, 쓰러지거나, 수리를 시작하거나, 카트가 벽에 걸려 따라오지 못하면 놓칩니다
+	if (!IsValid(PushingCart) || PushingCart->GetPushedBy() != this || Inventory->GetEquippedItem()
+		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || !PushingCart->UpdatePush(DeltaSeconds))
+	{
+		StopGrabOnServer();
+	}
+}
+
+float ADimhallowCharacter::GetCartPushMoveSpeed() const
+{
+	return PushingCart && !bDowned ? PushingCart->GetPushMoveSpeed() : -1.0f;
+}
+
+void ADimhallowCharacter::GrabReleased()
+{
+	// 잡고 있던 아이템을 놓습니다. 끌던 속도 그대로 조금 날아갑니다
+	if (!bGrabInputHeld || !IsLocallyControlled()) return;
+	bGrabInputHeld = false;
+	ServerStopGrab();
+}
+
+void ADimhallowCharacter::ServerStartGrab_Implementation(AItemBase* Item)
+{
+	StopGrabOnServer();
+	if (!ARoomBank::IsHaulingOn(this)) return;
+	if (!IsValid(Item) || !Item->CanBeGrabbed() || Item->GetGrabbedBy() || Inventory->GetEquippedItem()
+		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || Item->GetItemMassKg() > FMath::Max(GrabMaxMassKg, GrabDragMaxMassKg)) return;
+	FVector Eyes;
+	FRotator View;
+	GetActorEyesViewPoint(Eyes, View);
+	UStaticMeshComponent* Body = Item->GetFloorBody();
+	const FVector Centre = Body->Bounds.Origin;
+	// 손이 닿는 거리에 있어야 잡습니다(시선 검사보다 조금 여유를 둡니다)
+	const float Distance = FVector::Dist(Eyes, Centre);
+	if (Distance > InteractionDistance + 60.0f) return;
+	GrabTooFarTime = 0.0f;
+	// 들어 올리기엔 무거운 것(두 팔로 안는 것 포함)은 손잡이 없이 바닥을 따라 끕니다. 끄는 동안 걸음이 느려집니다
+	if (IsDraggedAlongGround(Item))
+	{
+		Body->WakeRigidBody();
+		GrabbedItem = Item;
+		Item->SetGrabbedBy(this);
+		UE_LOG(LogDimhallow, Log, TEXT("[Grab][Server] %s drags %s along the ground (%.1f kg)"), *GetName(), *Item->GetName(), Item->GetItemMassKg());
+		return;
+	}
+	GrabHoldDistance = FMath::Clamp(Distance, GrabMinHoldDistance, GrabMaxHoldDistance);
+	// 잡은 순간의 방향을 기억해, 몸을 돌리면 아이템도 같이 돕니다
+	const FQuat Facing = FRotator(0.0f, View.Yaw, 0.0f).Quaternion();
+	GrabTurnFromFacing = Facing.Inverse() * Body->GetComponentQuat();
+	// 무거울수록 손을 늦게 따라옵니다
+	const float Share = FMath::Clamp(GrabLightMassKg / FMath::Max(Item->GetItemMassKg(), 0.01f), GrabHeavyFollowShare, 1.0f);
+	GrabHandle->InterpolationSpeed = GrabFollowSpeed * Share;
+	GrabHandle->GrabComponentAtLocationWithRotation(Body, NAME_None, Centre, Body->GetComponentRotation());
+	Body->WakeRigidBody();
+	GrabbedItem = Item;
+	Item->SetGrabbedBy(this);
+	UE_LOG(LogDimhallow, Log, TEXT("[Grab][Server] %s grabbed %s (%.1f kg)"), *GetName(), *Item->GetName(), Item->GetItemMassKg());
+}
+
+void ADimhallowCharacter::ServerStopGrab_Implementation()
+{
+	StopGrabOnServer();
+}
+
+void ADimhallowCharacter::StopGrabOnServer()
+{
+	if (GrabHandle && GrabHandle->GetGrabbedComponent()) GrabHandle->ReleaseComponent();
+	if (GrabbedItem && GrabbedItem->GetGrabbedBy() == this) GrabbedItem->SetGrabbedBy(nullptr);
+	GrabbedItem = nullptr;
+	if (PushingCart && PushingCart->GetPushedBy() == this) PushingCart->StopPush();
+	PushingCart = nullptr;
+}
+
+bool ADimhallowCharacter::IsDraggedAlongGround(const AItemBase* Item) const
+{
+	return Item && (Item->IsHeavyCarry() || Item->GetItemMassKg() > GrabMaxMassKg);
+}
+
+float ADimhallowCharacter::GetGrabDragMoveSpeed() const
+{
+	if (!GrabbedItem || bDowned || !IsDraggedAlongGround(GrabbedItem)) return -1.0f;
+	// 무거울수록 느립니다. 들어 올릴 수 있는 무게 바로 위가 가장 빠르고, 끌 수 있는 가장 무거운 것이 가장 느립니다
+	const float Heaviness = FMath::GetRangePct(GrabMaxMassKg, FMath::Max(GrabDragMaxMassKg, GrabMaxMassKg + 1.0f), GrabbedItem->GetItemMassKg());
+	return FMath::Lerp(GrabDragMoveSpeedLight, GrabDragMoveSpeedHeavy, FMath::Clamp(Heaviness, 0.0f, 1.0f));
+}
+
+void ADimhallowCharacter::UpdateGrabOnServer(float DeltaSeconds)
+{
+	const bool bDragged = IsValid(GrabbedItem) && IsDraggedAlongGround(GrabbedItem);
+	// 누가 집어 갔거나, 리프트에 실렸거나, 손에 다른 것을 들었거나, 쓰러지면 놓칩니다
+	if (!IsValid(GrabbedItem) || !GrabbedItem->CanBeGrabbed() || GrabbedItem->GetGrabbedBy() != this || Inventory->GetEquippedItem()
+		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || (!bDragged && GrabHandle->GetGrabbedComponent() != GrabbedItem->GetFloorBody()))
+	{
+		StopGrabOnServer();
+		return;
+	}
+	if (bDragged)
+	{
+		if (!UpdateHeavyDragOnServer(DeltaSeconds)) StopGrabOnServer();
+		return;
+	}
+	FVector Eyes;
+	FRotator View;
+	GetActorEyesViewPoint(Eyes, View);
+	const FVector Target = Eyes + View.Vector() * GrabHoldDistance;
+	// 손잡이는 목표를 조금씩 늦게 따라가서, 달리면 그만큼 뒤처집니다(속도 ÷ 따라가는 빠르기). 그만큼 앞을 잡아 뒤처짐을 메웁니다
+	const FVector Velocity = GetVelocity();
+	const FVector Lead = (Velocity / FMath::Max(GrabHandle->InterpolationSpeed, 0.1f)).GetClampedToMaxSize(GrabMaxLead);
+	// 벽 뒤에 걸려 손을 따라오지 못하면 놓칩니다. 움직이는 만큼 여유를 더 주고, 잠깐 벗어난 것으로는 놓치지 않습니다
+	const float Allowed = GrabBreakDistance + Velocity.Size() * GrabBreakSpeedSlack;
+	GrabTooFarTime = FVector::Dist(GrabbedItem->GetFloorBody()->Bounds.Origin, Target) > Allowed ? GrabTooFarTime + DeltaSeconds : 0.0f;
+	if (GrabTooFarTime > GrabBreakGraceTime)
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Grab][Server] %s slipped out of %s's hand"), *GrabbedItem->GetName(), *GetName());
+		StopGrabOnServer();
+		return;
+	}
+	const FQuat Facing = FRotator(0.0f, View.Yaw, 0.0f).Quaternion();
+	GrabHandle->SetTargetLocationAndRotation(Target + Lead, (Facing * GrabTurnFromFacing).Rotator());
+}
+
+bool ADimhallowCharacter::UpdateHeavyDragOnServer(float DeltaSeconds)
+{
+	UStaticMeshComponent* Body = GrabbedItem->GetFloorBody();
+	FVector Eyes;
+	FRotator View;
+	GetActorEyesViewPoint(Eyes, View);
+	// 발 앞 바닥의 한 점으로 수평으로만 끕니다. 높이는 중력과 땅에 맡겨 비탈을 따라 미끄러집니다
+	const FVector Forward = FRotator(0.0f, View.Yaw, 0.0f).Vector();
+	const FVector Target = GetActorLocation() + Forward * GrabDragDistance;
+	const FVector Centre = Body->Bounds.Origin;
+	const FVector Off = FVector(Target.X - Centre.X, Target.Y - Centre.Y, 0.0f);
+	const FVector Walk = GetVelocity() * FVector(1.0f, 1.0f, 0.0f);
+	// 돌부리에 걸려 따라오지 못하면 놓칩니다
+	const float Allowed = GrabDragBreakDistance + Walk.Size() * GrabBreakSpeedSlack;
+	GrabTooFarTime = Off.Size() > Allowed ? GrabTooFarTime + DeltaSeconds : 0.0f;
+	if (GrabTooFarTime > GrabBreakGraceTime) return false;
+	if (DeltaSeconds <= 0.0f) return true;
+	// 떨어진 만큼 빠르게 가려 하되 걷는 속도를 조금만 넘게 하고, 밀어 주는 힘에는 한계가 있어 땅의 마찰이 그만큼 깎습니다
+	const float Cap = FMath::Max(GetGrabDragMoveSpeed(), 0.0f) + 60.0f;
+	const FVector Wanted = (Off * GrabDragPull + Walk).GetClampedToMaxSize(Cap);
+	const FVector Moving = Body->GetPhysicsLinearVelocity() * FVector(1.0f, 1.0f, 0.0f);
+	const FVector Accel = ((Wanted - Moving) * 8.0f).GetClampedToMaxSize(GrabDragMaxAccel);
+	Body->AddForce(Accel, NAME_None, true);
+	Body->WakeRigidBody();
+	return true;
 }
 
 void ADimhallowCharacter::UseItemReleased()
@@ -1547,6 +1931,10 @@ void ADimhallowCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(ADimhallowCharacter, KnockDownYaw);
 	DOREPLIFETIME(ADimhallowCharacter, PunchCount);
 	DOREPLIFETIME(ADimhallowCharacter, DraggingCorpse);
+	DOREPLIFETIME(ADimhallowCharacter, CarriedTeammate);
+	DOREPLIFETIME(ADimhallowCharacter, ShoulderCarrier);
+	DOREPLIFETIME(ADimhallowCharacter, PushingCart);
+	DOREPLIFETIME(ADimhallowCharacter, GrabbedItem);
 	DOREPLIFETIME(ADimhallowCharacter, bReadingMap);
 	DOREPLIFETIME(ADimhallowCharacter, bDead);
 	DOREPLIFETIME(ADimhallowCharacter, DownedServerTime);
@@ -1609,7 +1997,9 @@ void ADimhallowCharacter::SelectPreviousSlot() { if (!AdjustShellDrop(1)) Invent
 
 void ADimhallowCharacter::SelectInventorySlot(int32 SlotIndex)
 {
-	Inventory->RequestSelectSlot(SlotIndex);
+	// 숫자 키는 누를 때마다 그 칸을 들고 넣기를 오갑니다. X(맨손)는 언제나 넣기만 합니다
+	if (SlotIndex == INDEX_NONE) Inventory->RequestSelectSlot(INDEX_NONE);
+	else Inventory->RequestToggleSlot(SlotIndex);
 }
 
 void ADimhallowCharacter::RefreshLocalHeldItem()
@@ -1914,6 +2304,12 @@ void ADimhallowCharacter::EndPlay(const EEndPlayReason::Type Reason)
 	if (GetMesh()) GetMesh()->UnregisterOnBoneTransformsFinalizedDelegate(BodyHoldPoseHandle);
 	if (FirstPersonMesh) FirstPersonMesh->UnregisterOnBoneTransformsFinalizedDelegate(ArmsHoldPoseHandle);
 	StopRepairOnServer();
+	// 메고 있던 동료는 내려놓고, 나를 메던 동료는 빈손으로 돌려놓습니다
+	if (HasAuthority())
+	{
+		SetCarriedTeammateOnServer(nullptr);
+		if (IsValid(ShoulderCarrier) && ShoulderCarrier->CarriedTeammate == this) ShoulderCarrier->SetCarriedTeammateOnServer(nullptr);
+	}
 	SetFocusedInteractable(nullptr);
 	// the darkness belongs to the player's screen, not this body, so it would stay up after the body is gone
 	if (DownedDarkness)
@@ -2019,6 +2415,21 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		if (PoseMesh == GetMesh()) PlayerBodyPose::HangLimp(PoseMesh, GetActorQuat(), Hanger->GetVictimHangSettings(), Hanger->GetVictimHangAlpha(), Hanger->GetExecuteTime());
 		return;
 	}
+	// 동료 어깨에 메여 있으면 납치범에게 메인 것처럼 배를 축으로 접혀 머리와 팔이 동료 등 뒤로 늘어집니다
+	if (ShoulderCarrier)
+	{
+		if (PoseMesh == GetMesh())
+		{
+			PlayerBodyPose::FHangSettings Hang;
+			Hang.FoldAngle = ShoulderCarrier->CarriedFoldAngle;
+			Hang.HeadDrop = ShoulderCarrier->CarriedHeadDrop;
+			Hang.SwingAngle = ShoulderCarrier->CarriedSwingAngle;
+			Hang.SwingRate = ShoulderCarrier->CarriedSwingRate;
+			Hang.LegTrail = ShoulderCarrier->CarriedLegTrail;
+			PlayerBodyPose::HangLimp(PoseMesh, GetActorQuat(), Hang, 1.0f, GetWorld()->GetTimeSeconds());
+		}
+		return;
+	}
 
 	// 기어가는 동안에는 모션 자세를 그대로 둡니다. 허리 굽히기나 가슴 정면 맞추기가 엎드린 자세를 비틀기 때문입니다.
 	if (bPlayingCrawl) return;
@@ -2034,6 +2445,13 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		const float Lean = RepairLean * RepairPoseAlpha - MaskPullLean;
 		const FQuat Bend = MeshToActor * FRotator(FMath::Clamp(Pitch - Lean, -LookBendMaxPitch, LookBendMaxPitch), 0.0f, 0.0f).Quaternion() * MeshToActor.Inverse();
 		PlayerBodyPose::BendSpine(PoseMesh, Bend, LookBendSpineBones);
+	}
+
+	// 동료나 드럼통·재물을 어깨에 메고 있으면 메는 모션이 상체(1인칭은 두 팔)를 덮고, 손에 드는 자세는 쓰지 않습니다
+	if (ShoulderCarryAlpha > 0.0f)
+	{
+		ApplyShoulderCarryPose(PoseMesh);
+		return;
 	}
 
 	// 동료 얼굴의 가면을 떼는 동안은 두 손이 가면 가장자리를 쥡니다.
@@ -2075,6 +2493,9 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		}
 	}
 
+	// 아이템을 끌거나 카트를 미는 동안은 오른손을 앞으로 뻗어 잡고 있습니다
+	if (GrabPoseAlpha > 0.0f) ApplyGrabArm(PoseMesh, Look, GrabPoseAlpha);
+
 	if (HoldPoseAlpha <= 0.0f) return;
 	// 카메라는 1인칭 팔의 머리뼈에 붙어 있고, 몸 메시도 같은 뼈대라 같은 눈 위치를 씁니다.
 	const FVector EyeOffset = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetRelativeLocation() : FVector::ZeroVector;
@@ -2105,7 +2526,8 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 	// 화면에 고정된 아이템은 그 자리에 두고, 손이 아이템의 손잡이를 찾아갑니다.
 	if (HeldDefaults && HeldDefaults->IsFixedInView())
 	{
-		const FTransform Hand = HeldDefaults->GetHandInItem() * HeldDefaults->GetHeldViewTransform();
+		// 큰 물건은 아주 아래를 보면 따라 내려가지 않고 그 자리에 있습니다. 따라가면 몸 쪽으로 돌아 들어와 가슴에 박힙니다
+		const FTransform Hand = HeldDefaults->GetHandInItem() * HeldDefaults->GetHeldViewTransformAt(Pitch);
 		Right.HandOffset = Hand.GetLocation();
 		Right.HandRotation = Hand.GetRotation();
 		if (bReloading)
@@ -2168,7 +2590,7 @@ void ADimhallowCharacter::ApplyBodyPose(USkeletalMeshComponent* PoseMesh)
 		// 화면에 고정된 양손 아이템(배터리)은 아이템 자리를 몸 쪽으로 줄이고, 손은 아이템에서 같은 거리에 둡니다. 손만 줄이면 큰 아이템이 한쪽으로 쏠립니다
 		if (HeldDefaults && HeldDefaults->IsFixedInView() && HeldDefaults->IsHeldWithBothHands())
 		{
-			const FVector ItemCentre = HeldDefaults->GetHeldViewTransform().GetLocation();
+			const FVector ItemCentre = HeldDefaults->GetHeldViewTransformAt(Pitch).GetLocation();
 			Right.HandOffset = ToThirdPerson(ItemCentre) + (Right.HandOffset - ItemCentre);
 		}
 		else Right.HandOffset = ToThirdPerson(Right.HandOffset);
@@ -2304,14 +2726,15 @@ void ADimhallowCharacter::ApplyDebugOrbitVisibility()
 	for (UPrimitiveComponent* Part : Body)
 	{
 		Part->SetOwnerNoSee(!bDebugOrbit);
-		Part->SetFirstPersonPrimitiveType(BodyType);
+		Part->SetFirstPersonPrimitiveType(Part == GetMesh() ? EFirstPersonPrimitiveType::None : BodyType);
 		// 발전기를 수리하는 동안 손에 든 아이템은 보이지 않습니다.
 		if (Part != GetMesh()) Part->SetHiddenInGame(bRepairHidesItem);
 	}
 	TArray<UPrimitiveComponent*> Arms = { FirstPersonMesh, LocalHeldMesh, LocalHeldPartMesh, LocalHeldPart2Mesh };
 	Arms.Append(LocalReloadShells); Arms.Append(LocalEjectShells);
 	// 기어가는 동안에는 1인칭 몸의 상체가 낮아진 카메라 앞을 가리므로 숨깁니다.
-	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit || bPlayingCrawl || (Part != FirstPersonMesh && bRepairHidesItem));
+	// 동료 어깨에 메여 있는 동안도 1인칭 몸이 카메라 앞에 걸리므로 숨깁니다.
+	for (UPrimitiveComponent* Part : Arms) Part->SetHiddenInGame(bDebugOrbit || bPlayingCrawl || ShoulderCarrier || (Part != FirstPersonMesh && bRepairHidesItem));
 }
 
 bool ADimhallowCharacter::IsSpectatingCaptor() const
@@ -2416,7 +2839,7 @@ void ADimhallowCharacter::SetSpectatingCaptor(bool bOn)
 	{
 		if (!Part) continue;
 		Part->SetOwnerNoSee(!bOn && !bDebugOrbit);
-		Part->SetFirstPersonPrimitiveType(bDebugOrbit ? EFirstPersonPrimitiveType::None : BodyType);
+		Part->SetFirstPersonPrimitiveType((bDebugOrbit || Part == GetMesh()) ? EFirstPersonPrimitiveType::None : BodyType);
 		if (Part != GetMesh()) Part->SetHiddenInGame(bRepairHidesItem);
 	}
 
@@ -3302,9 +3725,255 @@ void ADimhallowCharacter::UpdateDownedSounds()
 
 float ADimhallowCharacter::GetCarryMoveSpeed() const
 {
-	// 배터리를 안고 있을 때 속도 상한(0이면 제한 없이 평소처럼 걷고 뜁니다). 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
-	const ABatteryItem* Battery = Cast<ABatteryItem>(Inventory ? Inventory->GetEquippedItem() : nullptr);
-	return Battery && !bDowned && Battery->GetCarryMoveSpeed() > 0.0f ? Battery->GetCarryMoveSpeed() : -1.0f;
+	// 배터리·무거운 폐기물을 안고 있을 때 속도 상한(0이면 제한 없이 평소처럼 걷고 뜁니다). 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
+	const AItemBase* Held = Inventory ? Inventory->GetEquippedItem() : nullptr;
+	return Held && !bDowned && Held->GetCarryMoveSpeed() > 0.0f ? Held->GetCarryMoveSpeed() : -1.0f;
+}
+
+float ADimhallowCharacter::GetTeammateCarryMoveSpeed() const
+{
+	// 동료를 메고 있으면 걷기만 됩니다. 메고 있는 동료는 모든 컴퓨터에 복제되어 이동 예측도 같습니다
+	return CarriedTeammate && !bDowned ? CarryTeammateMoveSpeed : -1.0f;
+}
+
+bool ADimhallowCharacter::IsShoulderCarrying() const
+{
+	if (CarriedTeammate) return true;
+	const AItemBase* Held = ThirdPersonDisplayedItemClass ? ThirdPersonDisplayedItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	return Held && Held->IsShoulderCarry();
+}
+
+bool ADimhallowCharacter::CanCarryTeammate(const ADimhallowCharacter* Teammate) const
+{
+	// 기어가고 있는(아직 죽지 않은) 동료만, 괴물이나 다른 동료가 잡고 있지 않을 때, 두 손이 빌 수 있을 때 멥니다
+	if (!IsValid(Teammate) || Teammate == this || Teammate->IsActorBeingDestroyed() || !Teammate->bDowned || Teammate->bDead || Teammate->bEscaped
+		|| Teammate->Executor || Teammate->ShoulderCarrier || Teammate->CarriedTeammate) return false;
+	if (!CanPlay() || bDowned || Executor || ShoulderCarrier || CarriedTeammate || ClingingMask || IsKnockedDown()) return false;
+	return FVector::Dist(GetActorLocation(), Teammate->GetActorLocation()) <= InteractionDistance + CarryTeammateReachSlack;
+}
+
+float ADimhallowCharacter::GetCarryHoldProgress() const
+{
+	if (CarryHoldStart < 0.0 || !GetWorld()) return -1.0f;
+	return FMath::Clamp(static_cast<float>(GetWorld()->GetTimeSeconds() - CarryHoldStart) / FMath::Max(CarryTeammateHoldTime, 0.01f), 0.0f, 1.0f);
+}
+
+ADimhallowCharacter* ADimhallowCharacter::FindCarryableTeammate() const
+{
+	if (IsOutOfPlay() || CarriedTeammate) return nullptr;
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || PC->IsLookInputIgnored()) return nullptr;
+	FVector ViewLocation;
+	FRotator ViewRotation;
+	PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
+	// 바닥에 엎드린 몸 한가운데를 보고 고릅니다. 캡슐 가운데는 엎드린 몸보다 높이 떠 있습니다
+	ADimhallowCharacter* Best = nullptr;
+	// 쓰러진 동료 곁의 아이템을 주우려다 동료를 메지 않도록, 몸을 꽤 똑바로 볼 때만 고릅니다
+	float BestDot = 0.9f;
+	for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+	{
+		ADimhallowCharacter* Other = *It;
+		if (!CanCarryTeammate(Other)) continue;
+		const FVector Body = Other->GetMesh() ? Other->GetMesh()->Bounds.Origin : Other->GetActorLocation();
+		const FVector ToBody = Body - ViewLocation;
+		if (ToBody.Size() > InteractionDistance + 60.0f) continue;
+		const float Dot = FVector::DotProduct(ToBody.GetSafeNormal(), ViewRotation.Vector());
+		if (Dot > BestDot) { BestDot = Dot; Best = Other; }
+	}
+	return Best;
+}
+
+void ADimhallowCharacter::ServerSetCarriedTeammate_Implementation(ADimhallowCharacter* Teammate)
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || PC->GetPawn() != this) return;
+	SetCarriedTeammateOnServer(Teammate);
+}
+
+bool ADimhallowCharacter::SetCarriedTeammateOnServer(ADimhallowCharacter* Teammate)
+{
+	if (!HasAuthority()) return false;
+	if (Teammate)
+	{
+		if (!CanCarryTeammate(Teammate)) return false;
+		// 두 손으로 동료를 붙잡으므로 하던 일을 멈추고, 안고 있던 짐은 발밑에 내려놓고, 손에 든 것은 넣어 둡니다
+		StopRepairOnServer();
+		if (AItemBase* Item = Inventory->GetEquippedItem()) Item->CancelUseOnServer();
+		if (Inventory->IsHoldingHeavyItem()) Inventory->DropItem(Inventory->GetEquippedItem());
+		Inventory->HolsterOnServer();
+		Inventory->SetLocked(true);
+		CarriedTeammate = Teammate;
+		Teammate->ShoulderCarrier = this;
+		// 메인 몸은 스스로 기지 못하고, 메는 사람이 매 틱 어깨 위로 옮깁니다
+		Teammate->GetCharacterMovement()->StopMovementImmediately();
+		Teammate->GetCharacterMovement()->DisableMovement();
+		Teammate->OnRep_ShoulderCarrier();
+		Teammate->ForceNetUpdate();
+		ForceNetUpdate();
+		UpdateCarriedTeammate();
+		UE_LOG(LogDimhallow, Log, TEXT("[Carry][Server] %s lifted %s"), *GetName(), *Teammate->GetName());
+		return true;
+	}
+	if (!CarriedTeammate) return false;
+	ADimhallowCharacter* Down = CarriedTeammate;
+	CarriedTeammate = nullptr;
+	if (!bDowned && !bDead && !bEscaped && !Executor && !ClingingMask) Inventory->SetLocked(false);
+	ForceNetUpdate();
+	if (!IsValid(Down)) return true;
+	Down->ShoulderCarrier = nullptr;
+	// 앞쪽 바닥에 내려놓습니다. 벽에 붙어 있으면 벽 앞까지만, 아래에 바닥이 없으면 내 발밑에 둡니다
+	const float HalfHeight = Down->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	FVector Ahead = GetActorLocation() + Forward * (GetCapsuleComponent()->GetScaledCapsuleRadius() + Down->GetCapsuleComponent()->GetScaledCapsuleRadius() + CarryTeammateDropDistance);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CarryDrop), false, this);
+	Params.AddIgnoredActor(Down);
+	FHitResult Hit;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, GetActorLocation(), Ahead, ECC_Visibility, Params))
+		Ahead = Hit.Location - Forward * Down->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	FVector Spot = GetActorLocation();
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Ahead + FVector(0.0f, 0.0f, 50.0f), Ahead - FVector(0.0f, 0.0f, 400.0f), ECC_Visibility, Params))
+		Spot = Hit.Location + FVector(0.0f, 0.0f, HalfHeight + 2.0f);
+	Down->SetActorLocationAndRotation(Spot, FRotator(0.0f, GetActorRotation().Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+	// 죽어서 늘어진 몸은 그대로 두고, 아직 기절해 있거나 그사이 일으켜졌으면 다시 움직이게 합니다
+	if (!Down->bDead) Down->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Down->OnRep_ShoulderCarrier();
+	Down->ForceNetUpdate();
+	UE_LOG(LogDimhallow, Log, TEXT("[Carry][Server] %s set down %s"), *GetName(), *Down->GetName());
+	return true;
+}
+
+void ADimhallowCharacter::UpdateCarriedTeammate()
+{
+	if (!CarriedTeammate) return;
+	ADimhallowCharacter* Carried = CarriedTeammate;
+	// 메인 동료가 일어나거나 죽거나, 내가 쓰러지거나 괴물에게 잡히면 그 자리에 내려놓습니다
+	if (HasAuthority() && (!IsValid(Carried) || !Carried->bDowned || Carried->bDead || Carried->bEscaped || Carried->Executor || Carried->ShoulderCarrier != this
+		|| !CanPlay() || bDowned || Executor || IsKnockedDown() || ClingingMask))
+	{
+		SetCarriedTeammateOnServer(nullptr);
+		return;
+	}
+	if (!IsValid(Carried)) return;
+	// 모든 컴퓨터에서 같은 계산으로 어깨 위에 올립니다. 몸의 어깨·목뼈에서 자리를 잡아 메는 모션의 들썩임을 그대로 따라갑니다
+	const FVector Seat = GetShoulderSeat(GetMesh()) + FVector(0.0f, 0.0f, CarriedTeammateLift);
+	Carried->SetActorLocationAndRotation(Seat, FRotator(0.0f, GetActorRotation().Yaw + CarriedTeammateYaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void ADimhallowCharacter::OnRep_ShoulderCarrier()
+{
+	// 메인 몸은 메는 사람과 부딪히지 않습니다. 부딪히면 서로 밀어내 떨립니다
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ShoulderCarrier ? ECR_Ignore : ECR_Block);
+	if (ShoulderCarrier && !HasAuthority())
+	{
+		GetCharacterMovement()->StopMovementImmediately();
+		FRepMovement& Movement = GetReplicatedMovement_Mutable();
+		Movement.LinearVelocity = FVector::ZeroVector;
+		Movement.Acceleration = FVector::ZeroVector;
+	}
+	// 메여 있는 동안 몸의 방향은 메는 사람이 정합니다. 내 컨트롤러가 몸을 시선 쪽으로 돌려놓지 않게 합니다
+	if (IsLocallyControlled())
+	{
+		if (ShoulderCarrier && bUseControllerRotationYaw)
+		{
+			bYawBeforeShoulder = true;
+			bUseControllerRotationYaw = false;
+		}
+		else if (!ShoulderCarrier && bYawBeforeShoulder && !bDead)
+		{
+			bUseControllerRotationYaw = true;
+		}
+		if (!ShoulderCarrier) bYawBeforeShoulder = false;
+	}
+	UpdateDownedAnimation();
+	ApplyDebugOrbitVisibility();
+}
+
+FVector ADimhallowCharacter::GetShoulderSeat(const USkeletalMeshComponent* Body) const
+{
+	if (Body && Body->GetSkeletalMeshAsset())
+	{
+		const FVector Shoulder = Body->GetBoneLocation(ShoulderSeatBone);
+		const FVector Neck = Body->GetBoneLocation(ShoulderSeatNeckBone);
+		if (!Shoulder.IsNearlyZero() && !Neck.IsNearlyZero()) return FMath::Lerp(Shoulder, Neck, ShoulderSeatTowardNeck);
+	}
+	return GetActorLocation() + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.5f);
+}
+
+void ADimhallowCharacter::UpdateShoulderCarry(float DeltaSeconds)
+{
+	ShoulderCarryAlpha = FMath::FInterpConstantTo(ShoulderCarryAlpha, IsShoulderCarrying() && !IsOutOfPlay() && !IsKnockedDown() ? 1.0f : 0.0f,
+		DeltaSeconds, ShoulderCarryBlendSpeed);
+	if (GetNetMode() == NM_DedicatedServer || !ShoulderCarryAnimation || !GetMesh() || !GetMesh()->GetSkeletalMeshAsset()) return;
+	if (ShoulderCarryAlpha <= 0.0f)
+	{
+		if (ShoulderCarryPoseMesh && ShoulderCarryPoseMesh->IsPlaying()) ShoulderCarryPoseMesh->Stop();
+		return;
+	}
+	// 숨긴 복제 몸이 메는 모션을 반복 재생하고, 몸과 1인칭 팔은 그 자세를 읽어 덮습니다(쇠지렛대 휘두르기와 같은 방식)
+	if (!ShoulderCarryPoseMesh)
+	{
+		ShoulderCarryPoseMesh = NewObject<USkeletalMeshComponent>(this, TEXT("ShoulderCarryPoseMesh"));
+		// 몸의 자식이면 몸보다 늦게 계산돼 서로 기다리게 되므로 캡슐에 붙입니다. 자세만 읽고 위치는 쓰지 않습니다
+		ShoulderCarryPoseMesh->SetupAttachment(GetCapsuleComponent());
+		ShoulderCarryPoseMesh->SetSkeletalMeshAsset(GetMesh()->GetSkeletalMeshAsset());
+		ShoulderCarryPoseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		ShoulderCarryPoseMesh->SetHiddenInGame(true);
+		ShoulderCarryPoseMesh->SetCastShadow(false);
+		ShoulderCarryPoseMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		ShoulderCarryPoseMesh->RegisterComponent();
+		GetMesh()->AddTickPrerequisiteComponent(ShoulderCarryPoseMesh);
+		if (FirstPersonMesh) FirstPersonMesh->AddTickPrerequisiteComponent(ShoulderCarryPoseMesh);
+	}
+	const UAnimSingleNodeInstance* Single = ShoulderCarryPoseMesh->GetSingleNodeInstance();
+	if (!ShoulderCarryPoseMesh->IsPlaying() || !Single || Single->GetAnimationAsset() != ShoulderCarryAnimation)
+		ShoulderCarryPoseMesh->PlayAnimation(ShoulderCarryAnimation, true);
+}
+
+void ADimhallowCharacter::ApplyShoulderCarryPose(USkeletalMeshComponent* PoseMesh)
+{
+	if (ShoulderCarryAlpha <= 0.0f || !ShoulderCarryPoseMesh || !PoseMesh || !PoseMesh->GetSkeletalMeshAsset() || !ShoulderCarryPoseMesh->GetSkeletalMeshAsset()) return;
+	const TArray<FTransform>& Source = ShoulderCarryPoseMesh->GetComponentSpaceTransforms();
+	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(PoseMesh->GetComponentSpaceTransforms());
+	if (Source.Num() == 0 || Pose.Num() == 0) return;
+	const FReferenceSkeleton& Skeleton = PoseMesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const FReferenceSkeleton& SourceSkeleton = ShoulderCarryPoseMesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const bool bBody = PoseMesh == GetMesh();
+	auto IsUnder = [&Skeleton](int32 Bone, int32 Top)
+	{
+		while (Bone != INDEX_NONE && Bone != Top) Bone = Skeleton.GetParentIndex(Bone);
+		return Bone == Top && Top != INDEX_NONE;
+	};
+	// 3인칭 몸은 상체 전체를, 1인칭 팔은 두 팔만 덮습니다. 1인칭 머리까지 움직이면 거기 붙은 카메라가 흔들립니다.
+	// 뼈는 이름으로 짝지어 1인칭 팔 메시의 뼈 순서가 달라도 맞게 읽습니다
+	const TArray<FName> Roots = bBody ? TArray<FName>{ UseAnimationRootBone } : TArray<FName>{ TEXT("clavicle_l"), TEXT("clavicle_r") };
+	for (const FName& RootName : Roots)
+	{
+		const int32 Root = Skeleton.FindBoneIndex(RootName);
+		const int32 Parent = Root != INDEX_NONE ? Skeleton.GetParentIndex(Root) : INDEX_NONE;
+		const int32 SourceParent = Parent != INDEX_NONE ? SourceSkeleton.FindBoneIndex(Skeleton.GetBoneName(Parent)) : INDEX_NONE;
+		if (!Pose.IsValidIndex(Root) || !Pose.IsValidIndex(Parent) || !Source.IsValidIndex(SourceParent)) continue;
+		// 모션의 자세를 부모 뼈 기준으로 옮겨 붙여, 걷는 다리와 골반 흔들림(1인칭은 몸통)은 그대로 씁니다
+		const FTransform SourceToPose = Source[SourceParent].Inverse() * Pose[Parent];
+		for (int32 Bone = Root; Bone < Pose.Num(); ++Bone)
+		{
+			if (!IsUnder(Bone, Root)) continue;
+			const int32 SourceBone = SourceSkeleton.FindBoneIndex(Skeleton.GetBoneName(Bone));
+			if (!Source.IsValidIndex(SourceBone)) continue;
+			const FTransform Wanted = Source[SourceBone] * SourceToPose;
+			Pose[Bone].SetRotation(FQuat::Slerp(Pose[Bone].GetRotation(), Wanted.GetRotation(), ShoulderCarryAlpha).GetNormalized());
+			Pose[Bone].SetTranslation(FMath::Lerp(Pose[Bone].GetTranslation(), Wanted.GetTranslation(), ShoulderCarryAlpha));
+		}
+	}
+	// 어깨에 메는 아이템은 손이 아니라 어깨 위 자리에 올립니다. 손 소켓에서 떼어 이 몸에 직접 붙입니다
+	const TSubclassOf<AItemBase> ItemClass = bBody ? ThirdPersonDisplayedItemClass : DisplayedItemClass;
+	const AItemBase* Item = ItemClass ? ItemClass->GetDefaultObject<AItemBase>() : nullptr;
+	UStaticMeshComponent* Held = bBody ? ThirdPersonHeldMesh.Get() : LocalHeldMesh.Get();
+	if (!Item || !Item->IsShoulderCarry() || !Held || !Held->IsVisible()) return;
+	if (Held->GetAttachParent() != PoseMesh || !Held->GetAttachSocketName().IsNone())
+		Held->AttachToComponent(PoseMesh, FAttachmentTransformRules::KeepWorldTransform);
+	FTransform OnShoulder = Item->GetShoulderCarryTransform() * FTransform(FRotator(0.0f, GetActorRotation().Yaw, 0.0f), GetShoulderSeat(PoseMesh));
+	OnShoulder.SetScale3D(Held->GetComponentScale());
+	Held->SetWorldTransform(OnShoulder);
 }
 
 float ADimhallowCharacter::GetCorpseDragMoveSpeed() const
@@ -3344,7 +4013,8 @@ void ADimhallowCharacter::UpdateDownedAnimation()
 	USkeletalMeshComponent* Body = GetMesh();
 	if (!Body) return;
 	// 죽으면 기어가는 모션 대신 래그돌로 늘어지므로(OnRep_Dead) 모션을 다시 틀지 않습니다.
-	const bool bWantCrawl = bDowned && !bEscaped && !bRagdolled && DownedCrawlAnimation;
+	// 동료 어깨에 메여 있는 동안은 기지 않고, 선 몸을 어깨 위에 접습니다(ApplyBodyPose)
+	const bool bWantCrawl = bDowned && !bEscaped && !bRagdolled && !ShoulderCarrier && DownedCrawlAnimation;
 	if (bWantCrawl != bPlayingCrawl)
 	{
 		bPlayingCrawl = bWantCrawl;
@@ -4187,7 +4857,7 @@ void ADimhallowCharacter::ApplyKnockDownPose(USkeletalMeshComponent* PoseMesh)
 void ADimhallowCharacter::ServerPunch_Implementation()
 {
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (!PunchAnimation || Now - LastPunchServerTime < PunchInterval || !CanPlay() || IsKnockedDown() || RepairGenerator || Executor) return;
+	if (!PunchAnimation || Now - LastPunchServerTime < PunchInterval || !CanPlay() || IsKnockedDown() || RepairGenerator || Executor || IsGrabbing()) return;
 	if (Inventory && Inventory->GetEquippedItem()) return;
 	LastPunchServerTime = Now;
 	++PunchCount;
@@ -4361,6 +5031,22 @@ void ADimhallowCharacter::ApplyPunchPose(USkeletalMeshComponent* PoseMesh, bool 
 	{
 		if (IsUnder(Bone, Upper)) Blend(Bone, Source[Bone] * ToBody, PunchAlpha);
 	}
+}
+
+void ADimhallowCharacter::ApplyGrabArm(USkeletalMeshComponent* PoseMesh, const FQuat& Look, float Alpha)
+{
+	// 오른팔을 IK로 눈앞 조금 아래로 뻗습니다. 손은 팔뚝 방향을 그대로 이어 손목이 꺾이지 않게 하고, 손가락은 살짝 오므려 쥔 모양입니다
+	PlayerBodyPose::FArmSettings Arm;
+	Arm.EyeOffset = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetRelativeLocation() : FVector::ZeroVector;
+	Arm.HandOffset = GrabHandOffset;
+	Arm.ElbowHint = RepairElbowHintRight;
+	const FVector Reach = GrabHandOffset - RepairShoulderOffset;
+	const FRotator Along(FMath::RadiansToDegrees(FMath::Atan2(Reach.Z, Reach.Size2D())), FMath::RadiansToDegrees(FMath::Atan2(Reach.Y, Reach.X)), 0.0f);
+	Arm.HandRotation = Along.Quaternion() * RepairHandRotationRight.Quaternion();
+	Arm.FingerCurl = GrabFingerCurl;
+	Arm.ThumbCurl = GrabThumbCurl;
+	Arm.MaxStretch = 1.1f;
+	PlayerBodyPose::ApplyArm(PoseMesh, Look, Arm, FMath::SmoothStep(0.0f, 1.0f, Alpha));
 }
 
 float ADimhallowCharacter::GetPunchHitDelay() const

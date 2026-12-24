@@ -147,8 +147,8 @@ int32 UInventoryComponent::TryAddItem(AItemBase* Item)
 	// 월드 액터를 제거하지 않고 숨겨서 보관합니다. 탄약 같은 아이템 상태가 그대로 유지됩니다.
 	Slots[EmptySlot] = Item;
 	Item->OnPickedUp(Pawn);
-	// 배터리는 주우면 바로 두 팔로 안습니다(주머니에 넣을 수 없습니다)
-	if (Item->IsA<ABatteryItem>()) SelectedSlotIndex = EmptySlot;
+	// 배터리·무거운 폐기물은 주우면 바로 두 팔로 안습니다(주머니에 넣을 수 없습니다)
+	if (Item->IsHeavyCarry()) SelectedSlotIndex = EmptySlot;
 	CommitSlotsChange();
 
 	// 옮긴 총알은 장착 해제가 끝난 뒤에 제거합니다.
@@ -196,6 +196,20 @@ void UInventoryComponent::RequestSelectSlot(int32 SlotIndex)
 	ServerSelectSlot(SlotIndex);
 }
 
+void UInventoryComponent::RequestToggleSlot(int32 SlotIndex)
+{
+	const APawn* Pawn = GetOwnerPawn();
+	if (!Pawn || !Pawn->IsLocallyControlled() || !CanOwnerUseInventory() || !Slots.IsValidIndex(SlotIndex)) return;
+	ServerToggleSlot(SlotIndex);
+}
+
+void UInventoryComponent::ServerToggleSlot_Implementation(int32 SlotIndex)
+{
+	// 이미 손에 든 칸의 숫자 키를 다시 누르면 넣고 맨손이 됩니다. 빈 칸이거나 다른 칸이면 그 칸을 고릅니다
+	const bool bPutAway = Slots.IsValidIndex(SlotIndex) && SlotIndex == SelectedSlotIndex && Slots[SlotIndex];
+	ServerSelectSlot_Implementation(bPutAway ? INDEX_NONE : SlotIndex);
+}
+
 void UInventoryComponent::RequestCycleSlot(int32 Step)
 {
 	const APawn* Pawn = GetOwnerPawn();
@@ -230,6 +244,13 @@ void UInventoryComponent::ServerSelectSlot_Implementation(int32 SlotIndex)
 	CommitSlotsChange();
 	UE_LOG(LogDimhallow, Log, TEXT("[Equipment][Server] %s slot: %d / item: %s"),
 		*GetNameSafe(GetOwner()), SlotIndex + 1, *GetNameSafe(EquippedItem.Get()));
+}
+
+void UInventoryComponent::HolsterOnServer()
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || SelectedSlotIndex == INDEX_NONE) return;
+	SelectedSlotIndex = INDEX_NONE;
+	CommitSlotsChange();
 }
 
 void UInventoryComponent::RequestDropSelected()
@@ -536,5 +557,5 @@ bool UInventoryComponent::DropItem(AItemBase* Item)
 
 bool UInventoryComponent::IsHoldingHeavyItem() const
 {
-	return EquippedItem && EquippedItem->IsA<ABatteryItem>();
+	return EquippedItem && EquippedItem->IsHeavyCarry();
 }
