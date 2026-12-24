@@ -48,13 +48,13 @@ bool FMonsterDropTest::RunTest(const FString& Parameters)
 	// 바닥 윗면이 Z=0입니다
 	AddBlock(World, FVector(0, 0, -10), FVector(8000, 8000, 10));
 
-	// 모든 전리품은 팔 수 있는 상품이고, 메시·아이콘·이름이 있으며 지금은 값이 50입니다
+	// 모든 전리품은 팔 수 있는 상품이고, 메시·아이콘·이름이 있으며 값이 정해져 있습니다
 	const TArray<UClass*> AllDrops = { ALightSeekerEyeItem::StaticClass(), ALightFearEyeItem::StaticClass(), ASpiderEarItem::StaticClass(),
 		AShotFearAntlerItem::StaticClass(), AFaceClingerShardItem::StaticClass(), AKidnapperHatItem::StaticClass() };
 	for (UClass* Kind : AllDrops)
 	{
 		const AMonsterDropItem* Defaults = GetDefault<AMonsterDropItem>(Kind);
-		TestEqual(*FString::Printf(TEXT("%s is worth 50"), *Kind->GetName()), Defaults->GetPrice(), 50);
+		TestTrue(*FString::Printf(TEXT("%s has a price"), *Kind->GetName()), Defaults->GetPrice() > 0);
 		TestNotNull(*FString::Printf(TEXT("%s has a mesh"), *Kind->GetName()), Defaults->GetItemMesh()->GetStaticMesh().Get());
 		TestNotNull(*FString::Printf(TEXT("%s has an icon"), *Kind->GetName()), Defaults->GetIcon());
 		TestFalse(*FString::Printf(TEXT("%s has a name"), *Kind->GetName()), Defaults->GetDisplayName().IsEmpty());
@@ -123,6 +123,10 @@ bool FMonsterDropTest::RunTest(const FString& Parameters)
 			for (TActorIterator<AMonsterDropItem> It(World); It; ++It)
 				if (FVector::Dist2D(It->GetActorLocation(), Where) <= 600.0f) ++Count;
 			TestEqual(TEXT("Nothing drops with monster drops off"), Count, 0);
+			// 둘 중 하나만: 시체 끌기를 고르면 시체를 팔 수 있고, 전리품을 고르면 시체는 못 팝니다
+			TestTrue(TEXT("The body sells when dragging is picked"), Monster->CanBeSoldAsCorpse());
+			Room->SetMonsterDrops(true);
+			TestFalse(TEXT("The body doesn't sell when trophies are picked"), Monster->CanBeSoldAsCorpse());
 		}
 		Room->SetMonsterDrops(true);
 	}

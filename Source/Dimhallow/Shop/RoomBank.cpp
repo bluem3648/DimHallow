@@ -415,7 +415,7 @@ void ARoomBank::SetMonsterDrops(bool bOn)
 	GetLedger()->bMonsterDrops = bOn;
 	PullFromLedger();
 	CommitIfSafe();
-	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Monster drops %s"), bOn ? TEXT("on") : TEXT("off"));
+	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Killed monsters pay by %s"), bOn ? TEXT("trophies") : TEXT("dragging bodies"));
 }
 
 void ARoomBank::AddClearedRound()

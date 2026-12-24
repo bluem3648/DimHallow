@@ -7,7 +7,7 @@
 
 AMonsterDropItem::AMonsterDropItem()
 {
-	// 지금은 모든 전리품이 같은 값입니다. 종류별 값은 각 클래스 디테일 패널의 Price에서 바꿉니다
+	// 잡기 쉬운 괴물의 값. 자꾸 도망가서 잡기 어려운 괴물의 전리품은 각 생성자에서 더 비싸게 정합니다
 	Price = 50;
 	// 토템(BP_Item_Valuable_Totem)과 같은 손모양으로 오른손에 쥡니다. 쥐는 자리는 종류마다 메시 아래쪽으로 정합니다
 	static ConstructorHelpers::FObjectFinder<USoundBase> Pickup(TEXT("/Game/Audio/Interaction/Item_Pickup.Item_Pickup"));
@@ -38,6 +38,7 @@ ALightSeekerEyeItem::ALightSeekerEyeItem()
 
 ALightFearEyeItem::ALightFearEyeItem()
 {
+	Price = 100;
 	SetUpDrop(TEXT("LightFearEye"), NSLOCTEXT("Item", "LightFearEye", "흐린 눈알"));
 	HandGripPoint = FVector(0.0f, -1.0f, -3.5f);
 }
@@ -52,6 +53,7 @@ ASpiderEarItem::ASpiderEarItem()
 
 AShotFearAntlerItem::AShotFearAntlerItem()
 {
+	Price = 150;
 	SetUpDrop(TEXT("ShotFearAntler"), NSLOCTEXT("Item", "ShotFearAntler", "썩은 뿔"));
 	// 61 cm로 길어서 밑동을 쥐고 끝이 앞으로 뻗게 듭니다. 바닥에서는 넓은 면으로 눕습니다
 	HeldOffset = FTransform(FRotator(0.0f, -90.0f, 0.0f), FVector(52.0f, 20.0f, -14.0f));
@@ -68,6 +70,7 @@ AFaceClingerShardItem::AFaceClingerShardItem()
 
 AKidnapperHatItem::AKidnapperHatItem()
 {
+	Price = 150;
 	SetUpDrop(TEXT("KidnapperHat"), NSLOCTEXT("Item", "KidnapperHat", "낡은 산타 모자"));
 	// 37 cm라 조금 멀리, 털 테두리를 쥡니다
 	HeldOffset = FTransform(FVector(45.0f, 20.0f, -14.0f));

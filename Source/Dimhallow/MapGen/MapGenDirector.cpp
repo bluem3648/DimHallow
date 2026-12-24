@@ -1142,7 +1142,7 @@ void AMapGenDirector::BeginPlay()
 			FMath::RandInit(UseSeed);
 		}
 #endif
-		// 시체 판매기 모듈은 로비 모니터에서 방장이 켠 방에서만 놓습니다. 시드와 함께 복제되어 클라이언트도 같은 맵을 만듭니다
+		// 시체 판매기 모듈은 로비 모니터에서 방장이 시체 끌기를 고르고 켠 방에서만 놓습니다. 시드와 함께 복제되어 클라이언트도 같은 맵을 만듭니다
 		bCorpseLiftModules = ReadCorpseLiftSetting();
 		Generate(UseSeed != 0 ? UseSeed : FMath::RandRange(1, MAX_int32));
 	}
@@ -1155,7 +1155,7 @@ bool AMapGenDirector::ReadCorpseLiftSetting() const
 	int32 FromCommandLine = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("CorpseLiftModules="), FromCommandLine)) return FromCommandLine != 0;
 #endif
-	if (ARoomBank* Bank = ARoomBank::Get(this)) return Bank->AreCorpseLiftModulesOn();
+	if (ARoomBank* Bank = ARoomBank::Get(this)) return Bank->AreCorpseLiftModulesOn() && !Bank->AreMonsterDropsOn();
 	return bCorpseLiftModules;
 }
 

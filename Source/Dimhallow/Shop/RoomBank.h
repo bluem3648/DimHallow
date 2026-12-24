@@ -395,10 +395,10 @@ public:
 	/** Server: turns corpse lift modules on or off for the next maps. Saved with the room */
 	void SetCorpseLiftModules(bool bOn);
 
-	/** Whether killed monsters drop a sellable item */
+	/** How killed monsters pay, one or the other: true drops a sellable trophy, false lets players drag the body off to sell */
 	bool AreMonsterDropsOn() const { return bMonsterDrops; }
 
-	/** Server: turns monster drops on or off. Saved with the room */
+	/** Server: picks trophies (true) or dragging bodies (false). Saved with the room */
 	void SetMonsterDrops(bool bOn);
 
 	/** Temporary: true if the host picked the map debug mode, which opens the default map in AMapDebugGameMode. Always false in shipping builds */

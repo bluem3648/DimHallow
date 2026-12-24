@@ -1,4 +1,5 @@
 #include "Interaction/CorpseLiftActor.h"
+#include "Shop/RoomBank.h"
 #include "Match/SubMission.h"
 #include "Monster/MonsterBase.h"
 #include "DimhallowCharacter.h"
@@ -115,6 +116,9 @@ void ACorpseLiftActor::FindCorpsesOnPlate(TArray<AMonsterBase*>& OutCorpses) con
 FText ACorpseLiftActor::GetInteractionText_Implementation() const
 {
 	if (RunStartTime >= 0.0f) return NSLOCTEXT("CorpseLift", "Busy", "움직이는 중");
+	// 방장이 로비에서 전리품을 고른 판에는 시체를 끌 수 없으니 그렇게 알려 줍니다
+	if (const ARoomBank* Room = ARoomBank::Find(this); Room && Room->AreMonsterDropsOn())
+		return NSLOCTEXT("CorpseLift", "DropsMode", "이번 판은 시체 대신 전리품을 팝니다");
 	TArray<AMonsterBase*> Corpses;
 	FindCorpsesOnPlate(Corpses);
 	if (Corpses.Num() == 0) return NSLOCTEXT("CorpseLift", "Empty", "괴물 시체를 판 위로 끌어오세요");

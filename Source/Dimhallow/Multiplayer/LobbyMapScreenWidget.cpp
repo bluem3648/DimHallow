@@ -188,11 +188,10 @@ TSharedRef<SWidget> ULobbyMapScreenWidget::RebuildWidget()
 	List->SetScrollBarVisibility(ESlateVisibility::Collapsed);
 	LeftColumn->AddChildToVerticalBox(List)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
-	// 맵 목록 아래 방 설정: 시체 판매기를 숲 곳곳(S 자리 2곳)에 둘지. 방장만 누를 수 있고 모두에게 같은 값이 보입니다
+	// 맵 목록 아래 방 설정: 죽인 괴물로 돈을 버는 방식을 전리품과 시체 끌기 중 하나만 고릅니다. 방장만 누를 수 있고 모두에게 같은 값이 보입니다
 	UTextBlock* OptionsTitle = MakeText(22, PhosphorDim);
-	OptionsTitle->SetText(NSLOCTEXT("LobbyMap", "Options", "> 판 설정"));
+	OptionsTitle->SetText(NSLOCTEXT("LobbyMap", "Options", "> 판 설정: 잡은 괴물"));
 	LeftColumn->AddChildToVerticalBox(OptionsTitle)->SetPadding(FMargin(0, 12, 0, 4));
-	CorpseLiftButton = WidgetTree->ConstructWidget<UButton>();
 	FButtonStyle OptionStyle;
 	OptionStyle.Normal = Block(FLinearColor::Transparent, PhosphorDim, 2.0f);
 	OptionStyle.Hovered = Block(RowHover, Phosphor, 2.0f);
@@ -200,21 +199,22 @@ TSharedRef<SWidget> ULobbyMapScreenWidget::RebuildWidget()
 	OptionStyle.Disabled = OptionStyle.Normal;
 	OptionStyle.NormalPadding = OptionStyle.PressedPadding = FMargin(8, 4);
 	SilentFog::ApplyButtonSounds(OptionStyle);
-	CorpseLiftButton->SetStyle(OptionStyle);
+	const auto AddOption = [&](TObjectPtr<UButton>& Button, TObjectPtr<UTextBlock>& Text, const FMargin& OptionPadding)
+	{
+		Button = WidgetTree->ConstructWidget<UButton>();
+		Button->SetStyle(OptionStyle);
+		Text = MakeText(22, Phosphor);
+		Button->SetContent(Text);
+		if (UButtonSlot* OptionSlot = Cast<UButtonSlot>(Text->Slot)) OptionSlot->SetHorizontalAlignment(HAlign_Left);
+		LeftColumn->AddChildToVerticalBox(Button)->SetPadding(OptionPadding);
+	};
+	AddOption(MonsterDropButton, MonsterDropText, FMargin(0));
+	MonsterDropButton->OnClicked.AddDynamic(this, &ULobbyMapScreenWidget::HandlePickMonsterDrops);
+	AddOption(CorpseDragButton, CorpseDragText, FMargin(0, 4, 0, 0));
+	CorpseDragButton->OnClicked.AddDynamic(this, &ULobbyMapScreenWidget::HandlePickCorpseDrag);
+	// 시체를 끌 때만 쓰는 설정이라 그 아래에 들여 둡니다
+	AddOption(CorpseLiftButton, CorpseLiftText, FMargin(24, 4, 0, 0));
 	CorpseLiftButton->OnClicked.AddDynamic(this, &ULobbyMapScreenWidget::HandleCorpseLiftToggle);
-	CorpseLiftText = MakeText(22, Phosphor);
-	CorpseLiftButton->SetContent(CorpseLiftText);
-	if (UButtonSlot* OptionSlot = Cast<UButtonSlot>(CorpseLiftText->Slot)) OptionSlot->SetHorizontalAlignment(HAlign_Left);
-	LeftColumn->AddChildToVerticalBox(CorpseLiftButton);
-
-	// 괴물이 죽을 때 전리품을 떨굴지. 시체 판매기 방식과 견주어 보려고 따로 켜고 끕니다
-	MonsterDropButton = WidgetTree->ConstructWidget<UButton>();
-	MonsterDropButton->SetStyle(OptionStyle);
-	MonsterDropButton->OnClicked.AddDynamic(this, &ULobbyMapScreenWidget::HandleMonsterDropToggle);
-	MonsterDropText = MakeText(22, Phosphor);
-	MonsterDropButton->SetContent(MonsterDropText);
-	if (UButtonSlot* OptionSlot = Cast<UButtonSlot>(MonsterDropText->Slot)) OptionSlot->SetHorizontalAlignment(HAlign_Left);
-	LeftColumn->AddChildToVerticalBox(MonsterDropButton)->SetPadding(FMargin(0, 4, 0, 0));
 
 	UVerticalBox* Details = WidgetTree->ConstructWidget<UVerticalBox>();
 	Body->AddChildToHorizontalBox(Details)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -416,14 +416,19 @@ void ULobbyMapScreenWidget::RefreshDetails()
 {
 	const ARoomBank* Room = Bank.Get();
 	// 판 설정은 디버그 모드 행선지에도 그대로 쓰이므로 어느 줄을 보든 먼저 맞춥니다
-	const bool bCorpseLifts = Room && Room->AreCorpseLiftModulesOn();
+	const bool bCanSet = bInteractive && IsLocalHost() && !IsLocked();
+	const bool bMonsterDrops = !Room || Room->AreMonsterDropsOn();
+	MonsterDropText->SetText(bMonsterDrops ? NSLOCTEXT("LobbyMap", "MonsterDropsOn", "(*) 전리품 줍기") : NSLOCTEXT("LobbyMap", "MonsterDropsOff", "( ) 전리품 줍기"));
+	MonsterDropText->SetColorAndOpacity(bMonsterDrops ? Phosphor : PhosphorDim);
+	MonsterDropButton->SetIsEnabled(bCanSet);
+	CorpseDragText->SetText(bMonsterDrops ? NSLOCTEXT("LobbyMap", "CorpseDragOff", "( ) 시체 끌기") : NSLOCTEXT("LobbyMap", "CorpseDragOn", "(*) 시체 끌기"));
+	CorpseDragText->SetColorAndOpacity(bMonsterDrops ? PhosphorDim : Phosphor);
+	CorpseDragButton->SetIsEnabled(bCanSet);
+	// 전리품을 고르면 숲에 판매기를 세우지 않으므로 꺼진 것으로 보이고 누를 수 없습니다. 저장된 값은 남아서 시체 끌기로 돌아오면 다시 나옵니다
+	const bool bCorpseLifts = Room && !bMonsterDrops && Room->AreCorpseLiftModulesOn();
 	CorpseLiftText->SetText(bCorpseLifts ? NSLOCTEXT("LobbyMap", "CorpseLiftsOn", "[x] 숲 곳곳 시체 판매기 2곳") : NSLOCTEXT("LobbyMap", "CorpseLiftsOff", "[ ] 숲 곳곳 시체 판매기 2곳"));
 	CorpseLiftText->SetColorAndOpacity(bCorpseLifts ? Phosphor : PhosphorDim);
-	CorpseLiftButton->SetIsEnabled(bInteractive && IsLocalHost() && !IsLocked());
-	const bool bMonsterDrops = !Room || Room->AreMonsterDropsOn();
-	MonsterDropText->SetText(bMonsterDrops ? NSLOCTEXT("LobbyMap", "MonsterDropsOn", "[x] 괴물 전리품 드랍") : NSLOCTEXT("LobbyMap", "MonsterDropsOff", "[ ] 괴물 전리품 드랍"));
-	MonsterDropText->SetColorAndOpacity(bMonsterDrops ? Phosphor : PhosphorDim);
-	MonsterDropButton->SetIsEnabled(bInteractive && IsLocalHost() && !IsLocked());
+	CorpseLiftButton->SetIsEnabled(bCanSet && !bMonsterDrops);
 	if (ShownIndex == DebugRowIndex || (ShownIndex == INDEX_NONE && Room && Room->IsDebugMapMode())) { RefreshDebugDetails(); return; }
 	const TArray<FSelectableMapInfo>& Maps = GetDefault<UMultiplayerMapSettings>()->SelectableMaps;
 	const FString Picked = Room ? Room->GetSelectedMap() : GetDefault<UMultiplayerMapSettings>()->GetDefaultMapPackage();
@@ -528,11 +533,21 @@ void ULobbyMapScreenWidget::HandleCorpseLiftToggle()
 	Refresh();
 }
 
-void ULobbyMapScreenWidget::HandleMonsterDropToggle()
+void ULobbyMapScreenWidget::HandlePickMonsterDrops()
+{
+	SetMonsterDrops(true);
+}
+
+void ULobbyMapScreenWidget::HandlePickCorpseDrag()
+{
+	SetMonsterDrops(false);
+}
+
+void ULobbyMapScreenWidget::SetMonsterDrops(bool bOn)
 {
 	ARoomBank* Room = Bank.Get();
 	if (!Room || !bInteractive || !IsLocalHost() || IsLocked()) return;
-	Room->SetMonsterDrops(!Room->AreMonsterDropsOn());
+	Room->SetMonsterDrops(bOn);
 	Refresh();
 }
 
