@@ -61,6 +61,14 @@ bool FQuotaTest::RunTest(const FString& Parameters)
 	Round->AddQuotaProgress(50);
 	TestEqual(TEXT("A fifth earned this round is"), Round->GetKeycardMoneyLeft(), 0);
 	TestFalse(TEXT("The quota itself isn't filled yet"), Round->IsQuotaMet());
+	// 마지막 판에 모자랄 때만 "지금 나가면 방이 초기화됩니다"라고 알립니다
+	TestFalse(TEXT("No warning while rounds are left"), Round->WouldLeavingWipeRoom());
+	Round->QuotaRound = UShopSettings::Get()->QuotaRounds;
+	TestTrue(TEXT("Leaving the last round short is warned about"), Round->WouldLeavingWipeRoom());
+	Round->QuotaProgress = Round->Quota;
+	TestFalse(TEXT("No warning once the quota is filled"), Round->WouldLeavingWipeRoom());
+	Round->QuotaProgress = 700;
+	Round->QuotaRound = 1;
 	TestEqual(TEXT("Both rounds' money counts"), Round->QuotaProgress, 700);
 	Round->EarnedPaid = 0;
 	Round->QuotaProgress = 950;

@@ -333,7 +333,7 @@ void ADimhallowPlayerController::CloseSettings()
 void ADimhallowPlayerController::ClientReceiveRoundSummary_Implementation(const FRoundSummary& Summary)
 {
 	if (auto* Results = GetGameInstance() ? GetGameInstance()->GetSubsystem<URoundSummarySubsystem>() : nullptr) Results->SetPending(Summary);
-	UE_LOG(LogTemp, Log, TEXT("[Round] Received summary: victory=%d players=%d reward=%d+%d"), Summary.bVictory ? 1 : 0, Summary.Players.Num(), Summary.VictoryReward, Summary.SaleReward);
+	UE_LOG(LogTemp, Log, TEXT("[Round] Received summary: victory=%d players=%d earned=%d"), Summary.bVictory ? 1 : 0, Summary.Players.Num(), Summary.SaleReward);
 }
 
 void ADimhallowPlayerController::ShowRoundResults(const FRoundSummary& Summary)
@@ -380,7 +380,6 @@ void ADimhallowPlayerController::TestShowResults(bool bVictory)
 	Summary.GeneratorsTotal = 3;
 	Summary.ItemsSold = 4;
 	Summary.SoldValue = 260;
-	Summary.VictoryReward = bVictory ? 500 + 300 * 3 : 0;
 	Summary.SaleReward = 260;
 	Summary.RoomMoney = 2140;
 	ShowRoundResults(Summary);

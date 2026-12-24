@@ -93,14 +93,6 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
 	int32 StartingMoney = 500;
 
-	/** Money the room gets once for winning a round */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
-	int32 VictoryRewardBase = 100;
-
-	/** Money the room gets on top of VictoryRewardBase for each player who escaped alive from a won round */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
-	int32 VictoryRewardPerEscaped = 50;
-
 	/** First quota: money the team must earn over QuotaRounds rounds. Only rounds the team escapes from count towards it */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
 	int32 FirstQuota = 1000;
