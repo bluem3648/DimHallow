@@ -15,12 +15,10 @@
 
 namespace
 {
-	/** Latin serif used by the DimHallow wordmark on the title screen. */
+	/** Latin text of the loading screen (the DimHallow name, MAP 01, the percentage), in the shared UI font. */
 	FSlateFontInfo WordmarkFont(int32 Size)
 	{
-		static TSharedPtr<const FCompositeFont> Typeface = MakeShared<FCompositeFont>(FName(TEXT("Regular")),
-			FPaths::ProjectContentDir() / TEXT("UI/Fonts/CormorantGaramond.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
-		return FSlateFontInfo(Typeface, Size);
+		return SilentFog::LatinFont(Size);
 	}
 
 	/** How quickly the estimate approaches its upper end during a blocking map load. About two thirds of the way after this long */
@@ -131,6 +129,10 @@ int32 SLoadingProgressBar::OnPaint(const FPaintArgs& Args, const FGeometry& Geom
 void SLoadingScreen::Construct(const FArguments& InArgs)
 {
 	Progress = InArgs._Progress;
+	Tips = InArgs._Tips;
+	for (int32 i = Tips.Num() - 1; i > 0; --i) Tips.Swap(i, FMath::RandRange(0, i));
+	TipInterval = FMath::Max(InArgs._TipInterval, 1.0f);
+	TipStart = FPlatformTime::Seconds();
 	if (UTexture2D* Image = InArgs._MapImage)
 	{
 		MapBrush.SetResourceObject(Image);
@@ -167,7 +169,25 @@ void SLoadingScreen::Construct(const FArguments& InArgs)
 TSharedRef<SWidget> SLoadingScreen::MakeProgressRow(const FText& LeftText)
 {
 	TWeakPtr<FLoadingProgress> WeakProgress = Progress;
-	return SNew(SVerticalBox)
+	// 팁 한 줄이 게이지 위에 무작위 순서로 TipInterval마다 바뀝니다. 로딩 스레드에서도 바뀌게 실제 시간으로 고릅니다
+	TSharedRef<SVerticalBox> Row = SNew(SVerticalBox);
+	if (Tips.Num() > 0)
+	{
+		Row->AddSlot().AutoHeight().Padding(0, 0, 0, 18)
+		[
+			SNew(STextBlock)
+			.Font(SilentFog::Font(17))
+			.ColorAndOpacity(SilentFog::Ivory.CopyWithNewOpacity(0.8f))
+			.Text_Lambda([this]()
+			{
+				const int32 Step = FMath::FloorToInt((FPlatformTime::Seconds() - TipStart) / TipInterval);
+				return Tips[FMath::Max(Step, 0) % Tips.Num()];
+			})
+		];
+	}
+	Row->AddSlot().AutoHeight()
+	[
+		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
@@ -190,7 +210,9 @@ TSharedRef<SWidget> SLoadingScreen::MakeProgressRow(const FText& LeftText)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
 		[
 			SNew(SLoadingProgressBar).Progress(Progress)
-		];
+		]
+	];
+	return Row;
 }
 
 TSharedRef<SWidget> SLoadingScreen::MakeSimple(const FArguments& InArgs)

@@ -72,11 +72,31 @@ public:
 
 	/** Money the room gets once for winning a round */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
-	int32 VictoryRewardBase = 500;
+	int32 VictoryRewardBase = 100;
 
 	/** Money the room gets on top of VictoryRewardBase for each player who escaped alive from a won round */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
-	int32 VictoryRewardPerEscaped = 300;
+	int32 VictoryRewardPerEscaped = 50;
+
+	/** Rounds lost in a row (everyone down, or given up) that end the room: it starts over from the beginning. 0 never ends it */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
+	int32 MaxFailStreak = 3;
+
+	/** Quota of the first round: the takings the team must send down the sell lift before the escape keycard comes up */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
+	int32 FirstQuota = 300;
+
+	/** How much the quota grows after each cleared round. A lost round keeps the same quota */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
+	int32 QuotaIncrease = 150;
+
+	/** Sub-missions a round may pick from. Add a new USubMission class here to put it in the game */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Sub Missions")
+	TArray<TSoftClassPtr<class USubMission>> SubMissions;
+
+	/** Sub-missions picked at random for each round (fewer when the list is shorter) */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Sub Missions", meta = (ClampMin = 0))
+	int32 SubMissionsPerRound = 3;
 
 	/**
 	 *  Items the whole team gets once at the start of every round, laid on the floor in front of the start.
@@ -84,6 +104,13 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Starting Items")
 	TArray<FShopItemCount> TeamStartingItems;
+
+	/**
+	 *  Items each player gets straight into their own inventory once at the start of every round, such as a flashlight each.
+	 *  Laid in front of the player when the inventory is full. Carrying these out does not add them to anyone's bought items
+	 */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Starting Items")
+	TArray<FShopItemCount> PlayerStartingItems;
 
 	/** Shell item kind. Spare shells left over the starting amount on escape are kept as this item */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Starting Items")

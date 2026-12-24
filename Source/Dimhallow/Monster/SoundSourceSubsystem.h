@@ -37,6 +37,9 @@ struct FMonsterSound
 	/** How far the noise carries */
 	float Radius = 0.0f;
 
+	/** How loud a voice was on the microphone, in decibels (0 is the loudest). Above 0 when not known, as for every other noise */
+	float Decibels = 1.0f;
+
 	/** Who made the noise, if anyone. Monsters use it to keep following the same source, and ignore noises made by monsters */
 	TWeakObjectPtr<AActor> Instigator;
 };
@@ -80,7 +83,7 @@ public:
 	 *  Does nothing on clients
 	 */
 	UFUNCTION(BlueprintCallable, Category="Sound Source")
-	void ReportSound(const FVector& Location, float Radius, AActor* Instigator = nullptr, EMonsterSoundKind Kind = EMonsterSoundKind::Other);
+	void ReportSound(const FVector& Location, float Radius, AActor* Instigator = nullptr, EMonsterSoundKind Kind = EMonsterSoundKind::Other, float Decibels = 1.0f);
 
 	/** Returns true if the point is within range of a playing sound source that calms monsters */
 	bool IsPointCalmed(const FVector& Point) const;

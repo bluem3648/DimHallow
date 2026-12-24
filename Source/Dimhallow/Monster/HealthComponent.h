@@ -10,7 +10,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FHealthRestoredDelegate);
 
 /**
  *  Whether the owner is still standing. Listens to damage applied to its owner.
- *  Players have no health to wear down: any hit empties it at once (downed), as designed
+ *  Players lose health by the damage they take (a monster's attack, a teammate's shotgun) and go down at zero.
+ *  A monster's hit takes its AttackDamage; for a monster with an execution, the hit that would bring the player to zero
+ *  is the execution instead (AMonsterBase::AttackDamage)
  */
 UCLASS(ClassGroup=(Monster), meta=(BlueprintSpawnableComponent))
 class DIMHALLOW_API UHealthComponent : public UActorComponent
@@ -26,9 +28,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Health", meta = (ClampMin = 0))
 	float MaxHealth = 100.0f;
 
-	/** Any hit, however small, empties health at once. Turn off to wear health down by the damage amount instead */
+	/** Any hit, however small, empties health at once. Off wears health down by the damage amount instead; a monster's hit is always fatal */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Health")
-	bool bAnyHitIsFatal = true;
+	bool bAnyHitIsFatal = false;
 
 protected:
 
@@ -83,4 +85,13 @@ public:
 
 	/** Server: restores depleted health to a fraction of MaxHealth. Returns false if the owner wasn't dead */
 	bool Revive(float HealthFraction);
+
+	/** Returns the health the owner starts with */
+	float GetMaxHealth() const { return MaxHealth; }
+
+	/** Server: gives back up to Amount health. Returns false if the owner is down or already at full health */
+	bool Heal(float Amount);
+
+	/** Server: takes Amount health away bit by bit without ever going below Floor, so it never knocks the owner down by itself. Returns how much was taken */
+	float Drain(float Amount, float Floor);
 };

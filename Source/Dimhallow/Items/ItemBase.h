@@ -53,6 +53,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
 	TObjectPtr<UTexture2D> Icon;
 
+	/**
+	 *  How long an item lies untouched on the floor before the server stops checking it for changes every network update (net dormancy).
+	 *  Any change still reaches every machine: picking it up wakes it, and ForceNetUpdate sends a change made while it rests
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Network", meta = (ClampMin = 0, Units = "s"))
+	float FloorRestDelay = 2.0f;
+
 	/** Held with both hands, like the shotgun: the left hand supports the front of the item. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item")
 	bool bHeldWithBothHands = false;
@@ -68,6 +75,10 @@ protected:
 	/** How far the holder's fingers close around the item. Thin items take more, wide ones less. Negative straightens them past their rest pose */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -30, ClampMax = 90, Units = "deg"))
 	float HandFingerCurl = 35.0f;
+
+	/** Extra move of the item in the hand on the full body (third person) only, in item space. The full body's hand is shaped differently from the first-person arms */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector ThirdPersonGripShift = FVector::ZeroVector;
 
 	/** Bend of each finger on its own instead of HandFingerCurl, in the order index, middle, ring, pinky: X the knuckle, Y the middle joint, Z the tip joint. Needs all four entries */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
@@ -131,6 +142,14 @@ protected:
 	/** Moves the holder's hand for this item along the look direction: X forward, Y right, Z up. Used to keep the arm low when the hand turns */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
 	FVector HandShift = FVector::ZeroVector;
+
+	/** First-person view only: turns the hand and the item in it together, along the look direction, such as standing a long bar up from below the screen. Teammates see the hand as usual */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
+	FRotator FirstPersonHandTurn = FRotator::ZeroRotator;
+
+	/** First-person view only: moves the hand and the item in it along the look direction: X forward, Y right, Z up. Teammates see the hand as usual */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
+	FVector FirstPersonHandShift = FVector::ZeroVector;
 
 	/** Offset from the holder's camera while carried. Lights and muzzles on the item point along its forward axis */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
@@ -205,6 +224,35 @@ public:
 	/** Returns a part that moves on its own, such as the shotgun's barrels, drawn next to the floor mesh in the holder's hands. Null if there is none */
 	virtual const UStaticMeshComponent* GetMovingPart() const { return nullptr; }
 
+	/** Highest upgrade level this kind of item can reach at the upgrade station. 1 means it can't be upgraded */
+	virtual int32 GetMaxUpgradeLevel() const { return 1; }
+
+	/** Returns the upgrade level, 1 when never upgraded */
+	UFUNCTION(BlueprintPure, Category="Item|Upgrade")
+	int32 GetUpgradeLevel() const { return UpgradeLevel; }
+
+	/** Returns true if this item can go up one more level */
+	bool CanUpgrade() const { return UpgradeLevel < GetMaxUpgradeLevel(); }
+
+	/** Server: sets the upgrade level, clamped to what the item allows. Used by the station and when restoring saved items */
+	void SetUpgradeLevel(int32 NewLevel);
+
+	/** Returns how many of this item the one actor stands for, like a slot of shells. 1 for most items */
+	UFUNCTION(BlueprintPure, Category="Item|Stack")
+	int32 GetStackCount() const { return StackCount; }
+
+	/** Returns how many of this item one inventory slot may hold. 1 means it never stacks */
+	int32 GetMaxStack() const { return MaxStack; }
+
+	/** Server: sets how many items the actor stands for, from 1 to MaxStack */
+	void SetStackCount(int32 Count);
+
+	/** Server: uses up one of the stack. Returns true if some are left and the item stays in the slot */
+	bool ConsumeOneFromStack();
+
+	/** Fastest the holder may move while using this item, such as while wrapping a bandage. Negative when it doesn't slow them. Must only depend on replicated state */
+	virtual float GetUseMoveSpeed() const { return -1.0f; }
+
 	/** Returns a second part that moves on its own, such as the music box's drum next to its crank. Null if there is none */
 	virtual const UStaticMeshComponent* GetSecondMovingPart() const { return nullptr; }
 
@@ -221,6 +269,7 @@ public:
 
 	/** Returns how far the holder's fingers close around the item */
 	float GetHandFingerCurl() const { return HandFingerCurl; }
+	const FVector& GetThirdPersonGripShift() const { return ThirdPersonGripShift; }
 	const TArray<FVector>& GetHandFingerJointCurls() const { return HandFingerJointCurls; }
 
 	/** Returns how far the holder's thumb bends over the item */
@@ -263,6 +312,19 @@ public:
 
 	/** Returns how far the holder's hand moves for this item */
 	FVector GetHandShift() const { return HandShift; }
+
+	/** Returns the first-person-only turn and move of the hand and the item in it */
+	FRotator GetFirstPersonHandTurn() const { return FirstPersonHandTurn; }
+	FVector GetFirstPersonHandShift() const { return FirstPersonHandShift; }
+
+	/** Hand motion while this item is being used, on every machine: Shift moves the hand and Tilt turns it, along the look direction. False while the hand stays put */
+	virtual bool GetUseHandMotion(FVector& OutShift, FRotator& OutTilt) const { return false; }
+
+	/** Same as GetUseHandMotion, for the body teammates see. Items whose motion looks too small on the body give a bigger one here */
+	virtual bool GetThirdPersonUseHandMotion(FVector& OutShift, FRotator& OutTilt) const { return GetUseHandMotion(OutShift, OutTilt); }
+
+	/** Motion laid over the upper body teammates see while this item is used: which animation, the time in it to show, and how much of the upper body follows it. False when there is none */
+	virtual bool GetUseBodyAnimation(class UAnimSequenceBase*& OutAnimation, float& OutTime, float& OutAlpha) const { return false; }
 
 	/** Returns the pawn carrying this item, or null */
 	APawn* GetHolder() const { return Holder; }
@@ -342,6 +404,38 @@ protected:
 	/** Adds the shorted state to a slot label */
 	FText WithShockLabel(const FText& Label) const;
 
+	/** How many of this item one inventory slot may hold, so a slot keeps several like shotgun shells. 1 means it never stacks */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Stack", meta = (ClampMin = 1))
+	int32 MaxStack = 1;
+
+	/** How many items this actor stands for. Synced so the slot label shows the count */
+	UPROPERTY(ReplicatedUsing = OnRep_StackCount)
+	int32 StackCount = 1;
+
+	/** Redraws the holder's slot label when the count changes */
+	UFUNCTION()
+	void OnRep_StackCount();
+
+	/** Adds the count to a label when the actor stands for more than one, such as "진정제 (3)" */
+	FText WithStackLabel(const FText& Label) const;
+
+	/** Upgrade level, 1 when never upgraded. Kept by this one item only */
+	UPROPERTY(ReplicatedUsing = OnRep_UpgradeLevel)
+	int32 UpgradeLevel = 1;
+
+	/** Applies the upgrade on every machine */
+	UFUNCTION()
+	void OnRep_UpgradeLevel();
+
+	/** Called on every machine when the upgrade level changes and at BeginPlay. Subclasses scale their numbers here */
+	virtual void OnUpgradeChanged() {}
+
+	/** Returns the entry of PerLevel for the current level (index 0 is level 1), the last entry past its end, or 1 when empty */
+	float ForUpgrade(const TArray<float>& PerLevel) const;
+
+	/** Returns the display name with the upgrade level, such as "손전등 +1", for items that have been upgraded */
+	FText GetLeveledName() const;
+
 	/** Called on every machine when the holder or equipped state changes */
 	UFUNCTION()
 	void OnRep_HeldState();
@@ -355,7 +449,19 @@ protected:
 	/** Returns true on the server if the holder may use the item right now */
 	bool CanHolderUse() const;
 
+	/** Returns true while the item does something on the floor that changes its replicated state over time, like a burning flare. It doesn't rest then */
+	virtual bool IsBusyOnFloor() const { return false; }
+
+	/** Server: lets the item rest after FloorRestDelay if it is still on the floor */
+	void ScheduleFloorRest();
+
 private:
+
+	/** Server: stops checking the item for changes while it lies on the floor, or tries again later while it is busy */
+	void RestOnFloor();
+
+	/** Server: timer for resting on the floor */
+	FTimerHandle FloorRestTimer;
 
 	/** Server: changes what stray current is doing */
 	void SetShock(EItemShock NewShock);

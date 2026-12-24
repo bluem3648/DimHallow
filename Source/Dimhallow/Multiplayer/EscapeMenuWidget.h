@@ -44,7 +44,9 @@ protected:
 	/** Leave label of a guest, in the lobby room or in a game: leaves the room for the title. */
 	UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText GuestLeaveLabel = NSLOCTEXT("EscapeMenu", "GuestLeave", "게임에서 나가기");
 	/** Leave label of the host in a game: ends the game and brings everyone back to the waiting room. */
-	UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText HostReturnLabel = NSLOCTEXT("EscapeMenu", "HostReturn", "게임 끝내고 대기실로");
+	UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText HostReturnLabel = NSLOCTEXT("EscapeMenu", "HostReturn", "포기하고 대기실로");
+	/** Leave label of a guest during a game: gives up, losing what they carry, and leaves the room for the title. */
+	UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Text") FText GuestGiveUpLabel = NSLOCTEXT("EscapeMenu", "GuestGiveUp", "포기하고 나가기");
 	/** Speed of the hover arrow fade; higher is snappier. */
 	UPROPERTY(EditDefaultsOnly, Category="Multiplayer|Look", meta = (ClampMin = 0.1)) float HoverAnimSpeed = 14.0f;
 	/** Width of the button column. */
@@ -54,6 +56,8 @@ private:
 	UFUNCTION() void HandleResume();
 	UFUNCTION() void HandleSettings();
 	UFUNCTION() void HandleLeave();
+	/** [개발용 - 나중에 삭제] Host in a game: back to the lobby with the round undone */
+	UFUNCTION() void HandleDevLeaveKeep();
 	/** Makes a borderless button with a label, which shows a scratched arrow on hover. */
 	UButton* MakeMenuButton(class UVerticalBox* Column, const FText& Label, UTextBlock*& OutLabel);
 	/** Colour a button's label rests at: red ink for leaving a room, muted ivory otherwise. */
@@ -69,6 +73,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UButton> SettingsButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> LeaveButton;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> LeaveText;
+	/** [개발용 - 나중에 삭제] Undoes the round and returns to the lobby. Shown only to the host in a game, never in shipping builds */
+	UPROPERTY(Transient) TObjectPtr<UButton> DevLeaveKeepButton;
 	/** Every button with its hover amount (0 to 1), in order from the top. */
 	UPROPERTY(Transient) TArray<TObjectPtr<UButton>> Buttons;
 	TArray<float> Highlight;

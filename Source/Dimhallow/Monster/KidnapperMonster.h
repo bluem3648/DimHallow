@@ -36,6 +36,8 @@ public:
 	virtual FVector GetSpectatePivot() const override;
 	/** The carried player is draped over the shoulder, so the base class's limp hang pose is what they wear */
 	virtual bool HangsVictim() const override { return CarriedPlayer != nullptr; }
+	/** Running off with someone over its shoulder owns where it goes, so the encounter director leaves it alone */
+	virtual bool CanRoam() const override { return CarriedPlayer == nullptr && Super::CanRoam(); }
 	virtual PlayerBodyPose::FHangSettings GetVictimHangSettings() const override;
 	virtual float GetVictimHangAlpha() const override { return CarriedPlayer ? 1.0f : 0.0f; }
 	virtual float GetExecuteTime() const override;
@@ -417,6 +419,9 @@ protected:
 
 	/** Server: sets the player down in front of it and lets them go */
 	void StopCarry();
+
+	/** Sets down whoever it carries when it dies */
+	virtual void OnDied() override { if (CarriedPlayer) StopCarry(); }
 
 	/** How long to keep chasing a player we can no longer see */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "s"))

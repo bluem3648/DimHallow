@@ -69,6 +69,30 @@ void PlayerBodyPose::ApplyArm(USkeletalMeshComponent* Mesh, const FQuat& Look, c
 	TArray<FTransform>& Pose = EditablePose(Mesh);
 	if (!Pose.IsValidIndex(Upper) || !Pose.IsValidIndex(Lower) || !Pose.IsValidIndex(Hand) || !Pose.IsValidIndex(Head)) return;
 
+	// 카메라는 머리뼈에 붙어 있어 손도 화면에 고정되지만, 어깨는 달리기·점프 애니메이션을 따라 따로 들썩입니다.
+	// 그 사이의 팔만 흔들리지 않도록 쇄골부터 손까지를 기준 자세에서 머리 아래 있던 자리에 붙여 둡니다.
+	// 점프 애니메이션은 위팔 관절을 어깨에서 떼어 내 팔 길이까지 바꾸므로 쇄골만 붙이면 모자랍니다
+	const int32 Clavicle = Mesh->GetBoneIndex(FName(*FString::Printf(TEXT("clavicle_%s"), Side)));
+	if (Settings.bLockShoulder && Pose.IsValidIndex(Clavicle))
+	{
+		const FReferenceSkeleton& Skeleton = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+		auto RefComponent = [&Skeleton](int32 Bone)
+		{
+			FTransform Out = FTransform::Identity;
+			for (; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone)) Out = Out * Skeleton.GetRefBonePose()[Bone];
+			return Out;
+		};
+		const FTransform RefHead = RefComponent(Head);
+		TMap<int32, FTransform> Locked;
+		for (const int32 Bone : { Clavicle, Upper, Lower, Hand })
+		{
+			FTransform Target;
+			Target.Blend(Pose[Bone], RefComponent(Bone).GetRelativeTransform(RefHead) * Pose[Head], Alpha);
+			Locked.Add(Bone, Target);
+		}
+		Propagate(Mesh, Pose, Locked);
+	}
+
 	// 눈(카메라) 기준으로 바라보는 방향 쪽에 손을 두고, 팔꿈치는 바깥 아래로 굽힙니다.
 	// 머리뼈는 아래를 볼 때 애니메이션에서 기울어지므로, 머리뼈 기준이면 화면 속 손이 밀려납니다.
 	const FVector HeadLocation = Pose[Head].TransformPosition(Settings.EyeOffset);

@@ -68,13 +68,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Recovery")
 	TObjectPtr<class USoundBase> ExhaustedSound;
 
-	/** How far the breathing carries */
+	/** How far other players hear the breathing */
 	UPROPERTY(EditAnywhere, Category="Recovery", meta = (ClampMin = 1, Units = "cm"))
-	float ExhaustedSoundRadius = 1200.0f;
+	float ExhaustedSoundRadius = 700.0f;
 
-	/** How loud the breathing is */
+	/** How loud the breathing is to the player who is out of breath */
 	UPROPERTY(EditAnywhere, Category="Recovery", meta = (ClampMin = 0))
 	float ExhaustedSoundVolume = 0.5f;
+
+	/** How loud the breathing is to everybody else nearby */
+	UPROPERTY(EditAnywhere, Category="Recovery", meta = (ClampMin = 0))
+	float ExhaustedSoundOthersVolume = 0.2f;
 
 	/** The recovering state the breathing last saw on this machine */
 	bool bWasRecovering = false;

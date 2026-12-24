@@ -50,6 +50,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|UI", meta = (ClampMin = 1))
 	int32 NumberFontSize = 12;
 
+	/** Font size of the upgrade mark (+1, +2...) in the top-right corner of a cell, kept small so it never meets the slot number */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|UI", meta = (ClampMin = 1))
+	int32 UpgradeFontSize = 11;
+
 	/** Fill color of a cell */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|UI")
 	FLinearColor CellColor = FLinearColor(0.035f, 0.035f, 0.035f, 0.85f);
@@ -73,6 +77,9 @@ protected:
 
 		/** Item label, shown when there's no picture */
 		UTextBlock* Label = nullptr;
+
+		/** Upgrade step in the top-right corner, empty for items that were never upgraded */
+		UTextBlock* Upgrade = nullptr;
 	};
 
 	/** Cells in slot order */

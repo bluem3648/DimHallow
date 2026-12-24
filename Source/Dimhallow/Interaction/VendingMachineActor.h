@@ -45,6 +45,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop")
 	bool bDeliverNow = false;
 
+	/**
+	 *  Buys instead of sells: takes the item in the player's hands and pays the room the price the other machines
+	 *  in this level sell it for. Stacking items (bandages, shells) go one at a time. The window stays empty
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop")
+	bool bBuysFromPlayers = false;
+
 	/** How far in front of the buyer the item is laid down when it is handed over at once */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop", meta = (EditCondition = "bDeliverNow", ClampMin = 0, Units = "cm"))
 	float DeliverDistance = 60.0f;
@@ -226,10 +233,22 @@ public:
 	/** Returns the price of one item */
 	int32 GetPrice() const { return Price; }
 
+	/** Returns true for the machine that buys what players hold instead of selling */
+	bool BuysFromPlayers() const { return bBuysFromPlayers; }
+
+	/** Returns what the buying machine pays for one of this kind of item: the price another machine in the level sells it for, or -1 */
+	int32 GetSellPrice(const AItemBase* Item) const;
+
+	/** Server: the buying machine takes one of the seller's held item and pays the room. Returns false if it can't be sold */
+	bool TrySell(ADimhallowCharacter* Seller);
+
 protected:
 
 	/** Returns the sold item's default object, or null when no item is set */
 	const AItemBase* GetItemDefaults() const;
+
+	/** Returns true in the lobby, where bought items go straight into the buyer's inventory */
+	bool IsInLobby() const;
 
 	/** Copies the sold item's mesh into the window, scaled to fit */
 	void RefreshDisplay();

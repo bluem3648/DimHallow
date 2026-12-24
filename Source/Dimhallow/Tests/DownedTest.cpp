@@ -73,8 +73,12 @@ bool FDownedTest::RunTest(const FString& Parameters)
     // 블렌드 없이 바로 내려가게 해서 카메라 높이를 확인합니다.
     Character->DownedCameraBlendTime = 0.f;
     const double StandingEyeZ = Character->GetFirstPersonCameraComponent()->GetComponentLocation().Z;
-    Hit(Health, 1.0f);
-    TestTrue(TEXT("Any hit downs the player at once"), Character->IsDowned());
+    // 체력 100: 작은 피해는 체력만 깎고, 남은 체력만큼 맞으면 기절합니다
+    Hit(Health, 30.0f);
+    TestEqual(TEXT("A small hit wears health down"), Health->GetCurrentHealth(), Health->MaxHealth - 30.0f);
+    TestFalse(TEXT("A small hit doesn't down the player"), Character->IsDowned());
+    Hit(Health, Health->GetCurrentHealth());
+    TestTrue(TEXT("Running out of health downs the player"), Character->IsDowned());
     TestEqual(TEXT("Downed view drops toward the floor"), Character->GetFirstPersonCameraComponent()->GetComponentLocation().Z,
         StandingEyeZ - double(Character->DownedCameraDrop), 0.5);
     TestTrue(TEXT("Downed player is out of play"), Character->IsOutOfPlay());

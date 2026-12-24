@@ -1,10 +1,25 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Match/SubMission.h"
 #include "RoundState.generated.h"
 
 UENUM(BlueprintType)
 enum class ERoundOutcome : uint8 { Playing, Victory, Defeat };
+
+/** Where the escape keycard is in the round */
+UENUM(BlueprintType)
+enum class EKeycardState : uint8
+{
+	/** The quota is not filled yet */
+	Waiting,
+	/** The quota is filled and the sell lift is bringing the keycard up */
+	Coming,
+	/** The keycard came up on the sell lift and is somewhere on the map */
+	Delivered,
+	/** The keycard is in the exit's control box */
+	Inserted
+};
 
 // 서버가 한 판의 결과를 한 번 확정합니다. 맵 재생성 시 모든 상태도 초기화됩니다.
 UCLASS()
@@ -41,7 +56,41 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly) int32 SoldCount = 0;
     // 서버: 모두 로딩을 마친 시각. 결산 화면의 진행 시간을 여기서부터 잽니다.
     double RoundStartTime = 0;
+    /** Server time everyone finished loading, the same on every machine; negative before that. The quota monitor counts from it */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") double RoundStartServerTime = -1.0;
+    /** Takings the team must hand to the sell lift (or earn otherwise) this round before the escape keycard comes up */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 Quota = 0;
+    /** How much of the quota is filled. Never more than Quota: the rest went to the room money */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 QuotaProgress = 0;
+    /** Money paid into the room this round because it was earned past the quota */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") int32 SurplusPaid = 0;
+    /** Where the escape keycard is */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") EKeycardState KeycardState = EKeycardState::Waiting;
+    /**
+     *  Server: counts money earned this round towards the quota, from a sale or later a sub-mission. Whatever does not fit
+     *  under the quota goes into the room money. Filling the quota sends the escape keycard up the sell lift
+     */
+    void AddQuotaProgress(int32 Amount);
+    /** This round's sub-missions and how far along each is, for the monitors */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") TArray<FSubMissionStatus> SubMissions;
+    /** Server: passes Event to every running sub-mission. Use USubMission::Notify */
+    void NotifySubMissions(FName Event, AActor* Source, int32 Amount);
+    /** Server: a sub-mission moved along */
+    void OnSubMissionChanged(int32 Index, const FSubMissionStatus& Status);
+    /** Server: picks this round's sub-missions. Called once when everyone has loaded */
+    void StartSubMissions();
+    /** Server: running sub-missions, in the same order as SubMissions */
+    UPROPERTY(Transient) TArray<TObjectPtr<class USubMission>> ActiveSubMissions;
+    /** Server: records where the keycard is now */
+    void SetKeycardState(EKeycardState State);
+    /** Returns true once the quota is filled */
+    bool IsQuotaMet() const { return Quota <= 0 || QuotaProgress >= Quota; }
+    /** Seconds since everyone finished loading on this machine's clock, or 0 before that */
+    float GetElapsedSeconds() const;
+    virtual void BeginPlay() override;
 private:
+    /** Server: the quota has just been filled. Sends the keycard up the sell lift, or lays it by a player on maps without one */
+    void DeliverKeycard();
     // 서버: 맵에 도착한 모든 플레이어가 로딩 완료를 알렸는지 확인합니다.
     void UpdatePlayersLoaded();
     bool bReturnRequested = false;

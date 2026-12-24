@@ -1,8 +1,10 @@
 #include "Monster/MonsterBase.h"
 #include "Dimhallow.h"
+#include "Match/SubMission.h"
 #include "NavigationInvokerComponent.h"
 #include "Components/PointLightComponent.h"
 #include "DimhallowCharacter.h"
+#include "FearComponent.h"
 #include "Match/RoundState.h"
 #include "Monster/HealthComponent.h"
 #include "Monster/LightSourceComponent.h"
@@ -11,6 +13,8 @@
 #include "Interaction/DoorActor.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "Items/ItemBase.h"
+#include "Items/ValuableItem.h"
+#include "Shop/RoomBank.h"
 #include "AIController.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -27,6 +31,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/BoxComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Engine.h"
 #include "Net/UnrealNetwork.h"
@@ -86,6 +92,10 @@ namespace
 AMonsterBase::AMonsterBase()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
+	// 엔진 기본값(초당 100번)이면 호스트가 매 프레임 괴물마다 바뀐 값을 비교합니다. 위치는 클라이언트가 부드럽게 이어 주고,
+	// 공격·처형처럼 바로 보여야 하는 변화는 ForceNetUpdate로 즉시 보내므로 초당 30번이면 충분합니다
+	SetNetUpdateFrequency(30.0f);
 
 	// 괴물 주변 35m만 실행 중에 내비메시를 만들고, 50m 밖으로 멀어지면 지웁니다.
 	// 열두 마리가 한꺼번에 넓게 만들면 생성 직후 타일 생성이 몰려 프레임이 크게 떨어집니다. 시야(20m)와 배회 범위에는 이걸로 충분하고,
@@ -155,6 +165,13 @@ void AMonsterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AMonsterBase, bHasDebugTarget);
 	DOREPLIFETIME(AMonsterBase, DebugTargetLocation);
 	DOREPLIFETIME(AMonsterBase, SqueezeSize);
+	DOREPLIFETIME(AMonsterBase, HitPoints);
+	DOREPLIFETIME(AMonsterBase, bDead);
+	DOREPLIFETIME(AMonsterBase, DragPuller);
+	DOREPLIFETIME(AMonsterBase, DragHelpers);
+	DOREPLIFETIME(AMonsterBase, DragBone);
+	DOREPLIFETIME(AMonsterBase, CorpseAnchor);
+	DOREPLIFETIME(AMonsterBase, bCorpseSold);
 }
 
 void AMonsterBase::OnConstruction(const FTransform& Transform)
@@ -174,6 +191,7 @@ void AMonsterBase::OnConstruction(const FTransform& Transform)
 void AMonsterBase::BeginPlay()
 {
 	Super::BeginPlay();
+	if (HasAuthority()) HitPoints = MaxHealth;
 	// 바닥 데칼이 바닥 가까이 있는 몸(기절해 쓰러진 사슴, 바닥에 붙은 가면 등)에 바닥 무늬로 찍히지 않게 합니다
 	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
 	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
@@ -231,7 +249,9 @@ void AMonsterBase::BeginPlay()
 	{
 		GetCharacterMovement()->MaxWalkSpeed = WanderSpeed;
 
-		GetWorld()->GetTimerManager().SetTimer(PerceptionTimer, this, &AMonsterBase::UpdateStateIfPlaying, PerceptionInterval, true);
+		// 같이 스폰된 괴물들이 같은 프레임에 몰려서 생각하지 않도록 첫 시작을 흩어 둡니다
+		GetWorld()->GetTimerManager().SetTimer(PerceptionTimer, this, &AMonsterBase::UpdateStateIfPlaying, PerceptionInterval, true,
+			FMath::FRandRange(0.01f, PerceptionInterval));
 	}
 }
 
@@ -256,6 +276,36 @@ void AMonsterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AMonsterBase::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	// 죽은 몸은 움직임·소리·공격을 모두 멈추고, 넘어지는 중이면 옆으로 눕히기만 합니다
+	if (bDead)
+	{
+		if (TipOverStartTime >= 0.0f)
+		{
+			const float Alpha = FMath::Clamp((GetWorld()->GetTimeSeconds() - TipOverStartTime) / TipOverTime, 0.0f, 1.0f);
+			const float Fall = Alpha * Alpha;
+			// 몸의 앞뒤 축(액터 X)을 중심으로 옆으로 넘어갑니다
+			GetMesh()->SetRelativeRotation(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(90.0f * Fall)) * TipOverFromRotation);
+			if (Alpha >= 1.0f) TipOverStartTime = -1.0f;
+		}
+		TickCorpse(DeltaTime);
+		// 막 무너진 몸은 관절이 한계를 넘은 자세에서 시작하면 용수철처럼 튀어 오르므로, 잠깐 동안 부위마다 속도를 눌러 둡니다
+		if (RagdollStartTime >= 0.0f)
+		{
+			if (GetWorld()->GetTimeSeconds() - RagdollStartTime > RagdollSettleTime) RagdollStartTime = -1.0f;
+			else
+				for (FBodyInstance* Bone : GetMesh()->Bodies)
+				{
+					if (!Bone || !Bone->IsInstanceSimulatingPhysics()) continue;
+					const FVector Velocity = Bone->GetUnrealWorldVelocity();
+					if (Velocity.SizeSquared() > FMath::Square(RagdollMaxSettleSpeed))
+						Bone->SetLinearVelocity(Velocity.GetClampedToMaxSize(RagdollMaxSettleSpeed), false);
+				}
+		}
+		return;
+	}
+
+	UpdateHitStep();
 
 	// 웅크린 만큼 머리를 낮춥니다. 갑자기 꺾이지 않게 천천히 따라갑니다
 	const float DuckTarget = SqueezeSize.IsZero() ? 0.0f : FMath::Max(0.0f, (BaseCapsuleHalfHeight * BodyScale - static_cast<float>(SqueezeSize.Y)) * 2.0f);
@@ -344,13 +394,275 @@ float AMonsterBase::TakeDamage(float Damage, const FDamageEvent& DamageEvent, AC
 {
 	const float ActualDamage = Super::TakeDamage(Damage, DamageEvent, EventInstigator, DamageCauser);
 
-	// monsters never hurt each other
-	if (HasAuthority() && Damage > 0.0f && !Cast<AMonsterBase>(DamageCauser))
+	// monsters never hurt each other, and the dead feel nothing
+	if (!HasAuthority() || bDead || Damage <= 0.0f || Cast<AMonsterBase>(DamageCauser))
 	{
-		OnHit(Damage, EventInstigator, DamageCauser);
+		return ActualDamage;
 	}
 
+	HitPoints = FMath::Max(HitPoints - Damage, 0.0f);
+	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s took %.0f damage: %.0f / %.0f"), *GetName(), Damage, HitPoints, MaxHealth);
+	if (HitPoints <= 0.0f)
+	{
+		Die();
+		UFearComponent::NotifyMonsterKilled(this, EventInstigator);
+		return ActualDamage;
+	}
+
+	// 이미 맞아서 멈춰 있는 동안 또 맞으면 체력만 깎입니다. 맞는 모션을 처음부터 다시 하거나 멈춰 있는 시간을 늘리지 않습니다
+	if (IsStunned())
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s was hit while stunned: no new flinch or stun"), *GetName());
+		return ActualDamage;
+	}
+	// 기절에서 막 깨어난 잠깐 동안은 맞아도 체력만 깎입니다. 계속 때려 영원히 묶어 두지 못하게 합니다. 처형 중이면 그래도 놓아줍니다
+	if (IsStunImmune() && !ExecuteVictim)
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s was hit just after a stun: immune, no flinch or stun"), *GetName());
+		return ActualDamage;
+	}
+
+	// 맞으면 잠깐 멈칫하며 쏜 사람 반대쪽으로 밀려납니다(쫓아내지는 않습니다). 멈칫하는 동안은 닿아도 처형하지 않습니다
+	// 맞는 모션이 있으면 그 모션이 끝날 때까지 멈춰 있습니다
+	// 처형 도중에 맞으면 놓아줍니다. 붙잡혀 있던 사람은 체력을 잃고 풀려나고, 원래 그만큼도 안 남았으면 기절합니다
+	// 멈추는 순간(StunFor) 처형이 풀리므로 그 전에 누구였는지 적어 둡니다
+	ADimhallowCharacter* Released = Cast<ADimhallowCharacter>(ExecuteVictim);
+	// 그냥 배회하던 중에 맞았으면 멈칫이 끝난 뒤 맞은 쪽으로 한 번 휘두르고 다시 배회합니다(쫓아가지는 않음). 쫓던 중이면 그대로 쫓습니다.
+	// 되받아 휘두르던 중에 또 맞았으면 다시 되받아칩니다. 멈추면(StunFor) 휘두르기가 취소되므로 그 전에 판단합니다
+	const bool bAnswerHit = bSwingBackWhenHit && !Released && (bSwingingBack || CanSwingBack());
+	StunHitTime = GetWorld()->GetTimeSeconds();
+	StunFor(GetHitReactTime() > 0.0f ? GetHitReactTime() : ShotStunDuration);
+	CancelAttack();
+	StopMove();
+	if (Released && ARoundState::IsPlaying(GetWorld()))
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Execution][Server] %s was hit and let go of %s"), *GetName(), *Released->GetName());
+		if (const UHealthComponent* Health = Released->FindComponentByClass<UHealthComponent>())
+			// 괴물이 준 피해로 넣으면 한 번에 기절하는 규칙에 걸리므로 주체 없이 그만큼만 깎습니다
+			UGameplayStatics::ApplyDamage(Released, Health->GetMaxHealth() * ExecutionBreakDamageRatio, nullptr, nullptr, UDamageType::StaticClass());
+	}
+	const AActor* Shooter = EventInstigator && EventInstigator->GetPawn() ? EventInstigator->GetPawn() : DamageCauser;
+	FVector Away = Shooter ? (GetActorLocation() - Shooter->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	if (Away.IsNearlyZero()) Away = -GetActorForwardVector().GetSafeNormal2D();
+	if (bAnswerHit)
+	{
+		// 때린 사람이 그때 서 있던 쪽을 겨눕니다. 휘두를 때 그 사람을 다시 찾지 않습니다
+		SwingBackAim = Shooter ? Shooter->GetActorLocation() : GetActorLocation() - Away * 200.0f;
+		UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s was hit while calm: swings back once after the flinch"), *GetName());
+	}
+	const bool bStep = HitReactAnimation && HitStepBack > 0.0f;
+	if (Shooter && ShotKnockbackSpeed > 0.0f && !bStep)
+	{
+		// 맞은 반대쪽으로 밀려납니다. 맞는 모션에 뒷걸음이 있는 괴물은 대신 그 모션에 맞춰 물러납니다(UpdateHitStep)
+		LaunchCharacter(Away * ShotKnockbackSpeed + FVector(0.0f, 0.0f, ShotKnockbackSpeed * 0.2f), true, false);
+	}
+	StartHitReact();
+	if (bStep)
+	{
+		HitStepDirection = Away;
+		HitStepped = 0.0f;
+	}
+	OnHit(Damage, EventInstigator, DamageCauser);
 	return ActualDamage;
+}
+
+void AMonsterBase::StunFor(float Seconds)
+{
+	if (!HasAuthority() || bDead) return;
+	StunEndTime = FMath::Max(StunEndTime, GetWorld()->GetTimeSeconds() + Seconds);
+	CancelAttack();
+	StopMove();
+}
+
+bool AMonsterBase::TryLongStun(float Seconds)
+{
+	if (!HasAuthority() || bDead) return false;
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (IsStunImmune()) return false;
+	// 이번 타격이 아니라 그 전에 맞아 멈춰 있던 중이면 늘리지 않습니다
+	if (IsStunned() && StunHitTime < Now) return false;
+	// 맞는 모션이 있는 괴물은 모션 길이만큼만 멈춥니다
+	if (GetHitReactTime() > 0.0f) Seconds = GetHitReactTime();
+	StunFor(Seconds);
+	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s stunned for %.1f s"), *GetName(), Seconds);
+	return true;
+}
+
+void AMonsterBase::Die()
+{
+	if (!HasAuthority() || bDead) return;
+	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s died"), *GetName());
+	USubMission::Notify(this, SubMissionEvents::MonsterKilled, this);
+	HitPoints = 0.0f;
+	// 붙잡고 있던 사람은 놓아줍니다. 처형 도중이었으면 그 사람은 이미 쓰러진 채로 남습니다
+	if (ExecuteVictim) ReleaseExecution();
+	OnDied();
+	CancelAttack();
+	StopMove();
+	GetWorld()->GetTimerManager().ClearTimer(PerceptionTimer);
+	bDead = true;
+	OnRep_Dead();
+	ForceNetUpdate();
+	SpawnDropItem();
+}
+
+void AMonsterBase::SpawnDropItem()
+{
+	UWorld* World = GetWorld();
+	if (!HasAuthority() || !DropItemClass || !World) return;
+	// 방장이 로비 모니터에서 시체 끌기를 고른 방에서는 떨구지 않습니다
+	if (const ARoomBank* Room = ARoomBank::Get(this); Room && !Room->AreMonsterDropsOn()) return;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AItemBase* Item = World->SpawnActor<AItemBase>(DropItemClass, GetActorTransform(), Params);
+	const UStaticMeshComponent* ItemMesh = Item ? Item->GetItemMesh() : nullptr;
+	if (!ItemMesh || !ItemMesh->GetStaticMesh())
+	{
+		if (Item) Item->Destroy();
+		return;
+	}
+
+	// 아이템은 물리가 없어서 바닥을 직접 찾아 놓습니다. 시체에 파묻히지 않게 몸 둘레부터 찾고, 벽 너머로는 놓지 않습니다
+	const FBoxSphereBounds Bounds = ItemMesh->GetStaticMesh()->GetBounds().TransformBy(FTransform(FQuat::Identity, FVector::ZeroVector, ItemMesh->GetRelativeScale3D()));
+	const FVector Extent = Bounds.BoxExtent.ComponentMax(FVector(1.0f));
+	const FVector Middle = GetActorLocation();
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(MonsterDrop), false, this);
+	Query.AddIgnoredActor(Item);
+	const float Yaw = GetActorRotation().Yaw;
+	for (const float Radius : DropItemRadii)
+	{
+		for (int32 Step = 0; Step < (Radius > 0.0f ? 8 : 1); ++Step)
+		{
+			const float Angle = FMath::DegreesToRadians(Yaw + 90.0f + Step * 45.0f);
+			const FVector Probe = Middle + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * Radius;
+			FHitResult Wall, Floor;
+			if (Radius > 0.0f && World->LineTraceSingleByChannel(Wall, Middle, Probe, ECC_Visibility, Query)) continue;
+			if (!World->LineTraceSingleByChannel(Floor, Probe, Probe - FVector(0.0f, 0.0f, HalfHeight + 300.0f), ECC_Visibility, Query)) continue;
+			if (Floor.ImpactNormal.Z < 0.6f) continue;
+			const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, Floor.ImpactNormal) * FRotator(0.0f, FMath::RandRange(0.0f, 360.0f), 0.0f).Quaternion();
+			const FVector Center = Floor.ImpactPoint + Floor.ImpactNormal * (Extent.Z + 1.0f);
+			if (Radius > 0.0f && World->OverlapBlockingTestByChannel(Center, Rotation, ECC_Visibility, FCollisionShape::MakeBox(Extent), Query)) continue;
+			Item->OnDropped(Center - Rotation.RotateVector(Bounds.Origin), Rotation.Rotator());
+			UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s dropped %s"), *GetName(), *GetNameSafe(DropItemClass));
+			return;
+		}
+	}
+	// 둘레가 다 막혔으면 죽은 자리 발밑에 둡니다
+	Item->OnDropped(Middle - FVector(0.0f, 0.0f, HalfHeight - Extent.Z) - Bounds.Origin, FRotator(0.0f, Yaw, 0.0f));
+	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s dropped %s at its feet"), *GetName(), *GetNameSafe(DropItemClass));
+}
+
+void AMonsterBase::OnRep_Dead()
+{
+	if (!bDead) return;
+	// 쓰러진 몸은 길을 막지 않고 바닥에만 남습니다
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	if (MoveAudio) MoveAudio->Stop();
+	// 시체는 쉘터까지 멀리 끌려갈 수 있어서 어디서든 모든 컴퓨터에 보이게 합니다
+	if (HasAuthority() && CorpseValue > 0) bAlwaysRelevant = true;
+	USkeletalMeshComponent* Body = GetMesh();
+	// 쓰러진 몸을 E로 조준할 수 있게 몸 메시가 시야선을 막게 합니다
+	if (CorpseValue > 0)
+	{
+		if (Body->GetCollisionEnabled() == ECollisionEnabled::NoCollision) Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Body->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	}
+	if (GetNetMode() == NM_DedicatedServer) return;
+	// 죽으면 빛나던 눈이 꺼집니다. 틱이 멈춰 있어서 여기서 바로 끕니다
+	EyeAlpha = 0.0f;
+	if (EyeMaterial) EyeMaterial->SetScalarParameterValue(TEXT("EyeGlow"), 0.0f);
+	if (EyeLight) EyeLight->SetVisibility(false);
+	// 쓰러지면서 길게 울부짖습니다. 이미 죽어 있던 시체가 나중에 보이게 된 경우는 조용합니다
+	if (GetWorld()->GetTimeSeconds() - CreationTime > 1.0f) PlayMonsterSound(DeathSound, HurtSoundRadius, 1.0f, ExecuteMouthBone);
+	if (DeathAnimation && HasAnimatedBody())
+	{
+		Body->PlayAnimation(DeathAnimation, false);
+		return;
+	}
+	// 죽은 몸에서 대기 동작(숨 쉬듯 부풀었다 가라앉는 움직임)이 계속 돌지 않게 지금 자세에서 멈춥니다
+	if (HasAnimatedBody()) Body->Stop();
+	DeathStartTime = GetWorld()->GetTimeSeconds();
+	// 몸부림치다 쓰러지는 괴물은 그동안 기다렸다가 힘이 빠집니다. 이미 죽어 있던 시체가 나중에 보이게 된 경우는 바로 눕습니다
+	if (GetDeathThrashTime() > 0.0f && HasAnimatedBody() && Body->GetPhysicsAsset() && GetWorld()->GetTimeSeconds() - CreationTime > 1.0f)
+	{
+		GetWorld()->GetTimerManager().SetTimer(DeathRagdollTimer, this, &AMonsterBase::FinishDeathThrash, GetDeathThrashTime(), false);
+		return;
+	}
+	if (StartRagdoll()) return;
+	// 죽는 동작도 물리 뼈대도 없는 몸은 굳은 채 옆으로 넘어갑니다
+	if (HasAnimatedBody()) Body->Stop();
+	TipOverFromRotation = Body->GetRelativeRotation().Quaternion();
+	TipOverStartTime = GetWorld()->GetTimeSeconds();
+}
+
+bool AMonsterBase::StartRagdoll()
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!HasAnimatedBody() || !Body->GetPhysicsAsset()) return false;
+	if (Body->IsSimulatingPhysics()) return true;
+	// 힘이 빠져 그 자리에 무너집니다. 캡슐이 남아 있으면 그 안에서 시작한 물리 몸이 밀려 하늘로 튀므로 캡슐 충돌을 끕니다
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// 지금 자세의 뼈 위치를 먼저 적어 둡니다. 뼈대에 큰 배율이 걸린 몸은 물리 몸이 엉뚱한 자리(발밑)에서 시작하므로 켠 뒤에 이 자리로 옮깁니다
+	TArray<FTransform> PoseNow;
+	PoseNow.SetNum(Body->GetNumBones());
+	for (int32 Index = 0; Index < PoseNow.Num(); ++Index) PoseNow[Index] = Body->GetBoneTransform(Index);
+	Body->SetCollisionProfileName(TEXT("Ragdoll"));
+	// Ragdoll 프로필은 시야선을 무시해서 E로 조준할 수 없습니다. 팔 수 있는 시체는 시야선을 막습니다
+	if (CorpseValue > 0) Body->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	Body->SetAllBodiesSimulatePhysics(true);
+	Body->SetSimulatePhysics(true);
+	for (FBodyInstance* Bone : Body->Bodies)
+	{
+		if (!Bone || !PoseNow.IsValidIndex(Bone->InstanceBoneIndex)) continue;
+		FTransform Where = PoseNow[Bone->InstanceBoneIndex];
+		Where.RemoveScaling();
+		Bone->SetBodyTransform(Where, ETeleportType::TeleportPhysics);
+		Bone->SetLinearVelocity(FVector::ZeroVector, false);
+	}
+	// 땅이나 자기 몸에 겹친 채 시작한 뼈가 한꺼번에 밀려나며 공중으로 튀지 않게 빠져나오는 속도를 낮춥니다
+	for (FBodyInstance* Bone : Body->Bodies)
+		if (Bone) Bone->SetMaxDepenetrationVelocity(RagdollMaxDepenetrationSpeed);
+	RagdollStartTime = GetWorld()->GetTimeSeconds();
+	// 뼈대에 큰 배율이 걸린 몸(산타·빛 괴물은 145배)은 물리 몸이 지형 높이맵을 뚫고 빠집니다. 상자에는 잘 멈추므로 시체 밑에 보이지 않는 판을 깔아 따라다니게 합니다
+	if (Body->Bodies.Num() > 0 && Body->Bodies[0] && Body->Bodies[0]->Scale3D.GetMax() > RagdollFloorMinBoneScale && !CorpseFloor)
+	{
+		CorpseFloor = NewObject<UBoxComponent>(this, TEXT("CorpseFloor"));
+		CorpseFloor->SetUsingAbsoluteLocation(true);
+		CorpseFloor->SetUsingAbsoluteRotation(true);
+		CorpseFloor->SetBoxExtent(FVector(RagdollFloorHalfSize, RagdollFloorHalfSize, 10.0f));
+		CorpseFloor->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		CorpseFloor->SetCollisionObjectType(ECC_WorldStatic);
+		CorpseFloor->SetCollisionResponseToAllChannels(ECR_Ignore);
+		CorpseFloor->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+		CorpseFloor->SetCanEverAffectNavigation(false);
+		CorpseFloor->SetHiddenInGame(true);
+		CorpseFloor->RegisterComponent();
+		UpdateCorpseFloor();
+
+		// 이런 몸은 물리 결과를 뼈대에 옮길 때 배율을 잘못 계산해 몸이 발밑 한 점으로 쪼그라들어 보입니다.
+		// 원래 몸은 숨겨 물리만 돌리고, 같은 모델로 만든 보이는 몸의 뼈를 매 프레임 물리 조각 자리에 직접 맞춥니다
+		CorpsePose = NewObject<UPoseableMeshComponent>(this, TEXT("CorpsePose"));
+		CorpsePose->SetSkinnedAssetAndUpdate(Body->GetSkeletalMeshAsset());
+		for (int32 Slot = 0; Slot < Body->GetNumMaterials(); ++Slot) CorpsePose->SetMaterial(Slot, Body->GetMaterial(Slot));
+		CorpsePose->SetUsingAbsoluteLocation(true);
+		CorpsePose->SetUsingAbsoluteRotation(true);
+		CorpsePose->SetUsingAbsoluteScale(true);
+		CorpsePose->SetWorldTransform(Body->GetComponentTransform());
+		CorpsePose->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		CorpsePose->SetupAttachment(GetRootComponent());
+		CorpsePose->RegisterComponent();
+		CorpsePoseScale = PoseNow.IsValidIndex(Body->Bodies[0]->InstanceBoneIndex) ? PoseNow[Body->Bodies[0]->InstanceBoneIndex].GetScale3D() : FVector::OneVector;
+		// 죽는 순간 자세(손가락 등 물리 조각이 없는 뼈 포함)로 시작합니다
+		for (int32 Index = 0; Index < PoseNow.Num(); ++Index)
+			CorpsePose->SetBoneTransformByName(Body->GetBoneName(Index), PoseNow[Index], EBoneSpaces::WorldSpace);
+		Body->SetVisibility(false, false);
+	}
+	Body->WakeAllRigidBodies();
+	return true;
 }
 
 void AMonsterBase::SetState(EMonsterState NewState)
@@ -599,6 +911,10 @@ void AMonsterBase::UpdateMoveAnimation()
 		// the new animation fades in from wherever the old one left the body
 		BlendFromPose = LastAnimatedPose;
 		BlendStartTime = GetWorld()->GetTimeSeconds();
+		// 맞을 때는 빨리 움찔하고, 경직에서 원래 동작으로 돌아갈 때는 천천히 섞어 끊기지 않게 합니다
+		const bool bIntoHit = HitReactAnimation && Wanted == HitReactAnimation;
+		const bool bOutOfHit = HitReactAnimation && PlayingAnimation == HitReactAnimation && !bIntoHit;
+		CurrentBlendTime = bIntoHit ? HitReactBlendInTime : bOutOfHit ? HitReactBlendOutTime : AnimationBlendTime;
 
 		PlayingAnimation = Wanted;
 		GetMesh()->PlayAnimation(Wanted, true);
@@ -668,6 +984,14 @@ void AMonsterBase::UpdateMoveAnimation()
 	else if (bFullBodySwing)
 	{
 		GetMesh()->SetPlayRate(AttackAnimationRate);
+	}
+	else if (bHitReact && bHitReactRewinds)
+	{
+		// 앞으로 끝까지 갔다가 같은 동작을 거꾸로 되짚어 처음 자세로 돌아옵니다. 다른 동작으로 섞일 때 튀지 않습니다
+		const float Since = (GetWorld()->GetTimeSeconds() - HitReactStartTime) / FMath::Max(HitReactDuration, KINDA_SMALL_NUMBER);
+		const float Ease = FMath::InterpEaseInOut(0.0f, 1.0f, 1.0f - FMath::Abs(1.0f - 2.0f * FMath::Clamp(Since, 0.0f, 1.0f)), 2.0f);
+		GetMesh()->SetPlayRate(0.0f);
+		GetMesh()->SetPosition(HitReactRewindDepth * Ease, false);
 	}
 	else if (bHitReact)
 	{
@@ -753,6 +1077,14 @@ void AMonsterBase::ApplyFacePose()
 	// the engine hands these out read-only, but changing them right after the animation finishes still draws this frame
 	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(GetMesh()->GetComponentSpaceTransforms());
 
+	// 죽은 몸에는 살아 있을 때의 자세 보정(몸 들썩임, 고개, 입 벌렸다 닫기)을 얹지 않습니다. 숨 쉬듯 움직여 보였습니다
+	if (bDead)
+	{
+		ApplyDeadPose(Pose);
+		LastAnimatedPose = Pose;
+		return;
+	}
+
 	if (bPlayClipsAsMade)
 	{
 		// only the attack clip goes on top
@@ -789,9 +1121,9 @@ void AMonsterBase::ApplyFacePose()
 	// ease out of the last pose before the switch into the new one, adjustments and all, so posture changes fade in too
 	const float BlendTime = GetWorld()->GetTimeSeconds() - BlendStartTime;
 
-	if (AnimationBlendTime > 0.0f && BlendTime < AnimationBlendTime && BlendFromPose.Num() == Pose.Num())
+	if (CurrentBlendTime > 0.0f && BlendTime < CurrentBlendTime && BlendFromPose.Num() == Pose.Num())
 	{
-		const float Alpha = FMath::SmoothStep(0.0f, 1.0f, BlendTime / AnimationBlendTime);
+		const float Alpha = FMath::SmoothStep(0.0f, 1.0f, BlendTime / CurrentBlendTime);
 
 		for (int32 Bone = 0; Bone < Pose.Num(); ++Bone)
 		{
@@ -907,7 +1239,8 @@ void AMonsterBase::ApplyBodyPose(TArray<FTransform>& Pose)
 		}
 	}
 
-	if (bPlayingAttack && AttackFootPlant > 0.0f)
+	// 처형·맞는 모션처럼 몸 전체를 쓰는 클립은 다리가 떠 보이지 않게 발을 땅에 붙이고, 안 닿으면 골반을 내립니다
+	if (PlantsFeet() && AttackFootPlant > 0.0f)
 	{
 		LowerHipsToGround(Pose);
 	}
@@ -1079,7 +1412,7 @@ void AMonsterBase::ApplyLegWeight(TArray<FTransform>& Pose, bool bLeft)
 	const float Behind = FMath::Clamp((Pose[Thigh].GetLocation().Y - Pose[Foot].GetLocation().Y) / BackKickBlendDistance, 0.0f, 1.0f);
 	const float Ground = RefComponentTransform(Skeleton, Foot).GetLocation().Z;
 	FVector Target = Pose[Foot].GetLocation();
-	const float Lift = bPlayingAttack ? 1.0f - AttackFootPlant : FMath::Lerp(1.0f, BackKickScale, Behind);
+	const float Lift = PlantsFeet() ? 1.0f - AttackFootPlant : FMath::Lerp(1.0f, BackKickScale, Behind);
 	Target.Z = Ground + FMath::Max(0.0f, Target.Z - Ground) * Lift;
 
 	// the knee bends in the same plane the animation had it in, and the foot keeps its angle
@@ -1088,11 +1421,11 @@ void AMonsterBase::ApplyLegWeight(TArray<FTransform>& Pose, bool bLeft)
 	AnimationCore::SolveTwoBoneIK(Pose[Thigh], Pose[Calf], Pose[Foot], Knee, Target, false, 1.0, 1.0);
 	// planted for the attack, the foot stands on its toes the way the rest pose has it; otherwise it keeps the animation's angle
 	const FQuat FootRest = RefComponentTransform(Skeleton, Foot).GetRotation();
-	Pose[Foot].SetRotation(bPlayingAttack ? FQuat::Slerp(FootBefore.GetRotation(), FootRest, AttackFootPlant) : FootBefore.GetRotation());
+	Pose[Foot].SetRotation(PlantsFeet() ? FQuat::Slerp(FootBefore.GetRotation(), FootRest, AttackFootPlant) : FootBefore.GetRotation());
 	CarryChildren(Skeleton, Pose, Foot, FootBefore);
 
 	// the toes bend back to the rest pose too, so the foot stands on them instead of lying flat
-	if (bPlayingAttack && AttackFootPlant > 0.0f)
+	if (PlantsFeet() && AttackFootPlant > 0.0f)
 	{
 		const int32 Ball = Body->GetBoneIndex(bLeft ? TEXT("ball_l") : TEXT("ball_r"));
 
@@ -1383,7 +1716,7 @@ void AMonsterBase::ApplyMouthPose(TArray<FTransform>& Pose)
 
 void AMonsterBase::TickWander()
 {
-	TickWanderAround(GetActorLocation(), WanderRadius);
+	TickWanderAround(GetWanderCentre(), WanderRadius);
 }
 
 void AMonsterBase::TickWanderAround(const FVector& Origin, float Radius)
@@ -1420,6 +1753,30 @@ void AMonsterBase::TickWanderAround(const FVector& Origin, float Radius)
 		// nowhere to go right now, try again shortly
 		NextWanderTime = Now + 1.0f;
 	}
+}
+
+void AMonsterBase::SetNavigationBuilding(bool bBuild)
+{
+	if (!NavInvoker || NavInvoker->IsActive() == bBuild)
+	{
+		return;
+	}
+
+	// the component registers with the navigation system on Activate and unregisters on Deactivate,
+	// so its tiles are built again or dropped once nothing else needs them
+	if (bBuild)
+	{
+		NavInvoker->Activate();
+	}
+	else
+	{
+		NavInvoker->Deactivate();
+	}
+}
+
+bool AMonsterBase::IsNavigationBuilding() const
+{
+	return NavInvoker && NavInvoker->IsActive();
 }
 
 bool AMonsterBase::PickWanderPoint(const FVector& Origin, float Radius, FVector& OutPoint) const
@@ -1731,7 +2088,8 @@ void AMonsterBase::StartExecution(APawn* Victim)
 	}
 
 	// 처형할 자리가 없으면(좁은 방, 낮은 천장, 앞이 막힘) 처형 대신 이 한 번으로 그 자리에서 기절시킵니다
-	if (!HasRoomToExecute(Player))
+	FVector Stand = GetActorLocation();
+	if (!HasRoomToExecute(Player, &Stand))
 	{
 		UE_LOG(LogDimhallow, Log, TEXT("[Execution][Server] %s has no room to execute %s and downs them with a blow"), *GetName(), *Player->GetName());
 		if (const UHealthComponent* Health = Player->FindComponentByClass<UHealthComponent>())
@@ -1742,6 +2100,8 @@ void AMonsterBase::StartExecution(APawn* Victim)
 
 	// turn the whole body to where the player is now, not the way the swing started: after rushing past and
 	// turning round, the old direction can point behind us, which bent only the head and hands backwards
+	// 앞자리가 나무 등에 막혀 반 걸음 물러서야 처형할 수 있으면 물러섭니다. 붙잡힌 사람은 지금 자리에 그대로 둡니다
+	if (!Stand.Equals(GetActorLocation(), 1.0f)) SetActorLocation(Stand, false, nullptr, ETeleportType::TeleportPhysics);
 	FVector Facing = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 
 	if (Facing.IsNearlyZero())
@@ -1782,6 +2142,19 @@ void AMonsterBase::StartAlert(const FVector& Location)
 	AlertLocation = Location;
 	AlertEndTime = GetWorld()->GetTimeSeconds() + AlertDuration;
 	ForceNetUpdate();
+}
+
+bool AMonsterBase::IsCalmAndFar() const
+{
+	if (State != EMonsterState::Wander && State != EMonsterState::Calm && State != EMonsterState::Linger) return false;
+	if (IsHunting()) return false;
+	const FVector Here = GetActorLocation();
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APawn* Pawn = It->Get() ? It->Get()->GetPawn() : nullptr;
+		if (Pawn && FVector::DistSquared(Pawn->GetActorLocation(), Here) <= FMath::Square(FarThinkDistance)) return false;
+	}
+	return true;
 }
 
 bool AMonsterBase::IsHunting() const
@@ -1860,7 +2233,8 @@ void AMonsterBase::CheckTouchAttack()
 	bHasTouchCheckLocation = true;
 
 	// a monster mid-execution is busy; one without an execution waits for its attack to finish
-	if (!HasAuthority() || ExecuteVictim || !ARoundState::IsPlaying(GetWorld()) || (bAttacking && !ExecuteAnimation) || !CanTouchAttack())
+	// 맞아서 멈칫하는 동안은 닿아도 잡지 않습니다
+	if (!HasAuthority() || ExecuteVictim || IsStunned() || !ARoundState::IsPlaying(GetWorld()) || bAttacking || !CanTouchAttack())
 	{
 		return;
 	}
@@ -1871,7 +2245,7 @@ void AMonsterBase::CheckTouchAttack()
 	{
 		ADimhallowCharacter* Player = *It;
 
-		if (!Player->CanPlay() || Player->IsBeingExecuted())
+		if (!Player->CanPlay() || Player->IsGrabProtected())
 		{
 			continue;
 		}
@@ -1887,23 +2261,10 @@ void AMonsterBase::CheckTouchAttack()
 			continue;
 		}
 
-		// touched: turn to them and attack at once, whatever we were doing. With an execution, grab them straight away
+		// 닿으면 하던 일을 멈추고 그 사람 쪽으로 돌아서 공격을 휘두릅니다. 바로 잡지 않고, 맞았는지는 공격 판정이 정합니다
 		AttackDirection = Offset.GetSafeNormal2D();
 		SetActorRotation(FRotator(0.0f, AttackDirection.Rotation().Yaw, 0.0f));
-
-		if (ExecuteAnimation && HasRoomToExecute(Player))
-		{
-			GetWorld()->GetTimerManager().ClearTimer(AttackTimer);
-			SetState(EMonsterState::Attack);
-			bAttacking = true;
-			StartExecution(Player);
-		}
-		else if (!bAttacking)
-		{
-			// 처형할 자리가 없으면 휘두르는 공격으로 칩니다. 맞으면 그 자리에서 기절합니다
-			StartAttack(Player->GetActorLocation());
-		}
-
+		StartAttack(Player->GetActorLocation());
 		return;
 	}
 }
@@ -1958,6 +2319,8 @@ void AMonsterBase::ReleaseExecution()
 {
 	if (ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(ExecuteVictim))
 	{
+		// 처형 도중에 풀려난 사람은 경직이 끝나자마자 다시 잡히지 않게 잠깐 보호합니다
+		Player->ExecutionReleaseTime = GetWorld()->GetTimeSeconds();
 		OnExecutionRelease(Player);
 		Player->EndExecutionOnServer();
 	}
@@ -2008,6 +2371,7 @@ void AMonsterBase::PlayExecuteAnimation()
 
 	BlendFromPose = LastAnimatedPose;
 	BlendStartTime = GetWorld()->GetTimeSeconds();
+	CurrentBlendTime = AnimationBlendTime;
 	PlayingAnimation = ExecuteAnimation;
 	bPlayingAttack = true;
 	bSwinging = false;
@@ -2165,6 +2529,21 @@ void AMonsterBase::ApplyChewPose(TArray<FTransform>& Pose)
 	}
 }
 
+float AMonsterBase::SetupLookalike(TSubclassOf<AMonsterBase> Class, USkeletalMeshComponent* Target)
+{
+	const AMonsterBase* Default = Class ? Class->GetDefaultObject<AMonsterBase>() : nullptr;
+	USkeletalMesh* Body = Default ? Default->GetMesh()->GetSkeletalMeshAsset() : nullptr;
+	if (!Body || !Target) return -1.0f;
+	// 실제 괴물이 OnConstruction에서 하는 것처럼 몸 크기와 발 위치를 맞춥니다
+	const float HalfHeight = Default->BaseCapsuleHalfHeight * Default->BodyScale;
+	Target->SetSkeletalMeshAsset(Body);
+	for (int32 Index = 0; Index < Default->GetMesh()->GetNumMaterials(); ++Index) Target->SetMaterial(Index, Default->GetMesh()->GetMaterial(Index));
+	Target->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -HalfHeight), Default->GetMesh()->GetRelativeRotation());
+	Target->SetRelativeScale3D(FVector(Default->BodyScale));
+	if (UAnimSequence* Pose = Default->IdleAnimation ? Default->IdleAnimation.Get() : Default->MoveAnimation.Get()) Target->PlayAnimation(Pose, true);
+	return HalfHeight;
+}
+
 void AMonsterBase::SetBaseCapsuleSize(float Radius, float HalfHeight)
 {
 	BaseCapsuleRadius = Radius;
@@ -2183,10 +2562,44 @@ void AMonsterBase::StartHitReact()
 	OnRep_HitReactCount();
 }
 
+void AMonsterBase::UpdateHitStep()
+{
+	// 맞는 모션의 뒷걸음에 맞춰 맞은 반대쪽으로 물러납니다. 벽에 막히면 거기서 멈춥니다
+	if (!HasAuthority() || HitStepBack <= 0.0f || HitStepped >= HitStepBack || HitStepDirection.IsNearlyZero() || !IsHitReacting()) return;
+	const float Since = GetWorld()->GetTimeSeconds() - HitReactStartTime;
+	const float Want = HitStepBack * FMath::SmoothStep(HitStepDelay, HitStepDelay + HitStepTime, Since);
+	if (Want <= HitStepped) return;
+	FHitResult Blocked;
+	AddActorWorldOffset(HitStepDirection * (Want - HitStepped), true, &Blocked);
+	HitStepped = Blocked.bBlockingHit ? HitStepBack : Want;
+}
+
+void AMonsterBase::TestExecute(APawn* Victim)
+{
+#if !UE_BUILD_SHIPPING
+	if (HasAuthority() && Victim && !ExecuteVictim && !bDead) StartExecution(Victim);
+#endif
+}
+
+void AMonsterBase::TestShowHitReactionAt(float Since)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	// 맞은 뒤 바뀐 동작으로 넘어가는 섞기도 같이 감아 둡니다. 시간을 멈춰 놓으면 섞기가 끝나지 않아 맞기 전 자세로 남습니다
+	CurrentBlendTime = HitReactBlendInTime;
+	BlendStartTime = Now - Since - CurrentBlendTime;
+	if (HitReactStartTime > -100.0f)
+	{
+		HitReactStartTime = Now - Since;
+		if (PlayingAnimation && PlayingAnimation == HitReactAnimation) GetMesh()->SetPosition(Since * HitReactRate, false);
+	}
+}
+
 void AMonsterBase::OnRep_HitReactCount()
 {
 	HitReactStartTime = GetWorld()->GetTimeSeconds();
 	bRestartHitReact = true;
+	// 움찔할 때 모든 컴퓨터에서 짧게 신음합니다
+	PlayMonsterSound(HitSound, HurtSoundRadius, 1.0f, ExecuteMouthBone, 0.05f);
 }
 
 void AMonsterBase::OnRep_AttackCount()
@@ -2226,8 +2639,32 @@ void AMonsterBase::PlayAttackAnimation()
 	SwingPoseMesh->RefreshBoneTransforms();
 }
 
+bool AMonsterBase::CanSwingBack() const
+{
+	return bSwingBackWhenHit && !bDead && !ExecuteVictim && (State == EMonsterState::Wander || State == EMonsterState::Linger);
+}
+
+bool AMonsterBase::TrySwingBack()
+{
+	if (!HasAuthority() || SwingBackAim.IsZero()) return false;
+	const FVector Aim = SwingBackAim;
+	SwingBackAim = FVector::ZeroVector;
+	// 되받아치던 중에 맞았으면 상태가 Attack으로 남아 있습니다. 그 밖에는 아직 배회 중일 때만 휘두릅니다
+	if (bDead || bAttacking || ExecuteVictim || (State != EMonsterState::Attack && !CanSwingBack())) return false;
+	// 맞고 밀려난 기세가 남아 있으면 그쪽으로 덤벼 버립니다. 멈춘 채로 때린 쪽을 향해 휘두르게 합니다
+	GetCharacterMovement()->Velocity = FVector(0.0f, 0.0f, GetVelocity().Z);
+	// 지난 공격의 쿨다운과 상관없이 바로 휘두릅니다
+	LastAttackStartTime = -100.0f;
+	StartAttack(Aim);
+	if (!bAttacking) return false;
+	bSwingingBack = true;
+	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s swings back towards (%.0f, %.0f)"), *GetName(), Aim.X, Aim.Y);
+	return true;
+}
+
 void AMonsterBase::CancelAttack()
 {
+	bSwingingBack = false;
 	bAttacking = false;
 	AttackStartLocation = FVector::ZeroVector;
 	if (HasAuthority() && ExecuteVictim) ReleaseExecution();
@@ -2305,7 +2742,14 @@ void AMonsterBase::DealAttackDamage()
 		// with an execution, the closest player caught is grabbed and nobody else is hurt
 		if (ExecuteAnimation && Player)
 		{
-			if (Player->IsBeingExecuted()) continue;
+			if (Player->IsGrabProtected()) continue;
+			// 한 대 버틸 체력이 남아 있으면 처형하지 않고 공격력만큼 피해만 줍니다. 0이 되는 한 대에서 처형합니다
+			const UHealthComponent* PlayerHealth = Player->FindComponentByClass<UHealthComponent>();
+			if (PlayerHealth && PlayerHealth->GetCurrentHealth() > AttackDamage)
+			{
+				UGameplayStatics::ApplyDamage(HitActor, AttackDamage, GetController(), this, UDamageType::StaticClass());
+				continue;
+			}
 			const float Distance = FVector::DistSquared(Player->GetActorLocation(), GetActorLocation());
 			if (Distance < ClosestDistance) { ClosestDistance = Distance; ClosestVictim = const_cast<ADimhallowCharacter*>(Player); }
 			continue;
@@ -2354,6 +2798,14 @@ void AMonsterBase::FinishAttack()
 	bAttacking = false;
 	AttackStartLocation = FVector::ZeroVector;
 
+	// 맞아서 되받아친 한 번이었으면 쫓지 않고 다시 배회로 돌아갑니다. 그 뒤로는 평소처럼 보고 듣고 판단합니다
+	if (bSwingingBack)
+	{
+		bSwingingBack = false;
+		if (State == EMonsterState::Attack) SetState(EMonsterState::Wander);
+		UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s swung back and goes back to wandering"), *GetName());
+	}
+
 	// decide what to do next only while the round is active
 	UpdateStateIfPlaying();
 }
@@ -2365,10 +2817,18 @@ AAIController* AMonsterBase::GetAIController() const
 
 void AMonsterBase::UpdateStateIfPlaying()
 {
-    if (!HasAuthority()) return;
+    if (!HasAuthority() || bDead) return;
+    // 모든 플레이어에게서 멀리 떨어져 한가롭게 돌아다니는 괴물은 덜 자주 생각합니다
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (LastThinkTime >= 0.0 && Now - LastThinkTime < FarThinkInterval && IsCalmAndFar()) return;
+    LastThinkTime = Now;
     TRACE_CPUPROFILER_EVENT_SCOPE(MB_Think);
+    // 맞아서 멈칫하는 동안은 아무것도 하지 않습니다
+    if (IsStunned()) { StopMove(); return; }
     UpdateDoorwaySqueeze();
-    if (!ARoundState::IsPlaying(GetWorld())) { StopKnocking(); CancelAttack(); StopMove(); return; }
+    if (!ARoundState::IsPlaying(GetWorld())) { StopKnocking(); CancelAttack(); StopMove(); SwingBackAim = FVector::ZeroVector; return; }
+    // 배회하다 맞았으면 멈칫이 끝나자마자 맞은 쪽으로 한 번 휘두릅니다
+    if (TrySwingBack()) return;
     if (HandleDoor()) return;
     UpdateState();
 }
@@ -2401,35 +2861,55 @@ bool AMonsterBase::IsTooTallFor(const ADoorActor* Door) const
 	return Clearance > 0.0f && BaseCapsuleHalfHeight * BodyScale * 2.0f + DoorInsideHeadroom > Clearance;
 }
 
-bool AMonsterBase::HasRoomToExecute(const APawn* Victim) const
+bool AMonsterBase::HasRoomToExecute(const APawn* Victim, FVector* OutStand) const
 {
 	// 문간이나 낮은 천장 밑에서 웅크린 채로는 처형하지 않습니다
 	if (!SqueezeSize.IsZero() || !Victim) return false;
 	UWorld* World = GetWorld();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ExecuteRoom), true, this);
 	Params.AddIgnoredActor(Victim);
-
-	// 다 펴고 선 키에 처형 동작으로 머리를 드는 만큼 더해서 위가 비어 있어야 합니다
 	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const FVector Feet = GetActorLocation() - FVector(0.0f, 0.0f, HalfHeight);
-	FHitResult Hit;
-	if (World->LineTraceSingleByObjectType(Hit, Feet + FVector(0.0f, 0.0f, 30.0f), Feet + FVector(0.0f, 0.0f, HalfHeight * 2.0f + ExecuteHeadroom),
-		FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return false;
-
-	// 붙잡은 사람을 놓을 앞자리가 벽이나 물건에 막히지 않아야 합니다
-	const FVector Facing = (Victim->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-	if (Facing.IsNearlyZero()) return true;
-	FVector Hold = GetActorLocation() + Facing * ExecuteHoldDistance;
-	Hold.Z = Victim->GetActorLocation().Z;
 	const UCapsuleComponent* VictimBody = Cast<UCapsuleComponent>(Victim->GetRootComponent());
-	const FCollisionShape Shape = VictimBody ? VictimBody->GetCollisionShape() : FCollisionShape::MakeCapsule(34.0f, 88.0f);
-	Params.bTraceComplex = false;
-	// 붙잡은 사람의 높이를 그대로 쓰므로 조금만 오르막이어도 발이 땅에 몇 cm 걸립니다. 땅은 막힌 것으로 보지 않습니다
-	TArray<FOverlapResult> Blocks;
-	World->OverlapMultiByChannel(Blocks, Hold, FQuat::Identity, ECC_Pawn, Shape, Params);
-	for (const FOverlapResult& Block : Blocks)
-		if (Block.bBlockingHit && !(Block.GetComponent() && Block.GetComponent()->IsA<ULandscapeHeightfieldCollisionComponent>())) return false;
-	return !World->LineTraceTestByChannel(GetActorLocation(), Hold, ECC_Visibility, Params);
+	const FCollisionShape VictimShape = VictimBody ? VictimBody->GetCollisionShape() : FCollisionShape::MakeCapsule(34.0f, 88.0f);
+
+	// 땅은 막힌 것으로 보지 않습니다. 조금만 오르막이어도 발이 땅에 몇 cm 걸리기 때문입니다
+	auto IsBlocked = [&](const FVector& At, const FCollisionShape& Shape)
+	{
+		FCollisionQueryParams Simple = Params;
+		Simple.bTraceComplex = false;
+		TArray<FOverlapResult> Blocks;
+		World->OverlapMultiByChannel(Blocks, At, FQuat::Identity, ECC_Pawn, Shape, Simple);
+		for (const FOverlapResult& Block : Blocks)
+			if (Block.bBlockingHit && !(Block.GetComponent() && Block.GetComponent()->IsA<ULandscapeHeightfieldCollisionComponent>())) return true;
+		return false;
+	};
+
+	// 선 자리에서 다 펴고 선 키에 처형 동작으로 머리를 드는 만큼 위가 비어 있고, 붙잡은 사람을 놓을 앞자리가 막히지 않아야 합니다
+	auto CanExecuteFrom = [&](const FVector& Stand)
+	{
+		const FVector Feet = Stand - FVector(0.0f, 0.0f, HalfHeight);
+		FHitResult Hit;
+		if (World->LineTraceSingleByObjectType(Hit, Feet + FVector(0.0f, 0.0f, 30.0f), Feet + FVector(0.0f, 0.0f, HalfHeight * 2.0f + ExecuteHeadroom),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return false;
+		const FVector Facing = (Victim->GetActorLocation() - Stand).GetSafeNormal2D();
+		if (Facing.IsNearlyZero()) return true;
+		FVector Hold = Stand + Facing * ExecuteHoldDistance;
+		Hold.Z = Victim->GetActorLocation().Z;
+		return !IsBlocked(Hold, VictimShape) && !World->LineTraceTestByChannel(Stand, Hold, ECC_Visibility, Params);
+	};
+
+	if (OutStand) *OutStand = GetActorLocation();
+	if (CanExecuteFrom(GetActorLocation())) return true;
+
+	// 앞자리가 막혀도 붙잡힌 사람이 선 자리는 비어 있으니, 그 자리가 앞자리가 되게 반 걸음 물러설 수 있으면 그렇게 합니다
+	const FVector Facing = (Victim->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	if (!OutStand || Facing.IsNearlyZero()) return false;
+	FVector Stand = Victim->GetActorLocation() - Facing * ExecuteHoldDistance;
+	Stand.Z = GetActorLocation().Z;
+	if (FVector::Dist2D(Stand, GetActorLocation()) > ExecuteHoldDistance || IsBlocked(Stand, GetCapsuleComponent()->GetCollisionShape())
+		|| World->LineTraceTestByChannel(GetActorLocation(), Stand, ECC_Visibility, Params) || !CanExecuteFrom(Stand)) return false;
+	*OutStand = Stand;
+	return true;
 }
 
 void AMonsterBase::UpdateDoorwaySqueeze()
@@ -2748,4 +3228,278 @@ void AMonsterBase::GiveUpDoor(const ADoorActor* Door)
 	DoorLeaveUntil = GetWorld()->GetTimeSeconds() + DoorGiveUpTime;
 	UE_LOG(LogDimhallow, Log, TEXT("[Door][Server] %s leaves %s alone"), *GetName(), *Door->GetName());
 	OnGaveUpDoor();
+}
+
+// ---- 시체 끌기 ----
+
+void AMonsterBase::UpdateCorpsePose()
+{
+	if (!CorpsePose) return;
+	// 부모 조각부터 차례로 맞춥니다. 물리 조각이 없는 뼈(손가락, 중간 척추)는 부모를 따라 죽는 순간 모양 그대로 움직입니다
+	const USkeletalMeshComponent* Body = GetMesh();
+	for (const FBodyInstance* Part : Body->Bodies)
+	{
+		if (!Part) continue;
+		FTransform Where = Part->GetUnrealWorldTransform();
+		Where.SetScale3D(CorpsePoseScale);
+		CorpsePose->SetBoneTransformByName(Body->GetBoneName(Part->InstanceBoneIndex), Where, EBoneSpaces::WorldSpace);
+	}
+}
+
+FVector AMonsterBase::GetPartLocation(FName Bone) const
+{
+	// 물리 조각이 있으면 그 자리를 씁니다. 뼈대 배율이 큰 몸은 뼈 위치가 실제 몸과 어긋납니다
+	if (const FBodyInstance* Part = GetMesh()->GetBodyInstance(Bone)) if (GetMesh()->IsSimulatingPhysics()) return Part->GetUnrealWorldTransform().GetLocation();
+	return GetMesh()->GetBoneLocation(Bone);
+}
+
+void AMonsterBase::RemoveCorpseFloor()
+{
+	if (!CorpseFloor) return;
+	CorpseFloor->DestroyComponent();
+	CorpseFloor = nullptr;
+}
+
+void AMonsterBase::UpdateCorpseFloor()
+{
+	if (!CorpseFloor) return;
+	// 시체 가운데 바로 밑 땅 높이에 판 윗면을 맞춥니다. 끌려가는 동안에도 따라갑니다
+	const FVector Over = GetCorpseLocation();
+	FHitResult Ground;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CorpseFloor), false, this);
+	FCollisionObjectQueryParams Objects(ECC_WorldStatic);
+	if (GetWorld()->LineTraceSingleByObjectType(Ground, Over + FVector(0.0f, 0.0f, 150.0f), Over - FVector(0.0f, 0.0f, 400.0f), Objects, Params))
+		CorpseFloor->SetWorldLocation(Ground.ImpactPoint - FVector(0.0f, 0.0f, 10.0f));
+}
+
+FName AMonsterBase::GetCorpseBone() const
+{
+	if (!DragBone.IsNone()) return DragBone;
+	const USkeletalMeshComponent* Body = GetMesh();
+	for (const FBodyInstance* Bone : Body->Bodies)
+		if (Bone) return Body->GetBoneName(Bone->InstanceBoneIndex);
+	return NAME_None;
+}
+
+FVector AMonsterBase::GetCorpseLocation() const
+{
+	const FName Bone = GetCorpseBone();
+	return GetMesh()->IsSimulatingPhysics() && !Bone.IsNone() ? GetPartLocation(Bone) : GetActorLocation();
+}
+
+float AMonsterBase::GetDistanceToCorpse(const FVector& Point) const
+{
+	const USkeletalMeshComponent* Body = GetMesh();
+	if (!Body->IsSimulatingPhysics()) return FVector::Dist(Point, GetActorLocation());
+	float Best = TNumericLimits<float>::Max();
+	for (const FBodyInstance* Bone : Body->Bodies)
+		if (Bone) Best = FMath::Min(Best, FVector::Dist(Point, Bone->GetUnrealWorldTransform().GetLocation()));
+	return Best;
+}
+
+bool AMonsterBase::CanBeSoldAsCorpse() const
+{
+	if (!bDead || bCorpseSold || CorpseValue <= 0) return false;
+	// 방장이 로비 모니터에서 전리품을 고른 방에서는 시체를 끌거나 팔 수 없습니다
+	const ARoomBank* Room = ARoomBank::Find(this);
+	return !Room || !Room->AreMonsterDropsOn();
+}
+
+FText AMonsterBase::GetInteractionText_Implementation() const
+{
+	if (!CanBeSoldAsCorpse()) return FText::GetEmpty();
+	const ADimhallowCharacter* Local = Cast<ADimhallowCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	if (Local && DragPuller == Local) return NSLOCTEXT("Monster", "CorpseLetGo", "놓기");
+	if (Local && DragHelpers.Contains(Local)) return NSLOCTEXT("Monster", "CorpseStopHelping", "그만 거들기");
+	if (DragPuller) return NSLOCTEXT("Monster", "CorpseHelp", "같이 끌기");
+	return FText::Format(NSLOCTEXT("Monster", "CorpseDrag", "시체 끌기 (${0})"), FText::AsNumber(CorpseValue));
+}
+
+bool AMonsterBase::HandleDragRequest(ADimhallowCharacter* Player)
+{
+	if (!HasAuthority() || !CanBeSoldAsCorpse() || !IsValid(Player) || !Player->CanPlay() || Player->IsDowned()) return false;
+
+	// 끌던 사람이 놓으면 거들던 사람이 이어서 끕니다
+	if (DragPuller == Player)
+	{
+		Player->SetDraggingCorpse(nullptr);
+		DragPuller = DragHelpers.Num() > 0 ? DragHelpers[0].Get() : nullptr;
+		if (DragHelpers.Num() > 0) DragHelpers.RemoveAt(0);
+		if (!DragPuller) DragBone = NAME_None;
+		ForceNetUpdate();
+		return true;
+	}
+	if (DragHelpers.Contains(Player))
+	{
+		DragHelpers.Remove(Player);
+		Player->SetDraggingCorpse(nullptr);
+		ForceNetUpdate();
+		return true;
+	}
+	// 큰 몸은 잡은 부위가 멀리 있을 수 있어서 가장 가까운 부위까지의 거리로 봅니다
+	if (GetDistanceToCorpse(Player->GetActorLocation()) > DragGrabDistance)
+	{
+		UE_LOG(LogDimhallow, Log, TEXT("[Corpse][Server] %s is too far from %s to grab it"), *Player->GetName(), *GetName());
+		return false;
+	}
+	// 다른 시체를 끌던 사람은 그걸 먼저 놓습니다
+	if (AMonsterBase* Other = Player->GetDraggingCorpse())
+		if (Other != this) Other->HandleDragRequest(Player);
+
+	if (DragPuller)
+	{
+		if (DragHelpers.Num() >= MaxDragHelpers) return false;
+		DragHelpers.Add(Player);
+		Player->SetDraggingCorpse(this);
+		UE_LOG(LogDimhallow, Log, TEXT("[Corpse][Server] %s helps drag %s (%d helping)"), *Player->GetName(), *GetName(), DragHelpers.Num());
+		ForceNetUpdate();
+		return true;
+	}
+
+	// 처음 잡는 사람: 아직 굳어 있는 몸(죽는 동작을 한 몸)은 이제 힘을 빼고, 가장 가까운 부위를 잡습니다
+	StartRagdoll();
+	DragBone = NAME_None;
+	if (GetMesh()->IsSimulatingPhysics())
+	{
+		float Best = TNumericLimits<float>::Max();
+		for (const FBodyInstance* Bone : GetMesh()->Bodies)
+		{
+			if (!Bone) continue;
+			const FName Name = GetMesh()->GetBoneName(Bone->InstanceBoneIndex);
+			const float Dist = FVector::DistSquared(GetPartLocation(Name), Player->GetActorLocation());
+			if (Dist < Best) { Best = Dist; DragBone = Name; }
+		}
+	}
+	DragPuller = Player;
+	Player->SetDraggingCorpse(this);
+	UE_LOG(LogDimhallow, Log, TEXT("[Corpse][Server] %s grabbed %s by %s"), *Player->GetName(), *GetName(), *DragBone.ToString());
+	ForceNetUpdate();
+	return true;
+}
+
+void AMonsterBase::ReleaseDrag()
+{
+	if (!HasAuthority()) return;
+	if (DragPuller) DragPuller->SetDraggingCorpse(nullptr);
+	for (ADimhallowCharacter* Helper : DragHelpers) if (Helper) Helper->SetDraggingCorpse(nullptr);
+	DragPuller = nullptr;
+	DragHelpers.Reset();
+	DragBone = NAME_None;
+	ForceNetUpdate();
+}
+
+float AMonsterBase::GetDragMoveSpeed() const
+{
+	return FMath::Min(DragMoveSpeed + DragHelperSpeedBonus * DragHelpers.Num(), DragMaxMoveSpeed);
+}
+
+void AMonsterBase::MarkCorpseSold()
+{
+	if (!HasAuthority() || bCorpseSold) return;
+	ReleaseDrag();
+	bCorpseSold = true;
+	UE_LOG(LogDimhallow, Log, TEXT("[Corpse][Server] %s sold for %d"), *GetName(), CorpseValue);
+	Destroy();
+}
+
+void AMonsterBase::TickCorpse(float DeltaTime)
+{
+	if (bCorpseSold) return;
+	UpdateCorpseFloor();
+	UpdateCorpsePose();
+	USkeletalMeshComponent* Body = GetMesh();
+	// 서버에서 잡는 순간 힘이 빠진 몸(죽는 동작을 하던 몸)은 다른 컴퓨터에서도 힘을 뺍니다
+	if (DragPuller && !Body->IsSimulatingPhysics()) StartRagdoll();
+	const bool bLimp = Body->IsSimulatingPhysics();
+	const FName Bone = GetCorpseBone();
+
+	if (HasAuthority())
+	{
+		// 끄는 사람이 쓰러지거나 나가거나 너무 멀어지면 손을 놓칩니다. 멀리 떨어진 사람은 그만 거듭니다
+		const auto Gone = [this](const ADimhallowCharacter* Player)
+		{
+			return !IsValid(Player) || !Player->CanPlay() || Player->IsDowned()
+				|| GetDistanceToCorpse(Player->GetActorLocation()) > DragBreakDistance;
+		};
+		for (int32 Index = DragHelpers.Num() - 1; Index >= 0; --Index)
+			if (Gone(DragHelpers[Index]))
+			{
+				if (IsValid(DragHelpers[Index])) DragHelpers[Index]->SetDraggingCorpse(nullptr);
+				UE_LOG(LogDimhallow, Log, TEXT("[Corpse][Server] %s walked away from %s and stopped helping"), *GetNameSafe(DragHelpers[Index]), *GetName());
+				DragHelpers.RemoveAt(Index);
+				ForceNetUpdate();
+			}
+		if (DragPuller && Gone(DragPuller))
+		{
+			UE_LOG(LogDimhallow, Log, TEXT("[Corpse][Server] %s slipped out of %s's hands"), *GetName(), *GetNameSafe(DragPuller));
+			ReleaseDrag();
+		}
+		const FVector Where = GetCorpseLocation();
+		if (FVector::DistSquared(Where, CorpseAnchor) > 25.0f) CorpseAnchor = Where;
+	}
+
+	// 끌려가는 곳: 끄는 사람 바로 뒤 발치. 모든 컴퓨터가 복제된 끄는 사람 위치로 같은 곳을 계산합니다
+	FVector Target;
+	bool bPull = false;
+	if (DragPuller)
+	{
+		const float Feet = DragPuller->GetActorLocation().Z - DragPuller->GetSimpleCollisionHalfHeight();
+		Target = DragPuller->GetActorLocation() - DragPuller->GetActorForwardVector() * DragTrailDistance;
+		Target.Z = Feet + 25.0f;
+		bPull = true;
+	}
+	else if (!HasAuthority() && bLimp && FVector::Dist(GetCorpseLocation(), FVector(CorpseAnchor)) > CorpseDriftTolerance)
+	{
+		// 다른 컴퓨터의 몸이 서버 위치에서 많이 벗어나면 서버 쪽으로 끌어다 둡니다
+		Target = CorpseAnchor;
+		bPull = true;
+	}
+	if (!bPull) return;
+
+	if (bLimp && !Bone.IsNone())
+	{
+		// 잡은 부위만 손 쪽으로 끌고, 나머지 팔다리는 관절에 매달려 흐느적거리며 따라옵니다
+		const FVector Gap = Target - GetPartLocation(Bone);
+		FVector Velocity = (Gap * DragPullStrength).GetClampedToMaxSize(DragMaxPullSpeed);
+		const FVector Current = Body->GetPhysicsLinearVelocity(Bone);
+		// 위로 들어 올리지는 않고, 아래로는 중력에 맡깁니다
+		Velocity.Z = FMath::Min(Velocity.Z, FMath::Max(Current.Z, 0.0f) + 50.0f);
+		if (Gap.Z < 0.0f) Velocity.Z = Current.Z;
+		// 턱(리프트 가장자리 등)에 걸려 앞으로 못 나가면 잡은 부위를 살짝 들어 넘깁니다
+		const float Wanted = FVector(Velocity.X, Velocity.Y, 0.0f).Size();
+		if (Wanted > 60.0f && FVector(Current.X, Current.Y, 0.0f).Size() < Wanted * 0.35f)
+			Velocity.Z = FMath::Max(Velocity.Z, DragClimbSpeed);
+		Body->SetPhysicsLinearVelocity(Velocity, false, Bone);
+		// 무거운 몸은 잡은 부위만 당기면 끊어지듯 남으므로, 나머지 부위도 조금씩 같은 빠르기로 끌려오게 합니다(위아래는 그대로)
+		const float Follow = 1.0f - FMath::Exp(-DragBodyFollow * DeltaTime);
+		for (FBodyInstance* Part : Body->Bodies)
+		{
+			if (!Part || Body->GetBoneName(Part->InstanceBoneIndex) == Bone) continue;
+			const FVector Now = Part->GetUnrealWorldVelocity();
+			FVector Blend = FMath::Lerp(Now, Velocity, Follow);
+			Blend.Z = Now.Z;
+			Part->SetLinearVelocity(Blend, false);
+		}
+		Body->WakeAllRigidBodies();
+		return;
+	}
+	if (HasAuthority())
+	{
+		// 물리 뼈대가 없는 몸은 굳은 채 바닥을 미끄러져 따라옵니다. 위치는 서버가 옮기고 복제합니다
+		const FVector Gap = Target - GetActorLocation();
+		const FVector Step = FVector(Gap.X, Gap.Y, 0.0f).GetClampedToMaxSize(DragMaxPullSpeed * DeltaTime) * FMath::Min(DragPullStrength * DeltaTime, 1.0f) / FMath::Max(DragPullStrength * DeltaTime, KINDA_SMALL_NUMBER);
+		FVector Next = GetActorLocation() + Step;
+		FHitResult Floor;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(CorpseFloor), false, this);
+		if (GetWorld()->LineTraceSingleByChannel(Floor, Next + FVector(0.0f, 0.0f, 150.0f), Next - FVector(0.0f, 0.0f, 400.0f), ECC_Visibility, Params))
+			Next.Z = Floor.ImpactPoint.Z + GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		SetActorLocation(Next);
+	}
+}
+
+USoundBase* AMonsterBase::GetLookalikeSound(TSubclassOf<AMonsterBase> Class)
+{
+	const AMonsterBase* Defaults = Class ? Class->GetDefaultObject<AMonsterBase>() : nullptr;
+	if (!Defaults) return nullptr;
+	return Defaults->AlertSound ? Defaults->AlertSound.Get() : Defaults->MoveSound.Get();
 }

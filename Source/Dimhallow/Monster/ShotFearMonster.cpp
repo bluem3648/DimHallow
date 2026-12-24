@@ -1,4 +1,5 @@
 #include "Monster/ShotFearMonster.h"
+#include "Items/MonsterDropItem.h"
 #include "Monster/HealthComponent.h"
 #include "DimhallowCharacter.h"
 #include "Engine/World.h"
@@ -19,9 +20,17 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundAttenuation.h"
 #include "Monster/SoundSourceSubsystem.h"
+#include "Dimhallow.h"
+#include "EngineUtils.h"
 
 AShotFearMonster::AShotFearMonster()
 {
+	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
+	CorpseValue = 450;
+	// 자꾸 도망가서 여러 번 맞히기 어려운 괴물이라 체력을 낮춰 둡니다
+	MaxHealth = 200.0f;
+	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
+	DropItemClass = AShotFearAntlerItem::StaticClass();
 	// a long, four legged body, but the capsule stays as narrow as the nav mesh expects, or paths hug walls it can't fit past.
 	// The touch margin below reaches out to the head and the rump instead
 	SetBaseCapsuleSize(35.0f, 100.0f);
@@ -43,6 +52,9 @@ AShotFearMonster::AShotFearMonster()
 	static ConstructorHelpers::FObjectFinder<USoundBase> Kill(TEXT("/Game/Audio/Monster/ShotFear/SF_Execute.SF_Execute"));
 	if (Spot.Succeeded()) ChaseSound = Spot.Object;
 	if (Cry.Succeeded()) RearSound = Cry.Object;
+	// 맞을 때는 일어서며 우는 소리(RearSound)가 나고, 죽을 때는 길게 웁니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> DeathCry(TEXT("/Game/Audio/Monster/ShotFear/SF_Death.SF_Death"));
+	if (DeathCry.Succeeded()) DeathSound = DeathCry.Object;
 	if (Kill.Succeeded()) ExecuteSound = Kill.Object;
 	// the shriek of the light monsters' kills as it catches someone
 	static ConstructorHelpers::FObjectFinder<USoundBase> ScreamA(TEXT("/Game/Audio/Monster/LightSeeker/LS_Execute.LS_Execute"));
@@ -113,8 +125,12 @@ AShotFearMonster::AShotFearMonster()
 
 	// 처형: 같은 뿔 공격으로 들이받아 뿔이 가장 낮을 때 멈추고, 그 뒤 들어 올리기·흔들기·내던지기는 목과 머리를 돌려서 합니다
 	if (AttackAnim.Succeeded()) ExecuteAnimation = AttackAnim.Object;
+	// 한 대에 체력 전부: 맞으면 바로 처형입니다
+	AttackDamage = 100.0f;
 	ExecuteAnimationRate = 1.0f;
 	if (HitAnim.Succeeded()) HitReactAnimation = HitAnim.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> DeathAnim(TEXT("/Game/Monster/ShotFear/Anim/A_ShotFear_Death.A_ShotFear_Death"));
+	if (DeathAnim.Succeeded()) DeathAnimation = DeathAnim.Object;
 
 	// the antlers come down lowest a third of a second in; the front half swings them while the hind legs keep running
 	AttackAnimationHitTime = 0.33f;
@@ -213,6 +229,12 @@ void AShotFearMonster::BeginPlay()
 void AShotFearMonster::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	// 죽은 몸은 쓰러진 채로 아무것도 하지 않습니다. 눈가의 초록 후광은 서 있던 머리 높이에 떠 있지 않게 끕니다
+	if (IsDead())
+	{
+		if (AuraMesh && AuraMesh->IsVisible()) AuraMesh->SetVisibility(false);
+		return;
+	}
 
 	// the haze shows only while hunting, fading in and out with the eyes. Hidden the rest of the time so it costs nothing
 	if (AuraMaterial)
@@ -762,26 +784,48 @@ void AShotFearMonster::UpdateState()
 	TickWander();
 }
 
+void AShotFearMonster::ScareByShout(UWorld* World, const AActor* Shouter)
+{
+	if (!World || !Shouter) return;
+	for (TActorIterator<AShotFearMonster> It(World); It; ++It)
+	{
+		AShotFearMonster* Deer = *It;
+		if (!Deer->HasAuthority() || Deer->IsDead() || Deer->ShoutHearRadius <= 0.0f) continue;
+		if (FVector::DistSquared(Deer->GetActorLocation(), Shouter->GetActorLocation()) > FMath::Square(Deer->ShoutHearRadius)) continue;
+		// 이미 도망치는 중이면 그대로 둡니다. 계속 소리 질러도 같은 자리에서 다시 일어서지 않습니다
+		if (Deer->GetState() == EMonsterState::Flee) continue;
+		UE_LOG(LogDimhallow, Log, TEXT("[ShotFear][Server] %s flees from %s's shout"), *Deer->GetName(), *GetNameSafe(Shouter));
+		if (Deer->IsAttacking()) Deer->CancelAttack();
+		Deer->StartFright(Shouter->GetActorLocation());
+	}
+}
+
 void AShotFearMonster::OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser)
 {
-	// drop everything and run, even in the middle of an attack
-	if (IsAttacking())
-	{
-		CancelAttack();
-	}
+	Super::OnHit(Damage, EventInstigator, DamageCauser);
+	if (IsDead()) return;
+	// 맞으면 때린 쪽을 보고 뒷다리로 일어섭니다. 이미 일어서 있거나 막 일어섰다 내려왔으면 다시 하지 않습니다
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (RearHoldTime + RearRiseTime <= 0.0f || Now - RearStartTime < RearCooldown) return;
+	++RearCount;
+	OnRep_RearCount();
+	// 일어섰다 내려올 때까지 멈춰 있습니다
+	StunFor(GetRearDuration());
+	const AActor* Hitter = EventInstigator && EventInstigator->GetPawn() ? EventInstigator->GetPawn() : DamageCauser;
+	const FVector ToHitter = Hitter ? (Hitter->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	if (!ToHitter.IsNearlyZero()) SetActorRotation(FRotator(0.0f, ToHitter.Rotation().Yaw, 0.0f));
+}
 
-	// run from whoever hit us. Failing that, from whatever hit us
-	const APawn* Attacker = EventInstigator ? EventInstigator->GetPawn() : nullptr;
+void AShotFearMonster::TestShowHitReactionAt(float Since)
+{
+	Super::TestShowHitReactionAt(Since);
+	if (RearStartTime > -100.0f) RearStartTime = GetWorld()->GetTimeSeconds() - Since;
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] %s rear start %.2f, alpha %.2f, rears %d"), *GetName(), RearStartTime, GetRearAlpha(), RearCount);
+}
 
-	if (Attacker)
-	{
-		FleeOrigin = Attacker->GetActorLocation();
-	}
-	else
-	{
-		FleeOrigin = DamageCauser ? DamageCauser->GetActorLocation() : GetActorLocation();
-	}
-
+void AShotFearMonster::StartFright(const FVector& From)
+{
+	FleeOrigin = From;
 	FleeStartTime = GetWorld()->GetTimeSeconds();
 
 	// forget who we were after. They start over if we see them again

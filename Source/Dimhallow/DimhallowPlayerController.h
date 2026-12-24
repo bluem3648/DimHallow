@@ -39,6 +39,14 @@ public:
 	UFUNCTION(Exec) void TestReload();
 	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
 	UFUNCTION(Exec) void TestUseItem();
+	/** Development only: presses the use button through the real input path, with all its checks (lobby, knocked down, ...) */
+	UFUNCTION(Exec) void TestClick();
+
+	/** Development only: holds this player's punch pose Seconds in (negative lets it play) */
+	UFUNCTION(Exec)
+	void TestPunchPose(float Seconds);
+	/** Development only: holds the use button on the item in hand for Seconds, then lets go */
+	UFUNCTION(Exec) void TestHoldUse(float Seconds);
 	/** Development only: toggles an orbit camera around your own third person body. Mouse look turns it; the optional numbers set the distance in cm
 	 *  and where the camera starts round the body (180 in front, 90 or 270 at the side) */
 	UFUNCTION(Exec) void TestThirdPerson(float Distance = 0.0f, float Yaw = 180.0f);
@@ -46,6 +54,12 @@ public:
 	UFUNCTION(Exec) void TestLookAtPlayer();
 	/** Development only: interacts with whatever you are looking at, like pressing E. */
 	UFUNCTION(Exec) void TestInteract();
+	/** Development only: grabs or lets go of the nearest monster body, like pressing E on it (host only) */
+	UFUNCTION(Exec) void TestDragCorpse();
+	/** Development only: moves the held item in the third-person hand by this much in item space, on top of its own setting */
+	UFUNCTION(Exec) void TestGripShift(float X, float Y, float Z);
+	/** Development only: walks the player to the corpse lift and presses it, like pressing E on it (host only) */
+	UFUNCTION(Exec) void TestCorpseLift();
 	/** Development only: fills the haunt gauge of the well nearest you, so its ghost wakes now. With no well left to wake, winds the nearest rope all the way up instead, to test saving a hanging player. Host only */
 	UFUNCTION(Exec) void TestWellGhost();
 	/** Development only: sets how far the rope of the well nearest you hangs. 0 winds it all the way up, so its treasure crate drops and opens. Host only */
@@ -56,6 +70,53 @@ public:
 	/** Development only: adds money to the room, or takes it away with a negative amount */
 	UFUNCTION(Exec) void TestGiveMoney(int32 Amount);
 	UFUNCTION(Server, Reliable) void ServerTestGiveMoney(int32 Amount);
+	/** Development only: records your items in the room, empties your inventory, then gives the recorded items back,
+	 *  as happens between maps */
+	UFUNCTION(Exec) void TestLoadoutRoundTrip();
+	/** Development only, host: leaves the lobby for the picked map at once, as the lift does once everyone is aboard */
+	UFUNCTION(Exec) void TestDepart();
+	/** Development only, host: gives up the round and brings everyone back to the lobby, as the menu button does */
+	UFUNCTION(Exec) void TestGiveUp();
+	/** Development only, host: brings everyone back to the lobby with the round undone, money and items as they were before it */
+	UFUNCTION(Exec) void TestLeaveKeep();
+	/** Development only: logs what you carry, with upgrade levels, and the room's money and lost rounds in a row */
+	UFUNCTION(Exec) void TestLogItems();
+	/** Development only: raises the item in your hand one upgrade level, free */
+	UFUNCTION(Exec) void TestUpgradeHeld();
+	UFUNCTION(Server, Reliable) void ServerTestUpgradeHeld();
+	UFUNCTION(Server, Reliable) void ServerTestLogItems();
+	UFUNCTION(Server, Reliable) void ServerTestLoadoutRoundTrip();
+	/** Development only: counts money towards the round's quota as if it had been sold, which sends up the keycard once it is filled */
+	UFUNCTION(Exec) void TestQuota(int32 Amount);
+	UFUNCTION(Server, Reliable) void ServerTestQuota(int32 Amount);
+	/** Development only: picks an inventory slot (0-based) as the number keys do */
+	UFUNCTION(Exec) void TestSelectSlot(int32 SlotIndex);
+	/** Development only: the server hears this player's microphone at Decibels (0 is the loudest), as if they spoke that loud */
+	UFUNCTION(Exec) void TestVoiceDecibels(float Decibels);
+	/** Development only: logs every player's hidden fear (0 calm to 100), and sets this player's own to Value when it is 0 or more */
+	UFUNCTION(Exec) void TestFear(float Value = -1.0f);
+	/** Development only: the nearest monster grabs this player for an execution for Seconds, then lets go (nothing else happens) */
+	UFUNCTION(Exec) void TestGrabbed(float Seconds = 2.0f);
+	UFUNCTION(Server, Reliable) void ServerTestFear(float Value);
+	/** Development only: adds a made-up 1.5 s "sentence" to this machine's voice recorder, as if the player had said it */
+	UFUNCTION(Exec) void TestMimicFake();
+	/** Development only: this player's character repeats one of their sentences now (the fear symptom) */
+	UFUNCTION(Exec) void TestMimic();
+	UFUNCTION(Server, Reliable) void ServerTestMimic();
+	/** Development only: this player shows a fear symptom now. 0 voice mimic, 1 hallucination, 2 scream, 3 wrong way, 4 strange motion, 5 teammate as monster */
+	UFUNCTION(Exec) void TestSymptom(int32 Symptom);
+	UFUNCTION(Server, Reliable) void ServerTestSymptom(int32 Symptom);
+	/** Development only: reports a sub-mission event (ItemSold, CorpseSold, MonsterKilled, GeneratorRepaired) Amount times, and logs the missions */
+	UFUNCTION(Exec) void TestSubMission(FName Event = NAME_None, int32 Amount = 1);
+	UFUNCTION(Server, Reliable) void ServerTestSubMission(FName Event, int32 Amount);
+	UFUNCTION(Server, Reliable) void ServerTestVoiceDecibels(float Decibels);
+
+	/** Development only: puts the escape keycard into the exit's control box */
+	UFUNCTION(Exec) void TestInsertKeycard();
+	UFUNCTION(Server, Reliable) void ServerTestInsertKeycard();
+	/** Development only: brings the next time-limit monster near a random player now */
+	UFUNCTION(Exec) void TestOvertimeMonster();
+	UFUNCTION(Server, Reliable) void ServerTestOvertimeMonster();
 	/** Development only: powers up every generator on the map. */
 	UFUNCTION(Exec) void TestPowerGenerators();
 	UFUNCTION(Server, Reliable) void ServerTestPowerGenerators();
@@ -100,6 +161,16 @@ public:
 	UFUNCTION(Exec) void TestSpawnSanta(float Distance = 4000.0f, bool bRemoveOthers = false) { TestSpawnKidnapper(Distance, bRemoveOthers); }
 	/** Development only: removes every monster from the map */
 	UFUNCTION(Exec) void TestClearMonsters() { TestSpawnMonster(TEXT("__none__"), 0.0f, true); }
+
+	/** Development only: digs a square hole HalfSize wide each way in the terrain at X, Y on this machine, as a lift does, to check the terrain material's cut slots */
+	UFUNCTION(Exec) void TestGroundCut(float X, float Y, float HalfSize = 150.0f);
+
+	/** Development only, host: turns the room's corpse lift modules out in the woods on (1) or off (0), as the lobby map monitor does */
+	UFUNCTION(Exec) void TestCorpseLiftModules(int32 bOn);
+	/** Development only, host: turns the room's monster drops on (1) or off (0), as the lobby map monitor does */
+	UFUNCTION(Exec) void TestMonsterDrops(int32 bOn);
+	/** Development only: opens the lobby map monitor full size for this player, as pressing the interaction key on it does */
+	UFUNCTION(Exec) void TestMapMonitor();
 	/** Development only, host: after Delay seconds, Rounds times brings the kidnapper 15 m in front, shoots it as this player 0.5 s later,
 	 *  and logs how far it gets from where it was shot each second ([Test] SantaShotFlee). For tuning how far a shot sends it */
 	UFUNCTION(Exec) void TestSantaShotFlee(int32 Rounds = 3, float Delay = 0.0f);
@@ -115,10 +186,25 @@ public:
 	/** Development only: starts pulling the face clinger off the nearest teammate wearing one, or with 0 lets go, like holding and releasing E.
 	 *  With 2, on the host, the nearest teammate starts pulling the mask off the host's own face instead */
 	UFUNCTION(Exec) void TestPullMask(int32 bHold = 1);
+	/** Development only: starts the encounter harness in a test level. Builds the zone graph, spawns Dummies test players
+	 *  and shows the map from above as squares. 0 for Dummies spawns none, -1 turns the harness off */
+	UFUNCTION(Exec) void TestEncounter(int32 Dummies = 2);
+	/** Development only: the orthographic view from above on its own. Width is the span in metres, 0 turns it off */
+	UFUNCTION(Exec) void TestEncounterTopDown(float WidthMetres = 1000.0f);
+	UFUNCTION(Server, Reliable) void ServerTestEncounter(int32 Dummies);
 	UFUNCTION(Server, Reliable) void ServerTestSpawnMonster(const FString& Kind, float Distance, bool bRemoveOthers);
 
 	// 로비와 게임 맵에서 공통으로 사용하는 메뉴입니다.
 	void ToggleMultiplayerMenu();
+
+	/** Opens or closes the field map with M on a generated map. Everyone has it; it takes no inventory slot */
+	void ToggleFieldMap();
+
+	/** Closes the field map if it is open */
+	void CloseFieldMap();
+
+	/** Field map on this player's screen while open */
+	UPROPERTY(Transient) TObjectPtr<class UFieldMapWidget> FieldMap;
 	UFUNCTION(Server, Reliable) void ServerSetMenuOpen(bool bOpen);
 
 	/** Opens or closes the Esc menu (resume, settings, leave). Esc closes the Tab menu instead while it is open */
@@ -141,11 +227,6 @@ public:
 	/** Whether the results screen is up. */
 	bool IsShowingRoundResults() const { return bRoundResultsOpen; }
 
-	/** Development only: sells back one bought item, such as Radio for BP_Item_Radio, like the ▼ button in the Tab menu */
-	UFUNCTION(Exec) void TestSellBack(const FString& ItemName);
-	/** Lobby: sells one of the team's bought items back into the room money for the vending machine's price. Anyone may sell anything the team bought */
-	void RequestSellBack(TSubclassOf<class AItemBase> ItemClass);
-	UFUNCTION(Server, Reliable) void ServerSellBackPurchase(TSubclassOf<class AItemBase> ItemClass);
 
 	/** Tells the server once that this player finished loading the current map. */
 	void ReportLoadingReady();

@@ -2,6 +2,8 @@
 
 
 #include "MapGen/MapGenDirector.h"
+#include "Encounter/EncounterDirector.h"
+#include "Encounter/MonsterManager.h"
 #include "MapGen/MapGenAnchorSlot.h"
 #include "MapGen/MapGenItemArea.h"
 #include "MapGen/MapGenStartPoint.h"
@@ -19,6 +21,7 @@
 #include "LevelInstance/LevelInstanceActor.h"
 #include "Net/UnrealNetwork.h"
 #include "Dimhallow.h"
+#include "Shop/RoomBank.h"
 #include "DimhallowGameMode.h"
 #include "Monster/MonsterBase.h"
 #include "Monster/LightSeekerMonster.h"
@@ -29,6 +32,13 @@
 #include "Monster/KidnapperMonster.h"
 #include "Components/CapsuleComponent.h"
 #include "LandscapeProxy.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Components/BoxComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Match/RoundState.h"
+#include "DimhallowCharacter.h"
+#include "TimerManager.h"
 #include "Misc/Paths.h"
 
 namespace MapGen
@@ -80,9 +90,13 @@ AMapGenDirector::AMapGenDirector()
 	// clients need the seed to build the same layout
 	bReplicates = true;
 	bAlwaysRelevant = true;
+	// 바뀌는 값은 판 시작 때 한 번 정해지는 시드뿐이라, 매 프레임 비교할 필요가 없습니다
+	SetNetUpdateFrequency(1.0f);
 
 	// 괴물 4종을 기본 후보로 둡니다
 	MonsterClasses = { ALightSeekerMonster::StaticClass(), ALightFearMonster::StaticClass(), ASoundSeekerMonster::StaticClass(), AShotFearMonster::StaticClass(), AFaceClingerMonster::StaticClass(), AKidnapperMonster::StaticClass() };
+
+	EncounterDirectorClass = AEncounterDirector::StaticClass();
 }
 
 TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) const
@@ -260,6 +274,70 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 		}
 	}
 
+	// 1c. 시체 판매기: 방에서 켰을 때만 쉘터 다음에 들어갑니다. 꺼져 있으면 무작위 흐름을 건드리지 않아 예전과 같은 시드는 같은 맵이 됩니다.
+	// 자리 묶음마다 "쉘터까지 거리와 판매기끼리 거리 중 가장 짧은 것"을 점수로 매기고, 가장 좋은 점수의 CorpseLiftScoreShare 이상인 묶음 중 하나를 시드로 고릅니다
+	if (bCorpseLiftModules && CorpseLiftCount > 0)
+	{
+		TArray<AMapGenAnchorSlot*> Candidates;
+		for (AMapGenAnchorSlot* Slot : Slots)
+		{
+			if (!Used.Contains(Slot) && ModulesFor(EMapGenModuleRole::CorpseLift, Slot->SizeGrade, false).Num() > 0) Candidates.Add(Slot);
+		}
+		const int32 Want = FMath::Min(CorpseLiftCount, Candidates.Num());
+		if (Want < CorpseLiftCount)
+		{
+			UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: only %d free slots fit a corpse lift module, %d wanted"), Candidates.Num(), CorpseLiftCount);
+		}
+
+		// 자리 수가 적어서(메인 맵 S 6칸, 2곳이면 15묶음) 모든 묶음을 다 따져 봅니다
+		TArray<TArray<int32>> Sets;
+		TArray<float> Scores;
+		TArray<int32> Picked;
+		TFunction<void(int32)> Walk = [&](int32 From)
+		{
+			if (Picked.Num() == Want)
+			{
+				float Score = TNumericLimits<float>::Max();
+				for (int32 i = 0; i < Picked.Num(); ++i)
+				{
+					Score = FMath::Min(Score, DistanceToRole(*Candidates[Picked[i]], EMapGenModuleRole::Shelter));
+					for (int32 j = i + 1; j < Picked.Num(); ++j)
+					{
+						Score = FMath::Min(Score, FVector::Dist2D(Candidates[Picked[i]]->GetActorLocation(), Candidates[Picked[j]]->GetActorLocation()));
+					}
+				}
+				Sets.Add(Picked);
+				Scores.Add(Score);
+				return;
+			}
+			for (int32 i = From; i < Candidates.Num(); ++i)
+			{
+				Picked.Add(i);
+				Walk(i + 1);
+				Picked.Pop();
+			}
+		};
+		if (Want > 0) Walk(0);
+
+		if (Sets.Num() > 0)
+		{
+			const float Best = FMath::Max(Scores);
+			TArray<int32> Good;
+			for (int32 i = 0; i < Sets.Num(); ++i)
+			{
+				if (Scores[i] >= Best * CorpseLiftScoreShare) Good.Add(i);
+			}
+			const int32 Chosen = Good[Rng.RandRange(0, Good.Num() - 1)];
+			for (int32 Index : Sets[Chosen])
+			{
+				AMapGenAnchorSlot* Slot = Candidates[Index];
+				Assign(Slot, MapGen::PickWeighted(ModulesFor(EMapGenModuleRole::CorpseLift, Slot->SizeGrade, false), Modules, Rng));
+			}
+			UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: %d corpse lift modules placed, %.0fm apart from the shelters and each other at least (best %.0fm, %d of %d sets drawn from)"),
+				Sets[Chosen].Num(), Scores[Chosen] / 100.0f, Best / 100.0f, Good.Num(), Sets.Num());
+		}
+	}
+
 	// 2. leave a share of the remaining slots empty, but keep at least MinModuleCount modules
 	TArray<AMapGenAnchorSlot*> Free;
 	for (AMapGenAnchorSlot* Slot : Slots)
@@ -296,8 +374,91 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 		}
 	}
 
+	ApplySlotOverrides(Result, Slots);
+
 	Result.Sort([](const FMapGenSlotAssignment& A, const FMapGenSlotAssignment& B) { return A.SlotIndex < B.SlotIndex; });
 	return Result;
+}
+
+void AMapGenDirector::ApplySlotOverrides(TArray<FMapGenSlotAssignment>& Result, const TArray<AMapGenAnchorSlot*>& Slots) const
+{
+	if (SlotOverrides.Num() == 0 || !ModuleSet) return;
+	const TArray<FMapGenModuleEntry>& Modules = ModuleSet->Modules;
+
+	// 디버그 모드에서 고른 모듈을 시드로 정한 배치 위에 덮어씁니다. 필수 모듈 수는 맞추지 않으므로 출구가 둘이 되거나 없어질 수 있습니다
+	for (const FMapGenSlotOverride& Override : SlotOverrides)
+	{
+		AMapGenAnchorSlot* const* Found = Slots.FindByPredicate([&](const AMapGenAnchorSlot* Slot) { return Slot->SlotIndex == Override.SlotIndex; });
+		if (!Found)
+		{
+			UE_LOG(LogDimhallow, Warning, TEXT("[MapDebug] No slot %d in this level"), Override.SlotIndex);
+			continue;
+		}
+		const AMapGenAnchorSlot* Slot = *Found;
+
+		int32 ModuleIndex = INDEX_NONE;
+		if (!Override.ModuleId.IsNone())
+		{
+			ModuleIndex = Modules.IndexOfByPredicate([&](const FMapGenModuleEntry& Module) { return Module.Id == Override.ModuleId; });
+			if (ModuleIndex == INDEX_NONE || Modules[ModuleIndex].Level.IsNull())
+			{
+				UE_LOG(LogDimhallow, Warning, TEXT("[MapDebug] No module %s to put in slot %d"), *Override.ModuleId.ToString(), Override.SlotIndex);
+				continue;
+			}
+			if (Modules[ModuleIndex].Size != Slot->SizeGrade)
+			{
+				UE_LOG(LogDimhallow, Warning, TEXT("[MapDebug] Module %s doesn't fit slot %d: the sizes differ"), *Override.ModuleId.ToString(), Override.SlotIndex);
+				continue;
+			}
+		}
+
+		Result.RemoveAll([&](const FMapGenSlotAssignment& Entry) { return Entry.SlotIndex == Override.SlotIndex; });
+		if (ModuleIndex == INDEX_NONE) continue;
+
+		FMapGenSlotAssignment& Entry = Result.AddDefaulted_GetRef();
+		Entry.SlotIndex = Slot->SlotIndex;
+		Entry.ModuleIndex = ModuleIndex;
+		Entry.ModuleId = Modules[ModuleIndex].Id;
+		Entry.Role = Modules[ModuleIndex].Role;
+		Entry.Size = Slot->SizeGrade;
+		Entry.Transform = Slot->GetActorTransform();
+	}
+}
+
+void AMapGenDirector::SetDebugLayout(int32 InSeed, const TArray<FMapGenSlotOverride>& Overrides, bool bInNoMonsters)
+{
+	if (!HasAuthority()) return;
+	Seed = InSeed;
+	SlotOverrides = Overrides;
+	bShowSlotLabels = true;
+	bDebugNoMonsters = bInNoMonsters;
+}
+
+void AMapGenDirector::ShowSlotLabels()
+{
+	static const TCHAR* GradeNames[] = { TEXT("S"), TEXT("M"), TEXT("L") };
+
+	for (TActorIterator<AMapGenAnchorSlot> It(GetWorld()); It; ++It)
+	{
+		AMapGenAnchorSlot* Slot = *It;
+		const FMapGenSlotAssignment* Entry = Assignments.FindByPredicate([&](const FMapGenSlotAssignment& A) { return A.SlotIndex == Slot->SlotIndex; });
+		const bool bForced = SlotOverrides.ContainsByPredicate([&](const FMapGenSlotOverride& O) { return O.SlotIndex == Slot->SlotIndex; });
+		const FString Text = FString::Printf(TEXT("%s-%02d%s%s\n%s"), GradeNames[static_cast<uint8>(Slot->SizeGrade)], Slot->SlotIndex,
+			Slot->bCanHostRequired ? TEXT(" *") : TEXT(""), bForced ? TEXT(" (forced)") : TEXT(""), Entry ? *Entry->ModuleId.ToString() : TEXT("(empty)"));
+
+		// 위에서 내려다보도록 누워 있는 편집기용 이름표를 세워서, 숲 위로 멀리서도 보이게 높이 띄웁니다
+		if (UTextRenderComponent* Label = Slot->FindComponentByClass<UTextRenderComponent>())
+		{
+			Label->SetText(FText::FromString(Text));
+			Label->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, 2500.0f), FRotator::ZeroRotator);
+			Label->SetWorldSize(300.0f);
+			Label->SetHiddenInGame(false);
+		}
+		if (UBoxComponent* Footprint = Slot->FindComponentByClass<UBoxComponent>())
+		{
+			Footprint->SetHiddenInGame(false);
+		}
+	}
 }
 
 void AMapGenDirector::Generate(int32 InSeed)
@@ -305,6 +466,8 @@ void AMapGenDirector::Generate(int32 InSeed)
 	Clear();
 
 	ActiveSeed = InSeed;
+	// 복제 빈도를 낮춰 두었으므로 시드가 바뀌면 바로 보냅니다
+	if (HasAuthority()) ForceNetUpdate();
 	Assignments = ComputeAssignments(InSeed);
 	SpawnAssignments();
 
@@ -384,10 +547,21 @@ void AMapGenDirector::CheckReady()
 	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: seed %d ready, %d modules (%s)"), ActiveSeed, Assignments.Num(),
 		HasAuthority() ? TEXT("server") : TEXT("client"));
 
+	if (bShowSlotLabels && GetNetMode() != NM_DedicatedServer)
+	{
+		ShowSlotLabels();
+	}
+
 	if (HasAuthority() && GetWorld()->IsGameWorld())
 	{
 		SpawnItems();
-		SpawnMonsters();
+
+		if (UMonsterManager::Get()->bSpawnInitialMonsters && !bDebugNoMonsters)
+		{
+			SpawnMonsters();
+		}
+
+		if (!bDebugNoMonsters) SpawnEncounterDirector();
 		MovePlayersToStart();
 
 		// pawns of players who arrive later still begin at the start module
@@ -689,9 +863,45 @@ void AMapGenDirector::SpawnStartingItems(const TArray<AMapGenItemArea*>& Areas)
 	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: laid out %d of %d starting items in %d areas"), Spawned, StartingItems.Num(), Sorted.Num());
 }
 
+void AMapGenDirector::SpawnEncounterDirector()
+{
+	UWorld* World = GetWorld();
+	UClass* Class = EncounterDirectorClass ? EncounterDirectorClass.Get() : AEncounterDirector::StaticClass();
+
+	if (!UMonsterManager::Get()->bEncounterDirector || !World || !Class)
+	{
+		return;
+	}
+
+	// 테스트 레벨에 직접 놓아 둔 것이 있으면 그것을 씁니다
+	if (TActorIterator<AEncounterDirector>(World))
+	{
+		return;
+	}
+
+	// 괴물을 놓을 수 있는 영역을 넘긴 뒤에 BeginPlay가 돌도록 미뤄서 스폰합니다
+	const FTransform Where(GetActorLocation());
+	AEncounterDirector* Director = World->SpawnActorDeferred<AEncounterDirector>(Class, Where, nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+
+	if (!Director)
+	{
+		UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: 조우 디렉터를 세우지 못했습니다"));
+		return;
+	}
+
+	Director->SetPlayArea(FVector2D(MonsterAreaHalfSize, MonsterAreaHalfSize));
+	Director->FinishSpawning(Where);
+
+	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: 조우 디렉터를 세웠습니다 (초기 배치 %s)"),
+		UMonsterManager::Get()->bSpawnInitialMonsters ? TEXT("켬") : TEXT("끔"));
+}
+
 void AMapGenDirector::SpawnMonsters()
 {
 	UWorld* World = GetWorld();
+	// 판 시작 괴물 수는 몬스터 매니저 에셋에서 정합니다
+	const int32 MonsterCount = UMonsterManager::Get()->InitialMonsterCount;
 	TArray<TSubclassOf<AMonsterBase>> Kinds = MonsterClasses.FilterByPredicate([](const TSubclassOf<AMonsterBase>& Kind) { return Kind != nullptr; });
 	if (!World || Kinds.Num() == 0 || MonsterCount <= 0)
 	{
@@ -730,6 +940,12 @@ void AMapGenDirector::SpawnMonsters()
 	}
 	MapGen::Shuffle(Picks, Rng);
 
+	auto EdgeDistance = [&](const FVector& Spot)
+	{
+		const FVector Local = Spot - GetActorLocation();
+		return FMath::Max(MonsterAreaHalfSize - FMath::Max(FMath::Abs(Local.X), FMath::Abs(Local.Y)), 0.0);
+	};
+
 	TArray<FVector> Placed;
 	TMap<FName, int32> KindCounts;
 	for (int32 Index = 0; Index < MonsterCount; ++Index)
@@ -756,6 +972,10 @@ void AMapGenDirector::SpawnMonsters()
 			else
 			{
 				Candidate = GetActorLocation() * FVector(1, 1, 0) + FVector(Rng.FRandRange(-MonsterAreaHalfSize, MonsterAreaHalfSize), Rng.FRandRange(-MonsterAreaHalfSize, MonsterAreaHalfSize), 0.0f);
+
+				// 어느 모듈에서도 먼 빈 숲(특히 맵 가장자리)은 사람이 갈 일이 없어서 뺍니다
+				if (MonsterMaxModuleDistance > 0.0f && Assignments.Num() > 0 && !Assignments.ContainsByPredicate([&](const FMapGenSlotAssignment& Entry)
+					{ return FVector::Dist2D(Entry.Transform.GetLocation(), Candidate) <= MonsterMaxModuleDistance; })) continue;
 			}
 
 			if (bHasStart && FVector::Dist2D(Candidate, StartAt) < MonsterMinStartDistance) continue;
@@ -783,12 +1003,13 @@ void AMapGenDirector::SpawnMonsters()
 			Spots.Add(Location);
 		}
 
-		// 가장 가까운 괴물(또는 시작 지점)까지의 거리가 가장 먼 자리부터 놓아 봅니다
+		// 가장 가까운 괴물(또는 시작 지점)까지의 거리가 가장 먼 자리부터 놓아 봅니다.
+		// 맵 끝도 건너편에 괴물이 있는 것처럼 칩니다. 빼면 끝 쪽이 늘 비어 보여서 괴물이 가장자리로 몰립니다
 		auto Clearance = [&](const FVector& Spot)
 		{
 			double Nearest = bHasStart ? FVector::Dist2D(Spot, StartAt) : TNumericLimits<double>::Max();
 			for (const FVector& Other : Placed) Nearest = FMath::Min(Nearest, FVector::Dist2D(Spot, Other));
-			return Nearest;
+			return FMath::Min(Nearest, 2.0 * EdgeDistance(Spot));
 		};
 		Spots.Sort([&](const FVector& A, const FVector& B) { return Clearance(A) > Clearance(B); });
 		for (const FVector& Location : Spots)
@@ -804,10 +1025,16 @@ void AMapGenDirector::SpawnMonsters()
 		}
 	}
 
+	// 시간 제한: 오래 끌면 플레이어 주변에 괴물이 하나씩 늘어납니다
+	OvertimeSpawned = 0;
+	if (OvertimeStart > 0.0f && OvertimeMaxMonsters > 0)
+		GetWorldTimerManager().SetTimer(OvertimeTimer, this, &AMapGenDirector::UpdateOvertime, 2.0f, true);
+
 	FString Summary;
 	for (const TPair<FName, int32>& Pair : KindCounts) Summary += FString::Printf(TEXT(" %s x%d"), *Pair.Key.ToString(), Pair.Value);
-	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: placed %d of %d monsters (%d near modules):%s"), Placed.Num(), MonsterCount,
-		FMath::Min(ModuleMonsterCount, Modules.Num() > 0 ? MonsterCount : 0), *Summary);
+	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: placed %d of %d monsters (%d near modules, %d within 60 m of the edge):%s"), Placed.Num(), MonsterCount,
+		FMath::Min(ModuleMonsterCount, Modules.Num() > 0 ? MonsterCount : 0),
+		Placed.FilterByPredicate([&](const FVector& Spot) { return EdgeDistance(Spot) < 6000.0; }).Num(), *Summary);
 }
 
 void AMapGenDirector::MovePlayersToStart()
@@ -907,8 +1134,29 @@ void AMapGenDirector::BeginPlay()
 	// the server picks the seed; clients generate when it replicates
 	if (bGenerateOnBeginPlay && HasAuthority())
 	{
-		Generate(Seed != 0 ? Seed : FMath::RandRange(1, MAX_int32));
+		int32 UseSeed = Seed;
+#if !UE_BUILD_SHIPPING
+		// 개발용: -MapSeed=N 이면 같은 맵과 같은 무작위 흐름으로 시작해, 측정을 같은 조건에서 반복할 수 있습니다
+		if (FParse::Value(FCommandLine::Get(), TEXT("MapSeed="), UseSeed) && UseSeed != 0)
+		{
+			FMath::RandInit(UseSeed);
+		}
+#endif
+		// 시체 판매기 모듈은 로비 모니터에서 방장이 시체 끌기를 고르고 켠 방에서만 놓습니다. 시드와 함께 복제되어 클라이언트도 같은 맵을 만듭니다
+		bCorpseLiftModules = ReadCorpseLiftSetting();
+		Generate(UseSeed != 0 ? UseSeed : FMath::RandRange(1, MAX_int32));
 	}
+}
+
+bool AMapGenDirector::ReadCorpseLiftSetting() const
+{
+#if !UE_BUILD_SHIPPING
+	// 개발용: -CorpseLiftModules=1 / 0 으로 로비를 거치지 않고 켜고 끕니다
+	int32 FromCommandLine = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("CorpseLiftModules="), FromCommandLine)) return FromCommandLine != 0;
+#endif
+	if (ARoomBank* Bank = ARoomBank::Get(this)) return Bank->AreCorpseLiftModulesOn() && !Bank->AreMonsterDropsOn();
+	return bCorpseLiftModules;
 }
 
 void AMapGenDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -923,6 +1171,9 @@ void AMapGenDirector::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AMapGenDirector, ActiveSeed);
+	DOREPLIFETIME(AMapGenDirector, SlotOverrides);
+	DOREPLIFETIME(AMapGenDirector, bShowSlotLabels);
+	DOREPLIFETIME(AMapGenDirector, bCorpseLiftModules);
 }
 
 void AMapGenDirector::OnRep_ActiveSeed()
@@ -949,6 +1200,7 @@ FText AMapGenDirector::GetModuleMapLabel(const FMapGenSlotAssignment& Assignment
 		{ TEXT("Logging"), NSLOCTEXT("FieldMap", "Logging", "벌목장") },
 		{ TEXT("Well"), NSLOCTEXT("FieldMap", "Well", "우물") },
 		{ TEXT("Shelter"), NSLOCTEXT("FieldMap", "Shelter", "쉘터") },
+		{ TEXT("CorpseLift"), NSLOCTEXT("FieldMap", "CorpseLift", "시체 판매기") },
 	};
 	if (const FText* Name = Names.Find(Folder)) return *Name;
 	return FText::GetEmpty();
@@ -960,4 +1212,76 @@ FName AMapGenDirector::GetModuleKind(const FMapGenSlotAssignment& Assignment) co
 	// 레벨이 들어 있는 폴더 이름(/Game/MapGen/Modules/Cabin/...)이 모듈 종류입니다.
 	const FString Path = ModuleSet->Modules[Assignment.ModuleIndex].Level.ToSoftObjectPath().GetLongPackageName();
 	return FName(*FPaths::GetPathLeaf(FPaths::GetPath(Path)));
+}
+
+void AMapGenDirector::UpdateOvertime()
+{
+	const ARoundState* Round = ARoundState::Find(GetWorld());
+	if (!HasAuthority() || !Round || Round->Outcome != ERoundOutcome::Playing || Round->RoundStartServerTime < 0.0) return;
+	if (OvertimeSpawned >= OvertimeMaxMonsters)
+	{
+		GetWorldTimerManager().ClearTimer(OvertimeTimer);
+		return;
+	}
+	// 시간 제한이 지난 순간 한 마리, 그 뒤로 OvertimeSpawnInterval마다 한 마리
+	if (Round->GetElapsedSeconds() < OvertimeStart + OvertimeSpawned * OvertimeSpawnInterval) return;
+	// 자리를 못 찾으면 다음 검사(2초 뒤)에 다시 해 봅니다
+	SpawnOvertimeMonster();
+}
+
+bool AMapGenDirector::SpawnOvertimeMonster()
+{
+	UWorld* World = GetWorld();
+	const TArray<TSubclassOf<AMonsterBase>> Kinds = MonsterClasses.FilterByPredicate([](const TSubclassOf<AMonsterBase>& Kind) { return Kind != nullptr; });
+	if (!HasAuthority() || !World || Kinds.Num() == 0) return false;
+	TArray<ADimhallowCharacter*> Players;
+	for (TActorIterator<ADimhallowCharacter> It(World); It; ++It)
+		if (!It->IsOutOfPlay()) Players.Add(*It);
+	if (Players.Num() == 0) return false;
+
+	const ADimhallowCharacter* Target = Players[FMath::RandRange(0, Players.Num() - 1)];
+	const TSubclassOf<AMonsterBase> Kind = Kinds[FMath::RandRange(0, Kinds.Num() - 1)];
+	const UCapsuleComponent* Capsule = Kind->GetDefaultObject<AMonsterBase>()->GetCapsuleComponent();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight(), Radius = Capsule->GetScaledCapsuleRadius();
+	for (int32 Try = 0; Try < 40; ++Try)
+	{
+		const float Angle = FMath::FRandRange(0.0f, 2.0f * PI);
+		const FVector Candidate = Target->GetActorLocation() + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * FMath::FRandRange(OvertimeSpawnDistance.X, OvertimeSpawnDistance.Y);
+		// 다른 사람 코앞에 나타나지 않게 합니다
+		if (Players.ContainsByPredicate([&](const ADimhallowCharacter* Other) { return FVector::Dist2D(Other->GetActorLocation(), Candidate) < OvertimeSpawnDistance.X; })) continue;
+		FVector Location;
+		if (!FindMonsterGround(Candidate, Radius, HalfHeight, Location)) continue;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+		const FRotator Facing(0.0f, (Target->GetActorLocation() - Location).Rotation().Yaw, 0.0f);
+		if (!World->SpawnActor<AMonsterBase>(Kind, Location, Facing, Params)) continue;
+		++OvertimeSpawned;
+		UE_LOG(LogDimhallow, Log, TEXT("[Overtime][Server] Monster %d/%d: %s, %.0f m from %s"), OvertimeSpawned, OvertimeMaxMonsters,
+			*Kind->GetName(), FVector::Dist2D(Location, Target->GetActorLocation()) / 100.0f, *Target->GetName());
+		return true;
+	}
+	return false;
+}
+
+bool AMapGenDirector::FindMonsterGround(const FVector& Candidate, float Radius, float HalfHeight, FVector& OutLocation) const
+{
+	// 처음 괴물을 놓을 때와 같은 기준: 평평한 지형(랜드스케이프) 위, 몸이 들어가고 둘레가 트인 곳
+	const UWorld* World = GetWorld();
+	FHitResult Ground;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(OvertimeMonsterGround), false, this);
+	const FVector Top(Candidate.X, Candidate.Y, 100000.0f);
+	if (!World->LineTraceSingleByChannel(Ground, Top, FVector(Candidate.X, Candidate.Y, -100000.0f), ECC_Visibility, Query) || Ground.ImpactNormal.Z < 0.8f) return false;
+	if (!Cast<ALandscapeProxy>(Ground.GetActor())) return false;
+	const FVector Location = Ground.ImpactPoint + FVector(0.0f, 0.0f, HalfHeight + 5.0f);
+	if (World->OverlapBlockingTestByChannel(Location, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight), Query)) return false;
+	int32 Open = 0;
+	for (int32 Dir = 0; Dir < 8; ++Dir)
+	{
+		const FVector Out = FVector(1.0f, 0.0f, 0.0f).RotateAngleAxis(Dir * 45.0f, FVector::UpVector) * MonsterClearance;
+		FHitResult Block;
+		if (!World->SweepSingleByChannel(Block, Location, Location + Out, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, HalfHeight * 0.8f), Query)) ++Open;
+	}
+	if (Open < 6) return false;
+	OutLocation = Location;
+	return true;
 }

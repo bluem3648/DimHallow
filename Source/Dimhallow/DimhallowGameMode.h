@@ -33,6 +33,15 @@ public:
 	 *  On a generated map only the bought items, since the map director lays out the starting items on the supply chests */
 	void GrantRoundItems(AController* Player);
 
+	/** Server: gives a player the items they kept last time, once per map */
+	void GiveBackLoadout(AController* Player);
+
+	/** Server, lobby: records what everyone holds and saves the room when it changed */
+	void RecordLobbyLoadouts();
+
+	/** Records a player's items before they leave the lobby */
+	virtual void Logout(AController* Exiting) override;
+
 protected:
 
 	/** Written on the front edge of the bought item tables. The items on them belong to the whole team */
@@ -46,6 +55,13 @@ protected:
 	/** Gap between an added table and the one before it, when the level has only one table to line up with */
 	UPROPERTY(EditDefaultsOnly, Category="Shop", meta = (ClampMin = 0, Units = "cm"))
 	float ExtraTableGap = 40.0f;
+
+	/** How often the lobby records what everyone holds */
+	UPROPERTY(EditDefaultsOnly, Category="Shop", meta = (ClampMin = 0.1, Units = "s"))
+	float LobbyRecordInterval = 1.0f;
+
+	/** Repeats RecordLobbyLoadouts in the lobby */
+	FTimerHandle LobbyRecordTimer;
 
 	/** Whether the team's bought items were laid out on this map */
 	bool bBoughtItemsGranted = false;

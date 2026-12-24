@@ -94,7 +94,7 @@ TSharedRef<SWidget> UTitleScreenWidget::RebuildWidget()
 
 		auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
 		Label->SetText(Text);
-		FSlateFontInfo Font = Label->GetFont(); Font.Size = 20; Label->SetFont(Font);
+		Label->SetFont(SilentFog::Font(20));
 		Label->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.87f, 0.72f));
 
 		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
@@ -128,6 +128,11 @@ void UTitleScreenWidget::NativeConstruct()
 	// 방을 나왔거나 접속에 실패해 타이틀로 돌아왔으면 이유가 보이도록 참가 창을 바로 엽니다.
 	if (UMultiplayerSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>())
 		if (Sessions->ConsumeReturnNotice()) HandleStart();
+}
+
+void UTitleScreenWidget::FocusPrimary()
+{
+	if (StartButton) StartButton->SetKeyboardFocus();
 }
 
 void UTitleScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)

@@ -37,7 +37,33 @@ public:
     bool GetTestStandSpot(FVector& OutFloor, FRotator& OutView) const;
     // 아무도 탈출하지 못한 채 남은 플레이어가 전부 기절하면 패배입니다. 한 명이라도 탈출했으면 승리로 봅니다.
     UFUNCTION(BlueprintPure, Category="Escape") bool IsTeamWiped() const { return TotalPlayers > 0 && EscapedPlayers == 0 && DownedPlayers == TotalPlayers; }
+    /** Whether this exit also needs the escape keycard in its control box. True for exits in a module with a control box */
+    UFUNCTION(BlueprintPure, Category="Escape|Keycard") bool NeedsKeycard() const { return bRequiresKeycard; }
+    /** Whether the keycard is in */
+    UFUNCTION(BlueprintPure, Category="Escape|Keycard") bool IsKeycardIn() const { return bKeycardIn; }
+    /** Server: puts the keycard in the character's hands into the control box. Returns false if they hold none or it is already in */
+    bool InsertKeycard(class ADimhallowCharacter* Character);
+    /** Server, tests and development only: requires the keycard or not, as if the exit had a control box */
+    void SetRequiresKeycard(bool bRequires);
+    /** Server, development only: puts the keycard in without one in hand */
+    void DebugInsertKeycard();
 protected:
+    /** Whether the exit opens only with the keycard in. Set when the slot is put on the module's control box */
+    UPROPERTY(ReplicatedUsing=OnRep_Objectives) bool bRequiresKeycard = false;
+    /** Whether the keycard is in the control box */
+    UPROPERTY(ReplicatedUsing=OnRep_Objectives) bool bKeycardIn = false;
+    /** The card slot on the control box, made by the server */
+    UPROPERTY(Transient) TObjectPtr<class AExitKeySlot> KeySlot;
+    /** Where the card slot sits on the control box, in the box's space: below the generator lamps on its front (+X) */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Escape|Keycard", meta=(Units="cm")) FVector KeySlotOffset = FVector(25.5f, 0.0f, 125.0f);
+    /** Played at the control box as the keycard goes in */
+    UPROPERTY(EditDefaultsOnly, Category="Escape|Keycard") TObjectPtr<class USoundBase> KeycardSound;
+    /** Plays the keycard sound on every machine */
+    UFUNCTION(NetMulticast, Unreliable) void MulticastPlayKeycardSound();
+    /** The module's control box, or null in test maps without one */
+    const class AStaticMeshActor* FindControlBox() const;
+    /** Server: puts the card slot on the control box, if there is one */
+    void SpawnKeySlot();
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escape") TObjectPtr<class UStaticMeshComponent> ExitMesh;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Escape") TObjectPtr<class UTextRenderComponent> Sign;
     UPROPERTY(ReplicatedUsing=OnRep_Objectives) bool bUnlocked = false;

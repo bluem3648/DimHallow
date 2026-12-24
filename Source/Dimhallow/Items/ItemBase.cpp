@@ -130,6 +130,56 @@ UElectricArcComponent* AItemBase::DrawArcs(float Duration)
 	return UElectricArcComponent::Spawn(this, Parent, Mesh ? Mesh->GetBoundingBox() : FBox::BuildAABB(FVector::ZeroVector, FVector(6.0f)), ShockArcWidth, 250.0f, Duration);
 }
 
+void AItemBase::SetUpgradeLevel(int32 NewLevel)
+{
+	if (!HasAuthority()) return;
+	UpgradeLevel = FMath::Clamp(NewLevel, 1, GetMaxUpgradeLevel());
+	OnUpgradeChanged();
+	ForceNetUpdate();
+}
+
+void AItemBase::SetStackCount(int32 Count)
+{
+	if (!HasAuthority()) return;
+	StackCount = FMath::Clamp(Count, 1, MaxStack);
+	OnRep_StackCount();
+	ForceNetUpdate();
+}
+
+bool AItemBase::ConsumeOneFromStack()
+{
+	if (!HasAuthority() || StackCount <= 1) return false;
+	SetStackCount(StackCount - 1);
+	return true;
+}
+
+void AItemBase::OnRep_StackCount()
+{
+	if (const APawn* Pawn = GetHolder())
+		if (UInventoryComponent* Inventory = Pawn->FindComponentByClass<UInventoryComponent>())
+			Inventory->OnInventoryChanged.Broadcast();
+}
+
+FText AItemBase::WithStackLabel(const FText& Label) const
+{
+	return StackCount > 1 ? FText::Format(NSLOCTEXT("Item", "StackLabel", "{0} ({1})"), Label, FText::AsNumber(StackCount)) : Label;
+}
+
+void AItemBase::OnRep_UpgradeLevel()
+{
+	OnUpgradeChanged();
+}
+
+float AItemBase::ForUpgrade(const TArray<float>& PerLevel) const
+{
+	return PerLevel.Num() > 0 ? PerLevel[FMath::Clamp(UpgradeLevel - 1, 0, PerLevel.Num() - 1)] : 1.0f;
+}
+
+FText AItemBase::GetLeveledName() const
+{
+	return UpgradeLevel > 1 ? FText::Format(NSLOCTEXT("Item", "LeveledName", "{0} +{1}"), DisplayName, FText::AsNumber(UpgradeLevel - 1)) : DisplayName;
+}
+
 FText AItemBase::WithShockLabel(const FText& Label) const
 {
 	return IsShorted() ? FText::Format(NSLOCTEXT("Item", "ShortedLabel", "{0} (먹통)"), DisplayName) : Label;
@@ -153,9 +203,33 @@ void AItemBase::MulticastPlayItemSound_Implementation(USoundBase* Sound)
 void AItemBase::BeginPlay()
 {
 	Super::BeginPlay();
+	// 강화 단계에 따른 수치를 처음 한 번 맞춥니다
+	OnUpgradeChanged();
 	// 블루프린트에서 붙인 부품(샷건 총열 등)까지 바닥 데칼 무늬를 받지 않게 합니다
 	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
 	for (UPrimitiveComponent* Part : Parts) Part->SetReceivesDecals(false);
+	// 맵·상점에 깔린 아이템은 자리를 잡은 뒤 잠들게 합니다
+	if (!Holder) ScheduleFloorRest();
+}
+
+void AItemBase::ScheduleFloorRest()
+{
+	if (!HasAuthority()) return;
+	GetWorldTimerManager().SetTimer(FloorRestTimer, this, &AItemBase::RestOnFloor, FMath::Max(FloorRestDelay, 0.1f), false);
+}
+
+void AItemBase::RestOnFloor()
+{
+	if (!HasAuthority() || Holder) return;
+	// 바닥에서 켜진 조명탄처럼 스스로 상태가 바뀌는 동안은 깨어 있다가 나중에 다시 봅니다
+	if (IsBusyOnFloor())
+	{
+		ScheduleFloorRest();
+		return;
+	}
+	// 바닥에 가만히 놓인 아이템은 서버가 매 네트워크 갱신마다 바뀐 것이 있는지 비교하지 않게 합니다.
+	// 바뀔 때는 ForceNetUpdate가 한 번 보내고, 주우면 다시 깨어납니다
+	SetNetDormancy(DORM_DormantAll);
 }
 
 void AItemBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -165,16 +239,18 @@ void AItemBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(AItemBase, Holder);
 	DOREPLIFETIME(AItemBase, bEquipped);
 	DOREPLIFETIME(AItemBase, Shock);
+	DOREPLIFETIME(AItemBase, UpgradeLevel);
+	DOREPLIFETIME(AItemBase, StackCount);
 }
 
 FText AItemBase::GetInteractionText_Implementation() const
 {
-	return InteractionText;
+	return StackCount > 1 ? FText::Format(NSLOCTEXT("Item", "PickupStack", "{0} ({1}개)"), InteractionText, FText::AsNumber(StackCount)) : InteractionText;
 }
 
 FText AItemBase::GetSlotLabel() const
 {
-	return WithShockLabel(DisplayName);
+	return WithShockLabel(WithStackLabel(GetLeveledName()));
 }
 
 void AItemBase::OnPickedUp(APawn* NewHolder)
@@ -182,6 +258,8 @@ void AItemBase::OnPickedUp(APawn* NewHolder)
 	if (!HasAuthority() || !NewHolder) return;
 
 	// 소유자를 플레이어로 바꿔야 이 액터를 통해 사용 요청 RPC를 보낼 수 있습니다.
+	GetWorldTimerManager().ClearTimer(FloorRestTimer);
+	SetNetDormancy(DORM_Awake);
 	Holder = NewHolder;
 	bEquipped = false;
 	SetOwner(NewHolder);
@@ -206,6 +284,7 @@ void AItemBase::OnDropped(const FVector& Location, const FRotator& Rotation)
 		SetShock(EItemShock::None);
 	}
 	ForceNetUpdate();
+	ScheduleFloorRest();
 }
 
 void AItemBase::SetEquipped(bool bNewEquipped)

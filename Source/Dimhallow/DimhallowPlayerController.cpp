@@ -2,17 +2,28 @@
 
 
 #include "DimhallowPlayerController.h"
+#include "Voice/VoiceMimicRecorder.h"
+#include "Match/SubMission.h"
+#include "Match/RoundState.h"
+#include "Interaction/CorpseLiftActor.h"
+#include "Multiplayer/LobbyMapMonitor.h"
 #include "Multiplayer/LobbyNameTagsWidget.h"
 #include "NavigationSystem.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "DimhallowCharacter.h"
 #include "Inventory/InventoryComponent.h"
+#include "Shop/ShopRules.h"
+#include "Items/KeycardItem.h"
+#include "Voice/VoiceChatComponent.h"
+#include "FearComponent.h"
 #include "Items/ItemBase.h"
 #include "Shop/RoomBank.h"
+#include "MapGen/GroundCutSubsystem.h"
 #include "Interaction/VendingMachineActor.h"
 #include "Items/RadioItem.h"
 #include "Multiplayer/PlayerOptions.h"
 #include "EngineUtils.h"
+#include "Encounter/EncounterDirector.h"
 #include "Match/RoundState.h"
 #include "Interaction/GeneratorRepairWidget.h"
 #include "EnhancedInputSubsystems.h"
@@ -41,6 +52,10 @@
 #include "DimhallowPlayerState.h"
 #include "Interaction/GeneratorActor.h"
 #include "Items/BatteryItem.h"
+#include "Map/FieldMapWidget.h"
+#include "MapGen/MapGenDirector.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Interaction/ExitGateActor.h"
 #include "Monster/MonsterBase.h"
 #include "Kismet/GameplayStatics.h"
@@ -205,11 +220,37 @@ void ADimhallowPlayerController::BeginPlay()
 	}
 }
 
+void ADimhallowPlayerController::ToggleFieldMap()
+{
+	if (!IsLocalController()) return;
+	if (FieldMap && FieldMap->IsInViewport())
+	{
+		CloseFieldMap();
+		return;
+	}
+	// 지도는 생성 맵에서만 펼칩니다. 로비나 시험 맵에는 그릴 것이 없습니다
+	if (!AMapGenDirector::Find(GetWorld())) return;
+	if (!FieldMap) FieldMap = CreateWidget<UFieldMapWidget>(this, UFieldMapWidget::StaticClass());
+	if (!FieldMap) return;
+	// 화면 입력은 막지 않아서 보는 동안에도 천천히 걸을 수 있습니다
+	FieldMap->SetVisibility(ESlateVisibility::HitTestInvisible);
+	FieldMap->AddToPlayerScreen(40);
+	if (USoundBase* Unfold = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Items/Map_Open.Map_Open"))) UGameplayStatics::PlaySound2D(this, Unfold);
+	if (ADimhallowCharacter* Reader = Cast<ADimhallowCharacter>(GetPawn())) Reader->SetReadingMap(true);
+}
+
+void ADimhallowPlayerController::CloseFieldMap()
+{
+	if (FieldMap) FieldMap->RemoveFromParent();
+	if (ADimhallowCharacter* Reader = Cast<ADimhallowCharacter>(GetPawn())) Reader->SetReadingMap(false);
+}
+
 void ADimhallowPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ThisClass::ToggleMultiplayerMenu);
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ThisClass::HandleEscapePressed);
+	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ThisClass::ToggleFieldMap);
 
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
@@ -479,7 +520,7 @@ void ADimhallowPlayerController::ServerTestGiveItem_Implementation(const FString
 	UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
 	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
 	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn);
-	// 블루프린트 없이 코드로만 있는 아이템(예: Map → AMapItem)도 줄 수 있게 합니다.
+	// 블루프린트 없이 코드로만 있는 아이템(예: BatteryItem)도 줄 수 있게 합니다.
 	if (!ItemClass) ItemClass = LoadClass<AItemBase>(nullptr, *FString::Printf(TEXT("/Script/Dimhallow.%sItem"), *ItemName), nullptr, LOAD_Quiet | LOAD_NoWarn);
 	if (!Inventory || !ItemClass)
 	{
@@ -549,6 +590,31 @@ void ADimhallowPlayerController::TestUseItem()
 	const auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
 	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
 	if (AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr) { Item->RequestStartUse(); Item->RequestStopUse(); }
+	// 맨손이면 주먹. 에디터 파이썬 명령 안에서는 서버 RPC가 로컬에서 실행되므로 다음 틱에 보냅니다
+	else GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (ADimhallowCharacter* Puncher = Cast<ADimhallowCharacter>(GetPawn())) Puncher->TestPunch();
+	}));
+#endif
+}
+
+void ADimhallowPlayerController::TestClick()
+{
+#if !UE_BUILD_SHIPPING
+	if (ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) { PlayerPawn->UseItemPressed(); PlayerPawn->UseItemReleased(); }
+#endif
+}
+
+void ADimhallowPlayerController::TestHoldUse(float Seconds)
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
+	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
+	AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr;
+	if (!Item) return;
+	Item->RequestStartUse();
+	FTimerHandle Release;
+	GetWorldTimerManager().SetTimer(Release, FTimerDelegate::CreateWeakLambda(Item, [Item]() { Item->RequestStopUse(); }), FMath::Max(Seconds, 0.01f), false);
 #endif
 }
 
@@ -558,6 +624,75 @@ void ADimhallowPlayerController::TestEscapeMenu()
 	HandleEscapePressed();
 #endif
 }
+void ADimhallowPlayerController::TestDragCorpse()
+{
+#if !UE_BUILD_SHIPPING
+	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
+	if (!PlayerPawn || !HasAuthority()) return;
+	AMonsterBase* Best = nullptr;
+	for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It)
+		if (It->CanBeSoldAsCorpse() && (!Best || FVector::Dist(It->GetCorpseLocation(), PlayerPawn->GetActorLocation()) < FVector::Dist(Best->GetCorpseLocation(), PlayerPawn->GetActorLocation())))
+			Best = *It;
+	const bool bDone = Best && Best->HandleDragRequest(PlayerPawn);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Drag corpse %s: %s"), *GetNameSafe(Best), bDone ? TEXT("ok") : TEXT("refused"));
+#endif
+}
+
+void ADimhallowPlayerController::TestGripShift(float X, float Y, float Z)
+{
+#if !UE_BUILD_SHIPPING
+	if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn())) PlayerPawn->DebugThirdPersonGripShift = FVector(X, Y, Z);
+#endif
+}
+
+void ADimhallowPlayerController::TestGroundCut(float X, float Y, float HalfSize)
+{
+#if !UE_BUILD_SHIPPING
+	if (UGroundCutSubsystem* Ground = UGroundCutSubsystem::Get(this)) Ground->AddCut(this, FTransform(FVector(X, Y, 0.0f)), FVector2D(HalfSize));
+#endif
+}
+
+void ADimhallowPlayerController::TestCorpseLiftModules(int32 bOn)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority()) return;
+	if (ARoomBank* Bank = ARoomBank::Get(this)) Bank->SetCorpseLiftModules(bOn != 0);
+#endif
+}
+
+void ADimhallowPlayerController::TestMonsterDrops(int32 bOn)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority()) return;
+	if (ARoomBank* Bank = ARoomBank::Get(this)) Bank->SetMonsterDrops(bOn != 0);
+#endif
+}
+
+void ADimhallowPlayerController::TestMapMonitor()
+{
+#if !UE_BUILD_SHIPPING
+	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
+	TActorIterator<ALobbyMapMonitor> It(GetWorld());
+	if (!PlayerPawn || !It) { UE_LOG(LogDimhallow, Log, TEXT("[Test] No lobby map monitor on this map")); return; }
+	It->BeginLocalUse(PlayerPawn);
+#endif
+}
+
+void ADimhallowPlayerController::TestCorpseLift()
+{
+#if !UE_BUILD_SHIPPING
+	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
+	if (!PlayerPawn || !HasAuthority()) return;
+	// 숲 곳곳에 판매기 모듈이 있을 수 있어서 가장 가까운 리프트를 누릅니다
+	ACorpseLiftActor* Nearest = nullptr;
+	for (TActorIterator<ACorpseLiftActor> It(GetWorld()); It; ++It)
+		if (!Nearest || FVector::Dist(It->GetActorLocation(), PlayerPawn->GetActorLocation()) < FVector::Dist(Nearest->GetActorLocation(), PlayerPawn->GetActorLocation())) Nearest = *It;
+	if (!Nearest) { UE_LOG(LogDimhallow, Log, TEXT("[Test] No corpse lift on this map")); return; }
+	const bool bDone = Nearest->HandleInteractionRequest(PlayerPawn);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Corpse lift %s: %s"), *Nearest->GetName(), bDone ? TEXT("ok") : TEXT("refused"));
+#endif
+}
+
 void ADimhallowPlayerController::TestInteract()
 {
 #if !UE_BUILD_SHIPPING
@@ -635,6 +770,90 @@ void ADimhallowPlayerController::ServerTestBuy_Implementation(const FString& Ite
 #endif
 }
 
+void ADimhallowPlayerController::TestLoadoutRoundTrip()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestLoadoutRoundTrip();
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestLoadoutRoundTrip_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	auto* Holder = Cast<ADimhallowCharacter>(GetPawn());
+	ARoomBank* Bank = ARoomBank::Get(this);
+	if (!Holder || !Holder->GetInventory() || !Bank) return;
+	TSet<TWeakObjectPtr<APlayerState>> Me = { PlayerState.Get() };
+	FShopRules::RecordLoadouts(GetWorld(), Me, false);
+	UInventoryComponent* Inventory = Holder->GetInventory();
+	for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
+		if (AItemBase* Item = Inventory->GetSlotItem(Slot)) { Inventory->RemoveItem(Item); Item->Destroy(); }
+	const FPlayerLoadout* Loadout = Bank->GetLedger()->FindLoadout(FShopRules::GetPlayerKey(PlayerState));
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Loadout of %s: %d items"), *FShopRules::GetPlayerKey(PlayerState), Loadout ? Loadout->Items.Num() : -1);
+	if (Loadout) FShopRules::RestoreLoadout(Holder, Loadout->Items);
+#endif
+}
+
+void ADimhallowPlayerController::TestDepart()
+{
+#if !UE_BUILD_SHIPPING
+	if (auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>(); Sessions && Sessions->CanStartGame()) Sessions->StartGame();
+	else UE_LOG(LogDimhallow, Warning, TEXT("[Test] TestDepart: cannot start a game here"));
+#endif
+}
+
+void ADimhallowPlayerController::TestGiveUp()
+{
+#if !UE_BUILD_SHIPPING
+	auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestGiveUp: %d"), Sessions && Sessions->ReturnPartyToLobby());
+#endif
+}
+
+void ADimhallowPlayerController::TestUpgradeHeld()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestUpgradeHeld();
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestUpgradeHeld_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	const auto* Holder = Cast<ADimhallowCharacter>(GetPawn());
+	if (AItemBase* Item = Holder && Holder->GetInventory() ? Holder->GetInventory()->GetEquippedItem() : nullptr) Item->SetUpgradeLevel(Item->GetUpgradeLevel() + 1);
+#endif
+}
+
+void ADimhallowPlayerController::TestLeaveKeep()
+{
+#if !UE_BUILD_SHIPPING
+	auto* Sessions = GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>();
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestLeaveKeep: %d"), Sessions && Sessions->ReturnPartyToLobby(true));
+#endif
+}
+
+void ADimhallowPlayerController::TestLogItems()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestLogItems();
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestLogItems_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	const auto* Holder = Cast<ADimhallowCharacter>(GetPawn());
+	FString Items;
+	if (const UInventoryComponent* Inventory = Holder ? Holder->GetInventory() : nullptr)
+		for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
+			if (const AItemBase* Item = Inventory->GetSlotItem(Slot)) Items += FString::Printf(TEXT("%s(lv%d) "), *Item->GetClass()->GetName(), Item->GetUpgradeLevel());
+	const ARoomBank* Bank = ARoomBank::Get(this);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Items of %s on %s: %s/ money %d, lost in a row %d"), *FShopRules::GetPlayerKey(PlayerState),
+		*UGameplayStatics::GetCurrentLevelName(this), *Items, Bank ? Bank->GetMoney() : -1, Bank ? Bank->GetFailStreak() : -1);
+#endif
+}
+
 void ADimhallowPlayerController::TestGiveMoney(int32 Amount)
 {
 #if !UE_BUILD_SHIPPING
@@ -650,6 +869,185 @@ void ADimhallowPlayerController::ServerTestGiveMoney_Implementation(int32 Amount
 	if (Amount >= 0) Bank->AddMoney(Amount);
 	else Bank->TrySpend(FMath::Min(-Amount, Bank->GetMoney()));
 	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestGiveMoney: %d / Room money: %d"), Amount, Bank->GetMoney());
+#endif
+}
+
+void ADimhallowPlayerController::TestQuota(int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestQuota(Amount);
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestQuota_Implementation(int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	if (ARoundState* Round = ARoundState::Find(GetWorld())) Round->AddQuotaProgress(Amount);
+#endif
+}
+
+void ADimhallowPlayerController::TestFear(float Value)
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Value]() { ServerTestFear(Value); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestFear_Implementation(float Value)
+{
+#if !UE_BUILD_SHIPPING
+	if (const ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn()); Own && Own->GetFear() && Value >= 0.0f)
+		Own->GetFear()->ChangeFear(Value - Own->GetFear()->GetFear(), TEXT("test"));
+	for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It; ++It)
+	{
+		if (const UFearComponent* Fear = It->GetFear())
+			UE_LOG(LogDimhallow, Log, TEXT("[Test] Fear %s fear %.1f lit %d music %d"), *It->GetName(), Fear->GetFear(), Fear->WasLit(), Fear->WasNearMusic());
+	}
+#endif
+}
+
+void ADimhallowPlayerController::TestMimicFake()
+{
+#if !UE_BUILD_SHIPPING
+	// 마이크 없이 시험할 수 있게 사람 목소리 비슷한 소리(낮은 음 + 음절처럼 커졌다 작아짐)를 만듭니다
+	UVoiceMimicRecorder* Recorder = UVoiceMimicRecorder::Get(this);
+	if (!Recorder) return;
+	const int32 Rate = UVoiceMimicRecorder::GetSampleRate();
+	TArray<float> Samples;
+	Samples.SetNumZeroed(Rate * 3 / 2);
+	for (int32 I = 0; I < Samples.Num(); ++I)
+	{
+		const float T = float(I) / Rate;
+		const float Pitch = 140.0f + 30.0f * FMath::Sin(2.0f * PI * 0.7f * T);
+		float Wave = 0.0f;
+		for (int32 H = 1; H <= 6; ++H) Wave += FMath::Sin(2.0f * PI * Pitch * H * T) / H;
+		const float Syllable = FMath::Max(0.0f, FMath::Sin(2.0f * PI * 4.0f * T));
+		Samples[I] = 0.25f * Wave * Syllable;
+	}
+	Recorder->AddTestSentence(Samples);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] mimic sentences %d"), Recorder->GetNumSentences());
+#endif
+}
+
+void ADimhallowPlayerController::TestMimic()
+{
+#if !UE_BUILD_SHIPPING
+	// 콘솔에서 바로 보내면 서버로 가지 않을 때가 있어 다음 틱에 보냅니다 (TestFear와 같음)
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { ServerTestMimic(); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestMimic_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (const ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn()); Own && Own->GetFear())
+		Own->GetFear()->StartSymptom(EFearSymptom::VoiceMimic);
+#endif
+}
+
+void ADimhallowPlayerController::TestSymptom(int32 Symptom)
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Symptom]() { ServerTestSymptom(Symptom); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestSymptom_Implementation(int32 Symptom)
+{
+#if !UE_BUILD_SHIPPING
+	if (const ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn()); Own && Own->GetFear() && Symptom >= 0 && Symptom <= int32(EFearSymptom::TeammateAsMonster))
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] Symptom %d started %d"), Symptom, Own->GetFear()->StartSymptom(EFearSymptom(Symptom)));
+#endif
+}
+
+void ADimhallowPlayerController::TestSubMission(FName Event, int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Event, Amount]() { ServerTestSubMission(Event, Amount); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestSubMission_Implementation(FName Event, int32 Amount)
+{
+#if !UE_BUILD_SHIPPING
+	if (!Event.IsNone()) USubMission::Notify(this, Event, nullptr, Amount);
+	if (const ARoundState* Round = ARoundState::Find(GetWorld()))
+	{
+		for (const FSubMissionStatus& Mission : Round->SubMissions)
+			UE_LOG(LogDimhallow, Log, TEXT("[Test] SubMission %s %d/%d reward %d done %d"), *Mission.Title, Mission.Progress, Mission.Target, Mission.Reward, Mission.bDone);
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] Quota %d/%d"), Round->QuotaProgress, Round->Quota);
+	}
+#endif
+}
+
+void ADimhallowPlayerController::TestGrabbed(float Seconds)
+{
+#if !UE_BUILD_SHIPPING
+	ADimhallowCharacter* Own = Cast<ADimhallowCharacter>(GetPawn());
+	if (!Own || !HasAuthority()) return;
+	AActor* Monster = nullptr;
+	for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It) { Monster = *It; break; }
+	Own->BeginExecutionOnServer(Monster ? Monster : static_cast<AActor*>(Own));
+	FTimerHandle Release;
+	GetWorldTimerManager().SetTimer(Release, FTimerDelegate::CreateWeakLambda(Own, [Own]() { Own->EndExecutionOnServer(); }), FMath::Max(Seconds, 0.01f), false);
+#endif
+}
+
+void ADimhallowPlayerController::TestVoiceDecibels(float Decibels)
+{
+#if !UE_BUILD_SHIPPING
+	// 다음 틱에 보냅니다. 에디터 파이썬에서 보낸 명령 안에서는 서버 RPC가 로컬에서 실행되기 때문입니다
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Decibels]() { ServerTestVoiceDecibels(Decibels); }));
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestVoiceDecibels_Implementation(float Decibels)
+{
+#if !UE_BUILD_SHIPPING
+	UVoiceChatComponent* Voice = GetPawn() ? GetPawn()->FindComponentByClass<UVoiceChatComponent>() : nullptr;
+	if (Voice) Voice->DebugHearVoice(FMath::Pow(10.0f, Decibels / 20.0f));
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestVoiceDecibels %.1f dB (voice %s)"), Decibels, Voice ? TEXT("found") : TEXT("missing"));
+#endif
+}
+
+void ADimhallowPlayerController::TestSelectSlot(int32 SlotIndex)
+{
+#if !UE_BUILD_SHIPPING
+	// 다음 틱에 고릅니다. 에디터 파이썬에서 보낸 명령 안에서는 서버 RPC가 로컬에서 실행되기 때문입니다
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, SlotIndex]()
+	{
+		if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn()))
+			if (UInventoryComponent* Inventory = PlayerPawn->GetInventory()) Inventory->RequestSelectSlot(SlotIndex);
+	}));
+#endif
+}
+
+void ADimhallowPlayerController::TestInsertKeycard()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestInsertKeycard();
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestInsertKeycard_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	for (TActorIterator<AExitGateActor> It(GetWorld()); It; ++It) It->DebugInsertKeycard();
+#endif
+}
+
+void ADimhallowPlayerController::TestOvertimeMonster()
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestOvertimeMonster();
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestOvertimeMonster_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (AMapGenDirector* Director = AMapGenDirector::Find(GetWorld()))
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] TestOvertimeMonster: %d"), Director->SpawnOvertimeMonster());
 #endif
 }
 
@@ -726,41 +1124,6 @@ void ADimhallowPlayerController::ServerTestFailGenerator_Implementation()
 	if (AGeneratorActor* Generator = PlayerPawn ? PlayerPawn->GetRepairGenerator() : nullptr) Generator->DebugFailCheck();
 	else UE_LOG(LogDimhallow, Warning, TEXT("[Test] TestFailGenerator: not repairing a generator"));
 #endif
-}
-
-void ADimhallowPlayerController::TestSellBack(const FString& ItemName)
-{
-#if !UE_BUILD_SHIPPING
-	const FString Path = FString::Printf(TEXT("/Game/Items/BP_Item_%s.BP_Item_%s_C"), *ItemName, *ItemName);
-	UClass* ItemClass = LoadClass<AItemBase>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn);
-	if (!ItemClass) ItemClass = LoadClass<AItemBase>(nullptr, *FString::Printf(TEXT("/Script/Dimhallow.%sItem"), *ItemName), nullptr, LOAD_Quiet | LOAD_NoWarn);
-	if (ItemClass) RequestSellBack(ItemClass);
-	else UE_LOG(LogDimhallow, Warning, TEXT("[Test] TestSellBack: %s not found"), *ItemName);
-#endif
-}
-
-void ADimhallowPlayerController::RequestSellBack(TSubclassOf<AItemBase> ItemClass)
-{
-	if (IsLocalPlayerController() && ItemClass) ServerSellBackPurchase(ItemClass);
-}
-
-void ADimhallowPlayerController::ServerSellBackPurchase_Implementation(TSubclassOf<AItemBase> ItemClass)
-{
-	// 로비에서만, 팀이 산 것이면 누가 샀든, 그 물건을 파는 자판기 가격 그대로 방 돈에 돌려줍니다.
-	const auto* Sessions = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMultiplayerSessionSubsystem>() : nullptr;
-	ARoomBank* Bank = ARoomBank::Get(this);
-	if (!Sessions || !Sessions->IsLobbyWorld() || !Bank || !ItemClass) return;
-	int32 Price = -1;
-	for (TActorIterator<AVendingMachineActor> It(GetWorld()); It; ++It)
-		if (It->GetItemClass() == ItemClass) { Price = It->GetPrice(); break; }
-	if (Price < 0 || !Bank->RemovePurchase(ItemClass, 1))
-	{
-		UE_LOG(LogDimhallow, Warning, TEXT("[Shop][Server] Sell back refused: %s"), *GetNameSafe(ItemClass));
-		return;
-	}
-	Bank->AddMoney(Price);
-	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] %s sold back %s for %d / Room money: %d"),
-		*GetNameSafe(PlayerState), *GetNameSafe(ItemClass), Price, Bank->GetMoney());
 }
 
 void ADimhallowPlayerController::TestEscape()
@@ -897,6 +1260,79 @@ void ADimhallowPlayerController::ServerTestGoToExit_Implementation()
 	ClientSetRotation(View);
 	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestGoToExit: %s %s, unlocked %d, on lift %d"), *Gate->GetName(), bMoved ? TEXT("moved") : TEXT("blocked"),
 		Gate->IsUnlocked(), Gate->IsOnLift(PlayerPawn));
+#endif
+}
+
+void ADimhallowPlayerController::TestEncounter(int32 Dummies)
+{
+#if !UE_BUILD_SHIPPING
+	ServerTestEncounter(Dummies);
+#endif
+}
+
+void ADimhallowPlayerController::ServerTestEncounter_Implementation(int32 Dummies)
+{
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	AEncounterDirector* Director = nullptr;
+
+	for (TActorIterator<AEncounterDirector> It(World); It; ++It)
+	{
+		Director = *It;
+		break;
+	}
+
+	// -1 puts the level back the way it was
+	if (Dummies < 0)
+	{
+		if (Director)
+		{
+			Director->Destroy();
+		}
+
+		UE_LOG(LogDimhallow, Log, TEXT("[Test] TestEncounter: director off"));
+		return;
+	}
+
+	// 맵 생성기가 이미 세워 둔 디렉터가 있으면 그것을 보기만 합니다. 없으면(테스트 레벨)
+	// 생성기 자리에 세워서 플레이 영역이 실제 괴물 배치 영역과 같게 맞춥니다
+	const AMapGenDirector* Generator = AMapGenDirector::Find(World);
+
+	if (!Director)
+	{
+		Director = World->SpawnActor<AEncounterDirector>(AEncounterDirector::StaticClass(),
+			Generator ? Generator->GetActorLocation() : FVector::ZeroVector, FRotator::ZeroRotator);
+	}
+
+	if (!Director)
+	{
+		UE_LOG(LogDimhallow, Warning, TEXT("[Test] TestEncounter: could not spawn the director"));
+		return;
+	}
+
+	if (Generator)
+	{
+		Director->SetPlayArea(FVector2D(Generator->MonsterAreaHalfSize, Generator->MonsterAreaHalfSize));
+	}
+
+	Director->StartDirecting();
+	Director->SetShowDebug(true);
+	Director->SpawnDummies(Dummies);
+	Director->SetTopDownView(true);
+#endif
+}
+
+void ADimhallowPlayerController::TestEncounterTopDown(float WidthMetres)
+{
+#if !UE_BUILD_SHIPPING
+	// the director only exists on the server, so this is for the host's own screen
+	for (TActorIterator<AEncounterDirector> It(GetWorld()); It; ++It)
+	{
+		It->SetTopDownView(WidthMetres > 0.0f, WidthMetres);
+		return;
+	}
+
+	UE_LOG(LogDimhallow, Warning, TEXT("[Test] TestEncounterTopDown: no director here. Run TestEncounter on the host first"));
 #endif
 }
 
@@ -1166,5 +1602,12 @@ void ADimhallowPlayerController::ServerTestSpawnBattery_Implementation(int32 Cou
 		if (GetWorld()->SpawnActor<ABatteryItem>(ABatteryItem::StaticClass(), Hit.ImpactPoint, FRotator(0, PlayerPawn->GetActorRotation().Yaw + 90.0f, 0), Spawn)) ++Spawned;
 	}
 	UE_LOG(LogDimhallow, Log, TEXT("[Test] TestSpawnBattery: %d/%d"), Spawned, Count);
+#endif
+}
+
+void ADimhallowPlayerController::TestPunchPose(float Seconds)
+{
+#if !UE_BUILD_SHIPPING
+	if (ADimhallowCharacter* Puncher = Cast<ADimhallowCharacter>(GetPawn())) Puncher->PunchTestElapsed = Seconds;
 #endif
 }

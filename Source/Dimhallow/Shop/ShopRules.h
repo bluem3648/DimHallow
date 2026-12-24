@@ -48,7 +48,22 @@ struct DIMHALLOW_API FShopRules
 	/** Returns the team's starting items from the shop settings, loading the item classes */
 	static FItemCounts GetTeamStartingItems();
 
-	/** The team's starting items in this world: what the map generator laid out in the start module, or GetTeamStartingItems() on maps without one */
+	/** Returns the items each player gets at the start of a round, from the shop settings, loading the item classes */
+	static FItemCounts GetPlayerStartingItems();
+
+	/** Returns the round's quota after the room has cleared ClearedRounds rounds: FirstQuota, plus QuotaIncrease for each clear */
+	static int32 GetQuota(int32 ClearedRounds);
+
+	/**
+	 *  Splits money handed to the sell lift between the quota and the room: what still fits under the quota counts towards it,
+	 *  the rest is surplus for the room money. Returns the surplus and adds the counted part to InOutProgress
+	 */
+	static int32 SplitTakings(int32 Amount, int32 Quota, int32& InOutProgress);
+
+	/**
+	 *  Every starting item handed out in this world: what the map generator laid out in the start module (or GetTeamStartingItems()
+	 *  on maps without one), plus each player's own starting items for every player in the round
+	 */
 	static FItemCounts GetTeamStartingItems(const UWorld* World);
 
 	/**
@@ -83,4 +98,20 @@ struct DIMHALLOW_API FShopRules
 
 	/** Expands item counts into one entry per item, such as for SpawnItemsInFront */
 	static TArray<TSubclassOf<AItemBase>> ExpandCounts(const FItemCounts& Counts);
+
+	/** Returns the key the room save keeps a player's items under: the online id, or the player name when there is none */
+	static FString GetPlayerKey(const class APlayerState* State);
+
+	/** Returns the items a player keeps between rounds: everything in their slots but this round's urns, keycards and batteries,
+	 *  with spare shells over the starting amount as a box of shells */
+	static TArray<struct FSavedItem> CaptureLoadout(const ADimhallowCharacter* Character);
+
+	/** Items a player starts the room with, and gets again after the team is wiped out: the player starting items (a flashlight) */
+	static TArray<struct FSavedItem> GetStartingLoadout();
+
+	/** Server: gives a player their kept items back, into their inventory, laying out in front of them what doesn't fit */
+	static void RestoreLoadout(ADimhallowCharacter* Character, const TArray<struct FSavedItem>& Items);
+
+	/** Server: records what every listed player holds in the open room. With bEscapedOnly, players who did not escape keep nothing */
+	static void RecordLoadouts(UWorld* World, const TSet<TWeakObjectPtr<class APlayerState>>& Players, bool bEscapedOnly);
 };

@@ -1,22 +1,20 @@
 #include "Shop/ShopSettings.h"
+#include "Match/SubMission.h"
 #include "Items/ItemBase.h"
 
 UShopSettings::UShopSettings()
 {
 	CategoryName = TEXT("Game");
 
-	// 시작 모듈이 없는 맵의 팀 기본 세트: 샷건(장전 2발, 예비 탄은 플레이어마다 10발), 손전등, 오르골.
-	// 생성 맵에서는 맵 생성기의 StartingItems가 기본 세트입니다(FShopRules::GetTeamStartingItems(World)).
-	auto Add = [this](const TCHAR* Path)
-	{
-		FShopItemCount Entry;
-		Entry.ItemClass = TSoftClassPtr<AItemBase>(FSoftObjectPath(Path));
-		Entry.Count = 1;
-		TeamStartingItems.Add(Entry);
-	};
-	Add(TEXT("/Game/Items/BP_Item_Shotgun.BP_Item_Shotgun_C"));
-	Add(TEXT("/Game/Items/BP_Item_Flashlight.BP_Item_Flashlight_C"));
-	Add(TEXT("/Game/Items/BP_Item_MusicBox.BP_Item_MusicBox_C"));
+	// 서브 미션 항목은 나중에 추가합니다. 지금은 기능 확인용 임시 미션 하나뿐입니다
+	SubMissions.Add(USellValuablesMission::StaticClass());
+
+	// 판마다 기본으로 주는 것은 사람마다 손전등 하나뿐입니다(12/15 회의). 팀 공용 기본 세트는 비워 둡니다.
+	// 생성 맵에서는 맵 생성기의 StartingItems가 팀 공용 세트입니다(FShopRules::GetTeamStartingItems(World)).
+	FShopItemCount Flashlight;
+	Flashlight.ItemClass = TSoftClassPtr<AItemBase>(FSoftObjectPath(TEXT("/Game/Items/BP_Item_Flashlight.BP_Item_Flashlight_C")));
+	Flashlight.Count = 1;
+	PlayerStartingItems.Add(Flashlight);
 	AmmoItemClass = TSoftClassPtr<AItemBase>(FSoftObjectPath(TEXT("/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C")));
 
 	// 쉘터 창구가 뽑아 쓰는 표입니다. 같은 물건이라도 가격이 다르면 다른 행이고, 창구는 그중 여섯 개를
@@ -36,10 +34,16 @@ UShopSettings::UShopSettings()
 	Stock(TEXT("/Game/Items/BP_Item_Ammo.BP_Item_Ammo_C"), 75, 1.0f);
 	Stock(TEXT("/Game/Items/BP_Item_Medkit.BP_Item_Medkit_C"), 120, 1.5f);
 	Stock(TEXT("/Game/Items/BP_Item_Medkit.BP_Item_Medkit_C"), 210, 1.0f);
+	Stock(TEXT("/Script/Dimhallow.BandageItem"), 50, 1.5f);
+	Stock(TEXT("/Script/Dimhallow.BandageItem"), 90, 1.0f);
+	Stock(TEXT("/Script/Dimhallow.SedativeItem"), 70, 1.5f);
+	Stock(TEXT("/Script/Dimhallow.SedativeItem"), 130, 1.0f);
 	Stock(TEXT("/Game/Items/BP_Item_Flare.BP_Item_Flare_C"), 60, 1.5f);
 	Stock(TEXT("/Game/Items/BP_Item_Flare.BP_Item_Flare_C"), 110, 1.0f);
 	Stock(TEXT("/Game/Items/BP_Item_Flashlight.BP_Item_Flashlight_C"), 150, 1.0f);
 	Stock(TEXT("/Game/Items/BP_Item_Radio.BP_Item_Radio_C"), 180, 0.8f);
 	Stock(TEXT("/Game/Items/BP_Item_MusicBox.BP_Item_MusicBox_C"), 250, 0.7f);
 	Stock(TEXT("/Game/Items/BP_Item_Shotgun.BP_Item_Shotgun_C"), 400, 0.5f);
+	Stock(TEXT("/Script/Dimhallow.CrowbarItem"), 180, 1.0f);
+	Stock(TEXT("/Script/Dimhallow.CrowbarItem"), 280, 0.6f);
 }

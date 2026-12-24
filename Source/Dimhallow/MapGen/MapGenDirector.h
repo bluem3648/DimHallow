@@ -38,6 +38,21 @@ struct FMapGenSlotAssignment
 	int32 ModuleIndex = INDEX_NONE;
 };
 
+/** Debug: a module forced into one slot, or the slot forced empty when ModuleId is None */
+USTRUCT(BlueprintType)
+struct FMapGenSlotOverride
+{
+	GENERATED_BODY()
+
+	/** SlotIndex of the anchor slot */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	int32 SlotIndex = 0;
+
+	/** Id of the module to put there, or None to leave the slot empty */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="MapGen")
+	FName ModuleId;
+};
+
 /** One row of the item table used by AMapGenItemArea */
 USTRUCT(BlueprintType)
 struct FMapGenItemEntry
@@ -96,9 +111,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
 	float StartMinExitDistance = 40000.0f;
 
-	/** Number of shelters to place. They go in after the generators, one at a time, each kept away from the others */
+	/** Number of shelters to place. They go in after the generators, one at a time, each kept away from the others. One per map since the 12/15 meeting */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0))
-	int32 ShelterCount = 3;
+	int32 ShelterCount = 1;
 
 	/**
 	 *  How far apart shelters must stand. Only slots this far from the shelters already placed are considered; if the
@@ -114,6 +129,24 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Required", meta = (ClampMin = 0, Units = "cm"))
 	float ShelterMaxGeneratorDistance = 30000.0f;
+
+	/** Number of corpse lift modules placed while the room has them turned on in the lobby. They go in after the shelters, into slots of their own grade */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Corpse Lifts", meta = (ClampMin = 0, ClampMax = 4))
+	int32 CorpseLiftCount = 2;
+
+	/**
+	 *  How far from the best a set of corpse lift slots may fall and still be drawn. A set scores the shortest of its distances to the
+	 *  shelters and between its own slots; every set scoring at least this share of the best scoring one is drawn from by the seed,
+	 *  so the lifts are always far out but not in the same spots every time
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Corpse Lifts", meta = (ClampMin = 0, ClampMax = 1))
+	float CorpseLiftScoreShare = 0.8f;
+
+	/** Returns true if this layout places corpse lift modules */
+	bool HasCorpseLiftModules() const { return bCorpseLiftModules; }
+
+	/** Server, before BeginPlay: overrides the lobby setting for corpse lift modules, such as in tests */
+	void SetCorpseLiftModules(bool bOn) { bCorpseLiftModules = bOn; }
 
 	/** Half size of the whole play area around the director, edge field included. The field map draws this area */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Field Map", meta = (Units = "cm"))
@@ -157,15 +190,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Items")
 	TArray<TSubclassOf<AItemBase>> StartingItems;
 
-	/** Monster kinds to pick from. Each kind gets at least MonsterMinPerKind (if MonsterCount allows), the rest are random kinds */
+	/** Monster kinds to pick from. Each kind gets at least MonsterMinPerKind (if the monster manager's InitialMonsterCount allows), the rest are random kinds */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters")
 	TArray<TSubclassOf<class AMonsterBase>> MonsterClasses;
 
-	/** Monsters the server puts on the map once it is ready. They stay for the whole round */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
-	int32 MonsterCount = 25;
+	/** 세울 조우 디렉터 클래스. 생성자에서 기본값을 넣습니다 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters")
+	TSubclassOf<class AEncounterDirector> EncounterDirectorClass;
 
-	/** Monsters of every kind always placed; the rest of MonsterCount are random kinds */
+	/** Monsters of every kind always placed; the rest of the monster manager's InitialMonsterCount are random kinds */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0))
 	int32 MonsterMinPerKind = 3;
 
@@ -194,6 +227,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
 	float MonsterAreaHalfSize = 46000.0f;
 
+	/** Monsters put anywhere stay within this distance of the centre of some module, so they stand where players walk
+	 *  instead of in the empty rim of the map. 0 lets them stand anywhere in the area */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
+	float MonsterMaxModuleDistance = 9000.0f;
+
 	/** A spot is used only if the body can move this far in at least 6 of 8 directions, so monsters do not start wedged between trees or walls */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 0, Units = "cm"))
 	float MonsterClearance = 200.0f;
@@ -207,7 +245,74 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Monsters", meta = (ClampMin = 1))
 	int32 MonsterSpawnCandidates = 16;
 
+	/** The round's time limit: seconds after everyone has loaded before more monsters start coming near the players. 0 turns it off */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Overtime", meta = (ClampMin = 0, Units = "s"))
+	float OvertimeStart = 900.0f;
+
+	/** Once past the time limit, one more monster comes near a random player this often */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Overtime", meta = (ClampMin = 5, Units = "s"))
+	float OvertimeSpawnInterval = 90.0f;
+
+	/** Most monsters the time limit adds in one round */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Overtime", meta = (ClampMin = 0))
+	int32 OvertimeMaxMonsters = 10;
+
+	/** How far from the chosen player an added monster appears: out of sight in the dark, close enough to find them */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="MapGen|Overtime", meta = (Units = "cm"))
+	FVector2D OvertimeSpawnDistance = FVector2D(5000.0f, 8000.0f);
+
+	/** Monsters the time limit has added so far this round */
+	int32 GetOvertimeSpawned() const { return OvertimeSpawned; }
+
+	/** Server: adds one monster near a random player right away, as the time limit does. Returns false if no spot was found */
+	bool SpawnOvertimeMonster();
+
+	/**
+	 *  Server, debug: call before BeginPlay. Generates with InSeed (0 random), puts the overridden modules in their slots,
+	 *  shows each slot's name and module above it on every machine, and optionally places no monsters
+	 */
+	void SetDebugLayout(int32 InSeed, const TArray<FMapGenSlotOverride>& Overrides, bool bInNoMonsters);
+
+	/** Debug: modules forced into slots */
+	const TArray<FMapGenSlotOverride>& GetSlotOverrides() const { return SlotOverrides; }
+
 protected:
+
+	/** Debug: modules forced into slots, applied on top of the seeded layout. Replicated so clients build the same map */
+	UPROPERTY(Replicated)
+	TArray<FMapGenSlotOverride> SlotOverrides;
+
+	/** Debug: shows each slot's name and module above it once the map is ready */
+	UPROPERTY(Replicated)
+	bool bShowSlotLabels = false;
+
+	/** Debug, server: places no monsters and no encounter director */
+	bool bDebugNoMonsters = false;
+
+	/** Whether this layout places CorpseLiftCount corpse lift modules. The server takes it from the room's lobby setting; replicated so clients build the same map */
+	UPROPERTY(Replicated)
+	bool bCorpseLiftModules = false;
+
+	/** Server: whether the open room has corpse lift modules turned on, or the -CorpseLiftModules=0/1 command line in development builds */
+	bool ReadCorpseLiftSetting() const;
+
+	/** Debug: replaces the seeded choice of every overridden slot in Result */
+	void ApplySlotOverrides(TArray<FMapGenSlotAssignment>& Result, const TArray<class AMapGenAnchorSlot*>& Slots) const;
+
+	/** Debug: turns the slot labels on, standing up high above each slot, with the module placed there */
+	void ShowSlotLabels();
+
+	/** Monsters the time limit has added so far */
+	int32 OvertimeSpawned = 0;
+
+	/** Checks the time limit every few seconds on the server */
+	FTimerHandle OvertimeTimer;
+
+	/** Server: adds the next monster once its time has come */
+	void UpdateOvertime();
+
+	/** Server: true if a monster of this size can stand at the spot (flat landscape, room around it). The ground point goes in OutLocation */
+	bool FindMonsterGround(const FVector& Candidate, float Radius, float HalfHeight, FVector& OutLocation) const;
 
 	/** Seed of the current layout. Replicated so clients build the same map */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, ReplicatedUsing = OnRep_ActiveSeed, Category="MapGen")
@@ -321,6 +426,9 @@ protected:
 
 	/** Server: puts MonsterCount monsters on the map, ModuleMonsterCount of them near placed modules, none near the start */
 	void SpawnMonsters();
+
+	/** 서버: 괴물 배치가 끝난 뒤 조우 디렉터를 세우고 괴물을 놓을 수 있는 영역을 넘깁니다 */
+	void SpawnEncounterDirector();
 
 	/** Server: lays out StartingItems over the bStartingItems areas */
 	void SpawnStartingItems(const TArray<class AMapGenItemArea*>& Areas);

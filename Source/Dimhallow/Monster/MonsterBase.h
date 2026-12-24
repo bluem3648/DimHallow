@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "Engine/NetSerialization.h"
 #include "PlayerBodyPose.h"
+#include "Interaction/Interactable.h"
 #include "MonsterBase.generated.h"
 
 class AAIController;
@@ -31,10 +32,14 @@ enum class EMonsterState : uint8
  *  Monsters have no hearing
  */
 UCLASS(abstract)
-class DIMHALLOW_API AMonsterBase : public ACharacter
+class DIMHALLOW_API AMonsterBase : public ACharacter, public IInteractable
 {
 	GENERATED_BODY()
+
+	/** Counts hunting and executing monsters for the playtest recording */
+	friend class UPlaytestRecorderSubsystem;
 	friend class FMonsterCombatSafetyTest;
+	friend class FMonsterSwingBackTest;
 	friend class FDeerExecutionTest;
 	friend class FSpiderExecutionTest;
 
@@ -79,9 +84,57 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Movement", meta = (ClampMin = 1))
 	int32 WanderPointTries = 8;
 
-	/** Damage dealt by each attack */
+	/** Damage dealt by each attack. For a monster with an execution, a hit the player survives only hurts them, and the hit that would bring them to 0 is the execution */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0))
 	float AttackDamage = 25.0f;
+
+	/** Health the monster starts with. Shotgun pellets wear it down and it collapses dead at zero */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 1))
+	float MaxHealth = 300.0f;
+
+	/** How long a hit that doesn't kill stops the monster in its tracks, for monsters without a flinch clip. With one, it stops for the clip's length instead */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "s"))
+	float ShotStunDuration = 0.6f;
+
+	/** Whether a hit taken while just wandering makes the monster swing once towards where the blow came from as soon as the flinch is over, then wander on without giving chase. A monster already hunting just keeps hunting */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health")
+	bool bSwingBackWhenHit = true;
+
+	/** Share of their maximum health a player loses when a hit makes the monster let go of them mid-execution.
+	 *  If they have no more than that left, they are downed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, ClampMax = 1))
+	float ExecutionBreakDamageRatio = 0.5f;
+
+	/** After a stun wears off, hits only take health for this long: no flinch and no new stun, so it can't be kept down for good. A hit still frees someone it is executing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "s"))
+	float StunImmuneTime = 0.5f;
+
+	/** How hard a hit pushes the monster away from the shooter */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0, Units = "CentimetersPerSecond"))
+	float ShotKnockbackSpeed = 350.0f;
+
+	/** Played once when the monster dies, holding its last frame. Without one the body goes limp if it has a physics asset, or tips over */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health")
+	TObjectPtr<UAnimSequence> DeathAnimation;
+
+	/** How long a body without a death animation or physics asset takes to tip over */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Health", meta = (ClampMin = 0.05, Units = "s"))
+	float TipOverTime = 0.7f;
+
+	/** Fastest a limp body may be pushed out of the ground or out of itself when it goes slack. Keeps a ragdoll from popping into the air */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Health", meta = (ClampMin = 0, Units = "cm/s"))
+	float RagdollMaxDepenetrationSpeed = 40.0f;
+
+	/** How long after going limp the body's parts are held to RagdollMaxSettleSpeed, while it finds its feet on the ground */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Health", meta = (ClampMin = 0, Units = "s"))
+	float RagdollSettleTime = 0.6f;
+
+	/** Fastest any part of a limp body may move while it settles. A body that starts with its joints bent past their limits would otherwise spring up */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Health", meta = (ClampMin = 0, Units = "cm/s"))
+	float RagdollMaxSettleSpeed = 200.0f;
+
+	/** World time the body went limp, or negative while it hasn't */
+	float RagdollStartTime = -1.0f;
 
 	/** How close a target needs to be before we start an attack on it */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Attack", meta = (ClampMin = 0, Units = "cm"))
@@ -115,6 +168,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
 	float PerceptionInterval = 0.15f;
 
+	/**
+	 *  A monster wandering, calm or lingering farther than this from every player updates only every FarThinkInterval, to spare the host.
+	 *  Keep it beyond the longest sight range (a light seeker sees lights 90 m away), so nothing a player does is noticed later
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0, Units = "cm"))
+	float FarThinkDistance = 10000.0f;
+
+	/** Time interval between state updates of a calm monster farther than FarThinkDistance from every player */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sight", meta = (ClampMin = 0.01, Units = "s"))
+	float FarThinkInterval = 0.6f;
+
 	/** Size of the monster compared to its model. Scales the body and the collision capsule together */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Body", meta = (ClampMin = 0.1, ClampMax = 5))
 	float BodyScale = 1.0f;
@@ -138,6 +202,14 @@ protected:
 	/** How long the body takes to blend from one animation into the next, such as from the walk into the idle */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation", meta = (ClampMin = 0, Units = "s"))
 	float AnimationBlendTime = 0.3f;
+
+	/** How long the body takes to blend into the flinch clip when hit */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "s"))
+	float HitReactBlendInTime = 0.15f;
+
+	/** How long the body takes to blend from the flinch back into walking or standing, so the recovery doesn't snap */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "s"))
+	float HitReactBlendOutTime = 0.6f;
 
 	/** If true, the clips play exactly as made: none of the code-driven posture on top (hunch, steadied walk, head look-around and twitches, chase arm reach, jaw, alert head turn). The attack clip still blends onto the upper body */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation")
@@ -254,6 +326,18 @@ protected:
 	/** Cry heard as the monster turns to flee, such as from light */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
 	TObjectPtr<class USoundBase> FleeSound;
+
+	/** Short groan heard when a hit makes the monster flinch. Not played for hits while it is already stunned */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> HitSound;
+
+	/** Long cry heard as the monster dies */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound")
+	TObjectPtr<class USoundBase> DeathSound;
+
+	/** Radius at which players stop hearing the hit groan and the death cry */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Sound", meta = (ClampMin = 1, Units = "cm"))
+	float HurtSoundRadius = 3500.0f;
 
 	/** Played as the execution starts */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Execution")
@@ -705,6 +789,12 @@ private:
 	/** World time at which the next wander move may start */
 	float NextWanderTime = 0.0f;
 
+	/** Point wandering is centred on while the encounter director steers this monster between zones */
+	FVector WanderAnchor = FVector::ZeroVector;
+
+	/** If true, WanderAnchor is used instead of the body's position */
+	bool bHasWanderAnchor = false;
+
 	/** If true, LastMoveGoal holds the destination of the current move */
 	bool bHasMoveGoal = false;
 
@@ -713,6 +803,12 @@ private:
 
 	/** Perception update timer */
 	FTimerHandle PerceptionTimer;
+
+	/** Time of the last state update, used to slow down calm monsters far from every player */
+	double LastThinkTime = -1.0;
+
+	/** Returns true if the monster is calm and farther than FarThinkDistance from every player */
+	bool IsCalmAndFar() const;
 
 	/** Attack windup and cooldown timer */
 	FTimerHandle AttackTimer;
@@ -764,6 +860,13 @@ private:
 	void PlayFootstep(FName Bone);
 
 public:
+	/** Dresses Target as this kind of monster standing idle (body, materials, size, idle animation), for a look-alike with no behavior
+	 *  such as a fear hallucination. Target sits on a component at the capsule's center. Returns the capsule half height, or a negative value if Class has no body */
+	static float SetupLookalike(TSubclassOf<AMonsterBase> Class, USkeletalMeshComponent* Target);
+
+	/** The sound a look-alike of this kind makes when it shows itself: the monster's alert cry, else its moving sound */
+	static class USoundBase* GetLookalikeSound(TSubclassOf<AMonsterBase> Class);
+
 	/** Plays a sound on this machine where the monster is, fading out over the radius. Does nothing on a dedicated server */
 	void PlayMonsterSound(class USoundBase* Sound, float Radius, float Volume = 1.0f, FName Bone = NAME_None, float PitchVariation = 0.0f);
 
@@ -893,8 +996,52 @@ protected:
 	/** Server: plays the flinch on every machine */
 	void StartHitReact();
 
+	/** If true, the flinch clip goes forward to HitReactRewindDepth and then back the same way to its first frame over HitReactDuration, instead of playing on. For a clip that only starts the right way, such as the start of a death */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit")
+	bool bHitReactRewinds = false;
+
+	/** How far into the clip a rewinding flinch goes before coming back */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "s", EditCondition = "bHitReactRewinds"))
+	float HitReactRewindDepth = 0.3f;
+
+	/** How long the flinch clip shows, 0 without one. A hit stuns the monster for exactly this long */
+	float GetHitReactTime() const { return HitReactAnimation ? HitReactDuration : 0.0f; }
+
 	/** Returns true while the flinch is showing */
 	bool IsHitReacting() const { return HitReactAnimation && GetWorld()->GetTimeSeconds() - HitReactStartTime < HitReactDuration; }
+
+	/** How far a hit steps the monster back while the flinch plays, instead of the shot knockback. 0 keeps the knockback.
+	 *  Match the step in the clip, whose own root movement should be flattened so the body doesn't snap back when it ends */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "cm"))
+	float HitStepBack = 0.0f;
+
+	/** How long after the hit the step back starts, as in the clip */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0, Units = "s"))
+	float HitStepDelay = 0.2f;
+
+	/** How long the step back takes */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Animation|Hit", meta = (ClampMin = 0.05, Units = "s"))
+	float HitStepTime = 0.8f;
+
+	/** Server: flat direction the last hit pushed the monster */
+	FVector HitStepDirection = FVector::ZeroVector;
+
+	/** Server: how far along the step back the monster has moved */
+	float HitStepped = 0.0f;
+
+	/** Server: moves the monster along its step back */
+	void UpdateHitStep();
+
+public:
+	/** Test only: winds the last hit reaction (flinch clip, rearing) to how it looks Since seconds after the hit. For frame by frame captures with time stopped */
+	UFUNCTION(BlueprintCallable, Category="Monster|Test")
+	virtual void TestShowHitReactionAt(float Since);
+
+	/** Development only (server): starts executing Victim right away, as if it had touched them */
+	UFUNCTION(BlueprintCallable, Category="Monster|Test")
+	void TestExecute(APawn* Victim);
+
+protected:
 
 protected:
 
@@ -953,11 +1100,29 @@ protected:
 	/** Extra pose on top of everything else while not executing, such as a monster that moves strangely while chasing. Runs on every machine */
 	virtual void ApplyChasePose(TArray<FTransform>& Pose) {}
 
+	/** Pose changes laid on a dead body in place of the living ones, such as arms curling as it dies */
+	virtual void ApplyDeadPose(TArray<FTransform>& Pose) {}
+
+	/** How long a freshly killed body thrashes before it goes limp. 0 goes limp at once */
+	virtual float GetDeathThrashTime() const { return 0.0f; }
+
+	/** World time this body died on this machine, or negative */
+	float DeathStartTime = -1.0f;
+
+	/** Waits out the death throes before the body goes limp */
+	FTimerHandle DeathRagdollTimer;
+
+	/** Lets the body go limp once the death throes are over */
+	void FinishDeathThrash() { StartRagdoll(); }
+
 	/** Every machine: bends the body forward at the waist so the head stays under a doorway or a low ceiling while squeezed */
 	virtual void ApplyDuckPose(TArray<FTransform>& Pose);
 
 	/** Returns true while this machine is playing the attack animation */
 	bool IsPlayingAttack() const { return bPlayingAttack; }
+
+	/** Returns true while a whole body clip plays whose feet should stay on the ground: the execution or the flinch */
+	bool PlantsFeet() const { return bPlayingAttack || IsHitReacting(); }
 
 	/** Returns the height the body has to stay under right now, in cm above its feet, or 0 at full size */
 	float GetSqueezeHeight() const { return static_cast<float>(SqueezeSize.Y) * 2.0f; }
@@ -1076,6 +1241,9 @@ protected:
 	/** World time at which the current animation switch started */
 	float BlendStartTime = -100.0f;
 
+	/** How long the current switch between clips takes to blend, chosen when the switch starts */
+	float CurrentBlendTime = 0.3f;
+
 	/** Slowly following local rotation of each steadied spine and arm bone while walking, which the swing is pulled towards */
 	TArray<FQuat> SteadyBones;
 
@@ -1123,12 +1291,33 @@ public:
 	/** Replicated properties */
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	/** Passes hits on to OnHit. Monsters have no health, so the damage amount is never applied */
+	/** Wears health down, stuns and pushes the monster back, then passes the hit on to OnHit. Kills it at zero health */
 	virtual float TakeDamage(float Damage, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	/** Returns the current behavior state */
 	UFUNCTION(BlueprintPure, Category="Monster")
 	EMonsterState GetState() const { return State; }
+
+	/** Server: wander around this point instead of the body. The encounter director slides it from zone to zone,
+	 *  so travel is just wandering whose centre moved and never looks like a monster marching to a destination */
+	void SetWanderAnchor(const FVector& Anchor) { WanderAnchor = Anchor; bHasWanderAnchor = true; }
+
+	/** Server: wander around the body again */
+	void ClearWanderAnchor() { bHasWanderAnchor = false; }
+
+	/** The point wandering is centred on right now */
+	FVector GetWanderCentre() const { return bHasWanderAnchor ? WanderAnchor : GetActorLocation(); }
+
+	/** True while the monster may be walked between zones: wandering or lingering, and not busy with its own gimmick.
+	 *  Monsters with a gimmick that owns their position (hanging, carrying someone, clinging to a face) override this */
+	virtual bool CanRoam() const { return State == EMonsterState::Wander || State == EMonsterState::Linger; }
+
+	/** Server: builds the navmesh around the monster, or stops. Without it the monster cannot walk, so
+	 *  the encounter director only turns it off for monsters nobody is near enough to see */
+	void SetNavigationBuilding(bool bBuild);
+
+	/** True while the navmesh is being built around the monster */
+	bool IsNavigationBuilding() const;
 
 protected:
 
@@ -1170,8 +1359,11 @@ protected:
 	/** Returns true if the building behind the door is lower inside than the body stands, so the monster neither breaks the door nor goes in */
 	bool IsTooTallFor(const class ADoorActor* Door) const;
 
-	/** Server: returns true if there is room to stand at full height and hold the victim in front for an execution */
-	bool HasRoomToExecute(const APawn* Victim) const;
+	/**
+	 *  Server: returns true if there is room to stand at full height and hold the victim in front for an execution.
+	 *  If the spot in front is blocked but the victim's own spot is free, the room can be made by stepping back; OutStand gets where to stand
+	 */
+	bool HasRoomToExecute(const APawn* Victim, FVector* OutStand = nullptr) const;
 
 public:
 
@@ -1294,13 +1486,245 @@ private:
 
 protected:
 
-	/** Called on the server when anything other than a monster damages us, such as a gunshot. Subclasses react here */
+	/** Called on the server when anything other than a monster damages us, such as a gunshot. Subclasses react here. Not called for hits while already stunned */
 	virtual void OnHit(float Damage, AController* EventInstigator, AActor* DamageCauser) {}
+
+	/** Whether a hit right now may be answered with one swing back once the flinch is over (bSwingBackWhenHit). Only while wandering or lingering, not executing. Subclasses add their own reasons not to */
+	virtual bool CanSwingBack() const;
 
 public:
 
-	/** Returns true if gunshots do something to this monster. Most monsters shrug them off */
-	virtual bool ReactsToShots() const { return false; }
+	/** Returns true if a player who sees this monster right now gets frightened (UFearComponent). Dead ones and invisible ones don't frighten */
+	virtual bool IsFrighteningToSee() const { return !bDead && !IsHidden(); }
+
+	/** Returns true if gunshots do something to this monster: every living monster loses health to them */
+	virtual bool ReactsToShots() const { return !bDead; }
+
+	/** Returns true once the monster has died. It lies where it fell */
+	UFUNCTION(BlueprintPure, Category="Monster|Health")
+	bool IsDead() const { return bDead; }
+
+	// ---- 시체: 끌고 가서 쉘터의 큰 리프트에 팔 수 있습니다 ----
+
+	/** What pressing E on the body does for the local player: drag it, let go, or help drag it. Empty while alive or for bodies that can't be sold */
+	virtual FText GetInteractionText_Implementation() const override;
+
+	/** Server: the player starts dragging the body, lets go, or starts or stops helping. Returns false if nothing happened */
+	bool HandleDragRequest(class ADimhallowCharacter* Player);
+
+	/** Server: lets go of the body for everyone dragging or helping */
+	void ReleaseDrag();
+
+	/** Returns how fast the people dragging this body may walk: slow alone, quicker with helpers */
+	float GetDragMoveSpeed() const;
+
+	/** Returns true if this body can be dragged and sold: dead, not sold yet, worth something, and the room sells bodies rather than trophies */
+	bool CanBeSoldAsCorpse() const;
+
+	/** Returns what the body sells for */
+	int32 GetCorpseValue() const { return CorpseValue; }
+
+	/** Returns the trophy left next to the body when it dies, or null if it drops nothing */
+	TSubclassOf<class AValuableItem> GetDropItemClass() const { return DropItemClass; }
+
+	/** Returns a point on the body: the dragged bone, or the body's first bone. The actor itself stays where the monster died */
+	FVector GetCorpseLocation() const;
+
+	/** Returns how far Point is from the nearest part of the body (any physics bone, or the actor while it isn't limp) */
+	float GetDistanceToCorpse(const FVector& Point) const;
+
+	/** Server: the body has been sold. Lets go of it and removes it */
+	void MarkCorpseSold();
+
+	/** Returns the health left */
+	UFUNCTION(BlueprintPure, Category="Monster|Health")
+	float GetHealth() const { return HitPoints; }
+
+	/** Server: kills the monster outright */
+	void Die();
+
+protected:
+
+	/** Called on the server once the monster has died, so a monster holding or carrying a player can let go */
+	virtual void OnDied() {}
+
+	/** Health left. Set to MaxHealth when play begins */
+	UPROPERTY(Replicated, VisibleInstanceOnly, Category="Monster|Health")
+	float HitPoints = 300.0f;
+
+	/** Set once the monster has died */
+	UPROPERTY(ReplicatedUsing = OnRep_Dead)
+	bool bDead = false;
+
+	/** What the body sells for at the shelter's big lift. 0 means it can't be sold or dragged */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0))
+	int32 CorpseValue = 100;
+
+	/** Trophy left on the floor next to the body when the monster dies. None drops nothing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Drop")
+	TSubclassOf<class AValuableItem> DropItemClass;
+
+	/** How far (cm) from where the monster died the trophy is put down, tried first to last, so it isn't buried under the body */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Drop")
+	TArray<float> DropItemRadii = { 90.0f, 140.0f, 50.0f, 0.0f };
+
+	/** Server: puts the DropItemClass trophy on the floor next to the body */
+	void SpawnDropItem();
+
+	/** How close a player has to be to the body to grab it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm"))
+	float DragGrabDistance = 260.0f;
+
+	/** How far behind the dragging player the grabbed part trails */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm"))
+	float DragTrailDistance = 110.0f;
+
+	/** The grabbed part slips out of the hands when it ends up this far from the dragging player, and a helper this far away stops helping */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm"))
+	float DragBreakDistance = 450.0f;
+
+	/** Walking speed of someone dragging the body alone */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
+	float DragMoveSpeed = 160.0f;
+
+	/** Extra walking speed for each player helping */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
+	float DragHelperSpeedBonus = 60.0f;
+
+	/** Fastest the body can be dragged, however many help */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
+	float DragMaxMoveSpeed = 260.0f;
+
+	/** Most people who can help the one dragging */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0))
+	int32 MaxDragHelpers = 3;
+
+	/** How hard the grabbed part is pulled toward the hands: the gap closes at this many times its length a second */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0))
+	float DragPullStrength = 6.0f;
+
+	/** How quickly the rest of the body takes on the grabbed part's speed, per second. Higher drags heavy bodies along more stiffly */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0))
+	float DragBodyFollow = 3.0f;
+
+	/** Upward speed given to the grabbed part when it is stuck against a step, so it is lifted over the edge */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
+	float DragClimbSpeed = 160.0f;
+
+	/** Fastest the grabbed part is pulled */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
+	float DragMaxPullSpeed = 450.0f;
+
+	/** On other machines, how far the body may drift from where the server has it before it is pulled back */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm"))
+	float CorpseDriftTolerance = 60.0f;
+
+	/** Player dragging the body, on every machine */
+	UPROPERTY(Replicated)
+	TObjectPtr<class ADimhallowCharacter> DragPuller;
+
+	/** Players helping drag it: they only make it quicker, on every machine */
+	UPROPERTY(Replicated)
+	TArray<TObjectPtr<class ADimhallowCharacter>> DragHelpers;
+
+	/** Bone being pulled, on every machine */
+	UPROPERTY(Replicated)
+	FName DragBone;
+
+	/** Where the server has that bone (or the body's first bone), so other machines keep their body near it */
+	UPROPERTY(Replicated)
+	FVector_NetQuantize10 CorpseAnchor = FVector::ZeroVector;
+
+	/** Whether the body has been sold */
+	UPROPERTY(Replicated)
+	bool bCorpseSold = false;
+
+	/** Bodies whose bones carry a scale above this fall through terrain when limp, so they get an invisible floor under them */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Health", meta = (ClampMin = 1))
+	float RagdollFloorMinBoneScale = 10.0f;
+
+	/** Half the width of that invisible floor */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Health", meta = (ClampMin = 50, Units = "cm"))
+	float RagdollFloorHalfSize = 220.0f;
+
+	/** Invisible floor kept under a limp body that would otherwise sink through terrain. Made when the body goes limp */
+	UPROPERTY(Transient)
+	TObjectPtr<class UBoxComponent> CorpseFloor;
+
+	/** Moves the invisible floor to the ground under the body */
+	void UpdateCorpseFloor();
+
+public:
+	/** Takes away the invisible floor so the body can ride something down, like the corpse lift */
+	void RemoveCorpseFloor();
+
+protected:
+
+	/** Visible stand-in for a limp body whose bones carry a big scale: the engine maps physics back onto those bones wrongly, so this copy is posed from the physics parts instead */
+	UPROPERTY(Transient)
+	TObjectPtr<class UPoseableMeshComponent> CorpsePose;
+
+	/** World scale of the bones the stand-in is posed with */
+	FVector CorpsePoseScale = FVector::OneVector;
+
+	/** Poses the stand-in from where the physics parts are */
+	void UpdateCorpsePose();
+
+	/** Returns where a part of the body is: its physics part while limp, else the bone */
+	FVector GetPartLocation(FName Bone) const;
+
+	/** Pulls the body along behind its dragger, or back to where the server has it. Runs on every machine */
+	void TickCorpse(float DeltaTime);
+
+	/** Returns the bone used to pull and place the body */
+	FName GetCorpseBone() const;
+
+	/** Lets the body go limp under physics, if it has a physics asset and isn't limp already. Returns true if it is limp now */
+	bool StartRagdoll();
+
+	/** Server time a stun from a hit wears off */
+	float StunEndTime = -1.0f;
+
+	/** Server: world time of the hit that started the current stun. Hits during it neither restart the flinch nor lengthen the stun */
+	float StunHitTime = -1.0f;
+
+	/** Server: where the blow came from that the monster swings back at once its flinch is over. Zero when there is none to make */
+	FVector SwingBackAim = FVector::ZeroVector;
+
+	/** Server: the swing under way answers a hit, so the monster goes back to wandering when it is over */
+	bool bSwingingBack = false;
+
+	/** Server: swings once towards SwingBackAim if one is waiting and the monster is still calm. Returns true if the swing started */
+	bool TrySwingBack();
+
+	/** World time the body started tipping over on this machine, or negative */
+	float TipOverStartTime = -1.0f;
+
+	/** The body's turn before it started tipping over */
+	FQuat TipOverFromRotation = FQuat::Identity;
+
+	/** Lays the body down on every machine */
+	UFUNCTION()
+	void OnRep_Dead();
+
+	/** Returns true while a hit keeps the monster still */
+	bool IsStunned() const { return GetWorld()->GetTimeSeconds() < StunEndTime; }
+
+	/** Returns true for StunImmuneTime after a stun wears off */
+	bool IsStunImmune() const { const float Now = GetWorld()->GetTimeSeconds(); return StunEndTime > 0.0f && Now >= StunEndTime && Now < StunEndTime + StunImmuneTime; }
+
+public:
+	/** Server: stops the monster for Seconds (longer if it already is). It drops its attack, and doesn't grab anyone it touches meanwhile */
+	void StunFor(float Seconds);
+
+	/**
+	 *  Server: a heavy blow, such as the crowbar's, stuns the monster for Seconds (the flinch's length if it has one).
+	 *  Not while it is already stunned from an earlier hit, nor for StunImmuneTime after a stun. Returns true if it was stunned
+	 */
+	bool TryLongStun(float Seconds);
+protected:
+
+public:
 
 protected:
 

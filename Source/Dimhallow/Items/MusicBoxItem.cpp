@@ -84,7 +84,7 @@ float AMusicBoxItem::GetSpringAt(double Now) const
 	}
 	if (bUnwinding)
 	{
-		return FMath::Max(PlayStartSpring - static_cast<float>(FMath::Max(Now - PlayStartTime, 0.0)) / PlayTimePerWindSecond, 0.0f);
+		return FMath::Max(PlayStartSpring - static_cast<float>(FMath::Max(Now - PlayStartTime, 0.0)) / GetPlayTimePerWindSecond(), 0.0f);
 	}
 	return 0.0f;
 }
@@ -149,10 +149,10 @@ void AMusicBoxItem::UpdateWindAudio()
 
 FText AMusicBoxItem::GetSlotLabel() const
 {
-	const FText Seconds = FText::AsNumber(FMath::CeilToInt(GetSpring() * (IsWinding() ? 1.0f : PlayTimePerWindSecond)));
-	if (IsWinding()) return FText::Format(NSLOCTEXT("Item", "MusicBoxWinding", "{0} (감는 중 {1}초)"), DisplayName, Seconds);
-	if (IsPlaying()) return FText::Format(NSLOCTEXT("Item", "MusicBoxPlaying", "{0} (재생 중 {1}초)"), DisplayName, Seconds);
-	return DisplayName;
+	const FText Seconds = FText::AsNumber(FMath::CeilToInt(GetSpring() * (IsWinding() ? 1.0f : GetPlayTimePerWindSecond())));
+	if (IsWinding()) return FText::Format(NSLOCTEXT("Item", "MusicBoxWinding", "{0} (감는 중 {1}초)"), GetLeveledName(), Seconds);
+	if (IsPlaying()) return FText::Format(NSLOCTEXT("Item", "MusicBoxPlaying", "{0} (재생 중 {1}초)"), GetLeveledName(), Seconds);
+	return GetLeveledName();
 }
 
 void AMusicBoxItem::StartUse()

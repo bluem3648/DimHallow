@@ -55,6 +55,8 @@ OUT = os.path.join(REPO, "SourceArt", "MapGen", "Ritual")
 
 # ---------------------------------------------------------------- layout (module cm)
 OAK_C = (-250, 0)
+OAK_UCX_BANDS = ((0, 2), (2, 3), (3, 4), (4, 5), (5, 7), (7, 8))   # trunk ring ranges, one collision hull each
+OAK_UCX_PAD = 3                                                    # cm the collision sits outside the bark
 RING_C, RING_R, RING_N = (-150, 0), 600, 14        # ring slot 0 (+X) is the opening
 ALTAR_C, ALTAR_TOP = (5, 0), 80                     # altar: long side on Y, front +X
 ALTAR_W, ALTAR_D = 180, 100                        # along Y, along X
@@ -295,7 +297,10 @@ def build_oak(rnd):
         but = max(0.0, (4 - i) / 4) ** 1.6
         return (1 + 0.24 * but * max(math.cos(5 * a + 0.6), -0.4) + 0.035 * math.sin(13 * a + i * 0.7)
                 + 0.025 * math.sin(29 * a))
+    v0 = len(b.bm.verts)
     b.tube(tp, rs, "M_Bark", seg=28, ring_scale=trunk_rs, cap_mat="M_Bark")
+    b.bm.verts.ensure_lookup_table()
+    trunk_rings = [[b.bm.verts[v0 + i * 28 + k].co.copy() for k in range(28)] for i in range(len(zs))]
     # limbs (azimuth deg, elevation deg, length, base radius, start z, broken)
     limbs = [(0, 78, 360, 52, 420, True), (12, 22, 500, 42, 405, False), (92, 18, 540, 40, 395, False),
              (168, 30, 500, 43, 410, False), (238, 16, 560, 40, 385, False), (304, 26, 500, 41, 400, False),
@@ -349,9 +354,18 @@ def build_oak(rnd):
         stroke(b, OAK_BVH, (cy, cz - 20), (cy + sy * 26, cz - 48), org, dirx, "M_Carve", n=5)      # feet
         stroke(b, OAK_BVH, (cy + sy * 50, cz - 8), (cy + sy * 58, cz + 18), org, dirx, "M_Carve", n=3)  # ticks
     o = b.finish(smooth=80)
-    ucx(name, 0, (ox, oy, 60), (250, 250, 180))
-    ucx(name, 1, (ox, oy, 60), (250, 250, 180), rot=(0, 45, 0))
-    ucx(name, 2, (ox, oy, 300), (170, 170, 300))
+    # collision hugs the trunk: one convex hull per band of trunk rings, pushed out OAK_UCX_PAD. Boxes sized for the
+    # buttresses stuck out up to a metre around the thinner trunk and left an invisible ledge at 1.5 m
+    for idx, (i0, i1) in enumerate(OAK_UCX_BANDS):
+        pts = []
+        for i in range(i0, i1 + 1):
+            ctr = Vector(tp[i])
+            for p in trunk_rings[i]:
+                d = Vector((p.x - ctr.x, p.y - ctr.y, 0))
+                pts.append(tuple(p + d.normalized() * OAK_UCX_PAD))
+        u = Builder("UCX_%s_%02d" % (name, idx), ["UCX"])
+        u.hull(pts, "UCX")
+        u.finish().display_type = "WIRE"
     return o
 
 

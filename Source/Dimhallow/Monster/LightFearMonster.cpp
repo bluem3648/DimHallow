@@ -1,4 +1,5 @@
 #include "Monster/LightFearMonster.h"
+#include "Items/MonsterDropItem.h"
 #include "Monster/HealthComponent.h"
 #include "DimhallowCharacter.h"
 #include "Monster/LightSourceComponent.h"
@@ -16,6 +17,12 @@
 
 ALightFearMonster::ALightFearMonster()
 {
+	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
+	CorpseValue = 300;
+	// 자꾸 도망가서 여러 번 맞히기 어려운 괴물이라 체력을 낮춰 둡니다
+	MaxHealth = 200.0f;
+	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
+	DropItemClass = ALightFearEyeItem::StaticClass();
 	// the light seeker's body and moves; only the skin is black
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/LightSeeker/SK_LightSeeker.SK_LightSeeker"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Skin(TEXT("/Game/Monster/LightFear/MI_LightFear.MI_LightFear"));
@@ -53,8 +60,23 @@ ALightFearMonster::ALightFearMonster()
 	if (RunAnim.Succeeded()) MoveAnimation = RunAnim.Object;
 	if (WalkAnim.Succeeded()) WalkAnimation = WalkAnim.Object;
 	if (IdleAnim.Succeeded()) IdleAnimation = IdleAnim.Object;
+	// 맞으면 휘청이며 뒷걸음질칩니다(믹사모 좀비 피격 모션, 뿌리 이동은 지우고 몸을 직접 물러나게 합니다)
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> LightHitAnim(TEXT("/Game/Monster/LightSeeker/A_LightSeeker_Hit.A_LightSeeker_Hit"));
+	if (LightHitAnim.Succeeded()) HitReactAnimation = LightHitAnim.Object;
+	// 맞으면 짧게 신음하고, 죽을 때는 도망칠 때 울음을 길게 냅니다
+	static ConstructorHelpers::FObjectFinder<USoundBase> HurtCry(TEXT("/Game/Audio/Monster/LightFear/LF_Hit.LF_Hit"));
+	if (HurtCry.Succeeded()) HitSound = HurtCry.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DeathCry(TEXT("/Game/Audio/Monster/LightFear/LF_Death.LF_Death"));
+	if (DeathCry.Succeeded()) DeathSound = DeathCry.Object;
+	HitReactRate = 1.4f;
+	HitReactDuration = 1.5f;
+	HitStepBack = 60.0f;
+	HitStepDelay = 0.2f;
+	HitStepTime = 0.8f;
 	if (AttackAnim.Succeeded()) AttackAnimation = AttackAnim.Object;
 	if (ExecuteAnim.Succeeded()) ExecuteAnimation = ExecuteAnim.Object;
+	// 한 대에 체력 전부: 맞으면 바로 처형입니다
+	AttackDamage = 100.0f;
 	if (Roar.Succeeded()) AlertSound = Roar.Object;
 
 	// sees players from further off than the others: it has to be found before it is right on them

@@ -102,6 +102,28 @@ public:
 	/** True while the plate is anywhere but flush with the floor */
 	bool IsRunning() const { return bDown || PlateDrop > 0.0f; }
 
+	/**
+	 *  Server: the round's quota is filled. The plate goes down on its own as soon as it is up (or picks the card up at the bottom
+	 *  if it is already on its way down) and brings the escape keycard back up
+	 */
+	void RequestKeycard();
+
+	/** Quota monitor put beside the lift on this machine. Placed by QuotaMonitorOffset and QuotaMonitorYaw, in the machine's space */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Quota")
+	TSubclassOf<class AQuotaMonitor> QuotaMonitorClass;
+
+	/** Where the quota console stands, from the centre of the opening: on the floor against the back wall to the right of the lift */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Quota", meta = (Units = "cm"))
+	FVector QuotaMonitorOffset = FVector(339.0f, -144.0f, 0.0f);
+
+	/** Which way the quota monitor's screen faces, from the machine's front */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Quota", meta = (Units = "deg"))
+	float QuotaMonitorYaw = 90.0f;
+
+	/** Played at the machine as the plate sets off on its own to fetch the keycard */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shop|Sound")
+	TObjectPtr<class USoundBase> KeycardSound;
+
 	/** Items the machine refuses to buy, such as the ones a round cannot be finished without. They ride back up */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shop|Sell")
 	TArray<TSubclassOf<AItemBase>> ImportantItemClasses;
@@ -161,6 +183,20 @@ protected:
 	/** How long the plate has stood at the bottom since it settled up */
 	float HoldTime = 0.0f;
 
+	/** Server: the keycard is to be fetched on the next trip, or picked up at the bottom of this one */
+	bool bKeycardPending = false;
+
+	/** Server: the keycard rides the plate on its way up */
+	UPROPERTY()
+	TObjectPtr<AItemBase> KeycardRider;
+
+	/** The quota monitor beside the lift on this machine */
+	UPROPERTY(Transient)
+	TObjectPtr<class AQuotaMonitor> QuotaMonitor;
+
+	/** Server: sends the plate down with whatever stands on it */
+	void StartRun();
+
 	/** Items riding the plate, moved by the server. What is left after the bottom comes back up */
 	UPROPERTY()
 	TArray<TObjectPtr<AItemBase>> Riders;
@@ -177,6 +213,12 @@ protected:
 
 	/** Server: moves what rides the plate by the same amount the plate moved */
 	void CarryRiders(float DeltaDrop);
+
+	/**
+	 *  Server: adds whatever has come to lie on the plate since it left, such as the things a player drops when they die on the way down,
+	 *  so it rides with the plate instead of being left hanging in the shaft
+	 */
+	void GatherNewRiders();
 
 	/** Server: at the bottom, kills whoever rode down and then buys what it buys. The rest stays on for the way up */
 	void SettleBottom();
@@ -197,7 +239,7 @@ protected:
 	void FindItemsOnPlate(TArray<AItemBase*>& OutItems) const;
 
 	/** Returns a free spot on the plate for an item of this size, in world space, or false if the plate is full */
-	bool FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre) const;
+	bool FindFreeSpot(const AItemBase* Item, const FVector& Extent, const FRotator& Rotation, FVector& OutCentre, float Drop = 0.0f) const;
 
 	/** Plays one of the machine's sounds on every machine, at the opening */
 	UFUNCTION(NetMulticast, Unreliable)

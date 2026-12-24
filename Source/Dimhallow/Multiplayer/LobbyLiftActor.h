@@ -45,6 +45,9 @@ public:
 	/** Whether this level has a lift for this actor to drive */
 	bool HasLift() const { return LiftActor != nullptr; }
 
+	/** Whether the lift has left and is carrying the party away */
+	bool HasDeparted() const { return DepartTime >= 0.0; }
+
 protected:
 
 	virtual void BeginPlay() override;
@@ -72,6 +75,18 @@ protected:
 	/** Lift motor while it rises */
 	UPROPERTY(EditAnywhere, Category="Lobby|Sound")
 	TObjectPtr<USoundBase> LiftMoveSound;
+
+	/** Monitor beside the lift where the host picks the map. Every machine spawns its own; none is replicated */
+	UPROPERTY(EditAnywhere, Category="Lobby|Map Monitor")
+	TSubclassOf<class ALobbyMapMonitor> MapMonitorClass;
+
+	/** Where the map monitor stands, in the lift's space: past the button post, facing the lift (+X) */
+	UPROPERTY(EditAnywhere, Category="Lobby|Map Monitor", meta = (Units = "cm"))
+	FVector MapMonitorOffset = FVector(-265.0f, 0.0f, 0.0f);
+
+	/** Turn of the map monitor from facing the lift's +X */
+	UPROPERTY(EditAnywhere, Category="Lobby|Map Monitor", meta = (Units = "deg"))
+	float MapMonitorYaw = 0.0f;
 
 	/** How far players hear the lift */
 	UPROPERTY(EditAnywhere, Category="Lobby|Sound", meta = (ClampMin = 1, Units = "cm"))
@@ -109,6 +124,10 @@ private:
 	/** Invisible walls that keep the riders on the lift while it rises */
 	UPROPERTY(EditAnywhere, Category="Lobby|Lift")
 	FLiftCage Cage;
+
+	/** Map monitor this machine spawned */
+	UPROPERTY(Transient)
+	TObjectPtr<class ALobbyMapMonitor> MapMonitor;
 
 	/** Lift platform in this level */
 	UPROPERTY(Transient)

@@ -57,7 +57,7 @@ public:
     bool IsAwaitingPlayers() const { return TravellingPlayers.Num() > 0; }
     // 게임 시작 후 아직 게임 맵에 도착하지 않은 인원 (로딩 화면 진행률용)
     int32 GetAwaitingPlayerCount() const { return TravellingPlayers.Num(); }
-    bool ReturnPartyToLobby();
+    bool ReturnPartyToLobby(bool bRevertRound = false);
     const FString& GetStatus() const { return Status; }
     const TArray<FMultiplayerRoomInfo>& GetRooms() const { return Rooms; }
     int32 GetSearchRevision() const { return SearchRevision; }
@@ -100,6 +100,10 @@ private:
     bool bOperationTimedOut = false;
     FString Status = TEXT("방을 만들거나 검색해 주세요.");
     FString ExpectedMap;
+    /** Map this start travels to, fixed when the host starts the game: the room's picked map, else the default one */
+    FString StartMapPath;
+    /** Temporary: this start opens the default map in the map debug mode */
+    bool bStartDebugMode = false;
     ENetMode ExpectedNetMode = NM_Standalone;
     TSet<FString> TravellingPlayers;
     IOnlineSessionPtr SessionInterface;

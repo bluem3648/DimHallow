@@ -54,8 +54,14 @@ void AFlashlightItem::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 
 FText AFlashlightItem::GetSlotLabel() const
 {
-	return WithShockLabel(FText::Format(NSLOCTEXT("Item", "FlashlightLabel", "{0} ({1})"), DisplayName,
+	return WithShockLabel(FText::Format(NSLOCTEXT("Item", "FlashlightLabel", "{0} ({1})"), GetLeveledName(),
 		bOn ? NSLOCTEXT("Item", "On", "켜짐") : NSLOCTEXT("Item", "Off", "꺼짐")));
+}
+
+void AFlashlightItem::OnUpgradeChanged()
+{
+	if (BaseBeamRadius < 0.0f) BaseBeamRadius = SpotLight->AttenuationRadius;
+	SpotLight->SetAttenuationRadius(BaseBeamRadius * ForUpgrade(UpgradeRangeScale));
 }
 
 void AFlashlightItem::BeginPlay()

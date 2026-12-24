@@ -4,6 +4,7 @@
 #include "Dimhallow.h"
 #include "DimhallowCharacter.h"
 #include "Multiplayer/MultiplayerSessionSubsystem.h"
+#include "Multiplayer/LobbyMapMonitor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameInstance.h"
@@ -43,6 +44,7 @@ ALobbyLiftActor::ALobbyLiftActor()
 	if (ExitLiftMesh.Succeeded()) ExitLiftPlatform = ExitLiftMesh.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftMove(TEXT("/Game/Audio/Interaction/Lift_Move.Lift_Move"));
 	if (DefaultLiftMove.Succeeded()) LiftMoveSound = DefaultLiftMove.Object;
+	MapMonitorClass = ALobbyMapMonitor::StaticClass();
 }
 
 void ALobbyLiftActor::BeginPlay()
@@ -50,6 +52,15 @@ void ALobbyLiftActor::BeginPlay()
 	Super::BeginPlay();
 	FindLift();
 	UpdateLift();
+	// 행선지 모니터는 리프트 버튼 기둥 너머에 둡니다. 상태는 방 금고에 있어서 각 컴퓨터가 자기 것을 세웁니다
+	if (LiftActor && MapMonitorClass && GetNetMode() != NM_DedicatedServer)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FTransform At(LiftStart.GetRotation() * FRotator(0.0f, MapMonitorYaw, 0.0f).Quaternion(), LiftStart.TransformPosition(MapMonitorOffset));
+		MapMonitor = GetWorld()->SpawnActor<ALobbyMapMonitor>(MapMonitorClass, At, Params);
+		if (MapMonitor) MapMonitor->Setup(this);
+	}
 }
 
 void ALobbyLiftActor::FindLift()
