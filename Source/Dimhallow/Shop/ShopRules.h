@@ -58,12 +58,18 @@ struct DIMHALLOW_API FShopRules
 	/** Returns the items each player gets at the start of a round, from the shop settings, loading the item classes */
 	static FItemCounts GetPlayerStartingItems();
 
-	/** Returns the round's quota after the room has cleared ClearedRounds rounds: FirstQuota, plus QuotaIncrease for each clear */
-	static int32 GetQuota(int32 ClearedRounds);
+	/** Returns the room's quota: FirstQuota, plus everything it has grown by so far (ARoomBank::GetQuota passes the room's own) */
+	static int32 GetQuota(int32 Growth);
+
+	/** Picks how much the quota grows after being filled: a random multiple of 10 from QuotaIncreaseMin to QuotaIncreaseMax */
+	static int32 RollQuotaIncrease();
+
+	/** Returns how much of a quota must be earned within one round before the keycard is printed (UShopSettings::KeycardShare, rounded up) */
+	static int32 GetKeycardTarget(int32 Quota);
 
 	/**
 	 *  Counts money earned this round towards the quota: what still fits under the quota is added to InOutProgress and returned.
-	 *  The money itself all goes into the room money as it is earned; the quota only decides when the keycard is printed
+	 *  The money itself all goes into the room money as it is earned; the quota decides whether the room goes on after UShopSettings::QuotaRounds rounds
 	 */
 	static int32 CountTowardsQuota(int32 Amount, int32 Quota, int32& InOutProgress);
 
@@ -75,8 +81,8 @@ struct DIMHALLOW_API FShopRules
 
 	/**
 	 *  Server: settles a decided round. The team keeps what the escaped players carried out, less the team's starting
-	 *  items, as its bought items for the next round; a lost round keeps nothing. A won round pays the room
-	 *  VictoryRewardBase plus VictoryRewardPerEscaped for each escaped player. Saves the room afterwards.
+	 *  items, as its bought items for the next round; a lost round keeps nothing. Escaping itself pays
+	 *  nothing: money only comes from sales and commissions, which went in as they were earned. Saves the room afterwards.
 	 *  Call once when the round result is decided
 	 */
 	static void SettleRound(UWorld* World, ERoundOutcome Outcome);

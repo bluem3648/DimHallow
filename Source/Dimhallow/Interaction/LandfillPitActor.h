@@ -50,6 +50,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Landfill")
 	TObjectPtr<class USoundBase> BurySound;
 
+	/** How far players hear waste being buried */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Landfill", meta = (ClampMin = 1, Units = "cm"))
+	float BurySoundRadius = 3000.0f;
+
 	/** How far monsters hear waste being buried */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Landfill", meta = (ClampMin = 0, Units = "cm"))
 	float BuryNoiseRadius = 1200.0f;

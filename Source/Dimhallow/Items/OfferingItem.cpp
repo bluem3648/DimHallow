@@ -19,8 +19,9 @@ AOfferingItem::AOfferingItem()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Game/Items/Meshes/Offering/SM_Item_Offering.SM_Item_Offering"));
 	if (Mesh.Succeeded()) ItemMesh->SetStaticMesh(Mesh.Object);
-	static ConstructorHelpers::FObjectFinder<USoundBase> Drop(TEXT("/Game/Audio/Items/Battery_Drop.Battery_Drop"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Drop(TEXT("/Game/Audio/Items/Offering_Drop.Offering_Drop"));
 	if (Drop.Succeeded()) DropSound = Drop.Object;
+	LandingSound = DropSound;
 
 	// 드럼통처럼 몸 앞 아래에 안습니다. 메시는 몸통이 X로 길어서 90° 돌리면 가슴 앞을 가로지르고, 묶은 다리(-Y)는 앞으로 나갑니다.
 	// 등 쪽(+Y 15)이 눈에서 40cm 앞에 오게 해서 가슴에 박혀 보이지 않게 합니다
@@ -49,6 +50,8 @@ void AOfferingItem::OnDropped(const FVector& Location, const FRotator& Rotation)
 	if (!HasAuthority()) return;
 	// 무거워서 내려놓으면 쿵 하고, 근처 소리 괴물이 듣습니다
 	PlayItemSound(DropSound);
+	// 놓을 때 이미 소리가 났으므로 바로 바닥에 닿는 소리는 겹치지 않게 합니다
+	MuteLanding(0.8f);
 	if (USoundSourceSubsystem* Sounds = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
 		Sounds->ReportSound(GetActorLocation(), DropNoiseRadius, this);
 }

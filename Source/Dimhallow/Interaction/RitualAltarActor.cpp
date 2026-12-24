@@ -19,6 +19,7 @@
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "Net/UnrealNetwork.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -75,8 +76,14 @@ ARitualAltarActor::ARitualAltarActor()
 	ChantNoise = CreateDefaultSubobject<USoundSourceComponent>(TEXT("ChantNoise"));
 	DiggerClass = AAltarDiggerMonster::StaticClass();
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> Finish(TEXT("/Game/Audio/Items/Battery_Drop.Battery_Drop"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Finish(TEXT("/Game/Audio/Interaction/Ritual_FinishBell.Ritual_FinishBell"));
 	if (Finish.Succeeded()) FinishSound = Finish.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> Chant(TEXT("/Game/Audio/Interaction/Ritual_ChantLoop.Ritual_ChantLoop"));
+	if (Chant.Succeeded()) ChantSound = Chant.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> Place(TEXT("/Game/Audio/Interaction/Ritual_PlaceOffering.Ritual_PlaceOffering"));
+	if (Place.Succeeded()) OfferingSound = Place.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> Candle(TEXT("/Game/Audio/Interaction/Ritual_CandleIgnite.Ritual_CandleIgnite"));
+	if (Candle.Succeeded()) CandleSound = Candle.Object;
 }
 
 void ARitualAltarActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -300,6 +307,14 @@ void ARitualAltarActor::Tick(float DeltaSeconds)
 	}
 }
 
+void ARitualAltarActor::PlayAltarSound(USoundBase* Sound, float Radius) const
+{
+	if (!Sound || GetNetMode() == NM_DedicatedServer) return;
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(Radius);
+	UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation(), 1.0f, 1.0f, 0.0f, Attenuation);
+}
+
 void ARitualAltarActor::OnRep_State()
 {
 	OfferingMesh->SetVisibility(bOffered);
@@ -310,10 +325,13 @@ void ARitualAltarActor::OnRep_State()
 	if (bDone && FinishedTime < 0.0)
 	{
 		FinishedTime = GetWorld()->GetTimeSeconds();
-		if (FinishSound && GetNetMode() != NM_DedicatedServer)
-			UGameplayStatics::PlaySoundAtLocation(this, FinishSound, GetActorLocation(), 1.0f, 0.6f);
+		PlayAltarSound(FinishSound, EffectSoundRadius * 2.0f);
 	}
 	if (GetNetMode() == NM_DedicatedServer) return;
+	if (bOffered && !bShownOffering) PlayAltarSound(OfferingSound, EffectSoundRadius);
+	if (bChanting && !bShownChanting) PlayAltarSound(CandleSound, EffectSoundRadius);
+	bShownOffering = bOffered;
+	bShownChanting = bChanting;
 	if (bChanting && ChantSound && !ChantAudio)
 	{
 		ChantAudio = UGameplayStatics::SpawnSoundAttached(ChantSound, HitBox, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, true);

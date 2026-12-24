@@ -42,7 +42,7 @@ AReviveTerminalActor::AReviveTerminalActor()
 	Beacon->SetIntensity(0.0f);
 	Beacon->SetVisibility(false);
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> Call(TEXT("/Game/Audio/Interaction/Shop_Buy.Shop_Buy"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Call(TEXT("/Game/Audio/Interaction/Revive_Switch.Revive_Switch"));
 	if (Call.Succeeded()) CallSound = Call.Object;
 }
 

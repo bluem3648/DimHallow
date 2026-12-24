@@ -14,6 +14,7 @@
 #include "Items/KeycardItem.h"
 #include "Items/ValuableItem.h"
 #include "Shop/RoomBank.h"
+#include "Monster/SoundSourceSubsystem.h"
 #include "Shop/ShopRules.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/HitResult.h"
@@ -33,6 +34,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 
 namespace
@@ -93,15 +95,15 @@ AStartLiftActor::AStartLiftActor()
 	if (DefaultLiftMove.Succeeded()) LiftMoveSound = DefaultLiftMove.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLiftArrive(TEXT("/Game/Audio/Interaction/Lift_Arrive.Lift_Arrive"));
 	if (DefaultLiftArrive.Succeeded()) LiftArriveSound = DefaultLiftArrive.Object;
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPlace(TEXT("/Game/Audio/Interaction/Item_Pickup.Item_Pickup"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPlace(TEXT("/Game/Audio/Interaction/Lift_Place.Lift_Place"));
 	if (DefaultPlace.Succeeded()) PlaceSound = DefaultPlace.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultSell(TEXT("/Game/Audio/Interaction/Shop_Sell.Shop_Sell"));
 	if (DefaultSell.Succeeded()) SellSound = DefaultSell.Object;
 	// 짧고 메마른 소리여야 합니다. 팔지 않는 물건이 같이 다녀올 때마다 울립니다
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReject(TEXT("/Game/Audio/Weapon/DryFire.DryFire"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultReject(TEXT("/Game/Audio/Interaction/Lift_Reject.Lift_Reject"));
 	if (DefaultReject.Succeeded()) RejectSound = DefaultReject.Object;
 	// 할당량을 채워 리프트가 혼자 출발할 때 나는 짧은 신호음
-	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDelivery(TEXT("/Game/Audio/Interaction/Generator_CheckSuccess.Generator_CheckSuccess"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultDelivery(TEXT("/Game/Audio/Interaction/Lift_Delivery.Lift_Delivery"));
 	if (DefaultDelivery.Succeeded()) DeliverySound = DefaultDelivery.Object;
 	QuotaMonitorClass = AQuotaMonitor::StaticClass();
 	CartClass = AShoppingCartActor::StaticClass();
@@ -134,7 +136,8 @@ void AStartLiftActor::BeginPlay()
 	}
 
 	// 판이 진행되는 맵에서는 리프트 옆에 카트를 한 대 세워 둡니다. 서버가 세우고 복제합니다
-	if (HasAuthority() && CartClass && ARoundState::Find(GetWorld()))
+	// 로비에서 시체 끌기를 고른 방에는 카트가 없습니다. 전리품을 고른 방에서만 물건을 실어 나릅니다
+	if (HasAuthority() && ARoomBank::Get(this) && CartClass && ARoundState::Find(GetWorld()) && ARoomBank::IsHaulingOn(this))
 	{
 		FActorSpawnParameters Spawn;
 		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
@@ -779,8 +782,11 @@ bool AStartLiftActor::FindFreeSpot(const AItemBase* Item, const FVector& Extent,
 
 void AStartLiftActor::MulticastPlaySound_Implementation(USoundBase* Sound)
 {
-	if (Sound && LiftActor && GetNetMode() != NM_DedicatedServer)
-		UGameplayStatics::PlaySoundAtLocation(this, Sound, LiftActor->GetActorLocation() + FVector(0.0f, 0.0f, 50.0f));
+	if (!Sound || !LiftActor || GetNetMode() == NM_DedicatedServer) return;
+	// 거리를 정하지 않으면 맵 어디서나 똑같이 크게 들립니다
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(LiftSoundRadius);
+	UGameplayStatics::PlaySoundAtLocation(this, Sound, LiftActor->GetActorLocation() + FVector(0.0f, 0.0f, 50.0f), 1.0f, 1.0f, 0.0f, Attenuation);
 }
 
 AItemBase* AStartLiftActor::GetPlaceableItem(const ADimhallowCharacter* Character)

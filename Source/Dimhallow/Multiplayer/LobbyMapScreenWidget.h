@@ -84,7 +84,18 @@ protected:
 	UFUNCTION()
 	void HandleCorpseLiftToggle();
 
+	/** Host: killed monsters pay by the trophy they drop */
+	UFUNCTION()
+	void HandlePickMonsterDrops();
+
+	/** Host: killed monsters pay by dragging the body to a corpse lift */
+	UFUNCTION()
+	void HandlePickCorpseDrag();
+
 private:
+
+	/** Host: picks trophies (true) or dragging bodies (false), if the settings can be changed now */
+	void SetMonsterDrops(bool bOn);
 
 	/** Whether the local player is the host, the only one who may pick and unlock */
 	bool IsLocalHost() const;
@@ -158,13 +169,29 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> ActionText;
 
-	/** Room setting under the map list: corpse lift modules out in the woods, on or off */
+	/** Room setting under corpse dragging, only for that choice: corpse lift modules out in the woods, on or off */
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> CorpseLiftButton;
 
 	/** Label of the corpse lift setting */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> CorpseLiftText;
+
+	/** Room setting, one of two: killed monsters pay by dragging the body off */
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> CorpseDragButton;
+
+	/** Label of the corpse dragging choice */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> CorpseDragText;
+
+	/** Room setting, one of two: killed monsters pay by the trophy they drop */
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> MonsterDropButton;
+
+	/** Label of the monster drop choice */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MonsterDropText;
 
 	/** Line at the bottom telling what the keys do */
 	UPROPERTY(Transient)

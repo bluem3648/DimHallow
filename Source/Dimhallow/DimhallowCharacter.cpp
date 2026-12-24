@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DimhallowCharacter.h"
+#include "Interaction/SellMachineActor.h"
+#include "Shop/RoomBank.h"
 #include "Interaction/ShoppingCartActor.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Interaction/GeneratorBatteryBox.h"
@@ -88,6 +90,8 @@ ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitial
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
 	// 맨손으로 바닥 아이템을 잡아 끄는 손. 서버에서만 씁니다
 	GrabHandle = CreateDefaultSubobject<UPhysicsHandleComponent>(TEXT("GrabHandle"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> HeavyDrag(TEXT("/Game/Audio/Items/Heavy_DragLoop.Heavy_DragLoop"));
+	if (HeavyDrag.Succeeded()) HeavyDragSound = HeavyDrag.Object;
 	// 숨겨진 공포 수치. 서버에서 보고 듣는 것에 따라 오르내립니다
 	Fear = CreateDefaultSubobject<UFearComponent>(TEXT("Fear"));
 	// 공포에 질리면 이 플레이어가 했던 말을 동료에게 다시 내뱉습니다
@@ -723,6 +727,9 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
 	if (GrabbedItem && HasAuthority()) UpdateGrabOnServer(DeltaSeconds);
 	if (PushingCart && HasAuthority()) UpdateCartPushOnServer(DeltaSeconds);
+	// 무거운 물건을 끄는 소리는 각자 컴퓨터에서 물건이 움직인 만큼 냅니다
+	if (IsValid(GrabbedItem) && IsDraggedAlongGround(GrabbedItem)) DraggingSound.Update(GrabbedItem->GetFloorBody(), HeavyDragSound, DeltaSeconds, GrabDragMoveSpeedLight, HeavyDragSoundRadius);
+	else DraggingSound.Stop();
 	UpdateExecutionWake();
 	// 가면 괴물이 얼굴에 붙어 있는 동안 화면 가장자리 피가 계속 맥박치듯 번집니다
 	if (ClingingMask && GetFirstPersonViewer())
@@ -1515,8 +1522,10 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (AKeycardDispenserActor* Dispenser = Cast<AKeycardDispenserActor>(Target)) return Dispenser->HandleInteractionRequest(this);
 	// 의식 제단도 시선과 거리를 직접 검사하고, 들고 있는 재물을 올립니다
 	if (ARitualAltarActor* RitualAltar = Cast<ARitualAltarActor>(Target)) return RitualAltar->HandleInteractionRequest(this);
-	// 시작 리프트는 판매 리프트를 겸합니다. 발판 위 물건이 선을 막으므로 겨누는 부위(버튼·발판)를 리프트가 직접 검사합니다
+	// 시작 리프트에서도 팔 수 있습니다. 발판 위 물건이 선을 막으므로 겨누는 부위(버튼·발판)를 리프트가 직접 검사합니다
 	if (AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target)) return StartLift->HandleInteractionRequest(this);
+	// 판매 리프트도 올려놓은 물건이 선을 막으므로 겨누는 부위를 직접 검사합니다
+	if (ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target)) return SellShop->HandleInteractionRequest(this);
 	// 카트는 E가 아니라 우클릭으로 밉니다
 	if (Cast<AShoppingCartActor>(Target)) return false;
 	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop)
@@ -1689,13 +1698,15 @@ bool ADimhallowCharacter::CanGrabFocusedItem() const
 {
 	const AItemBase* FloorItem = Cast<AItemBase>(FocusedInteractable.Get());
 	return FloorItem && FloorItem->CanBeGrabbed() && !Inventory->GetEquippedItem()
-		&& CanUseItemInput() && !RepairGenerator && !IsKnockedDown();
+		// 로비에서 시체 끌기를 고른 방에서는 우클릭으로 물건을 잡지 못합니다. 서버도 다시 봅니다
+		&& CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && ARoomBank::IsHaulingOn(this);
 }
 
 AShoppingCartActor* ADimhallowCharacter::GetPushableFocusedCart() const
 {
 	AShoppingCartActor* Cart = Cast<AShoppingCartActor>(FocusedInteractable.Get());
-	return Cart && Cart->CanBePushed() && !Inventory->GetEquippedItem() && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() ? Cart : nullptr;
+	return Cart && Cart->CanBePushed() && !Inventory->GetEquippedItem() && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()
+		&& ARoomBank::IsHaulingOn(this) ? Cart : nullptr;
 }
 
 void ADimhallowCharacter::GrabPressed()
@@ -1717,7 +1728,7 @@ void ADimhallowCharacter::GrabPressed()
 void ADimhallowCharacter::ServerStartPushCart_Implementation(AShoppingCartActor* Cart)
 {
 	StopGrabOnServer();
-	if (!IsValid(Cart) || Inventory->GetEquippedItem() || IsOutOfPlay() || IsKnockedDown() || RepairGenerator) return;
+	if (!IsValid(Cart) || Inventory->GetEquippedItem() || IsOutOfPlay() || IsKnockedDown() || RepairGenerator || !ARoomBank::IsHaulingOn(this)) return;
 	if (Cart->StartPush(this)) PushingCart = Cart;
 }
 
@@ -1747,6 +1758,7 @@ void ADimhallowCharacter::GrabReleased()
 void ADimhallowCharacter::ServerStartGrab_Implementation(AItemBase* Item)
 {
 	StopGrabOnServer();
+	if (!ARoomBank::IsHaulingOn(this)) return;
 	if (!IsValid(Item) || !Item->CanBeGrabbed() || Item->GetGrabbedBy() || Inventory->GetEquippedItem()
 		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || Item->GetItemMassKg() > FMath::Max(GrabMaxMassKg, GrabDragMaxMassKg)) return;
 	FVector Eyes;

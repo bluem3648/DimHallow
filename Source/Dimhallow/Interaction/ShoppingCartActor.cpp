@@ -9,10 +9,15 @@
 #include "Net/UnrealNetwork.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Kismet/GameplayStatics.h"
+#include "Monster/SoundSourceSubsystem.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 
 AShoppingCartActor::AShoppingCartActor()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	// 굴러가는 소리를 각자 컴퓨터에서 맞춥니다
+	PrimaryActorTick.bCanEverTick = true;
 	bReplicates = true;
 	SetReplicateMovement(true);
 
@@ -40,6 +45,11 @@ AShoppingCartActor::AShoppingCartActor()
 	CartMesh->BodyInstance.bLockXRotation = true;
 	CartMesh->BodyInstance.bLockYRotation = true;
 	CartMesh->BodyInstance.DOFMode = EDOFMode::SixDOF;
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> Roll(TEXT("/Game/Audio/Interaction/Cart_RollLoop.Cart_RollLoop"));
+	if (Roll.Succeeded()) RollSound = Roll.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> Bump(TEXT("/Game/Audio/Interaction/Cart_Bump.Cart_Bump"));
+	if (Bump.Succeeded()) BumpSound = Bump.Object;
 }
 
 void AShoppingCartActor::BeginPlay()
@@ -49,7 +59,37 @@ void AShoppingCartActor::BeginPlay()
 	if (!CartMesh->GetStaticMesh())
 		if (UStaticMesh* Loaded = CartMeshAsset.LoadSynchronous()) CartMesh->SetStaticMesh(Loaded);
 	// 사람이 건드리거나 밀기 전까지는 잠들어 있다가, 부딪히면 깨어나 굴러갑니다
+	if (HasAuthority()) CartMesh->OnComponentHit.AddDynamic(this, &AShoppingCartActor::OnCartHit);
 	StartPhysics(false);
+}
+
+void AShoppingCartActor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (bFrozen) RollingSound.Stop();
+	else RollingSound.Update(CartMesh, RollSound, DeltaSeconds, PushMoveSpeed, SoundRadius);
+}
+
+void AShoppingCartActor::OnCartHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	// 바닥에 닿는 것과 사람에게 닿는 것은 빼고, 벽이나 물건에 부딪힐 때만 덜컹거립니다
+	if (!HasAuthority() || Cast<APawn>(OtherActor) || FMath::Abs(NormalImpulse.GetSafeNormal().Z) > 0.7f) return;
+	const float HitSpeed = NormalImpulse.Size() / FMath::Max(CartMassKg, 1.0f);
+	if (HitSpeed < BumpMinSpeed) return;
+	// 벽에 대고 계속 미는 동안은 한 번만 납니다
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bNewBump = Now - LastBumpTime > 0.5;
+	LastBumpTime = Now;
+	if (bNewBump) UE_LOG(LogDimhallow, Verbose, TEXT("[Sound][Server] %s bumps at %.0f cm/s"), *GetName(), HitSpeed);
+	if (bNewBump) MulticastPlayBump(FMath::Clamp(HitSpeed / 350.0f, 0.35f, 1.0f));
+}
+
+void AShoppingCartActor::MulticastPlayBump_Implementation(float Volume)
+{
+	if (!BumpSound || GetNetMode() == NM_DedicatedServer) return;
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(SoundRadius);
+	UGameplayStatics::SpawnSoundAtLocation(this, BumpSound, GetActorLocation(), FRotator::ZeroRotator, Volume, FMath::FRandRange(0.95f, 1.05f), 0.0f, Attenuation);
 }
 
 void AShoppingCartActor::StartPhysics(bool bAwake)
@@ -70,6 +110,7 @@ void AShoppingCartActor::StartPhysics(bool bAwake)
 	// 무게중심을 바퀴 쪽으로 내려서, 물건이 한쪽에 쏠려도 덜 흔들립니다
 	CartMesh->SetCenterOfMass(FVector(0.0f, 0.0f, -25.0f));
 	// 서버만 시뮬레이션합니다. 클라이언트는 복제된 이동을 따라갑니다
+	CartMesh->SetNotifyRigidBodyCollision(true);
 	CartMesh->SetSimulatePhysics(true);
 	if (bAwake) CartMesh->WakeRigidBody();
 	else CartMesh->PutRigidBodyToSleep();

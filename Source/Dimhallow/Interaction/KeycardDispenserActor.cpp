@@ -37,7 +37,7 @@ AKeycardDispenserActor::AKeycardDispenserActor()
 	Lamp->SetCastShadows(false);
 	Lamp->SetIntensity(0.0f);
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> Print(TEXT("/Game/Audio/Interaction/Shop_Buy.Shop_Buy"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Print(TEXT("/Game/Audio/Interaction/Keycard_Print.Keycard_Print"));
 	if (Print.Succeeded()) PrintSound = Print.Object;
 }
 
@@ -54,8 +54,8 @@ FText AKeycardDispenserActor::GetPromptFor(const ADimhallowCharacter* Character,
 	switch (Round->KeycardState)
 	{
 	case EKeycardState::Waiting:
-		return FText::Format(NSLOCTEXT("Keycard", "NeedQuota", "할당량을 채우면 키카드가 발급됩니다 (남은 ${0})"),
-			FText::AsNumber(FMath::Max(0, Round->Quota - Round->QuotaProgress)));
+		return FText::Format(NSLOCTEXT("Keycard", "NeedQuota", "이번 판에 ${0} 더 벌면 키카드가 발급됩니다"),
+			FText::AsNumber(Round->GetKeycardMoneyLeft()));
 	case EKeycardState::Ready:
 		bOutActionable = ARoundState::IsPlaying(GetWorld());
 		return NSLOCTEXT("Keycard", "Print", "탈출 키카드 발급");

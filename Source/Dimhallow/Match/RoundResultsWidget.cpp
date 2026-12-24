@@ -140,10 +140,6 @@ void URoundResultsWidget::SetSummary(const FRoundSummary& Summary)
 
 	// 정산: 방 돈에 들어온 내역과 지금 방 돈. 판매 리프트 돈은 팔 때마다 이미 들어갔습니다.
 	MoneyList->ClearChildren();
-	if (Summary.bVictory)
-		AddRow(MoneyList, TEXT("승리 보상"), FormatMoney(Summary.VictoryReward, true), SilentFog::Ember);
-	else
-		AddRow(MoneyList, TEXT("전멸해 승리 보상 없음"), FormatMoney(0, true), SilentFog::Muted);
 	AddRow(MoneyList, TEXT("판매·의뢰 수입"), FormatMoney(Summary.SaleReward, true), Summary.SaleReward > 0 ? SilentFog::Ember : SilentFog::Muted);
 	AddRow(MoneyList, TEXT("방 잔액"), FormatMoney(Summary.RoomMoney, false), SilentFog::Ivory, true);
 
@@ -156,14 +152,21 @@ void URoundResultsWidget::SetSummary(const FRoundSummary& Summary)
 	{
 		AddRow(RecordList, TEXT("할당량"), FString::Printf(TEXT("%s / %s"), *FormatMoney(Summary.QuotaProgress, false), *FormatMoney(Summary.Quota, false)),
 			Summary.QuotaProgress >= Summary.Quota ? SilentFog::Ember : SilentFog::Ivory);
-		AddRow(RecordList, TEXT("다음 판 할당량"), FormatMoney(Summary.NextQuota, false), SilentFog::Ivory);
+		// 할당량은 여러 판에 걸쳐 모읍니다. 판을 다 쓰면 채웠을 때는 다음 할당량이, 못 채웠을 때는 방이 처음부터 시작합니다
+		if (Summary.bRoomWiped)
+			AddRow(RecordList, TEXT("할당량 실패"), FString::Printf(TEXT("%d판 안에 못 채움 · 방이 처음으로 돌아갑니다"), Summary.QuotaRounds), SilentFog::RedInk);
+		else if (Summary.bQuotaFilled)
+			AddRow(RecordList, TEXT("할당량 달성 · 다음 할당량"), FormatMoney(Summary.NextQuota, false), SilentFog::Ember);
+		else
+		{
+			const int32 Left = Summary.QuotaRounds - Summary.QuotaRoundsPlayed;
+			if (!Summary.bVictory && Summary.SaleReward > 0 && Summary.QuotaProgress < Summary.Quota)
+				AddRow(RecordList, TEXT("탈출하지 못한 판의 수입"), TEXT("할당량에 안 쌓임"), SilentFog::Muted);
+			const bool bFilled = Summary.QuotaProgress >= Summary.Quota;
+			AddRow(RecordList, bFilled ? TEXT("할당량 달성 · 남은 판") : TEXT("할당량까지 남은 판"), FString::Printf(TEXT("%d / %d"), Left, Summary.QuotaRounds),
+				bFilled ? SilentFog::Ember : Left <= 1 ? SilentFog::RedInk : SilentFog::Ivory);
+		}
 	}
-	// 연속 실패: 정해진 횟수가 되면 방이 처음으로 돌아갑니다
-	if (Summary.bRoomWiped)
-		AddRow(RecordList, TEXT("완전 패배"), FString::Printf(TEXT("%d판 연속 실패 · 방이 처음으로 돌아갑니다"), Summary.MaxFailStreak), SilentFog::RedInk);
-	else if (!Summary.bVictory && Summary.MaxFailStreak > 0)
-		AddRow(RecordList, TEXT("연속 실패"), FString::Printf(TEXT("%d / %d"), Summary.FailStreak, Summary.MaxFailStreak),
-			Summary.FailStreak + 1 >= Summary.MaxFailStreak ? SilentFog::RedInk : SilentFog::Ivory);
 }
 
 void URoundResultsWidget::NativeConstruct()

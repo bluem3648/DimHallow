@@ -19,6 +19,8 @@ ASmallWasteItem::ASmallWasteItem()
 	InteractionText = NSLOCTEXT("Item", "PickupSmallWaste", "폐기물 자루 들기");
 	DisplayName = NSLOCTEXT("Item", "SmallWaste", "폐기물 자루");
 	bHeavyWaste = false;
+	static ConstructorHelpers::FObjectFinder<USoundBase> Sack(TEXT("/Game/Audio/Items/Waste_SackDrop.Waste_SackDrop"));
+	if (Sack.Succeeded()) LandingSound = Sack.Object;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Game/Items/Meshes/Waste/SM_Item_WasteSack.SM_Item_WasteSack"));
 	if (Mesh.Succeeded()) ItemMesh->SetStaticMesh(Mesh.Object);
@@ -48,6 +50,7 @@ AHeavyWasteItem::AHeavyWasteItem()
 	if (Mesh.Succeeded()) ItemMesh->SetStaticMesh(Mesh.Object);
 	static ConstructorHelpers::FObjectFinder<USoundBase> Drop(TEXT("/Game/Audio/Items/Battery_Drop.Battery_Drop"));
 	if (Drop.Succeeded()) DropSound = Drop.Object;
+	LandingSound = DropSound;
 
 	// 배터리와 같은 자세로 몸 앞 아래에 안습니다(배터리처럼 90° 돌려 두 손이 통의 좌우 옆면 아래를 받칩니다). 통이 커서 조금 더 앞, 더 아래에 둡니다
 	HeldOffset = FTransform(FRotator(0.0f, 90.0f, 0.0f), FVector(52.0f, 0.0f, -38.0f));
@@ -75,6 +78,8 @@ void AHeavyWasteItem::OnDropped(const FVector& Location, const FRotator& Rotatio
 	if (!HasAuthority()) return;
 	// 무거워서 내려놓으면 쿵 하고, 근처 소리 괴물이 듣습니다
 	PlayItemSound(DropSound);
+	// 놓을 때 이미 소리가 났으므로 바로 바닥에 닿는 소리는 겹치지 않게 합니다
+	MuteLanding(0.8f);
 	if (USoundSourceSubsystem* Sounds = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
 		Sounds->ReportSound(GetActorLocation(), DropNoiseRadius, this);
 }

@@ -13,6 +13,8 @@
 #include "Interaction/DoorActor.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "Items/ItemBase.h"
+#include "Items/ValuableItem.h"
+#include "Shop/RoomBank.h"
 #include "AIController.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -501,6 +503,54 @@ void AMonsterBase::Die()
 	bDead = true;
 	OnRep_Dead();
 	ForceNetUpdate();
+	SpawnDropItem();
+}
+
+void AMonsterBase::SpawnDropItem()
+{
+	UWorld* World = GetWorld();
+	if (!HasAuthority() || !DropItemClass || !World) return;
+	// 방장이 로비 모니터에서 시체 끌기를 고른 방에서는 떨구지 않습니다
+	if (const ARoomBank* Room = ARoomBank::Get(this); Room && !Room->AreMonsterDropsOn()) return;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AItemBase* Item = World->SpawnActor<AItemBase>(DropItemClass, GetActorTransform(), Params);
+	const UStaticMeshComponent* ItemMesh = Item ? Item->GetItemMesh() : nullptr;
+	if (!ItemMesh || !ItemMesh->GetStaticMesh())
+	{
+		if (Item) Item->Destroy();
+		return;
+	}
+
+	// 아이템은 물리가 없어서 바닥을 직접 찾아 놓습니다. 시체에 파묻히지 않게 몸 둘레부터 찾고, 벽 너머로는 놓지 않습니다
+	const FBoxSphereBounds Bounds = ItemMesh->GetStaticMesh()->GetBounds().TransformBy(FTransform(FQuat::Identity, FVector::ZeroVector, ItemMesh->GetRelativeScale3D()));
+	const FVector Extent = Bounds.BoxExtent.ComponentMax(FVector(1.0f));
+	const FVector Middle = GetActorLocation();
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(MonsterDrop), false, this);
+	Query.AddIgnoredActor(Item);
+	const float Yaw = GetActorRotation().Yaw;
+	for (const float Radius : DropItemRadii)
+	{
+		for (int32 Step = 0; Step < (Radius > 0.0f ? 8 : 1); ++Step)
+		{
+			const float Angle = FMath::DegreesToRadians(Yaw + 90.0f + Step * 45.0f);
+			const FVector Probe = Middle + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0f) * Radius;
+			FHitResult Wall, Floor;
+			if (Radius > 0.0f && World->LineTraceSingleByChannel(Wall, Middle, Probe, ECC_Visibility, Query)) continue;
+			if (!World->LineTraceSingleByChannel(Floor, Probe, Probe - FVector(0.0f, 0.0f, HalfHeight + 300.0f), ECC_Visibility, Query)) continue;
+			if (Floor.ImpactNormal.Z < 0.6f) continue;
+			const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, Floor.ImpactNormal) * FRotator(0.0f, FMath::RandRange(0.0f, 360.0f), 0.0f).Quaternion();
+			const FVector Center = Floor.ImpactPoint + Floor.ImpactNormal * (Extent.Z + 1.0f);
+			if (Radius > 0.0f && World->OverlapBlockingTestByChannel(Center, Rotation, ECC_Visibility, FCollisionShape::MakeBox(Extent), Query)) continue;
+			Item->OnDropped(Center - Rotation.RotateVector(Bounds.Origin), Rotation.Rotator());
+			UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s dropped %s"), *GetName(), *GetNameSafe(DropItemClass));
+			return;
+		}
+	}
+	// 둘레가 다 막혔으면 죽은 자리 발밑에 둡니다
+	Item->OnDropped(Middle - FVector(0.0f, 0.0f, HalfHeight - Extent.Z) - Bounds.Origin, FRotator(0.0f, Yaw, 0.0f));
+	UE_LOG(LogDimhallow, Log, TEXT("[Monster][Server] %s dropped %s at its feet"), *GetName(), *GetNameSafe(DropItemClass));
 }
 
 void AMonsterBase::OnRep_Dead()
@@ -3246,6 +3296,14 @@ float AMonsterBase::GetDistanceToCorpse(const FVector& Point) const
 	for (const FBodyInstance* Bone : Body->Bodies)
 		if (Bone) Best = FMath::Min(Best, FVector::Dist(Point, Bone->GetUnrealWorldTransform().GetLocation()));
 	return Best;
+}
+
+bool AMonsterBase::CanBeSoldAsCorpse() const
+{
+	if (!bDead || bCorpseSold || CorpseValue <= 0) return false;
+	// 방장이 로비 모니터에서 전리품을 고른 방에서는 시체를 끌거나 팔 수 없습니다
+	const ARoomBank* Room = ARoomBank::Find(this);
+	return !Room || !Room->AreMonsterDropsOn();
 }
 
 FText AMonsterBase::GetInteractionText_Implementation() const

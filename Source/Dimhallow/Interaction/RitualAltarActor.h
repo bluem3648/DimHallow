@@ -154,6 +154,25 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ritual")
 	TObjectPtr<class USoundBase> FinishSound;
 
+	/** Played when the offering is laid on the altar */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ritual")
+	TObjectPtr<class USoundBase> OfferingSound;
+
+	/** Played as the candles catch fire each time the ritual is taken up */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ritual")
+	TObjectPtr<class USoundBase> CandleSound;
+
+	/** How far players hear the offering, the candles and, twice as far, the end of the ritual */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ritual", meta = (ClampMin = 1, Units = "cm"))
+	float EffectSoundRadius = 3000.0f;
+
+	/** Every machine: plays a one-shot sound at the altar */
+	void PlayAltarSound(class USoundBase* Sound, float Radius) const;
+
+	/** What this machine has already shown, so each sound plays once */
+	bool bShownOffering = false;
+	bool bShownChanting = false;
+
 	/** Plays ChantSound while the ritual is performed */
 	UPROPERTY(Transient)
 	TObjectPtr<class UAudioComponent> ChantAudio;

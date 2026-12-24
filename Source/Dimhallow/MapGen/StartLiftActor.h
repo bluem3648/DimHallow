@@ -16,7 +16,7 @@ class UBoxComponent;
 class UStaticMeshComponent;
 
 /**
- *  The shelter's lift, which opens the round and is the shop's sell lift as well (2026-12-19: the separate sell lift was taken out).
+ *  The shelter's lift, which opens the round and sells as well. The shelter's smaller sell lift (ASellMachineActor) sells by the same rules.
  *  Opening: players begin on the lowered lift in the dark, the screen fades in once loading ends and the lift carries them up its
  *  shaft into the shelter room. After that it is a call lift: every call sends it down the shaft and back up. Players lay
  *  what they want to sell on the deck with E and press the red button on the post standing in front of the lift (2026-12-20: the
@@ -165,13 +165,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start|Quota")
 	TSubclassOf<class AQuotaMonitor> QuotaMonitorClass;
 
-	/** Where the quota monitor stands, from this actor: on the workbench behind the lift's button post in the shelter */
+	/** Where the quota monitor stands, from this actor: on the floor against the shelter's -Y wall, facing the room */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start|Quota", meta = (Units = "cm"))
-	FVector QuotaMonitorOffset = FVector(-300.0f, 0.0f, 0.0f);
+	FVector QuotaMonitorOffset = FVector(390.0f, -699.0f, 0.0f);
 
 	/** Which way the quota monitor's screen faces, from this actor's +X */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Start|Quota", meta = (Units = "deg"))
-	float QuotaMonitorYaw = 0.0f;
+	float QuotaMonitorYaw = 90.0f;
 
 	/** Lift motor while it rises, from the start of the ride */
 	UPROPERTY(EditAnywhere, Category="Start|Sound")

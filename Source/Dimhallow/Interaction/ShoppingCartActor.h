@@ -5,10 +5,12 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/Interactable.h"
+#include "Interaction/MovingSound.h"
 #include "ShoppingCartActor.generated.h"
 
 class ADimhallowCharacter;
 class UPhysicalMaterial;
+class USoundBase;
 class UStaticMesh;
 class UStaticMeshComponent;
 
@@ -26,6 +28,7 @@ public:
 	AShoppingCartActor();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** The cart shows no prompt: it's pushed with right click, without a hint on screen */
@@ -116,7 +119,37 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cart|Push", meta = (ClampMin = 50, Units = "cm/s"))
 	float PushMoveSpeed = 300.0f;
 
+	/** Loops while the cart rolls */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cart|Sound")
+	TObjectPtr<USoundBase> RollSound;
+
+	/** Played when the cart knocks into something */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cart|Sound")
+	TObjectPtr<USoundBase> BumpSound;
+
+	/** How far players hear the cart */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cart|Sound", meta = (ClampMin = 1, Units = "cm"))
+	float SoundRadius = 2500.0f;
+
+	/** Knocks softer than this make no sound */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cart|Sound", meta = (ClampMin = 1, Units = "cm/s"))
+	float BumpMinSpeed = 100.0f;
+
 private:
+	/** Rolling sound on this machine */
+	FMovingSound RollingSound;
+
+	/** Server time of the last knock, so leaning on a wall rattles only once */
+	double LastBumpTime = -10.0;
+
+	/** Server: the cart hit something */
+	UFUNCTION()
+	void OnCartHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+
+	/** Every machine: plays the knock */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayBump(float Volume);
+
 	/** Player pushing the cart, on every machine so the prompt and movement prediction agree */
 	UPROPERTY(Replicated)
 	TObjectPtr<ADimhallowCharacter> PushedBy;

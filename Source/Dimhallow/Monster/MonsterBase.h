@@ -35,6 +35,9 @@ UCLASS(abstract)
 class DIMHALLOW_API AMonsterBase : public ACharacter, public IInteractable
 {
 	GENERATED_BODY()
+
+	/** Counts hunting and executing monsters for the playtest recording */
+	friend class UPlaytestRecorderSubsystem;
 	friend class FMonsterCombatSafetyTest;
 	friend class FMonsterSwingBackTest;
 	friend class FDeerExecutionTest;
@@ -1518,11 +1521,14 @@ public:
 	/** Returns how fast the people dragging this body may walk: slow alone, quicker with helpers */
 	float GetDragMoveSpeed() const;
 
-	/** Returns true if this body can be sold: dead, not sold yet, and worth something */
-	bool CanBeSoldAsCorpse() const { return bDead && !bCorpseSold && CorpseValue > 0; }
+	/** Returns true if this body can be dragged and sold: dead, not sold yet, worth something, and the room sells bodies rather than trophies */
+	bool CanBeSoldAsCorpse() const;
 
 	/** Returns what the body sells for */
 	int32 GetCorpseValue() const { return CorpseValue; }
+
+	/** Returns the trophy left next to the body when it dies, or null if it drops nothing */
+	TSubclassOf<class AValuableItem> GetDropItemClass() const { return DropItemClass; }
 
 	/** Returns a point on the body: the dragged bone, or the body's first bone. The actor itself stays where the monster died */
 	FVector GetCorpseLocation() const;
@@ -1556,6 +1562,17 @@ protected:
 	/** What the body sells for at the shelter's big lift. 0 means it can't be sold or dragged */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0))
 	int32 CorpseValue = 100;
+
+	/** Trophy left on the floor next to the body when the monster dies. None drops nothing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Drop")
+	TSubclassOf<class AValuableItem> DropItemClass;
+
+	/** How far (cm) from where the monster died the trophy is put down, tried first to last, so it isn't buried under the body */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Drop")
+	TArray<float> DropItemRadii = { 90.0f, 140.0f, 50.0f, 0.0f };
+
+	/** Server: puts the DropItemClass trophy on the floor next to the body */
+	void SpawnDropItem();
 
 	/** How close a player has to be to the body to grab it */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm"))

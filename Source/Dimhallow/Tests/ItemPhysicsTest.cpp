@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Shop/RoomBank.h"
 #include "DimhallowCharacter.h"
 #include "Items/ItemBase.h"
 #include "Components/CapsuleComponent.h"
@@ -72,6 +73,13 @@ bool FItemPhysicsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A coin weighs little"), Coin->GetItemMassKg() <= 0.5f);
 	TestTrue(TEXT("A totem weighs a few kilograms"), Totem->GetItemMassKg() > 2.0f && Totem->GetItemMassKg() < 6.0f);
 
+	// 세게 부딪힐 때만 떨어지는 소리가 나고, 곧바로 겹쳐 나지 않습니다
+	Totem->NextLandingTime = 0.0;
+	Totem->OnFloorHit(Totem->ItemMesh, nullptr, nullptr, FVector(0, 0, 50.0f * Totem->GetItemMassKg()), FHitResult());
+	TestEqual(TEXT("A soft touch lands silently"), Totem->NextLandingTime, 0.0);
+	Totem->OnFloorHit(Totem->ItemMesh, nullptr, nullptr, FVector(0, 0, 400.0f * Totem->GetItemMassKg()), FHitResult());
+	TestTrue(TEXT("A hard landing is heard"), Totem->NextLandingTime > World->GetTimeSeconds());
+
 	// 맨손으로 손 닿는 곳의 아이템을 잡아 끕니다
 	Walker->SetActorLocation(FVector(100, -120, 90));
 	// 잡을 때처럼 아이템을 바라봅니다
@@ -81,6 +89,12 @@ bool FItemPhysicsTest::RunTest(const FString& Parameters)
 		Walker->GetActorEyesViewPoint(Eyes, View);
 		Walker->SetActorRotation((Totem->ItemMesh->Bounds.Origin - Eyes).Rotation());
 	}
+	// 로비에서 시체 끌기를 고른 방에서는 우클릭으로 잡지 못합니다. 아이템 물리는 그대로입니다
+	ARoomBank::Get(World)->SetMonsterDrops(false);
+	Walker->ServerStartGrab_Implementation(Totem);
+	TestTrue(TEXT("Rooms that drag bodies can't grab items"), Walker->GrabbedItem == nullptr && Totem->GetGrabbedBy() == nullptr);
+	TestTrue(TEXT("Items keep their physics there"), Totem->ItemMesh->IsSimulatingPhysics());
+	ARoomBank::Get(World)->SetMonsterDrops(true);
 	Walker->ServerStartGrab_Implementation(Totem);
 	TestTrue(TEXT("A bare hand grabs a floor item in reach"), Walker->GrabbedItem == Totem && Totem->GetGrabbedBy() == Walker);
 	TestTrue(TEXT("The grab handle holds the item's body"), Walker->GrabHandle->GetGrabbedComponent() == Totem->ItemMesh);

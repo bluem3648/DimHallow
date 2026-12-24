@@ -57,6 +57,11 @@ AItemBase::AItemBase()
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPickup(TEXT("/Game/Audio/Interaction/Item_Pickup.Item_Pickup"));
 	if (DefaultPickup.Succeeded()) PickupSound = DefaultPickup.Object;
 
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLandLight(TEXT("/Game/Audio/Items/Item_LandLight.Item_LandLight"));
+	if (DefaultLandLight.Succeeded()) LandingLightSound = DefaultLandLight.Object;
+	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultLandHeavy(TEXT("/Game/Audio/Items/Item_LandHeavy.Item_LandHeavy"));
+	if (DefaultLandHeavy.Succeeded()) LandingHeavySound = DefaultLandHeavy.Object;
+
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultCrackleSound(TEXT("/Game/Audio/Module/Shock_Crackle_Loop.Shock_Crackle_Loop"));
 	if (DefaultCrackleSound.Succeeded()) ShockCrackleSound = DefaultCrackleSound.Object;
 	static ConstructorHelpers::FObjectFinder<USoundBase> DefaultPop(TEXT("/Game/Audio/Module/Shock_Pop.Shock_Pop"));
@@ -225,6 +230,7 @@ void AItemBase::BeginPlay()
 	ItemMesh->OnComponentBeginOverlap.AddDynamic(this, &AItemBase::OnFloorOverlap);
 	// 맵에 놓인 아이템은 잠든 채로 시작해, 누가 차거나 부딪힐 때까지 놓인 자리 그대로 있습니다
 	ItemMesh->OnComponentWake.AddDynamic(this, &AItemBase::OnFloorWake);
+	if (HasAuthority()) ItemMesh->OnComponentHit.AddDynamic(this, &AItemBase::OnFloorHit);
 	if (!Holder) StartFloorPhysics(false);
 	// 자리를 잡은 뒤에는 네트워크에서도 잠들게 합니다
 	if (!Holder) ScheduleFloorRest();
@@ -246,6 +252,8 @@ void AItemBase::StartFloorPhysics(bool bAwake)
 	ItemMesh->SetAngularDamping(FloorRollDamping);
 	ItemMesh->SetLinearDamping(FloorSlideDamping);
 	ItemMesh->SetMassOverrideInKg(NAME_None, GetItemMassKg(), true);
+	// 떨어져 부딪히는 소리를 내려면 부딪힘을 알아야 합니다
+	ItemMesh->SetNotifyRigidBodyCollision(true);
 	// 서버만 시뮬레이션합니다. 클라이언트는 복제된 이동(물리 상태 포함)을 따라갑니다
 	ItemMesh->SetSimulatePhysics(true);
 	if (bAwake) ItemMesh->WakeRigidBody();
@@ -280,6 +288,33 @@ void AItemBase::OnFloorOverlap(UPrimitiveComponent* OverlappedComponent, AActor*
 	// 무거울수록 발에 덜 밀립니다. KickFullSpeedMassKg까지는 그대로, 그보다 무거우면 무게에 반비례해 줄어듭니다
 	const float Share = FMath::Clamp(KickFullSpeedMassKg / FMath::Max(GetItemMassKg(), 0.01f), 0.12f, 1.0f);
 	ItemMesh->AddImpulse((WalkVelocity * KickSpeedScale + FVector(0.0f, 0.0f, KickLift)) * Share, NAME_None, true);
+}
+
+void AItemBase::MuteLanding(float Seconds)
+{
+	NextLandingTime = FMath::Max(NextLandingTime, GetWorld()->GetTimeSeconds() + Seconds);
+}
+
+void AItemBase::OnFloorHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	// 손에 잡혀 끌리는 동안은 끄는 소리가 따로 나므로 부딪히는 소리는 내지 않습니다
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!HasAuthority() || Holder || GrabbedBy.IsValid() || Now < NextLandingTime) return;
+	// 충격량을 무게로 나누면 부딪히면서 바뀐 빠르기입니다. 구르거나 자리를 잡는 정도는 조용히 넘어갑니다
+	const float HitSpeed = NormalImpulse.Size() / FMath::Max(GetItemMassKg(), 0.01f);
+	if (HitSpeed < LandingMinSpeed) return;
+	NextLandingTime = Now + 0.25;
+	UE_LOG(LogDimhallow, Verbose, TEXT("[Sound][Server] %s lands at %.0f cm/s"), *GetName(), HitSpeed);
+	MulticastPlayLanding(FMath::GetMappedRangeValueClamped(FVector2f(LandingMinSpeed, FMath::Max(LandingFullSpeed, LandingMinSpeed + 1.0f)), FVector2f(0.3f, 1.0f), HitSpeed));
+}
+
+void AItemBase::MulticastPlayLanding_Implementation(float Volume)
+{
+	USoundBase* Sound = LandingSound ? LandingSound.Get() : GetItemMassKg() >= LandingHeavyMassKg ? LandingHeavySound.Get() : LandingLightSound.Get();
+	if (!Sound || GetNetMode() == NM_DedicatedServer) return;
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(ItemSoundRadius);
+	UGameplayStatics::SpawnSoundAtLocation(this, Sound, GetActorLocation(), FRotator::ZeroRotator, Volume, FMath::FRandRange(0.94f, 1.06f), 0.f, Attenuation);
 }
 
 float AItemBase::GetItemMassKg() const

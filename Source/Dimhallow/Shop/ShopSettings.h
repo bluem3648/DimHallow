@@ -93,25 +93,25 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
 	int32 StartingMoney = 500;
 
-	/** Money the room gets once for winning a round */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
-	int32 VictoryRewardBase = 100;
-
-	/** Money the room gets on top of VictoryRewardBase for each player who escaped alive from a won round */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
-	int32 VictoryRewardPerEscaped = 50;
-
-	/** Rounds lost in a row (everyone down, or given up) that end the room: it starts over from the beginning. 0 never ends it */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Money", meta = (ClampMin = 0))
-	int32 MaxFailStreak = 3;
-
-	/** Quota of the first round: the takings the team must send down the sell lift before the keycard dispenser prints the escape keycard */
+	/** First quota: money the team must earn over QuotaRounds rounds. Only rounds the team escapes from count towards it */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
 	int32 FirstQuota = 1000;
 
-	/** How much the quota grows after each cleared round. A lost round keeps the same quota */
+	/** Least the quota grows each time the team fills one. The amount is picked at random between this and QuotaIncreaseMax, in tens */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
-	int32 QuotaIncrease = 300;
+	int32 QuotaIncreaseMin = 250;
+
+	/** Most the quota grows each time the team fills one */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0))
+	int32 QuotaIncreaseMax = 400;
+
+	/** Rounds the team has to fill a quota, lost ones included. If it isn't filled by then the room starts over from the beginning */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 1))
+	int32 QuotaRounds = 3;
+
+	/** Part of the quota the team must earn within a round before the keycard dispenser prints the escape keycard */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Quota", meta = (ClampMin = 0.01, ClampMax = 1))
+	float KeycardShare = 0.2f;
 
 	/** Commissions (sub-missions) a round may offer. Add a new USubMission class here to put it in the game */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Sub Missions")

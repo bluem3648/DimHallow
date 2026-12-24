@@ -17,6 +17,9 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Camera/PlayerCameraManager.h"
 
 ARoundState::ARoundState()
@@ -25,6 +28,12 @@ ARoundState::ARoundState()
     bAlwaysRelevant = true;
     PrimaryActorTick.bCanEverTick = true;
     PrimaryActorTick.TickInterval = 0.2f;
+    static ConstructorHelpers::FObjectFinder<USoundBase> Bell(TEXT("/Game/Audio/UI/Commission_Bell.Commission_Bell"));
+    if (Bell.Succeeded()) CommissionSound = Bell.Object;
+}
+void ARoundState::MulticastCommissionBell_Implementation()
+{
+    if (CommissionSound && GetNetMode() != NM_DedicatedServer) UGameplayStatics::PlaySound2D(this, CommissionSound, 0.8f);
 }
 ARoundState* ARoundState::Find(const UWorld* World)
 {
@@ -48,16 +57,32 @@ void ARoundState::BeginPlay()
 {
     Super::BeginPlay();
     if (!HasAuthority()) return;
-    // 이번 판 할당량은 이 방이 지금까지 클리어한 판 수로 정합니다
+    // 할당량은 여러 판에 걸쳐 모읍니다. 앞 판들에서 쌓은 만큼에서 시작합니다
     const ARoomBank* Bank = ARoomBank::Get(this);
-    Quota = FShopRules::GetQuota(Bank ? Bank->GetClearedRounds() : 0);
-    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round quota: %d (cleared %d)"), Quota, Bank ? Bank->GetClearedRounds() : 0);
+    Quota = Bank ? Bank->GetQuota() : FShopRules::GetQuota(0);
+    QuotaProgress = Bank ? FMath::Min(Bank->GetQuotaBanked(), Quota) : 0;
+    bQuotaFilledBefore = Quota > 0 && QuotaProgress >= Quota;
+    QuotaRound = Bank ? Bank->GetQuotaRoundsPlayed() + 1 : 1;
+    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Quota %d/%d, round %d of %d, keycard at %d this round"), QuotaProgress, Quota,
+        QuotaRound, UShopSettings::Get()->QuotaRounds, GetKeycardTarget());
+}
+void ARoundState::StartKeycard()
+{
+    // 앞 판에서 할당량을 다 채웠으면 남은 판은 언제든 나갈 수 있게 시작부터 키카드를 내줍니다
+    if (HasAuthority() && bQuotaFilledBefore) DeliverKeycard();
+}
+int32 ARoundState::GetKeycardTarget() const { return FShopRules::GetKeycardTarget(Quota); }
+bool ARoundState::WouldLeavingWipeRoom() const { return !IsQuotaMet() && QuotaRound >= UShopSettings::Get()->QuotaRounds; }
+int32 ARoundState::GetKeycardMoneyLeft() const
+{
+    // 마지막 몇 푼만 남은 판에서는 할당량을 다 채우면 5분의 1이 안 돼도 나갈 수 있습니다
+    return IsQuotaMet() ? 0 : FMath::Max(0, GetKeycardTarget() - EarnedPaid);
 }
 void ARoundState::AddQuotaProgress(int32 Amount)
 {
     if (!HasAuthority() || Outcome != ERoundOutcome::Playing || Amount <= 0) return;
-    const bool bWasMet = IsQuotaMet();
-    // 번 돈은 전부 바로 방 돈에 들어가고, 같은 금액이 할당량에도 쌓입니다(할당량은 키카드가 나오는 기준일 뿐)
+    const bool bHadEnough = GetKeycardMoneyLeft() <= 0;
+    // 번 돈은 전부 바로 방 돈에 들어가고, 같은 금액이 할당량에도 쌓입니다(탈출해야 할당량에 남음)
     FShopRules::CountTowardsQuota(Amount, Quota, QuotaProgress);
     if (ARoomBank* Bank = ARoomBank::Get(this))
     {
@@ -66,7 +91,8 @@ void ARoundState::AddQuotaProgress(int32 Amount)
     }
     ForceNetUpdate();
     UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] +%d to the room: quota %d/%d"), Amount, QuotaProgress, Quota);
-    if (!bWasMet && IsQuotaMet()) DeliverKeycard();
+    // 이번 판에 할당량의 일부(KeycardShare)만 벌어도 키카드가 나옵니다. 그때부터 나갈지 더 벌지는 팀이 정합니다
+    if (!bHadEnough && GetKeycardMoneyLeft() <= 0) DeliverKeycard();
 }
 void ARoundState::StartSubMissions()
 {
@@ -159,7 +185,10 @@ void ARoundState::NotifySubMissions(FName Event, AActor* Source, int32 Amount)
 void ARoundState::OnSubMissionChanged(int32 Index, const FSubMissionStatus& Status)
 {
     if (!SubMissions.IsValidIndex(Index)) return;
+    // 의뢰를 받거나 끝냈을 때만 종이 울립니다. 진행 수만 바뀌거나 포기할 때는 조용합니다
+    const bool bRing = SubMissions[Index].State != Status.State && (Status.State == ESubMissionState::Active || Status.State == ESubMissionState::Done);
     SubMissions[Index] = Status;
+    if (bRing) MulticastCommissionBell();
     // 끝났거나 포기한 의뢰는 진행 칸을 비워 다음 의뢰를 받을 수 있게 합니다
     if (Index == ActiveSubMission && Status.State != ESubMissionState::Active) ActiveSubMission = INDEX_NONE;
     ForceNetUpdate();
@@ -242,6 +271,7 @@ void ARoundState::UpdatePlayersLoaded()
     }
     LoadedPlayers = ExpectedPlayers;
     StartSubMissions();
+    StartKeycard();
     ForceNetUpdate();
     UE_LOG(LogTemp, Display, TEXT("[Loading][Server] All players loaded after %.1f s%s"), StartupSeconds, bAllReady ? TEXT("") : TEXT(" (gave up waiting)"));
 }
@@ -327,6 +357,8 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, RoundStartServerTime);
     DOREPLIFETIME(ARoundState, Quota);
     DOREPLIFETIME(ARoundState, QuotaProgress);
+    DOREPLIFETIME(ARoundState, QuotaRound);
+    DOREPLIFETIME(ARoundState, bQuotaFilledBefore);
     DOREPLIFETIME(ARoundState, EarnedPaid);
     DOREPLIFETIME(ARoundState, KeycardState);
     DOREPLIFETIME(ARoundState, SubMissions);

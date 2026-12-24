@@ -35,6 +35,8 @@ bool FCommissionTest::RunTest(const FString& Parameters)
 	PC->Possess(Character);
 	ARoundState* Round = World->SpawnActor<ARoundState>();
 	Round->Quota = 1000;
+	AKeycardDispenserActor* Dispenser = World->SpawnActor<AKeycardDispenserActor>(AKeycardDispenserActor::StaticClass(), FVector(-500, 0, 0), FRotator::ZeroRotator, Spawn);
+	TestNull(TEXT("No keycard before anything is earned"), Dispenser->PrintKeycard());
 
 	// 발전기 두 대: 하나는 이미 켜져 있고, 하나는 배터리도 없습니다
 	AGeneratorActor* Running = World->SpawnActor<AGeneratorActor>(AGeneratorActor::StaticClass(), FVector(2000, 0, 0), FRotator::ZeroRotator, Spawn);
@@ -72,6 +74,9 @@ bool FCommissionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The generator commission is done"), Round->SubMissions[GeneratorIndex].IsDone());
 	TestEqual(TEXT("Its reward counts towards the quota"), Round->QuotaProgress, GetDefault<URepairGeneratorsMission>()->Reward);
 	TestEqual(TEXT("Its reward goes into the room money at once"), Round->EarnedPaid, GetDefault<URepairGeneratorsMission>()->Reward);
+	// 보상 300은 할당량의 5분의 1(200)을 넘으므로, 할당량이 남아 있어도 키카드가 준비됩니다
+	TestEqual(TEXT("A fifth of the quota readies the keycard at the dispenser"), Round->KeycardState, EKeycardState::Ready);
+	TestFalse(TEXT("The quota itself is still open"), Round->IsQuotaMet());
 	TestEqual(TEXT("Nothing in progress after it is done"), Round->ActiveSubMission, static_cast<int32>(INDEX_NONE));
 	TestFalse(TEXT("A done commission cannot be taken again"), Round->AcceptSubMission(GeneratorIndex));
 
@@ -85,11 +90,7 @@ bool FCommissionTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A given up commission cannot be taken again"), Round->AcceptSubMission(SellIndex));
 	TestFalse(TEXT("Nothing left to give up"), Round->AbandonSubMission());
 
-	// 키카드 발권기: 할당량을 채우면 준비되고, 버튼을 누르면 받침에 한 장 나옵니다
-	AKeycardDispenserActor* Dispenser = World->SpawnActor<AKeycardDispenserActor>(AKeycardDispenserActor::StaticClass(), FVector(-500, 0, 0), FRotator::ZeroRotator, Spawn);
-	TestNull(TEXT("No keycard before the quota is filled"), Dispenser->PrintKeycard());
-	Round->AddQuotaProgress(Round->Quota);
-	TestEqual(TEXT("A filled quota readies the keycard at the dispenser"), Round->KeycardState, EKeycardState::Ready);
+	// 키카드 발권기: 버튼을 누르면 받침에 한 장 나옵니다
 	int32 Cards = 0;
 	for (TActorIterator<AKeycardItem> It(World); It; ++It) ++Cards;
 	TestEqual(TEXT("Nothing is printed on its own"), Cards, 0);

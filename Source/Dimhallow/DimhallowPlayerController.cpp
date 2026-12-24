@@ -6,6 +6,7 @@
 #include "Match/SubMission.h"
 #include "Match/RoundState.h"
 #include "Interaction/CorpseLiftActor.h"
+#include "Multiplayer/LobbyMapMonitor.h"
 #include "Multiplayer/LobbyNameTagsWidget.h"
 #include "NavigationSystem.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
@@ -332,7 +333,7 @@ void ADimhallowPlayerController::CloseSettings()
 void ADimhallowPlayerController::ClientReceiveRoundSummary_Implementation(const FRoundSummary& Summary)
 {
 	if (auto* Results = GetGameInstance() ? GetGameInstance()->GetSubsystem<URoundSummarySubsystem>() : nullptr) Results->SetPending(Summary);
-	UE_LOG(LogTemp, Log, TEXT("[Round] Received summary: victory=%d players=%d reward=%d+%d"), Summary.bVictory ? 1 : 0, Summary.Players.Num(), Summary.VictoryReward, Summary.SaleReward);
+	UE_LOG(LogTemp, Log, TEXT("[Round] Received summary: victory=%d players=%d earned=%d"), Summary.bVictory ? 1 : 0, Summary.Players.Num(), Summary.SaleReward);
 }
 
 void ADimhallowPlayerController::ShowRoundResults(const FRoundSummary& Summary)
@@ -379,7 +380,6 @@ void ADimhallowPlayerController::TestShowResults(bool bVictory)
 	Summary.GeneratorsTotal = 3;
 	Summary.ItemsSold = 4;
 	Summary.SoldValue = 260;
-	Summary.VictoryReward = bVictory ? 500 + 300 * 3 : 0;
 	Summary.SaleReward = 260;
 	Summary.RoomMoney = 2140;
 	ShowRoundResults(Summary);
@@ -679,6 +679,24 @@ void ADimhallowPlayerController::TestCorpseLiftModules(int32 bOn)
 #endif
 }
 
+void ADimhallowPlayerController::TestMonsterDrops(int32 bOn)
+{
+#if !UE_BUILD_SHIPPING
+	if (!HasAuthority()) return;
+	if (ARoomBank* Bank = ARoomBank::Get(this)) Bank->SetMonsterDrops(bOn != 0);
+#endif
+}
+
+void ADimhallowPlayerController::TestMapMonitor()
+{
+#if !UE_BUILD_SHIPPING
+	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
+	TActorIterator<ALobbyMapMonitor> It(GetWorld());
+	if (!PlayerPawn || !It) { UE_LOG(LogDimhallow, Log, TEXT("[Test] No lobby map monitor on this map")); return; }
+	It->BeginLocalUse(PlayerPawn);
+#endif
+}
+
 void ADimhallowPlayerController::TestCorpseLift()
 {
 #if !UE_BUILD_SHIPPING
@@ -850,8 +868,8 @@ void ADimhallowPlayerController::ServerTestLogItems_Implementation()
 		for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
 			if (const AItemBase* Item = Inventory->GetSlotItem(Slot)) Items += FString::Printf(TEXT("%s(lv%d) "), *Item->GetClass()->GetName(), Item->GetUpgradeLevel());
 	const ARoomBank* Bank = ARoomBank::Get(this);
-	UE_LOG(LogDimhallow, Log, TEXT("[Test] Items of %s on %s: %s/ money %d, lost in a row %d"), *FShopRules::GetPlayerKey(PlayerState),
-		*UGameplayStatics::GetCurrentLevelName(this), *Items, Bank ? Bank->GetMoney() : -1, Bank ? Bank->GetFailStreak() : -1);
+	UE_LOG(LogDimhallow, Log, TEXT("[Test] Items of %s on %s: %s/ money %d, quota rounds played %d"), *FShopRules::GetPlayerKey(PlayerState),
+		*UGameplayStatics::GetCurrentLevelName(this), *Items, Bank ? Bank->GetMoney() : -1, Bank ? Bank->GetQuotaRoundsPlayed() : -1);
 #endif
 }
 

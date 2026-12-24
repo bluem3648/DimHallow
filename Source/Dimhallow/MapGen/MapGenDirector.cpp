@@ -945,6 +945,12 @@ void AMapGenDirector::SpawnMonsters()
 	}
 	MapGen::Shuffle(Picks, Rng);
 
+	auto EdgeDistance = [&](const FVector& Spot)
+	{
+		const FVector Local = Spot - GetActorLocation();
+		return FMath::Max(MonsterAreaHalfSize - FMath::Max(FMath::Abs(Local.X), FMath::Abs(Local.Y)), 0.0);
+	};
+
 	TArray<FVector> Placed;
 	TMap<FName, int32> KindCounts;
 	for (int32 Index = 0; Index < MonsterCount; ++Index)
@@ -971,6 +977,10 @@ void AMapGenDirector::SpawnMonsters()
 			else
 			{
 				Candidate = GetActorLocation() * FVector(1, 1, 0) + FVector(Rng.FRandRange(-MonsterAreaHalfSize, MonsterAreaHalfSize), Rng.FRandRange(-MonsterAreaHalfSize, MonsterAreaHalfSize), 0.0f);
+
+				// 어느 모듈에서도 먼 빈 숲(특히 맵 가장자리)은 사람이 갈 일이 없어서 뺍니다
+				if (MonsterMaxModuleDistance > 0.0f && Assignments.Num() > 0 && !Assignments.ContainsByPredicate([&](const FMapGenSlotAssignment& Entry)
+					{ return FVector::Dist2D(Entry.Transform.GetLocation(), Candidate) <= MonsterMaxModuleDistance; })) continue;
 			}
 
 			if (bHasStart && FVector::Dist2D(Candidate, StartAt) < MonsterMinStartDistance) continue;
@@ -998,12 +1008,13 @@ void AMapGenDirector::SpawnMonsters()
 			Spots.Add(Location);
 		}
 
-		// 가장 가까운 괴물(또는 시작 지점)까지의 거리가 가장 먼 자리부터 놓아 봅니다
+		// 가장 가까운 괴물(또는 시작 지점)까지의 거리가 가장 먼 자리부터 놓아 봅니다.
+		// 맵 끝도 건너편에 괴물이 있는 것처럼 칩니다. 빼면 끝 쪽이 늘 비어 보여서 괴물이 가장자리로 몰립니다
 		auto Clearance = [&](const FVector& Spot)
 		{
 			double Nearest = bHasStart ? FVector::Dist2D(Spot, StartAt) : TNumericLimits<double>::Max();
 			for (const FVector& Other : Placed) Nearest = FMath::Min(Nearest, FVector::Dist2D(Spot, Other));
-			return Nearest;
+			return FMath::Min(Nearest, 2.0 * EdgeDistance(Spot));
 		};
 		Spots.Sort([&](const FVector& A, const FVector& B) { return Clearance(A) > Clearance(B); });
 		for (const FVector& Location : Spots)
@@ -1026,8 +1037,9 @@ void AMapGenDirector::SpawnMonsters()
 
 	FString Summary;
 	for (const TPair<FName, int32>& Pair : KindCounts) Summary += FString::Printf(TEXT(" %s x%d"), *Pair.Key.ToString(), Pair.Value);
-	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: placed %d of %d monsters (%d near modules):%s"), Placed.Num(), MonsterCount,
-		FMath::Min(ModuleMonsterCount, Modules.Num() > 0 ? MonsterCount : 0), *Summary);
+	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: placed %d of %d monsters (%d near modules, %d within 60 m of the edge):%s"), Placed.Num(), MonsterCount,
+		FMath::Min(ModuleMonsterCount, Modules.Num() > 0 ? MonsterCount : 0),
+		Placed.FilterByPredicate([&](const FVector& Spot) { return EdgeDistance(Spot) < 6000.0; }).Num(), *Summary);
 }
 
 void AMapGenDirector::MovePlayersToStart()
@@ -1135,7 +1147,7 @@ void AMapGenDirector::BeginPlay()
 			FMath::RandInit(UseSeed);
 		}
 #endif
-		// 시체 판매기 모듈은 로비 모니터에서 방장이 켠 방에서만 놓습니다. 시드와 함께 복제되어 클라이언트도 같은 맵을 만듭니다
+		// 시체 판매기 모듈은 로비 모니터에서 방장이 시체 끌기를 고르고 켠 방에서만 놓습니다. 시드와 함께 복제되어 클라이언트도 같은 맵을 만듭니다
 		bCorpseLiftModules = ReadCorpseLiftSetting();
 		Generate(UseSeed != 0 ? UseSeed : FMath::RandRange(1, MAX_int32));
 	}
@@ -1148,7 +1160,7 @@ bool AMapGenDirector::ReadCorpseLiftSetting() const
 	int32 FromCommandLine = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("CorpseLiftModules="), FromCommandLine)) return FromCommandLine != 0;
 #endif
-	if (ARoomBank* Bank = ARoomBank::Get(this)) return Bank->AreCorpseLiftModulesOn();
+	if (ARoomBank* Bank = ARoomBank::Get(this)) return Bank->AreCorpseLiftModulesOn() && !Bank->AreMonsterDropsOn();
 	return bCorpseLiftModules;
 }
 

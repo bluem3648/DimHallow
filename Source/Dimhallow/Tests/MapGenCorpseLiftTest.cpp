@@ -120,7 +120,7 @@ bool FMapGenCorpseLiftTest::RunTest(const FString& Parameters)
 
 	// 방 세이브에 설정이 남습니다
 	const FString Slot = TEXT("Test_CorpseLiftSetting");
-	TestTrue(TEXT("Save written"), URoomSaveSubsystem::WriteSave(Slot, 10, {}, {}, FString(), 0, {}, 0, true));
+	TestTrue(TEXT("Save written"), URoomSaveSubsystem::WriteSave(Slot, 10, {}, {}, FString(), 0, {}, true));
 	const URoomSaveGame* Read = URoomSaveSubsystem::ReadSave(Slot);
 	TestTrue(TEXT("Corpse lift setting comes back from the save"), Read && Read->bCorpseLiftModules);
 	UGameplayStatics::DeleteGameInSlot(Slot, 0);

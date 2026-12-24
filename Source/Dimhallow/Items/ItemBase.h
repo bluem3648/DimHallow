@@ -216,6 +216,28 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, ClampMax = 2))
 	float FloorFriction = 0.8f;
 
+	/** Played when the item lands or knocks into something. None picks a light or a heavy sound by its weight */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound")
+	TObjectPtr<class USoundBase> LandingSound;
+
+	/** Landing sounds for items without their own: lighter than LandingHeavyMassKg, and from there on */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound")
+	TObjectPtr<class USoundBase> LandingLightSound;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound")
+	TObjectPtr<class USoundBase> LandingHeavySound;
+
+	/** Weight from which an item lands with the heavy sound */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 0, Units = "kg"))
+	float LandingHeavyMassKg = 3.0f;
+
+	/** Hits softer than this make no sound, so sliding and settling stay quiet */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 1, Units = "cm/s"))
+	float LandingMinSpeed = 120.0f;
+
+	/** Hits this hard or harder play at full volume */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 1, Units = "cm/s"))
+	float LandingFullSpeed = 450.0f;
+
 	/** How quickly a rolling or spinning item slows down */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0))
 	float FloorRollDamping = 2.0f;
@@ -489,6 +511,20 @@ protected:
 
 	/** Server: plays a one-shot sound for this item on every machine, at the holder's head or where the item lies */
 	void PlayItemSound(class USoundBase* Sound);
+
+	/** Server: keeps landing silent for a while, for items that play their own sound when put down */
+	void MuteLanding(float Seconds);
+
+	/** Server: the lying item hit something. Plays the landing sound on every machine when it was hard enough */
+	UFUNCTION()
+	void OnFloorHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+
+	/** Every machine: plays the landing sound where the item is */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayLanding(float Volume);
+
+	/** Server time from which the next landing may be heard */
+	double NextLandingTime = 0.0;
 
 	/** Plays the item sound on every machine */
 	UFUNCTION(NetMulticast, Unreliable)

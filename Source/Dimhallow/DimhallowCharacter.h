@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
 #include "Interaction/RepairSkillCheck.h"
+#include "Interaction/MovingSound.h"
 #include "DimhallowCharacter.generated.h"
 
 class UInputComponent;
@@ -43,6 +44,7 @@ class ADimhallowCharacter : public ACharacter
 	friend class FPlayerLifeTest;
 	friend class FVendingMachineTest;
 	friend class FStartLiftSellTest;
+	friend class FSellMachineTest;
 	friend class FFaceClingerPullTest;
 	friend class FPurchaseCarryOverTest;
 	friend class FItemOutlineTest;
@@ -635,6 +637,17 @@ protected:
 	/** Item dragged by hand, on every machine (the grab hand on screen, the arm reaching out), or null */
 	UPROPERTY(Transient, Replicated)
 	TObjectPtr<AItemBase> GrabbedItem;
+
+	/** Loops while a heavy item is dragged along the ground */
+	UPROPERTY(EditDefaultsOnly, Category="Player|Grab")
+	TObjectPtr<class USoundBase> HeavyDragSound;
+
+	/** How far players hear the dragging */
+	UPROPERTY(EditDefaultsOnly, Category="Player|Grab", meta = (ClampMin = 1, Units = "cm"))
+	float HeavyDragSoundRadius = 2000.0f;
+
+	/** Dragging sound on this machine */
+	FMovingSound DraggingSound;
 
 	/** Where the right hand reaches while dragging an item or pushing a cart, from the eyes along the look direction (X forward, Y right, Z up) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player|Grab", meta = (Units = "cm"))

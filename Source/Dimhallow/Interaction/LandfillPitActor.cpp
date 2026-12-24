@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -28,7 +29,7 @@ ALandfillPitActor::ALandfillPitActor()
 	DumpZone->SetHiddenInGame(true);
 	DumpZone->ShapeColor = FColor(200, 120, 40);
 
-	static ConstructorHelpers::FObjectFinder<USoundBase> Thud(TEXT("/Game/Audio/Items/Battery_Drop.Battery_Drop"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> Thud(TEXT("/Game/Audio/Interaction/Landfill_Bury.Landfill_Bury"));
 	if (Thud.Succeeded()) BurySound = Thud.Object;
 }
 
@@ -80,5 +81,8 @@ void ALandfillPitActor::Tick(float DeltaSeconds)
 
 void ALandfillPitActor::MulticastPlayBury_Implementation(FVector_NetQuantize Location)
 {
-	if (BurySound) UGameplayStatics::PlaySoundAtLocation(this, BurySound, Location);
+	if (!BurySound) return;
+	USoundAttenuation* Attenuation = NewObject<USoundAttenuation>(GetTransientPackage());
+	Attenuation->Attenuation = USoundSourceSubsystem::MakeAttenuation(BurySoundRadius);
+	UGameplayStatics::PlaySoundAtLocation(this, BurySound, Location, 1.0f, 1.0f, 0.0f, Attenuation);
 }

@@ -99,10 +99,25 @@ FItemCounts FShopRules::GetTeamStartingItems()
 	return Counts;
 }
 
-int32 FShopRules::GetQuota(int32 ClearedRounds)
+int32 FShopRules::GetQuota(int32 Growth)
 {
 	const UShopSettings* Settings = UShopSettings::Get();
-	return FMath::Max(0, Settings->FirstQuota + Settings->QuotaIncrease * FMath::Max(0, ClearedRounds));
+	return FMath::Max(0, Settings->FirstQuota + FMath::Max(0, Growth));
+}
+
+int32 FShopRules::RollQuotaIncrease()
+{
+	const UShopSettings* Settings = UShopSettings::Get();
+	const int32 Low = FMath::Max(0, Settings->QuotaIncreaseMin);
+	const int32 High = FMath::Max(Low, Settings->QuotaIncreaseMax);
+	// 10 단위로 떨어뜨려 할당량과 그 5분의 1(키카드)이 깔끔한 숫자가 되게 합니다
+	return FMath::Clamp(FMath::RandRange(FMath::DivideAndRoundUp(Low, 10), FMath::Max(FMath::DivideAndRoundUp(Low, 10), High / 10)) * 10, Low, High);
+}
+
+int32 FShopRules::GetKeycardTarget(int32 Quota)
+{
+	// 1000의 0.2가 부동소수 오차로 201이 되지 않게 아주 조금 빼고 올림합니다
+	return FMath::Max(0, FMath::CeilToInt32(Quota * UShopSettings::Get()->KeycardShare - 0.01f));
 }
 
 int32 FShopRules::CountTowardsQuota(int32 Amount, int32 Quota, int32& InOutProgress)
@@ -188,20 +203,21 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	else if (ARoomBank* Room = ARoomBank::Get(World))
 		for (ADimhallowPlayerState* State : States) Room->GetLedger()->SetLoadout(GetPlayerKey(State), GetStartingLoadout());
 
-	// 판매 리프트에 판 돈은 그때그때 방 돈에 들어갔습니다. 이기면 기본 보상에 살아 나온 사람 수만큼 더해 방 돈에 넣습니다.
+	// 판매와 의뢰로 번 돈은 그때그때 방 돈에 들어갔습니다. 탈출 자체에는 보상이 없습니다
 	const UShopSettings* Settings = UShopSettings::Get();
 	const ARoundState* Round = ARoundState::Find(World);
-	const int32 Reward = Outcome == ERoundOutcome::Victory ? Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped * Escaped : 0;
 	ARoomBank* Bank = ARoomBank::Get(World);
-	bool bRoomWiped = false;
+	EQuotaResult QuotaResult = EQuotaResult::Ongoing;
+	int32 QuotaTotal = Round ? Round->QuotaProgress : 0;
+	const int32 RoundQuota = Bank ? Bank->GetQuota() : 0;
+	const int32 RoundsUsed = Bank ? Bank->GetQuotaRoundsPlayed() + 1 : 0;
 	if (Bank)
 	{
 		Bank->SetPurchases(FItemCounts());
-		Bank->AddMoney(Reward);
-		// 탈출했다는 것은 할당량을 채워 키카드를 꽂았다는 뜻입니다. 다음 판 할당량이 오릅니다. 지면 그대로입니다.
-		if (Outcome == ERoundOutcome::Victory) Bank->AddClearedRound();
-		// 지면(전원 사망·포기) 연속 실패가 쌓이고, 정해진 횟수가 되면 방이 처음으로 돌아갑니다
-		else bRoomWiped = Bank->AddFailedRound();
+		// 할당량은 여러 판에 걸쳐 모읍니다. 탈출한 판에서 번 돈만 쌓이고, 진 판도 한 판을 씁니다
+		const bool bWon = Outcome == ERoundOutcome::Victory;
+		if (!bWon) QuotaTotal = Bank->GetQuotaBanked();
+		QuotaResult = Bank->FinishQuotaRound(bWon ? QuotaTotal : INDEX_NONE);
 		// 판이 정상적으로 끝났을 때만 저장합니다. 판 도중의 변화는 여기서 처음 파일에 남습니다.
 		Bank->Commit();
 	}
@@ -211,15 +227,15 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 	Summary.bVictory = Outcome == ERoundOutcome::Victory;
 	Summary.SoldValue = Round ? Round->SoldValue : 0;
 	Summary.ItemsSold = Round ? Round->SoldCount : 0;
-	Summary.VictoryReward = Reward;
 	Summary.SaleReward = Round ? Round->EarnedPaid : 0;
-	Summary.Quota = Round ? Round->Quota : 0;
-	Summary.QuotaProgress = Round ? Round->QuotaProgress : 0;
-	Summary.NextQuota = Bank ? GetQuota(Bank->GetClearedRounds()) : 0;
+	Summary.Quota = RoundQuota;
+	Summary.QuotaProgress = QuotaTotal;
+	Summary.NextQuota = Bank ? Bank->GetQuota() : 0;
+	Summary.QuotaRoundsPlayed = RoundsUsed;
+	Summary.QuotaRounds = Settings->QuotaRounds;
+	Summary.bQuotaFilled = QuotaResult == EQuotaResult::Filled;
 	Summary.RoomMoney = Bank ? Bank->GetMoney() : 0;
-	Summary.FailStreak = Bank ? Bank->GetFailStreak() : 0;
-	Summary.MaxFailStreak = Settings->MaxFailStreak;
-	Summary.bRoomWiped = bRoomWiped;
+	Summary.bRoomWiped = QuotaResult == EQuotaResult::Failed;
 	if (Round) Summary.DurationSeconds = FMath::Max(0, FMath::RoundToInt32(World->GetTimeSeconds() - Round->RoundStartTime));
 	for (TActorIterator<AGeneratorActor> It(World); It; ++It)
 	{
@@ -241,8 +257,8 @@ void FShopRules::SettleRound(UWorld* World, ERoundOutcome Outcome)
 			PC->ClientReceiveRoundSummary(Mine);
 		}
 	}
-	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Round settled: escaped %d/%d, reward %d, room money %d"),
-		Escaped, States.Num(), Reward, Summary.RoomMoney);
+	UE_LOG(LogDimhallow, Log, TEXT("[Shop][Server] Round settled: escaped %d/%d, room money %d"),
+		Escaped, States.Num(), Summary.RoomMoney);
 }
 
 TArray<AItemBase*> FShopRules::SpawnItemsInFront(UWorld* World, const FTransform& Start, const TArray<TSubclassOf<AItemBase>>& Items)
