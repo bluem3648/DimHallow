@@ -1,4 +1,6 @@
 #include "Items/ItemBase.h"
+#include "Interaction/ShoppingCartActor.h"
+#include "MapGen/StartLiftActor.h"
 #include "DimhallowCharacter.h"
 #include "Interaction/ElectricArcComponent.h"
 #include "Inventory/InventoryComponent.h"
@@ -248,6 +250,12 @@ void AItemBase::StartFloorPhysics(bool bAwake)
 		FloorSurface->bOverrideRestitutionCombineMode = true;
 		FloorSurface->RestitutionCombineMode = EFrictionCombineMode::Min;
 	}
+	if (bRiding)
+	{
+		// 카트에 고정돼 있다가 꺼내진 물건의 충돌을 되돌립니다
+		bRiding = false;
+		ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
 	ItemMesh->SetPhysMaterialOverride(FloorSurface);
 	ItemMesh->SetAngularDamping(FloorRollDamping);
 	ItemMesh->SetLinearDamping(FloorSlideDamping);
@@ -263,6 +271,13 @@ void AItemBase::StartFloorPhysics(bool bAwake)
 void AItemBase::SetFloorPhysicsFrozen(bool bFrozen)
 {
 	if (!HasAuthority() || Holder) return;
+	// 카트에 고정돼 있었으면 거기서 떼고, 이제 부른 쪽이 옮깁니다
+	if (bRiding)
+	{
+		DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		bRiding = false;
+		ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
 	if (bFrozen)
 	{
 		// 리프트가 직접 옮기는 동안은 위치가 계속 바뀌므로 네트워크에서 깨워 둡니다
@@ -278,6 +293,34 @@ void AItemBase::SetFloorPhysicsFrozen(bool bFrozen)
 	ForceNetUpdate();
 }
 
+void AItemBase::SetRidingOn(USceneComponent* Basket)
+{
+	if (!HasAuthority() || Holder || (Basket != nullptr) == bRiding) return;
+	if (!Basket)
+	{
+		SetFloorPhysicsFrozen(false);
+		return;
+	}
+	SetFloorPhysicsFrozen(true);
+	// 겨누고 주울 수는 있지만, 카트와 서로 부딪혀 밀어내지는 않게 합니다
+	ItemMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	AttachToComponent(Basket, FAttachmentTransformRules::KeepWorldTransform);
+	bRiding = true;
+}
+
+void AItemBase::OnRep_AttachmentReplication()
+{
+	// 물리로 움직이던 몸체는 붙여도 따라가지 않으므로 먼저 멈춥니다. 떼어지면 복제된 이동이 물리를 다시 켭니다
+	const bool bOnCart = Cast<AShoppingCartActor>(GetAttachmentReplication().AttachParent) != nullptr;
+	if (bOnCart) ItemMesh->SetSimulatePhysics(false);
+	if (bOnCart != bRiding)
+	{
+		bRiding = bOnCart;
+		ItemMesh->SetCollisionEnabled(bOnCart ? ECollisionEnabled::QueryOnly : ECollisionEnabled::QueryAndPhysics);
+	}
+	Super::OnRep_AttachmentReplication();
+}
+
 void AItemBase::OnFloorOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
 	// 캐릭터·괴물의 몸통(캡슐)이 걸어 들어오면, 걷는 방향으로 살짝 튀어 오르며 밀려납니다
@@ -285,6 +328,8 @@ void AItemBase::OnFloorOverlap(UPrimitiveComponent* OverlappedComponent, AActor*
 	if (!HasAuthority() || Holder || GrabbedBy.IsValid() || !Walker || OtherComp != Walker->GetRootComponent() || !ItemMesh->IsSimulatingPhysics()) return;
 	const FVector WalkVelocity = Walker->GetVelocity() * FVector(1.0f, 1.0f, 0.0f);
 	if (WalkVelocity.Size() < KickMinWalkSpeed) return;
+	// 시작 리프트에 팔려고 올려 둔 물건은 발에 차여 밖으로 나가지 않습니다
+	if (AStartLiftActor::IsOverDeck(GetWorld(), GetActorLocation())) return;
 	// 무거울수록 발에 덜 밀립니다. KickFullSpeedMassKg까지는 그대로, 그보다 무거우면 무게에 반비례해 줄어듭니다
 	const float Share = FMath::Clamp(KickFullSpeedMassKg / FMath::Max(GetItemMassKg(), 0.01f), 0.12f, 1.0f);
 	ItemMesh->AddImpulse((WalkVelocity * KickSpeedScale + FVector(0.0f, 0.0f, KickLift)) * Share, NAME_None, true);

@@ -244,11 +244,11 @@ protected:
 
 	/** Share of a walker's speed the item takes when it's kicked */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, ClampMax = 2))
-	float KickSpeedScale = 0.6f;
+	float KickSpeedScale = 0.45f;
 
 	/** Upward speed a kick adds, so the item hops instead of scraping along */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, Units = "cm/s"))
-	float KickLift = 60.0f;
+	float KickLift = 45.0f;
 
 	/** Slowest a walker can move and still kick the item. Slower walkers step over it */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, Units = "cm/s"))
@@ -296,6 +296,9 @@ public:
 
 	/** Replicated properties */
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Clients: stops the item's own physics first, so it really follows the cart it was fixed to */
+	virtual void OnRep_AttachmentReplication() override;
 
 	/** Returns the pickup prompt */
 	virtual FText GetInteractionText_Implementation() const override;
@@ -450,6 +453,12 @@ public:
 	/** Server: stops the item's physics while something else carries it, such as the start lift, and lets it fall again when released */
 	void SetFloorPhysicsFrozen(bool bFrozen);
 
+	/** Server: fixes the item to a pushed cart's basket so no turn throws it out, or lets it settle on its own again (null) */
+	void SetRidingOn(USceneComponent* Basket);
+
+	/** Returns true while the item is fixed to a pushed cart */
+	bool IsRiding() const { return bRiding; }
+
 	/** Weight of the item, from ItemMassKg or worked out from its size */
 	float GetItemMassKg() const;
 
@@ -457,7 +466,7 @@ public:
 	bool CanBeGrabbed() const;
 
 	/** Server: marks who drags the item by hand, or null when let go. Walkers don't kick a dragged item */
-	void SetGrabbedBy(APawn* Grabber) { GrabbedBy = Grabber; }
+	virtual void SetGrabbedBy(APawn* Grabber) { GrabbedBy = Grabber; }
 
 	/** Returns the pawn dragging this item by hand, or null */
 	APawn* GetGrabbedBy() const { return GrabbedBy.Get(); }
@@ -619,6 +628,8 @@ private:
 
 	/** Server: stops checking the item for changes while it lies on the floor, or tries again later while it is busy */
 	void RestOnFloor();
+	/** True while the item is fixed to a pushed cart, on every machine */
+	bool bRiding = false;
 
 	/** Server: timer for resting on the floor */
 	FTimerHandle FloorRestTimer;

@@ -8,6 +8,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/ButtonSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/ScaleBox.h"
@@ -223,6 +224,8 @@ void UCommissionScreenWidget::Refresh()
 
 		UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
 		Row->SetContent(Line);
+		// 줄 폭을 목록 폭에 맞춰야 긴 이름이 가격을 덮지 않고 다음 줄로 넘어갑니다
+		if (UButtonSlot* LineSlot = Cast<UButtonSlot>(Line->Slot)) LineSlot->SetHorizontalAlignment(HAlign_Fill);
 		UTextBlock* Marker = WidgetTree->ConstructWidget<UTextBlock>();
 		Marker->SetFont(SilentFog::Font(24));
 		Marker->SetColorAndOpacity(CrtAmber);
@@ -232,12 +235,15 @@ void UCommissionScreenWidget::Refresh()
 		Name->SetFont(SilentFog::Font(24));
 		Name->SetColorAndOpacity(bOpen ? CrtGreen : CrtGreenDim);
 		Name->SetText(FText::FromString(Mission.Title));
+		Name->SetAutoWrapText(true);
 		Line->AddChildToHorizontalBox(Name)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		UTextBlock* Tag = WidgetTree->ConstructWidget<UTextBlock>();
 		Tag->SetFont(SilentFog::Font(20));
 		Tag->SetColorAndOpacity(Mission.State == ESubMissionState::Offered ? CrtAmber : CrtGreenDim);
 		Tag->SetText(Mission.State == ESubMissionState::Offered ? CrtMoney(Mission.Reward) : CrtStateText(Mission.State));
-		Line->AddChildToHorizontalBox(Tag)->SetVerticalAlignment(VAlign_Center);
+		UHorizontalBoxSlot* TagSlot = Line->AddChildToHorizontalBox(Tag);
+		TagSlot->SetVerticalAlignment(VAlign_Center);
+		TagSlot->SetPadding(FMargin(14, 0, 0, 0));
 		List->AddChild(Row);
 	}
 	if (Missions.Num() == 0)

@@ -1,4 +1,5 @@
 #include "Monster/MonsterBase.h"
+#include "Items/MonsterDropItem.h"
 #include "Dimhallow.h"
 #include "Match/SubMission.h"
 #include "NavigationInvokerComponent.h"
@@ -515,6 +516,7 @@ void AMonsterBase::SpawnDropItem()
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AItemBase* Item = World->SpawnActor<AItemBase>(DropItemClass, GetActorTransform(), Params);
+	if (AMonsterDropItem* Drop = Cast<AMonsterDropItem>(Item)) Drop->StartGlow();
 	const UStaticMeshComponent* ItemMesh = Item ? Item->GetItemMesh() : nullptr;
 	if (!ItemMesh || !ItemMesh->GetStaticMesh())
 	{

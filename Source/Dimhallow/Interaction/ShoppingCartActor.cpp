@@ -6,6 +6,9 @@
 #include "DimhallowCharacter.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Engine/OverlapResult.h"
+#include "Inventory/InventoryComponent.h"
+#include "Items/ItemBase.h"
 #include "Net/UnrealNetwork.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "UObject/ConstructorHelpers.h"
@@ -66,8 +69,77 @@ void AShoppingCartActor::BeginPlay()
 void AShoppingCartActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	CarryContents();
 	if (bFrozen) RollingSound.Stop();
 	else RollingSound.Update(CartMesh, RollSound, DeltaSeconds, PushMoveSpeed, SoundRadius);
+}
+
+TArray<AItemBase*> AShoppingCartActor::GetLooseContents() const
+{
+	// 바구니 안쪽: 바닥 46cm, 테두리 96cm. 수북이 쌓인 것까지 위로 조금 더 봅니다
+	const FTransform Cart = CartMesh->GetComponentTransform();
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CartContents), false, this);
+	GetWorld()->OverlapMultiByChannel(Overlaps, Cart.TransformPosition(FVector(3.0f, 0.0f, 78.0f)), Cart.GetRotation(), ECC_Visibility,
+		FCollisionShape::MakeBox(FVector(46.0f, 27.0f, 32.0f)), Params);
+	TArray<AItemBase*> Found;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AItemBase* Item = Cast<AItemBase>(Overlap.GetActor());
+		if (!Item || Found.Contains(Item) || Item->GetHolder() || Item->GetGrabbedBy()) continue;
+		const UStaticMeshComponent* Body = Item->GetFloorBody();
+		if (!Body->IsSimulatingPhysics()) continue;
+		// 가운데가 바구니 안에 있는 것만 싣고 갑니다. 옆에 닿기만 한 것은 끌고 가지 않습니다
+		const FVector Local = Cart.InverseTransformPosition(Body->Bounds.Origin);
+		if (FMath::Abs(Local.X - 3.0f) > 48.0f || FMath::Abs(Local.Y) > 28.0f) continue;
+		Found.Add(Item);
+	}
+	return Found;
+}
+
+void AShoppingCartActor::CarryContents()
+{
+	if (!HasAuthority() || bFrozen || !CartMesh->IsSimulatingPhysics()) return;
+	// 서 있는 카트에서는 물건이 물리대로 자리 잡게 둡니다
+	if (CartMesh->GetPhysicsLinearVelocity().Size() < 5.0f && CartMesh->GetPhysicsAngularVelocityInDegrees().Size() < 5.0f) return;
+	const FTransform Cart = CartMesh->GetComponentTransform();
+	for (AItemBase* Item : GetLooseContents())
+	{
+		UStaticMeshComponent* Body = Item->GetFloorBody();
+		const FVector Local = Cart.InverseTransformPosition(Body->Bounds.Origin);
+		const FVector Ride = CartMesh->GetPhysicsLinearVelocityAtPoint(Body->Bounds.Origin);
+		const FVector Own = Body->GetPhysicsLinearVelocity();
+		// 가장자리에 온 물건은 바깥쪽으로 더 미끄러지지 않습니다
+		FVector Slide = Cart.InverseTransformVectorNoScale(Own - Ride) * ContentsSlip;
+		if ((Local.X - 3.0f) * Slide.X > 0.0f && FMath::Abs(Local.X - 3.0f) > 30.0f) Slide.X = 0.0f;
+		if (Local.Y * Slide.Y > 0.0f && FMath::Abs(Local.Y) > 16.0f) Slide.Y = 0.0f;
+		FVector Velocity = Ride + Cart.TransformVectorNoScale(Slide);
+		Velocity.Z = FMath::Min(Own.Z, FMath::Max(Ride.Z, 0.0f) + ContentsMaxHop);
+		Body->SetPhysicsLinearVelocity(Velocity);
+		const FVector Turn = CartMesh->GetPhysicsAngularVelocityInDegrees();
+		Body->SetPhysicsAngularVelocityInDegrees(Turn + (Body->GetPhysicsAngularVelocityInDegrees() - Turn) * ContentsSlip);
+	}
+}
+
+void AShoppingCartActor::NudgeByBody(const FVector& Direction)
+{
+	// 손잡이를 잡고 밀 때는 UpdatePush가 움직입니다
+	if (!HasAuthority() || PushedBy || bFrozen || !CartMesh->IsSimulatingPhysics()) return;
+	const FVector Flat = Direction.GetSafeNormal2D();
+	const FVector Velocity = CartMesh->GetPhysicsLinearVelocity();
+	const float Missing = BodyNudgeSpeed - (Velocity | Flat);
+	if (Flat.IsNearlyZero() || Missing <= 0.0f) return;
+	CartMesh->SetPhysicsLinearVelocity(Velocity + Flat * Missing);
+}
+
+FText AShoppingCartActor::GetPushPrompt(const ADimhallowCharacter* Player) const
+{
+	if (!Player || PushedBy == Player) return FText::GetEmpty();
+	if (bFrozen) return NSLOCTEXT("Interaction", "CartOnLift", "리프트가 카트를 옮기는 중입니다");
+	if (PushedBy) return NSLOCTEXT("Interaction", "CartTaken", "다른 사람이 밀고 있습니다");
+	const UInventoryComponent* Inventory = Player->GetInventory();
+	if (Inventory && Inventory->GetEquippedItem()) return NSLOCTEXT("Interaction", "CartHandsFull", "빈손으로 우클릭하면 카트를 밀 수 있습니다");
+	return NSLOCTEXT("Interaction", "CartPush", "우클릭 꾹: 카트 밀기");
 }
 
 void AShoppingCartActor::OnCartHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
@@ -148,6 +220,12 @@ bool AShoppingCartActor::StartPush(ADimhallowCharacter* Player)
 	const FVector Handle = CartMesh->GetComponentTransform().TransformPosition(FVector(-54.0f, 0.0f, 100.0f));
 	if (FVector::Dist(Player->GetPawnViewLocation(), Handle) > PushReach) return false;
 	PushedBy = Player;
+	// 미는 동안에는 안의 물건을 카트에 고정해, 휙 돌거나 급히 멈춰도 쏟아지지 않습니다
+	for (AItemBase* Item : GetLooseContents())
+	{
+		Item->SetRidingOn(CartMesh);
+		RidingItems.Add(Item);
+	}
 	CartMesh->WakeRigidBody();
 	ForceNetUpdate();
 	UE_LOG(LogDimhallow, Log, TEXT("[Cart][Server] %s pushes %s"), *GetNameSafe(Player), *GetName());
@@ -159,6 +237,10 @@ void AShoppingCartActor::StopPush()
 	if (!HasAuthority() || !PushedBy) return;
 	UE_LOG(LogDimhallow, Log, TEXT("[Cart][Server] %s lets go of %s"), *GetNameSafe(PushedBy), *GetName());
 	PushedBy = nullptr;
+	// 그사이 누가 꺼냈거나 리프트가 옮기기 시작한 물건은 이미 떨어져 있습니다
+	for (AItemBase* Item : RidingItems)
+		if (IsValid(Item) && Item->GetAttachParentActor() == this) Item->SetRidingOn(nullptr);
+	RidingItems.Reset();
 	ForceNetUpdate();
 }
 
@@ -177,7 +259,13 @@ bool AShoppingCartActor::UpdatePush(float DeltaSeconds)
 		StopPush();
 		return false;
 	}
-	const FVector Target = GetPushTarget(Player);
+	// 휙 돌아서면 카트가 사람을 뚫고 반대편으로 가려다 부딪혀 짐을 쏟습니다. 사람 둘레를 따라 조금씩 앞의 자리로 돌아가게 합니다
+	const FVector Around = GetActorLocation() - Player->GetActorLocation();
+	const float ViewYaw = Player->GetViewRotation().Yaw;
+	const float Swing = FMath::FindDeltaAngleDegrees(static_cast<float>(Around.Rotation().Yaw), ViewYaw);
+	FVector Target = GetPushTarget(Player);
+	if (Around.SizeSquared2D() > 1.0f && FMath::Abs(Swing) > PushSwingStep)
+		Target = Player->GetActorLocation() + FRotator(0.0f, Around.Rotation().Yaw + FMath::Clamp(Swing, -PushSwingStep, PushSwingStep), 0.0f).Vector() * PushHoldDistance;
 	FVector Lag = Target - GetActorLocation();
 	Lag.Z = 0.0f;
 	// 미는 사람의 걸음 빠르기를 그대로 따라가고, 남은 거리만큼 더 당겨집니다. 위아래 속도(경사, 낙하)는 물리에 맡깁니다
@@ -190,12 +278,13 @@ bool AShoppingCartActor::UpdatePush(float DeltaSeconds)
 	const float TurnRate = FMath::Clamp(TurnLeft * PushTurnGain, -MaxPushTurnRate, MaxPushTurnRate);
 	CartMesh->SetPhysicsAngularVelocityInDegrees(FVector(0.0f, 0.0f, TurnRate));
 	CartMesh->WakeRigidBody();
+	CarryContents();
 	return true;
 }
 
 FText AShoppingCartActor::GetInteractionText_Implementation() const
 {
-	// 카트에는 안내 문구를 띄우지 않습니다
+	// E로 하는 일은 없습니다. 우클릭 안내는 GetPushPrompt가 만듭니다
 	return FText::GetEmpty();
 }
 
