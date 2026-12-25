@@ -11,6 +11,7 @@ namespace SubMissionEvents
 	const FName GeneratorRepaired(TEXT("GeneratorRepaired"));
 	const FName WasteDumped(TEXT("WasteDumped"));
 	const FName RitualDone(TEXT("RitualDone"));
+	const FName PhonographSent(TEXT("PhonographSent"));
 }
 
 void USubMission::Notify(const UObject* WorldContext, FName Event, AActor* Source, int32 Amount)

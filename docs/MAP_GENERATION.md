@@ -545,6 +545,9 @@
 | `/Game/Levels/Commission_Generator_test` | `LI_Generator_M01` | (4500, 0), yaw 0 | 발전기 1대 돌리기 |
 | `/Game/Levels/Commission_Waste_test` | `LI_Landfill_M01` | (5000, 0), yaw 180 — 경사로가 쉘터 쪽 | 폐기물 묻기 쉬움·보통·어려움 |
 | `/Game/Levels/Commission_Ritual_test` | `LI_Altar_S01` | (3500, 0), yaw 180 — 제단 앞이 쉘터 쪽 | 제단에서 의식 치르기 |
+| `/Game/Levels/Commission_Phonograph_test` (2026-12-25) | `LI_Cave_M03` | (5500, 0), yaw 180 — 정문이 쉘터 쪽 | 축음기 회수 |
+
+- `Commission_Phonograph_test`는 `Commission_Ritual_test`를 복제해 `SourceArt/MapGen/Cave/ue_make_nest_test_level.py`로 만들었다. 맵 생성기가 없어도 판이 시작되면 둥지가 채워진다(내비 범위가 있는 레벨만. `Lv_Modules`는 비어 있다). 에디터 화면으로 띄워 수주 → 집기 → 시작 리프트에 올려 버튼 → 완료(400)까지 스크립트로 확인했다
 
 - 에디터에서 바로 띄운 맵에는 로딩 화면이 없어, 예전에는 서버가 `MaxPlayerWait`(60초)를 다 기다린 뒤에야 의뢰를 만들었다(그 전에는 단말기가 비어 있음). 2026-12-20부터 로딩 화면 없이 시작하면 레벨 인스턴스가 다 보일 때 바로 준비 완료를 알린다(`ADimhallowPlayerController::BeginPlay`). 모듈이 불려 오기 전에 알리면 그 모듈의 의뢰가 빠진다
 - 확인: `-game -nullrhi`로 각 레벨을 띄워 0.2초 만에 위 의뢰가 뜨는 것까지 로그로 봤다. 화면으로 걸어 다니며 해 보는 것은 아직 하지 않았다
@@ -1075,6 +1078,12 @@
 - 지도 그림 `T_MapIcon_Cave`(`SourceArt/FieldMap/build_icon_cave.py`) 하나를 셋이 같이 쓴다
 - 미리보기: `Lv_Modules`의 (30000, 4500 / −1500 / −7500)에 `LI_Cave_M01~M03`와 44m 숲 바닥판 `Showcase_Floor_Cave_*`
 - 테스트 `GameMap.CaveModule.{Natural,Mine,Den}`(`CaveModuleTest.cpp`): 맵 디버그 모드로 M-02·M-03·M-04 슬롯에 넣고, 정문에서 뒷문까지 내비메시가 이어지는지, 바위 속에 내비메시가 없는지, 실제 캐릭터가 모든 방을 걸어 다니는지 본다. 가장 큰 괴물(납치범)의 캡슐이 벽에 스치는 자리는 로그로만 남긴다
+- **짐승 굴(`Lv_Cave_M03`)은 사운드 시커 서식지다**(2026-12-25). 큰 방 가운데 둥지의 나무 상자 위에서 축음기가 돌고 있고, 벽에 4마리가 매달려 산다. 벽과 천장에 제각각의 방향으로 붙은 10마리는 움직이지 않는 장식이다. 나머지 두 굴은 그대로다
+  - 배치: 레벨의 `SoundNest` 폴더. `ASoundSeekerNestActor`(벽 자리 7·바닥 자리 5, 판마다 섞어 고름), 알 메시 `SM_Cave_EggsWall`(충돌 없음)·`SM_Cave_EggsFloor`(큰 알만 상자 충돌), 상자. 알은 장식이다
+  - 원본: `SourceArt/MapGen/Cave/build_nest.py`(`build_cave.py`의 바위 모양 위에 알과 거미 자리를 계산 → FBX 2개, `nest_layout.json`), 축음기는 `SourceArt/Items/Phonograph/build_phonograph.py`
+  - 넣기: 에디터를 끄고 `SourceArt/MapGen/Cave/ue_import_nest.py`. M03의 `SoundNest` 폴더만 지우고 다시 놓는다. `ue_import_cave.py`로 굴을 다시 만들면 끝에 자동으로 실행된다
+  - 재질 `MI_Nest_{Egg,EggInside,Vein,Skin}`의 부모 `M_MapGen_Horror`는 나나이트용이 아니다. 알 메시에 나나이트를 켜면 검은 기본 재질로 바뀌므로 LOD 4단계(`LargeProp`)를 쓴다
+  - 규칙과 수치는 [MonsterPart.md](MonsterPart.md)의 "사운드 시커 서식지와 축음기", 테스트는 `Dimhallow.Match.SoundNest`
 - 아직 안 본 것: 괴물이 굴 안에서 쫓아오는 모습, 바위 언덕 위로 올라가 괴물을 피할 수 있는지, 굴이 여러 개 나올 때의 균형
 
 ### 숲 나무 에셋 (잎 없음)

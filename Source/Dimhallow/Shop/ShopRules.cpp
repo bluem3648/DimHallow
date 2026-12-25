@@ -24,6 +24,7 @@
 #include "Items/BatteryItem.h"
 #include "Items/WasteItem.h"
 #include "Items/OfferingItem.h"
+#include "Items/PhonographItem.h"
 #include "GameFramework/PlayerState.h"
 
 TArray<FItemCounts> FShopRules::ComputeNextPurchases(ERoundOutcome Outcome, const TArray<FRoundCarry>& Players, const FItemCounts& TeamStartingItems)
@@ -362,8 +363,8 @@ TArray<FSavedItem> FShopRules::CaptureLoadout(const ADimhallowCharacter* Charact
 	for (int32 Index = 0; Index < Inventory->MaxSlots; ++Index)
 	{
 		const AItemBase* Item = Inventory->GetSlotItem(Index);
-		// 유골함·키카드·발전기 배터리·폐기물은 그 판에만 쓰는 것이라 남기지 않습니다
-		if (!Item || Item->IsA<ARelicItem>() || Item->IsA<AKeycardItem>() || Item->IsA<ABatteryItem>() || Item->IsA<AWasteItem>() || Item->IsA<AOfferingItem>()) continue;
+		// 유골함·키카드·발전기 배터리·폐기물·축음기는 그 판에만 쓰는 것이라 남기지 않습니다
+		if (!Item || Item->IsA<ARelicItem>() || Item->IsA<AKeycardItem>() || Item->IsA<ABatteryItem>() || Item->IsA<AWasteItem>() || Item->IsA<AOfferingItem>() || Item->IsA<APhonographItem>()) continue;
 		FSavedItem& Saved = Items.AddDefaulted_GetRef();
 		Saved.ItemClass = Item->GetClass()->GetPathName();
 		Saved.Level = Item->GetUpgradeLevel();

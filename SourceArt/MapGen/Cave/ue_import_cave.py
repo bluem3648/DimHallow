@@ -238,3 +238,6 @@ for lv, y in ((L1, 4500), (L2, -1500), (L3, -7500)):
     f.static_mesh_component.set_material(0, unreal.load_asset(MI + "MI_Ground_Main"))
     f.set_actor_scale3d(unreal.Vector(44, 44, 0.1))
 print("CAVEUE Lv_Modules actors", n0, "->", len(EAS.get_all_level_actors()), "saved", LES.save_current_level())
+
+# the sound seekers' nest goes back into the den, which was just rebuilt without it
+exec(open(os.path.join(SRC, "ue_import_nest.py"), encoding="utf-8").read())

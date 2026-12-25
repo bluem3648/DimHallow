@@ -3,6 +3,7 @@
 #include "Match/RepairGeneratorsMission.h"
 #include "Match/DumpWasteMission.h"
 #include "Match/RitualMission.h"
+#include "Match/RetrievePhonographMission.h"
 #include "Items/ItemBase.h"
 
 UShopSettings::UShopSettings()
@@ -17,6 +18,7 @@ UShopSettings::UShopSettings()
 	SubMissions.Add(UDumpWasteNormalMission::StaticClass());
 	SubMissions.Add(UDumpWasteHardMission::StaticClass());
 	SubMissions.Add(URitualMission::StaticClass());
+	SubMissions.Add(URetrievePhonographMission::StaticClass());
 
 	// 판마다 기본으로 주는 것은 사람마다 손전등 하나뿐입니다(12/15 회의). 팀 공용 기본 세트는 비워 둡니다.
 	// 생성 맵에서는 맵 생성기의 StartingItems가 팀 공용 세트입니다(FShopRules::GetTeamStartingItems(World)).

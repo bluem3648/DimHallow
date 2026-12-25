@@ -569,6 +569,53 @@ void ASoundSeekerMonster::BeginPlay()
 	}
 }
 
+void ASoundSeekerMonster::SettleInNest(const FVector& Centre, float Radius)
+{
+	if (!HasAuthority()) return;
+	bLivesInNest = true;
+	WanderRadius = Radius;
+	SetWanderAnchor(Centre);
+}
+
+void ASoundSeekerMonster::HangInNest(const FVector& Point, const FVector& Normal)
+{
+	if (!HasAuthority()) return;
+	bHasNestPerch = true;
+	NestPerchPoint = Point;
+	NestPerchNormal = Normal;
+	NestPerchBase = GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	PerchPoint = Point;
+	PerchNormal = Normal;
+	PerchBase = NestPerchBase;
+	SetPerch(ESoundSeekerPerch::Perched, PerchDuration.Y);
+	// already up there: no climb to watch
+	PerchAlpha = 1.0f;
+	ShownPerch = Perch;
+	UpdatePerchPose();
+}
+
+void ASoundSeekerMonster::DressAsDecoration(USkeletalMeshComponent* Body, const FVector& Point, const FVector& Normal, const FVector& Head) const
+{
+	if (!Body) return;
+	const USkeletalMeshComponent* Own = GetMesh();
+	Body->SetSkeletalMeshAsset(Own->GetSkeletalMeshAsset());
+	for (int32 Slot = 0; Slot < Own->GetNumMaterials(); ++Slot) Body->SetMaterial(Slot, Own->GetMaterial(Slot));
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Body->SetGenerateOverlapEvents(false);
+	Body->SetCanEverAffectNavigation(false);
+	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+
+	// the same pose as a perched one: its up is the surface normal, and its front is -Y
+	const FVector Out = Normal.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	Body->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZY(Out, -Head).ToQuat(), Point + Out * PerchSurfaceGap, FVector(BodyScale)));
+	if (IdleAnimation)
+	{
+		Body->PlayAnimation(IdleAnimation, true);
+		// each breathes in its own time
+		Body->SetPosition(FMath::FRandRange(0.0f, IdleAnimation->GetPlayLength()), false);
+	}
+}
+
 void ASoundSeekerMonster::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>())
@@ -667,7 +714,8 @@ void ASoundSeekerMonster::UpdateState()
 		}
 
 		// a noise from inside a building is gone after over its roof; a wall in the way is climbed over rather than gone a long way round
-		if (Now >= NextClimbCheckTime)
+		// a spider of the nest that is under the cave's roof itself runs along the tunnels instead
+		if (Now >= NextClimbCheckTime && !(bLivesInNest && IsUnderRoof(GetActorLocation())))
 		{
 			NextClimbCheckTime = Now + ClimbCheckInterval;
 
@@ -804,8 +852,14 @@ void ASoundSeekerMonster::HearSound(const FMonsterSound& Sound)
 	ProjectToNav(GoalLocation);
 }
 
+void ASoundSeekerMonster::DazeFor(float Seconds)
+{
+	if (HasAuthority()) DazedUntil = GetWorld()->GetTimeSeconds() + Seconds;
+}
+
 bool ASoundSeekerMonster::IsCalmed() const
 {
+	if (GetWorld()->GetTimeSeconds() < DazedUntil) return true;
 	const USoundSourceSubsystem* Subsystem = GetWorld()->GetSubsystem<USoundSourceSubsystem>();
 
 	return Subsystem && Subsystem->IsPointCalmed(GetActorLocation());
@@ -1026,6 +1080,16 @@ bool ASoundSeekerMonster::TickPerch(float Now, bool bHold)
 		{
 			NextPerchCheckTime = Now + PerchCheckInterval;
 
+			// one with its own place in a nest always goes back to it
+			if (bHasNestPerch)
+			{
+				PerchPoint = NestPerchPoint;
+				PerchNormal = NestPerchNormal;
+				PerchBase = NestPerchBase;
+				bGoingToPerch = true;
+				return true;
+			}
+
 			FVector Point, Normal, Base;
 			if (FMath::FRand() < PerchChance && FindPerchSpot(Point, Normal, Base))
 			{
@@ -1055,9 +1119,9 @@ bool ASoundSeekerMonster::TickPerch(float Now, bool bHold)
 		{
 			Drop();
 		}
-		else if (bHold)
+		else if (bHold || bHasNestPerch)
 		{
-			// calmed: stays up there until it can hear again
+			// calmed, or at home in its nest: stays up there until it hears something
 			PerchPhaseEndTime = FMath::Max(PerchPhaseEndTime, Now + 1.0f);
 		}
 		else if (Now >= PerchPhaseEndTime)

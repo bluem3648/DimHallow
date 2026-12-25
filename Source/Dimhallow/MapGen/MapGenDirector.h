@@ -368,6 +368,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="MapGen")
 	bool IsMapReady() const;
 
+	/** Debug, server: true while this layout is played without monsters */
+	bool IsWithoutMonsters() const { return bDebugNoMonsters; }
+
 	/** Constructor */
 	AMapGenDirector();
 

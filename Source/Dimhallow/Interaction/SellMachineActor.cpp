@@ -2,6 +2,7 @@
 #include "Match/SubMission.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
+#include "Items/PhonographItem.h"
 #include "Items/RelicItem.h"
 #include "Interaction/ShoppingCartActor.h"
 #include "DimhallowCharacter.h"
@@ -518,6 +519,7 @@ bool ASellMachineActor::Buy(AItemBase* Item)
 
 	const int32 Price = FShopRules::GetSellPrice(Item);
 	const FString ItemName = GetNameSafe(Item->GetClass());
+	if (Item->IsA<APhonographItem>()) USubMission::Notify(this, SubMissionEvents::PhonographSent, Item);
 	Item->Destroy();
 	// 판 값은 전부 바로 방 돈에 들어가고, 이번 판 할당량에도 같이 쌓입니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
 	ARoomBank* Bank = ARoomBank::Get(this);

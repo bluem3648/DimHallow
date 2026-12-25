@@ -28,7 +28,9 @@ enum class EFieldMapMarkerKind : uint8
 	/** Landfill pit to bury waste in, while a landfill commission is taken */
 	Landfill,
 	/** Ritual altar to make the offering at, while the ritual commission is taken */
-	Altar
+	Altar,
+	/** Sound seekers' nest to bring the phonograph back from, while the phonograph commission is taken */
+	SoundNest
 };
 
 /** One mark on the field map, in world space */

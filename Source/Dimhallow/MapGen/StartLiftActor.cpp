@@ -11,6 +11,7 @@
 #include "Interaction/ShoppingCartActor.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
+#include "Items/PhonographItem.h"
 #include "Items/KeycardItem.h"
 #include "Items/ValuableItem.h"
 #include "Shop/RoomBank.h"
@@ -578,6 +579,7 @@ bool AStartLiftActor::Sell(AItemBase* Item)
 	// 값은 판매 가격표에서 정합니다(Project Settings > Game > Shop > Selling)
 	const int32 Price = FShopRules::GetSellPrice(Item);
 	const FString ItemName = GetNameSafe(Item->GetClass());
+	if (Item->IsA<APhonographItem>()) USubMission::Notify(this, SubMissionEvents::PhonographSent, Item);
 	Item->Destroy();
 	// 판 값은 전부 바로 방 돈에 들어가고, 이번 판 할당량에도 같이 쌓입니다. 판 기록에도 남겨 결산 화면에 보여 줍니다.
 	ARoomBank* Bank = ARoomBank::Get(this);

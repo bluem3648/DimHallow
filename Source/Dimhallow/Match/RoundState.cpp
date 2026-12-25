@@ -155,6 +155,12 @@ void ARoundState::SetAltarOnMap(bool bShow)
     bAltarOnMap = bShow;
     ForceNetUpdate();
 }
+void ARoundState::SetSoundNestOnMap(bool bShow)
+{
+    if (!HasAuthority() || bSoundNestOnMap == bShow) return;
+    bSoundNestOnMap = bShow;
+    ForceNetUpdate();
+}
 TArray<AItemBase*> ARoundState::DeliverItems(TSubclassOf<AItemBase> Class, int32 Count)
 {
     TArray<AItemBase*> Laid;
@@ -366,4 +372,5 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, bGeneratorsOnMap);
     DOREPLIFETIME(ARoundState, bLandfillOnMap);
     DOREPLIFETIME(ARoundState, bAltarOnMap);
+    DOREPLIFETIME(ARoundState, bSoundNestOnMap);
 }
