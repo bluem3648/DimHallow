@@ -726,6 +726,7 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 	if (GrabbedItem && HasAuthority()) UpdateGrabOnServer(DeltaSeconds);
+	if (GrabPutAwaySlot != INDEX_NONE && IsLocallyControlled()) UpdateRedrawAfterGrab();
 	if (PushingCart && HasAuthority()) UpdateCartPushOnServer(DeltaSeconds);
 	// 무거운 물건을 끄는 소리는 각자 컴퓨터에서 물건이 움직인 만큼 냅니다
 	if (IsValid(GrabbedItem) && IsDraggedAlongGround(GrabbedItem)) DraggingSound.Update(GrabbedItem->GetFloorBody(), HeavyDragSound, DeltaSeconds, GrabDragMoveSpeedLight, HeavyDragSoundRadius);
@@ -1716,7 +1717,7 @@ void ADimhallowCharacter::UseItemPressed()
 bool ADimhallowCharacter::CanGrabFocusedItem() const
 {
 	const AItemBase* FloorItem = Cast<AItemBase>(FocusedInteractable.Get());
-	return FloorItem && FloorItem->CanBeGrabbed() && !Inventory->GetEquippedItem()
+	return FloorItem && FloorItem->CanBeGrabbed() && !Inventory->IsHoldingHeavyItem()
 		// 로비에서 시체 끌기를 고른 방에서는 우클릭으로 물건을 잡지 못합니다. 서버도 다시 봅니다
 		&& CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && ARoomBank::IsHaulingOn(this);
 }
@@ -1724,31 +1725,35 @@ bool ADimhallowCharacter::CanGrabFocusedItem() const
 AShoppingCartActor* ADimhallowCharacter::GetPushableFocusedCart() const
 {
 	AShoppingCartActor* Cart = Cast<AShoppingCartActor>(FocusedInteractable.Get());
-	return Cart && Cart->CanBePushed() && !Inventory->GetEquippedItem() && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()
+	return Cart && Cart->CanBePushed() && !Inventory->IsHoldingHeavyItem() && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()
 		&& ARoomBank::IsHaulingOn(this) ? Cart : nullptr;
 }
 
 void ADimhallowCharacter::GrabPressed()
 {
 	if (!IsLocallyControlled()) return;
-	// 맨손으로 카트를 보고 우클릭하면 손잡이를 잡고, 누르고 있는 동안 앞에 두고 밉니다
+	// 카트를 보고 우클릭하면 손잡이를 잡고, 누르고 있는 동안 앞에 두고 밉니다
 	if (AShoppingCartActor* Cart = GetPushableFocusedCart())
 	{
 		bGrabInputHeld = true;
+		RememberSlotForGrab();
 		ServerStartPushCart(Cart);
 		return;
 	}
-	// 맨손으로 바닥 아이템을 보고 우클릭하면 잡아서, 누르고 있는 동안 끌고 다닙니다
+	// 바닥 아이템을 보고 우클릭하면 잡아서, 누르고 있는 동안 끌고 다닙니다
 	if (!CanGrabFocusedItem()) return;
 	bGrabInputHeld = true;
+	RememberSlotForGrab();
 	ServerStartGrab(Cast<AItemBase>(FocusedInteractable.Get()));
 }
 
 void ADimhallowCharacter::ServerStartPushCart_Implementation(AShoppingCartActor* Cart)
 {
 	StopGrabOnServer();
-	if (!IsValid(Cart) || Inventory->GetEquippedItem() || IsOutOfPlay() || IsKnockedDown() || RepairGenerator || !ARoomBank::IsHaulingOn(this)) return;
-	if (Cart->StartPush(this)) PushingCart = Cart;
+	if (!IsValid(Cart) || Inventory->IsHoldingHeavyItem() || IsOutOfPlay() || IsKnockedDown() || RepairGenerator || !ARoomBank::IsHaulingOn(this)) return;
+	if (!Cart->StartPush(this)) return;
+	PutAwayForGrabOnServer();
+	PushingCart = Cart;
 }
 
 void ADimhallowCharacter::UpdateCartPushOnServer(float DeltaSeconds)
@@ -1772,13 +1777,44 @@ void ADimhallowCharacter::GrabReleased()
 	if (!bGrabInputHeld || !IsLocallyControlled()) return;
 	bGrabInputHeld = false;
 	ServerStopGrab();
+	GrabReleasedTime = GetWorld()->GetTimeSeconds();
+	UpdateRedrawAfterGrab();
+}
+
+void ADimhallowCharacter::RememberSlotForGrab()
+{
+	// 놓자마자 다시 잡아 아직 꺼내지 못했으면, 처음에 들고 있던 칸을 그대로 기억합니다
+	if (!Inventory->GetEquippedItem()) return;
+	for (int32 Slot = 0; Slot < 16; ++Slot)
+		if (Inventory->IsSlotSelected(Slot)) GrabPutAwaySlot = Slot;
+}
+
+void ADimhallowCharacter::UpdateRedrawAfterGrab()
+{
+	if (GrabPutAwaySlot == INDEX_NONE || bGrabInputHeld) return;
+	if (!Inventory->GetEquippedItem())
+	{
+		Inventory->RequestSelectSlot(GrabPutAwaySlot);
+		GrabPutAwaySlot = INDEX_NONE;
+	}
+	// 톡 눌렀다 떼면 서버가 넣은 것이 조금 뒤에 보입니다. 서버가 거절했거나 다른 것을 꺼냈으면 그만둡니다
+	else if (GetWorld()->GetTimeSeconds() - GrabReleasedTime > 1.0) GrabPutAwaySlot = INDEX_NONE;
+}
+
+void ADimhallowCharacter::PutAwayForGrabOnServer()
+{
+	// 빈손이면 고른 빈 칸을 그대로 둡니다
+	AItemBase* Item = Inventory->GetEquippedItem();
+	if (!Item) return;
+	Item->CancelUseOnServer();
+	Inventory->HolsterOnServer();
 }
 
 void ADimhallowCharacter::ServerStartGrab_Implementation(AItemBase* Item)
 {
 	StopGrabOnServer();
 	if (!ARoomBank::IsHaulingOn(this)) return;
-	if (!IsValid(Item) || !Item->CanBeGrabbed() || Item->GetGrabbedBy() || Inventory->GetEquippedItem()
+	if (!IsValid(Item) || !Item->CanBeGrabbed() || Item->GetGrabbedBy() || Inventory->IsHoldingHeavyItem()
 		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || Item->GetItemMassKg() > FMath::Max(GrabMaxMassKg, GrabDragMaxMassKg)) return;
 	FVector Eyes;
 	FRotator View;
@@ -1788,6 +1824,7 @@ void ADimhallowCharacter::ServerStartGrab_Implementation(AItemBase* Item)
 	// 손이 닿는 거리에 있어야 잡습니다(시선 검사보다 조금 여유를 둡니다)
 	const float Distance = FVector::Dist(Eyes, Centre);
 	if (Distance > InteractionDistance + 60.0f) return;
+	PutAwayForGrabOnServer();
 	GrabTooFarTime = 0.0f;
 	// 들어 올리기엔 무거운 것(두 팔로 안는 것 포함)은 손잡이 없이 바닥을 따라 끕니다. 끄는 동안 걸음이 느려집니다
 	if (IsDraggedAlongGround(Item))
