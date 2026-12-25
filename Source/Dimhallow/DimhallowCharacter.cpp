@@ -2054,11 +2054,13 @@ void ADimhallowCharacter::SelectFourthSlot() { SelectInventorySlot(3); }
 void ADimhallowCharacter::HolsterInput() { SelectInventorySlot(INDEX_NONE); }
 // 휠을 아래로 굴리면 다음 칸, 위로 굴리면 이전 칸이며 양 끝에서 반대편으로 넘어갑니다.
 // G를 누르고 있는 동안 휠은 슬롯 대신 버릴 탄 수를 바꿉니다(위로 늘리고 아래로 줄임)
-void ADimhallowCharacter::SelectNextSlot() { if (!AdjustShellDrop(-1)) Inventory->RequestCycleSlot(1); }
-void ADimhallowCharacter::SelectPreviousSlot() { if (!AdjustShellDrop(1)) Inventory->RequestCycleSlot(-1); }
+void ADimhallowCharacter::SelectNextSlot() { if (!IsKnockedDown() && !AdjustShellDrop(-1)) Inventory->RequestCycleSlot(1); }
+void ADimhallowCharacter::SelectPreviousSlot() { if (!IsKnockedDown() && !AdjustShellDrop(1)) Inventory->RequestCycleSlot(-1); }
 
 void ADimhallowCharacter::SelectInventorySlot(int32 SlotIndex)
 {
+	// 쓰러져 있는 동안 바꾸면 숨겨 둔 팔 옆에 새로 꺼낸 물건만 떠 보이므로, 일어난 뒤에 바꿀 수 있습니다
+	if (IsKnockedDown()) return;
 	// 숫자 키는 누를 때마다 그 칸을 들고 넣기를 오갑니다. X(맨손)는 언제나 넣기만 합니다
 	if (SlotIndex == INDEX_NONE) Inventory->RequestSelectSlot(INDEX_NONE);
 	else Inventory->RequestToggleSlot(SlotIndex);

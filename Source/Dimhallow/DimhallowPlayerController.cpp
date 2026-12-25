@@ -1102,7 +1102,8 @@ void ADimhallowPlayerController::TestSelectSlot(int32 SlotIndex)
 	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, SlotIndex]()
 	{
 		if (auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn()))
-			if (UInventoryComponent* Inventory = PlayerPawn->GetInventory()) Inventory->RequestSelectSlot(SlotIndex);
+			// 숫자 키와 같은 길로 보냅니다. 이미 든 칸이면 숫자 키는 넣어 버리므로 그대로 둡니다
+			if (SlotIndex == INDEX_NONE || !PlayerPawn->IsInventorySlotSelected(SlotIndex)) PlayerPawn->SelectInventorySlot(SlotIndex);
 	}));
 #endif
 }
