@@ -1792,6 +1792,12 @@ void ADimhallowCharacter::RememberSlotForGrab()
 void ADimhallowCharacter::UpdateRedrawAfterGrab()
 {
 	if (GrabPutAwaySlot == INDEX_NONE || bGrabInputHeld) return;
+	// 쓰러져 있거나 기절한 동안 꺼내면 숨겨 둔 팔 옆에 물건만 떠 보이므로, 일어난 뒤에 꺼냅니다
+	if (IsKnockedDown() || bDowned)
+	{
+		GrabReleasedTime = GetWorld()->GetTimeSeconds();
+		return;
+	}
 	if (!Inventory->GetEquippedItem())
 	{
 		Inventory->RequestSelectSlot(GrabPutAwaySlot);
