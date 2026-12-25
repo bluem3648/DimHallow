@@ -1812,7 +1812,11 @@ protected:
 	void HolsterInput();
 	void SelectNextSlot();
 	void SelectPreviousSlot();
+public:
+	/** Local: a slot's number key (INDEX_NONE for bare hands). Ignored while knocked over */
 	void SelectInventorySlot(int32 SlotIndex);
+
+protected:
 
 public:
 	/** How long G must be held over the shotgun or shells before the wheel picks how many shells to drop */
