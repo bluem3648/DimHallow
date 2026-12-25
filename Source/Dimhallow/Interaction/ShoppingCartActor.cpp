@@ -138,7 +138,7 @@ FText AShoppingCartActor::GetPushPrompt(const ADimhallowCharacter* Player) const
 	if (bFrozen) return NSLOCTEXT("Interaction", "CartOnLift", "리프트가 카트를 옮기는 중입니다");
 	if (PushedBy) return NSLOCTEXT("Interaction", "CartTaken", "다른 사람이 밀고 있습니다");
 	const UInventoryComponent* Inventory = Player->GetInventory();
-	if (Inventory && Inventory->GetEquippedItem()) return NSLOCTEXT("Interaction", "CartHandsFull", "빈손으로 우클릭하면 카트를 밀 수 있습니다");
+	if (Inventory && Inventory->IsHoldingHeavyItem()) return NSLOCTEXT("Interaction", "CartHandsFull", "두 팔이 차서 카트를 밀 수 없습니다");
 	return NSLOCTEXT("Interaction", "CartPush", "우클릭 꾹: 카트 밀기");
 }
 

@@ -88,7 +88,9 @@ bool FShoppingCartTest::RunTest(const FString& Parameters)
 	Pusher->UpdateCartPushOnServer(0.05f);
 	TestTrue(TEXT("Taking something in hand lets go of the cart"), Pusher->GetPushingCart() == nullptr && Cart->GetPushedBy() == nullptr);
 	Pusher->ServerStartPushCart_Implementation(Cart);
-	TestTrue(TEXT("A full hand can't take the cart"), Pusher->GetPushingCart() == nullptr);
+	TestTrue(TEXT("A full hand puts its item away and takes the cart"), Pusher->GetPushingCart() == Cart && !Pusher->GetInventory()->GetEquippedItem()
+		&& Pusher->GetInventory()->GetSlotItem(0) == Flare);
+	Pusher->ServerStopGrab_Implementation();
 	Pusher->GetInventory()->RemoveItem(Flare);
 	Flare->Destroy();
 

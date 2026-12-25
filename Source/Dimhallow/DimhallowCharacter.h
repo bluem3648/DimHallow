@@ -621,6 +621,9 @@ protected:
 	/** Server: lets go of the dragged item, if any */
 	void StopGrabOnServer();
 
+	/** Server: stops using the item in hand and puts it in its slot, so the hands are free to drag or push */
+	void PutAwayForGrabOnServer();
+
 	/** Server: moves the dragged item's target along the look direction and lets go when it can't follow */
 	void UpdateGrabOnServer(float DeltaSeconds = 0.0f);
 
@@ -1938,14 +1941,26 @@ protected:
 	void UseItemReleased();
 	void ReloadItemInput();
 
-	// 우클릭은 맨손으로 바닥 아이템을 잡아 끌기, 카트 밀기입니다. 좌클릭(주먹)과 겹치지 않습니다.
-	/** Local: true when bare-handed and looking at a floor item that can be dragged */
+	// 우클릭은 바닥 아이템을 잡아 끌기, 카트 밀기입니다. 손에 든 것은 넣어 두었다가 놓으면 다시 꺼냅니다. 좌클릭(주먹)과 겹치지 않습니다.
+	/** Local: true when looking at a floor item that can be dragged and the arms aren't full */
 	bool CanGrabFocusedItem() const;
 
-	/** Local: the cart in focus when bare-handed and it can be pushed, or null */
+	/** Local: the cart in focus when it can be pushed and the arms aren't full, or null */
 	class AShoppingCartActor* GetPushableFocusedCart() const;
 	void GrabPressed();
 	void GrabReleased();
+
+	/** Local: remembers the slot in hand before dragging or pushing, so it can be taken out again */
+	void RememberSlotForGrab();
+
+	/** Local: takes the remembered item out again once the button is let go */
+	void UpdateRedrawAfterGrab();
+
+	/** Local: slot that was in hand when the drag or push began, or INDEX_NONE */
+	int32 GrabPutAwaySlot = INDEX_NONE;
+
+	/** Local: when the right button was let go, to stop waiting for a drag the server refused */
+	double GrabReleasedTime = 0.0;
 
 	bool bDisconnectDropPending = false;
 	float DisconnectDropRetrySeconds = 0.0f;
