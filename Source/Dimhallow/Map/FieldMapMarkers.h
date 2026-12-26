@@ -11,7 +11,7 @@ enum class EFieldMapMarkerKind : uint8
 {
 	/** Generator; Progress 0 to 1, powered at 1 */
 	Generator,
-	/** Escape exit; bOpen once the keycard is in */
+	/** Escape exit; bOpen once the keycard is in. Shown once anyone on the team has picked up the keycard */
 	Exit,
 	/** Shelter, where the team begins the round (drawn like the old starting point). Label holds its name, empty writes "출발" */
 	Start,

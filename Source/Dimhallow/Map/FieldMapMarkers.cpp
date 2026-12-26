@@ -90,7 +90,9 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 		Marker.Kind = EFieldMapMarkerKind::Altar;
 		Marker.Location = It->GetActorLocation();
 	}
-	for (TActorIterator<AExitGateActor> It(World); It; ++It)
+	// 탈출구는 이번 판에 팀의 누군가가 키카드를 주운 뒤에만 보입니다. 판 상태가 없는 시험 맵에서는 늘 보입니다
+	const bool bShowExit = !Round || Round->bExitOnMap;
+	for (TActorIterator<AExitGateActor> It(World); It && bShowExit; ++It)
 	{
 		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
 		Marker.Kind = EFieldMapMarkerKind::Exit;

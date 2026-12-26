@@ -112,6 +112,10 @@ public:
     TArray<class AItemBase*> DeliverItems(TSubclassOf<class AItemBase> Class, int32 Count);
     /** Server: commissions on the terminal's list, in the same order as SubMissions */
     UPROPERTY(Transient) TArray<TObjectPtr<class USubMission>> OfferedSubMissions;
+    /** True once anyone on the team has picked up the escape keycard this round: from then on the field map shows the exit to everyone */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Quota") bool bExitOnMap = false;
+    /** Server: shows the exit on everyone's field map for the rest of the round. Called when a keycard is picked up */
+    void RevealExitOnMap();
     /** Server: records where the keycard is now */
     void SetKeycardState(EKeycardState State);
     /** Returns true once the quota is filled */
