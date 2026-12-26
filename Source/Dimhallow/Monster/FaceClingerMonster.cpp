@@ -25,8 +25,6 @@
 
 AFaceClingerMonster::AFaceClingerMonster()
 {
-	// 죽일 수 없는 괴물이라 팔 시체도 없습니다
-	CorpseValue = 0;
 	// 휘둘러 공격하는 괴물이 아니라 맞아도 되받아치지 않습니다
 	bSwingBackWhenHit = false;
 	// a small thing crawling low; players walk straight through it so they can't bump into what they can't see

@@ -45,8 +45,6 @@ void URoomLedger::Reset(int32 StartingMoney, const FString& InSaveSlot)
 	QuotaRoundsPlayed = SavedQuotaRoundsPlayed = 0;
 	Loadouts.Reset();
 	SavedLoadouts.Reset();
-	bCorpseLiftModules = bSavedCorpseLiftModules = false;
-	bMonsterDrops = bSavedMonsterDrops = true;
 }
 
 void URoomLedger::SetLoadout(const FString& PlayerKey, const TArray<FSavedItem>& Items)
@@ -85,8 +83,6 @@ bool URoomLedger::Load(const FString& InSaveSlot)
 	QuotaBanked = SavedQuotaBanked = FMath::Max(0, Saved->QuotaBanked);
 	QuotaRoundsPlayed = SavedQuotaRoundsPlayed = FMath::Max(0, Saved->QuotaRoundsPlayed);
 	Loadouts = SavedLoadouts = Saved->Loadouts;
-	bCorpseLiftModules = bSavedCorpseLiftModules = Saved->bCorpseLiftModules;
-	bMonsterDrops = bSavedMonsterDrops = Saved->bMonsterDrops;
 	return true;
 }
 
@@ -101,10 +97,8 @@ void URoomLedger::Commit()
 	SavedQuotaBanked = QuotaBanked;
 	SavedQuotaRoundsPlayed = QuotaRoundsPlayed;
 	SavedLoadouts = Loadouts;
-	bSavedCorpseLiftModules = bCorpseLiftModules;
-	bSavedMonsterDrops = bMonsterDrops;
 	if (SaveSlot.IsEmpty()) return;
-	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedQuotas, Loadouts, bCorpseLiftModules, bMonsterDrops, QuotaBanked, QuotaRoundsPlayed, QuotaGrowth))
+	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedQuotas, Loadouts, QuotaBanked, QuotaRoundsPlayed, QuotaGrowth))
 	{
 		UE_LOG(LogDimhallow, Error, TEXT("[Money][Server] Could not save %s"), *SaveSlot);
 		return;
@@ -123,8 +117,6 @@ void URoomLedger::Revert()
 	QuotaBanked = SavedQuotaBanked;
 	QuotaRoundsPlayed = SavedQuotaRoundsPlayed;
 	Loadouts = SavedLoadouts;
-	bCorpseLiftModules = bSavedCorpseLiftModules;
-	bMonsterDrops = bSavedMonsterDrops;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -184,7 +176,7 @@ bool URoomSaveSubsystem::ContinueRoom(int32 SlotIndex)
 }
 
 bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
-	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedQuotas, const TArray<FPlayerLoadout>& Loadouts, bool bCorpseLiftModules, bool bMonsterDrops,
+	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedQuotas, const TArray<FPlayerLoadout>& Loadouts,
 	int32 QuotaBanked, int32 QuotaRoundsPlayed, int32 QuotaGrowth)
 {
 	auto* Data = Cast<URoomSaveGame>(UGameplayStatics::CreateSaveGameObject(URoomSaveGame::StaticClass()));
@@ -196,8 +188,6 @@ bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArra
 	Data->Loadouts = Loadouts;
 	Data->QuotaBanked = QuotaBanked;
 	Data->QuotaRoundsPlayed = QuotaRoundsPlayed;
-	Data->bCorpseLiftModules = bCorpseLiftModules;
-	Data->bMonsterDrops = bMonsterDrops;
 	Data->SavedAt = FDateTime::UtcNow();
 	for (const FPurchasedItem& Entry : Purchases)
 	{
@@ -273,8 +263,6 @@ void ARoomBank::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(ARoomBank, QuotaGrowth);
 	DOREPLIFETIME(ARoomBank, QuotaBanked);
 	DOREPLIFETIME(ARoomBank, QuotaRoundsPlayed);
-	DOREPLIFETIME(ARoomBank, bCorpseLiftModules);
-	DOREPLIFETIME(ARoomBank, bMonsterDrops);
 }
 
 ARoomBank* ARoomBank::Find(const UObject* WorldContext)
@@ -414,30 +402,6 @@ bool ARoomBank::TrySelectMap(const FString& PackageName)
 	return true;
 }
 
-void ARoomBank::SetCorpseLiftModules(bool bOn)
-{
-	if (!HasAuthority() || GetLedger()->bCorpseLiftModules == bOn) return;
-	GetLedger()->bCorpseLiftModules = bOn;
-	PullFromLedger();
-	CommitIfSafe();
-	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Corpse lift modules %s"), bOn ? TEXT("on") : TEXT("off"));
-}
-
-bool ARoomBank::IsHaulingOn(const UObject* WorldContext)
-{
-	const ARoomBank* Room = Find(WorldContext);
-	return !Room || Room->AreMonsterDropsOn();
-}
-
-void ARoomBank::SetMonsterDrops(bool bOn)
-{
-	if (!HasAuthority() || GetLedger()->bMonsterDrops == bOn) return;
-	GetLedger()->bMonsterDrops = bOn;
-	PullFromLedger();
-	CommitIfSafe();
-	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Killed monsters pay by %s"), bOn ? TEXT("trophies") : TEXT("dragging bodies"));
-}
-
 int32 ARoomBank::GetQuota() const
 {
 	return FShopRules::GetQuota(QuotaGrowth);
@@ -465,12 +429,7 @@ EQuotaResult ARoomBank::FinishQuotaRound(int32 Total)
 		return EQuotaResult::Filled;
 	}
 	// 주어진 판 안에 할당량을 못 채우면 완전 패배입니다. 같은 슬롯에서 새 방처럼 처음부터 다시 시작합니다
-	// 시체 판매기·전리품 드랍 같은 방 설정은 테스트하던 방식이 그대로 이어지도록 남깁니다
-	const bool bKeepCorpseLifts = Room->bCorpseLiftModules;
-	const bool bKeepMonsterDrops = Room->bMonsterDrops;
 	Room->Reset(UShopSettings::Get()->StartingMoney, Room->GetSaveSlot());
-	Room->bCorpseLiftModules = bKeepCorpseLifts;
-	Room->bMonsterDrops = bKeepMonsterDrops;
 	PullFromLedger();
 	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Quota not filled in %d rounds: the room starts over"), Rounds);
 	return EQuotaResult::Failed;
@@ -503,8 +462,6 @@ void ARoomBank::PullFromLedger()
 	QuotaGrowth = Room->QuotaGrowth;
 	QuotaBanked = Room->QuotaBanked;
 	QuotaRoundsPlayed = Room->QuotaRoundsPlayed;
-	bCorpseLiftModules = Room->bCorpseLiftModules;
-	bMonsterDrops = Room->bMonsterDrops;
 	ForceNetUpdate();
 	OnBankChanged.Broadcast();
 }

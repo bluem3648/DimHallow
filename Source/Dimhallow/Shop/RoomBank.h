@@ -121,14 +121,6 @@ public:
 	UPROPERTY()
 	int32 QuotaRoundsPlayed = 0;
 
-	/** Whether the host turned on corpse lift modules out in the woods on the lobby's map monitor */
-	UPROPERTY()
-	bool bCorpseLiftModules = false;
-
-	/** Whether killed monsters drop a sellable item, as the host set it on the lobby's map monitor. Saves from before the setting read as on */
-	UPROPERTY()
-	bool bMonsterDrops = true;
-
 	/** When the room was last saved, in UTC */
 	UPROPERTY()
 	FDateTime SavedAt;
@@ -221,14 +213,6 @@ public:
 	UPROPERTY()
 	TArray<FPlayerLoadout> Loadouts;
 
-	/** Whether the next maps place corpse lift modules out in the woods, as the host set it on the lobby's map monitor */
-	UPROPERTY()
-	bool bCorpseLiftModules = false;
-
-	/** Whether killed monsters drop a sellable item, as the host set it on the lobby's map monitor */
-	UPROPERTY()
-	bool bMonsterDrops = true;
-
 	/** Returns the items a player keeps, or null if none are recorded */
 	const FPlayerLoadout* FindLoadout(const FString& PlayerKey) const { return Loadouts.FindByPredicate([&PlayerKey](const FPlayerLoadout& L) { return L.PlayerKey == PlayerKey; }); }
 
@@ -277,14 +261,6 @@ private:
 	UPROPERTY()
 	int32 SavedQuotaRoundsPlayed = 0;
 
-	/** Corpse lift module setting at the last commit */
-	UPROPERTY()
-	bool bSavedCorpseLiftModules = false;
-
-	/** Monster drop setting at the last commit */
-	UPROPERTY()
-	bool bSavedMonsterDrops = true;
-
 	/** Save slot written by Commit */
 	UPROPERTY()
 	FString SaveSlot;
@@ -329,8 +305,7 @@ public:
 	/** Writes a room save to a slot. Returns false when it could not be written */
 	static bool WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
 		const TArray<FString>& UnlockedMaps = TArray<FString>(), const FString& SelectedMap = FString(), int32 ClearedQuotas = 0,
-		const TArray<FPlayerLoadout>& Loadouts = TArray<FPlayerLoadout>(), bool bCorpseLiftModules = false, bool bMonsterDrops = true,
-		int32 QuotaBanked = 0, int32 QuotaRoundsPlayed = 0, int32 QuotaGrowth = 0);
+		const TArray<FPlayerLoadout>& Loadouts = TArray<FPlayerLoadout>(), int32 QuotaBanked = 0, int32 QuotaRoundsPlayed = 0, int32 QuotaGrowth = 0);
 
 	/**
 	 *  Reads a room save from a slot. Returns null when the file is missing, broken or of another kind.
@@ -425,22 +400,6 @@ public:
 	/** Server: picks the map the party travels to next. Returns false for a map that is not on the list or still locked */
 	bool TrySelectMap(const FString& PackageName);
 
-	/** Whether the next maps place corpse lift modules out in the woods */
-	bool AreCorpseLiftModulesOn() const { return bCorpseLiftModules; }
-
-	/** Server: turns corpse lift modules on or off for the next maps. Saved with the room */
-	void SetCorpseLiftModules(bool bOn);
-
-	/** How killed monsters pay, one or the other: true drops a sellable trophy, false lets players drag the body off to sell */
-	bool AreMonsterDropsOn() const { return bMonsterDrops; }
-
-	/** Whether this room hauls goods: shopping carts and dragging items with right click. Goes with the trophy setting, so rooms that
-	 *  drag monster bodies have neither. Also true on worlds without a room */
-	static bool IsHaulingOn(const UObject* WorldContext);
-
-	/** Server: picks trophies (true) or dragging bodies (false). Saved with the room */
-	void SetMonsterDrops(bool bOn);
-
 	/** Temporary: true if the host picked the map debug mode, which opens the default map in AMapDebugGameMode. Always false in shipping builds */
 	bool IsDebugMapMode() const;
 
@@ -510,14 +469,6 @@ protected:
 	/** Rounds already played for the current quota */
 	UPROPERTY(ReplicatedUsing = OnRep_Bank)
 	int32 QuotaRoundsPlayed = 0;
-
-	/** Whether the next maps place corpse lift modules out in the woods */
-	UPROPERTY(ReplicatedUsing = OnRep_Bank)
-	bool bCorpseLiftModules = false;
-
-	/** Whether killed monsters drop a sellable item */
-	UPROPERTY(ReplicatedUsing = OnRep_Bank)
-	bool bMonsterDrops = true;
 
 	/** The open room the values come from. The host's game instance keeps it across map changes */
 	UPROPERTY(Transient)

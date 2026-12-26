@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DimhallowCharacter.h"
-#include "Interaction/SellMachineActor.h"
 #include "Shop/RoomBank.h"
 #include "Interaction/ShoppingCartActor.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
@@ -51,6 +50,7 @@
 #include "Items/ItemBase.h"
 #include "Items/ShotgunItem.h"
 #include "Items/FlashlightItem.h"
+#include "Items/MedkitItem.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimTypes.h"
 #include "Interaction/GeneratorActor.h"
@@ -79,7 +79,6 @@
 #include "Voice/VoiceMimicComponent.h"
 #include "FearSymptomComponent.h"
 #include "Interaction/UpgradeStationActor.h"
-#include "Interaction/CorpseLiftActor.h"
 
 ADimhallowCharacter::ADimhallowCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UPlayerMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -953,11 +952,11 @@ void ADimhallowCharacter::Tick(float DeltaSeconds)
 	}
 }
 
-/** True for a dead monster nobody can sell or drag, which must not block the aim at what lies behind or under it */
-static bool IsUselessCorpse(const AActor* Actor)
+/** True for a dead monster's body, which has nothing to do and must not block the aim at what lies behind or under it */
+static bool IsMonsterCorpse(const AActor* Actor)
 {
 	const AMonsterBase* Monster = Cast<AMonsterBase>(Actor);
-	return Monster && Monster->IsDead() && !Monster->CanBeSoldAsCorpse();
+	return Monster && Monster->IsDead();
 }
 
 void ADimhallowCharacter::UpdateInteractionTarget()
@@ -995,8 +994,8 @@ void ADimhallowCharacter::UpdateInteractionTarget()
             ECC_Visibility,
             QueryParams
         );
-        // 팔 수 없는 시체는 할 일이 없으므로 뚫고 봅니다. 시체에 가린 전리품을 겨눌 수 있어야 합니다
-        for (int32 Try = 0; Try < 4 && bHit && IsUselessCorpse(Hit.GetActor()); ++Try)
+        // 시체는 할 일이 없으므로 뚫고 봅니다. 시체에 가린 전리품을 겨눌 수 있어야 합니다
+        for (int32 Try = 0; Try < 4 && bHit && IsMonsterCorpse(Hit.GetActor()); ++Try)
         {
             QueryParams.AddIgnoredActor(Hit.GetActor());
             bHit = GetWorld()->LineTraceSingleByChannel(Hit, ViewLocation, TraceEnd, ECC_Visibility, QueryParams);
@@ -1012,11 +1011,6 @@ void ADimhallowCharacter::UpdateInteractionTarget()
                     UInteractable::StaticClass()))
             {
                 NewTarget = HitActor;
-            }
-            // 살아 있는 괴물이나 팔 수 없는 시체는 대상이 아닙니다
-            if (const AMonsterBase* Monster = Cast<AMonsterBase>(NewTarget); Monster && !Monster->CanBeSoldAsCorpse())
-            {
-                NewTarget = nullptr;
             }
         }
     }
@@ -1526,10 +1520,6 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	AChurchAltarActor* Altar = Cast<AChurchAltarActor>(Target);
 	AExitKeySlot* KeySlot = Cast<AExitKeySlot>(Target);
 	AUpgradeStationActor* UpgradeStation = Cast<AUpgradeStationActor>(Target);
-	// 죽은 괴물의 몸은 끌거나 놓거나 거듭니다. 거리는 몸이 직접 검사합니다(배우 위치는 죽은 자리라 몸과 떨어져 있을 수 있습니다)
-	if (AMonsterBase* Corpse = Cast<AMonsterBase>(Target)) return Corpse->HandleDragRequest(this);
-	// 시체 리프트도 판이 넓어 중심까지 선을 긋지 않고 리프트가 거리를 직접 검사합니다
-	if (ACorpseLiftActor* CorpseLift = Cast<ACorpseLiftActor>(Target)) return CorpseLift->HandleInteractionRequest(this);
 	// 보충 요청 단말기는 시선과 거리, 방 돈을 직접 검사합니다
 	if (AReviveTerminalActor* Terminal = Cast<AReviveTerminalActor>(Target)) return Terminal->HandleInteractionRequest(this);
 	// 키카드 발권기도 시선과 거리를 직접 검사합니다
@@ -1538,8 +1528,6 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 	if (ARitualAltarActor* RitualAltar = Cast<ARitualAltarActor>(Target)) return RitualAltar->HandleInteractionRequest(this);
 	// 시작 리프트에서도 팔 수 있습니다. 발판 위 물건이 선을 막으므로 겨누는 부위(버튼·발판)를 리프트가 직접 검사합니다
 	if (AStartLiftActor* StartLift = Cast<AStartLiftActor>(Target)) return StartLift->HandleInteractionRequest(this);
-	// 판매 리프트도 올려놓은 물건이 선을 막으므로 겨누는 부위를 직접 검사합니다
-	if (ASellMachineActor* SellShop = Cast<ASellMachineActor>(Target)) return SellShop->HandleInteractionRequest(this);
 	// 카트는 E가 아니라 우클릭으로 밉니다
 	if (Cast<AShoppingCartActor>(Target)) return false;
 	if (!IsValid(Item) && !IsValid(Generator) && !IsValid(Exit) && !IsValid(Shop)
@@ -1584,8 +1572,8 @@ bool ADimhallowCharacter::ProcessInteractionRequest(AActor* Target)
 		ECC_Visibility,
 		QueryParams
 	);
-	// 겨눌 때와 같이 팔 수 없는 시체는 뚫고 봅니다
-	for (int32 Try = 0; Try < 4 && bHit && IsUselessCorpse(Hit.GetActor()); ++Try)
+	// 겨눌 때와 같이 시체는 뚫고 봅니다
+	for (int32 Try = 0; Try < 4 && bHit && IsMonsterCorpse(Hit.GetActor()); ++Try)
 	{
 		QueryParams.AddIgnoredActor(Hit.GetActor());
 		bHit = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, QueryParams);
@@ -1707,6 +1695,12 @@ void ADimhallowCharacter::UseItemPressed()
 
 	// 발전기 수리 중에는 손이 묶여 있으므로 아이템을 사용하지 않습니다.
 	AItemBase* Item = Inventory->GetEquippedItem();
+	// 기절해 있으면 손에 든 구급상자를 자신에게만 쓸 수 있습니다
+	if (bDowned)
+	{
+		if (Item && Item->CanUseWhileDowned() && CanReviveSelf()) Item->RequestStartUse();
+		return;
+	}
 	// 로비에서는 아이템을 쓰지 않습니다(들고 다니기만 합니다). 맨손 주먹질은 됩니다
 	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && IsInLobbyLevel()) LobbyUseRefusedTime = GetWorld()->GetTimeSeconds();
 	else if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()) Item->RequestStartUse();
@@ -1718,15 +1712,14 @@ bool ADimhallowCharacter::CanGrabFocusedItem() const
 {
 	const AItemBase* FloorItem = Cast<AItemBase>(FocusedInteractable.Get());
 	return FloorItem && FloorItem->CanBeGrabbed() && !Inventory->IsHoldingHeavyItem()
-		// 로비에서 시체 끌기를 고른 방에서는 우클릭으로 물건을 잡지 못합니다. 서버도 다시 봅니다
-		&& CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && ARoomBank::IsHaulingOn(this);
+		&& CanUseItemInput() && !RepairGenerator && !IsKnockedDown();
 }
 
 AShoppingCartActor* ADimhallowCharacter::GetPushableFocusedCart() const
 {
 	AShoppingCartActor* Cart = Cast<AShoppingCartActor>(FocusedInteractable.Get());
 	return Cart && Cart->CanBePushed() && !Inventory->IsHoldingHeavyItem() && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()
-		&& ARoomBank::IsHaulingOn(this) ? Cart : nullptr;
+		? Cart : nullptr;
 }
 
 void ADimhallowCharacter::GrabPressed()
@@ -1750,7 +1743,7 @@ void ADimhallowCharacter::GrabPressed()
 void ADimhallowCharacter::ServerStartPushCart_Implementation(AShoppingCartActor* Cart)
 {
 	StopGrabOnServer();
-	if (!IsValid(Cart) || Inventory->IsHoldingHeavyItem() || IsOutOfPlay() || IsKnockedDown() || RepairGenerator || !ARoomBank::IsHaulingOn(this)) return;
+	if (!IsValid(Cart) || Inventory->IsHoldingHeavyItem() || IsOutOfPlay() || IsKnockedDown() || RepairGenerator) return;
 	if (!Cart->StartPush(this)) return;
 	PutAwayForGrabOnServer();
 	PushingCart = Cart;
@@ -1819,7 +1812,6 @@ void ADimhallowCharacter::PutAwayForGrabOnServer()
 void ADimhallowCharacter::ServerStartGrab_Implementation(AItemBase* Item)
 {
 	StopGrabOnServer();
-	if (!ARoomBank::IsHaulingOn(this)) return;
 	if (!IsValid(Item) || !Item->CanBeGrabbed() || Item->GetGrabbedBy() || Inventory->IsHoldingHeavyItem()
 		|| IsOutOfPlay() || IsKnockedDown() || RepairGenerator || Item->GetItemMassKg() > FMath::Max(GrabMaxMassKg, GrabDragMaxMassKg)) return;
 	FVector Eyes;
@@ -1992,7 +1984,6 @@ void ADimhallowCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(ADimhallowCharacter, KnockDownCount);
 	DOREPLIFETIME(ADimhallowCharacter, KnockDownYaw);
 	DOREPLIFETIME(ADimhallowCharacter, PunchCount);
-	DOREPLIFETIME(ADimhallowCharacter, DraggingCorpse);
 	DOREPLIFETIME(ADimhallowCharacter, CarriedTeammate);
 	DOREPLIFETIME(ADimhallowCharacter, ShoulderCarrier);
 	DOREPLIFETIME(ADimhallowCharacter, PushingCart);
@@ -3537,14 +3528,6 @@ void ADimhallowCharacter::DownOnServer()
 	UE_LOG(LogDimhallow, Log, TEXT("[Downed][Server] Downed: %s"), *GetName());
 }
 
-void ADimhallowCharacter::HoldForRideOnServer()
-{
-	if (!HasAuthority() || IsOutOfPlay()) return;
-	// 처형처럼 서버가 몸을 옮기므로 스스로는 움직이지 못합니다
-	GetCharacterMovement()->StopMovementImmediately();
-	GetCharacterMovement()->DisableMovement();
-}
-
 float ADimhallowCharacter::GetGiveUpProgress() const
 {
 	if (GiveUpHoldStart < 0.0 || !GetWorld()) return -1.0f;
@@ -3791,7 +3774,9 @@ float ADimhallowCharacter::GetCarryMoveSpeed() const
 {
 	// 배터리·무거운 폐기물을 안고 있을 때 속도 상한(0이면 제한 없이 평소처럼 걷고 뜁니다). 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
 	const AItemBase* Held = Inventory ? Inventory->GetEquippedItem() : nullptr;
-	return Held && !bDowned && Held->GetCarryMoveSpeed() > 0.0f ? Held->GetCarryMoveSpeed() : -1.0f;
+	if (!Held || bDowned || Held->GetCarryMoveSpeed() <= 0.0f) return -1.0f;
+	// 달리면 걷는 속도의 CarrySprintScale배가 됩니다. 달리는 상태도 모든 컴퓨터에 복제됩니다
+	return Held->GetCarryMoveSpeed() * (IsSprintingNow() ? CarrySprintScale : 1.0f);
 }
 
 float ADimhallowCharacter::GetTeammateCarryMoveSpeed() const
@@ -4040,13 +4025,6 @@ void ADimhallowCharacter::ApplyShoulderCarryPose(USkeletalMeshComponent* PoseMes
 	Held->SetWorldTransform(OnShoulder);
 }
 
-float ADimhallowCharacter::GetCorpseDragMoveSpeed() const
-{
-	// 시체를 끄는 사람과 거드는 사람 모두 시체가 정한 빠르기로만 걷습니다. 거드는 사람이 많을수록 빨라집니다
-	const AMonsterBase* Corpse = DraggingCorpse.Get();
-	return Corpse && !bDowned ? Corpse->GetDragMoveSpeed() : -1.0f;
-}
-
 float ADimhallowCharacter::GetItemUseMoveSpeed() const
 {
 	// 붕대를 감거나 구급상자로 치료하는 동안은 천천히 걷기만 됩니다. 사용 상태는 아이템이 모든 컴퓨터에 복제합니다
@@ -4163,6 +4141,21 @@ bool ADimhallowCharacter::IsOutOfPlay() const
 {
     return bEscaped || bDowned || !ARoundState::IsPlaying(GetWorld());
 }
+bool ADimhallowCharacter::CanReviveSelf() const
+{
+	return !Executor && !ShoulderCarrier && MayGetUpAlone();
+}
+
+bool ADimhallowCharacter::MayGetUpAlone() const
+{
+	if (!bDowned || bDead || bEscaped || !Inventory) return false;
+	// 탈출 리프트가 출발하면 아무도 되살아나지 못합니다. 이때도 참이면 남은 사람이 죽을 때까지 판이 끝나지 않습니다
+	if (AExitGateActor::GetDepartTime(GetWorld()) >= 0.0) return false;
+	for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
+		if (Cast<AMedkitItem>(Inventory->GetSlotItem(Slot))) return true;
+	return false;
+}
+
 bool ADimhallowCharacter::CanPlay() const
 {
     return !IsOutOfPlay() && !bDisconnectDropPending && !IsActorBeingDestroyed();

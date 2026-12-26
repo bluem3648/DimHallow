@@ -80,7 +80,6 @@
 | Hunter | S | Normal | 1 | `Modules/Hunter/Lv_Hunter_S01` (버려진 사냥꾼 작업장 + 훈제실, 가중치 1.0, `MapLabel` "사냥꾼 작업장") |
 | Campsite | S | Normal | 1 | `Modules/Campsite/Lv_Campsite_S01` (버려진 야영지, 가중치 1.0, `MapLabel` "야영지") |
 | Ritual | S | Normal | 1 | `Modules/Ritual/Lv_Ritual_S01` (제단과 궤짝이 있는 의식터, 가중치 1.0, `MapLabel` "의식터") |
-| CorpseLift | S | **CorpseLift** | 2 | `Modules/CorpseLift/Lv_CorpseLift_S01` (빈터 가운데 시체 리프트 `ACorpseLiftActor` 하나만. 로비에서 켠 방에서만 들어감, 아래 "시체 판매기 모듈" 참고. 지도 이름 "시체 판매기") |
 | Landfill | M | Normal | 1 | `Modules/Landfill/Lv_Landfill_M01` (흙둑으로 두른 매립 구덩이, 폐기물 의뢰의 목적지, 가중치 1.0, `MapLabel` "매립지") |
 | Altar | S | Normal | 1 | `Modules/Altar/Lv_Altar_S01` (의식터를 복제해 제단에 `ARitualAltarActor`를 넣은 것, 의식 의뢰의 목적지, 가중치 1.0, `MapLabel` "제단") |
 
@@ -94,10 +93,7 @@
        - **발전기 곁**(기준): 그 후보 가운데 가장 가까운 발전기까지의 거리가 제일 짧은 자리를 고른다. 거리가 `ShelterMaxGeneratorDistance`(300m)를 넘으면 경고만 남긴다 — 자리가 모자라 두 규칙을 같이 지킬 수 없다는 뜻이고, 배치는 그대로 진행한다.
        - 등급이 맞는 필수 슬롯이 모자라면 놓은 개수만큼만 들어가고 경고가 남는다.
        - 2026-11-26에 순서를 뒤집었다. 처음에는 200m 안을 후보로 걸러 놓고 그중 가장 먼 자리를 골랐는데, 메인 맵 18칸으로 시뮬레이션해 보니 **쉘터 배치의 45%에서 200m 안에 빈 M 슬롯이 아예 없어** 근접 규칙이 통째로 버려졌고, 가장 가까운 발전기까지 중앙값 348m였다. 지금 방식은 간격 250m를 100% 지키면서 그 거리를 중앙값 269m로 줄인다. 그래도 200m 안에 셋 다 들어가는 배치는 18%뿐인데, M 슬롯 아홉 칸 중 넷(시작 1 + 발전기 3)이 먼저 차는 배치에서는 "250m 떨어지고 200m 안"을 동시에 만족할 수 없는 경우가 많기 때문이다. 더 줄이려면 M 슬롯을 더 촘촘히 깔아야 한다
-     - **시체 판매기 모듈**(2026-12-19, 시험 중인 방식): 방장이 로비 행선지 모니터의 "판 설정 → 숲 곳곳 시체 판매기 2곳"을 켠 방에서만 쉘터 **다음에** `CorpseLiftCount`(2)개가 S 자리에 들어간다. 시체를 쉘터 하나까지 끌고 오기 힘들어서 숲 곳곳에 판매기를 두는 방식이고, 몬스터가 죽으면 드랍템을 떨구는 다른 방식과 견주어 보려고 켜고 끌 수 있게 했다. 쉘터 입구 옆 시체 리프트는 켜도 그대로 남는다.
-       - 자리 묶음마다 "쉘터까지 거리와 판매기끼리 거리 중 가장 짧은 것"을 점수로 매기고, 가장 좋은 점수의 `CorpseLiftScoreShare`(0.8) 이상인 묶음 중 하나를 시드로 고른다. 늘 멀지만 판마다 자리가 조금씩 바뀐다(메인 맵 S 6칸 → 15묶음).
-       - 꺼져 있으면 시드의 무작위 흐름을 건드리지 않아 예전과 같은 시드는 같은 맵이다. 설정은 방 세이브(`URoomSaveGame::bCorpseLiftModules`, 처음에는 꺼짐)에 남고, 디렉터의 `bCorpseLiftModules`가 시드와 함께 복제되어 클라이언트도 같은 맵을 만든다. 개발 빌드에서는 `-CorpseLiftModules=1/0` 명령줄, 로비에서는 `TestCorpseLiftModules 1/0` 명령으로도 바꿀 수 있다.
-       - 시체 리프트는 땅을 판다. 판매기 2곳과 우물 2개가 같이 서는 판(시드 20)에서도 쉘터 몫까지 6칸을 써서, 2026-12-19에 지형 구멍을 6칸에서 10칸으로 늘린 뒤로는 넉넉하다(아래 "땅 파기").
+     - **시체 판매기 모듈**(2026-12-19~12-26): 숲 곳곳에 시체 리프트 모듈 2개를 세우던 방식은 2026-12-26에 시체 끌기와 함께 지웠다(`CorpseLift` 역할, `CorpseLiftCount`, `Lv_CorpseLift_S01`, 로비 설정, 방 세이브의 `bCorpseLiftModules` 모두 삭제). 예전 세이브에 남은 값은 읽을 때 무시된다.
   3. 빈 슬롯: 남은 슬롯 중 `EmptySlotRatio`만큼 비운다(기본값 0.25, `Lv_MapGen_Main` 디렉터는 0). 단 필수 포함 총 모듈 수가 `MinModuleCount`(6) 아래로 내려가지 않게 한다.
   4. 일반 모듈: 나머지 슬롯을 순서대로 같은 등급의 Normal 모듈로 채운다(가중치, `MaxCount` 적용). 맞는 모듈이 없으면 빈 슬롯으로 남는다.
 - 실행
@@ -449,9 +445,13 @@
 - 놓는 규칙은 아이템 버리기와 같다(`UInventoryComponent::GiveItemOnFloor`). 자리를 못 찾으면 아이템을 지우고 구매를 실패 처리해서 기존 환불 경로(`ClientRefundPurchase`)로 돈이 돌아간다.
 - 꺼 두면(기본값) 예전처럼 다음 판에 지급된다. 로비 자판기 7대는 그대로 꺼져 있다.
 
-### 판매 리프트 `ASellMachineActor` — 2026-12-24에 되살림, 시작 리프트로도 팔 수 있음
+### 판매 리프트 `ASellMachineActor` — 2026-12-26에 다시 지움, 파는 곳은 시작 리프트뿐
 
-> **지금 규칙 (2026-12-24)**: 쉘터에 판매 리프트(`Shop_SellLift`, (−1290, 390, 0), 상점 창구 북쪽)를 다시 놓았다. 시작 리프트로 파는 기능도 그대로 남아 둘 중 아무 데서나 판다.
+> **지금 규칙 (2026-12-26)**: 쉘터의 작은 판매 리프트(`Shop_SellLift`, (−1290, 390, 0))와 클래스(`SellMachineActor.h/.cpp`), 테스트 `Dimhallow.Interaction.SellMachine`을 지웠다. **모든 판매는 쉘터의 시작 리프트(`AStartLiftActor`)로만** 한다. 쉘터 껍데기 메시(`SM_Shelter_Shell`)의 판매 갱도 구멍(`LIFT_HOLE`)도 메웠다(`build_shelter.py` → `run_shell.py`로 다시 만들어 리임포트). 시체 리프트(`ACorpseLiftActor`)도 함께 지웠다.
+>
+> 아래는 2026-12-24에 되살렸을 때의 기록이다.
+>
+> **당시 규칙 (2026-12-24)**: 쉘터에 판매 리프트(`Shop_SellLift`, (−1290, 390, 0), 상점 창구 북쪽)를 다시 놓았다. 시작 리프트로 파는 기능도 그대로 남아 둘 중 아무 데서나 판다.
 > - 값과 정산은 시작 리프트와 같다: 판매 가격표(`FShopRules::GetSellPrice`)대로 사고, 값이 0인 것은 도로 올려 보낸다. 판 돈은 바로 방 돈에 들어가고 할당량에도 쌓인다.
 > - 카트를 판에 올리면 카트는 같이 다녀오고 안에 든 물건만 팔린다.
 > - 내려가다 죽은 사람의 유골함은 팔지 않고 올려 보낸다. 일부러 올려 둔 유골함은 판다.
@@ -466,7 +466,7 @@
 > - **무엇이든 판다** (2026-12-19): 판매품이 아니어도 판매가 표 `/Game/Shop/DT_ItemSellPrice`(원본 시트 `SourceArt/Shop/ItemSellPrice.csv`, 행 구조 `FItemSellPriceRow`)에 값이 있으면 판다. 값 0은 팔지 않음(키카드). 표에 없는 판매품은 자기 `Price`, 그 밖은 `UnlistedSellPrice`(10). 겹친 아이템은 1개 값 × 개수. 계산은 `FShopRules::GetSellPrice`, 설정은 Project Settings → Game → Shop → Selling. 첫 값은 쉘터 창구 구매가의 약 40%라 사서 되팔면 손해다.
 > - **할당량·환금 값 조정** (2026-12-19): 할당량 첫 판 $1000, 클리어마다 +$300(지금은 +$250~400 무작위, `UShopSettings::FirstQuota`/`QuotaIncreaseMin`/`QuotaIncreaseMax`, 예전 300/+150). 환금 값은 동전 100→**150**, 옥 토템 300→**400**, 유골함 100→**200**(표와 `ARelicItem` 기본값). 괴물 시체(200~450)와 발전기 의뢰 보상(300)은 그대로라, 보물만으로는 못 채우고 괴물 사냥이나 의뢰를 해야 키카드가 나온다. **2026-12-24에 다시 바꿈**: 동전 **100**, 옥 토템 **150**, 유골함 **100**. 탈출 보상(100 + 사람당 50)은 없앴다. 할당량은 3판(`QuotaRounds`)에 걸쳐 모으고, 키카드는 그 판에서 할당량의 5분의 1만 벌면 나온다(자세한 규칙은 README).
 > - **올라오는 동안 버린 물건** (2026-12-19): 리프트는 매 프레임 자리를 옮길 뿐 물리로 밀어 올리지 않으므로, 판 시작 연출로 올라오는 동안 발판에 떨어진 물건은 발판에 파묻혀 갱도로 빠졌다. 이제 올라오는 동안에도 판매 왕복처럼 발판 위 물건과 카트를 붙잡아 같이 올리고 다 올라오면 놓는다(`UpdateRiseOnServer`, 테스트 `Dimhallow.Interaction.StartLiftRise`).
-- **쇼핑 카트** (2026-12-19): 로비에서 "전리품 줍기"를 고른 방에서만 나온다(2026-12-24, 시체 끌기를 고르면 수레도 없고 우클릭으로 아이템을 잡는 것도 안 된다: `ARoomBank::IsHaulingOn`. 아이템 물리는 늘 켜져 있다). 판이 진행되는 맵이면 시작 리프트(`AStartLiftActor`)가 BeginPlay에서 옆에 카트(`AShoppingCartActor`)를 한 대 세운다. 자리는 `CartOffset`(330, 150, 2), 방향 `CartYaw` 180이라 코가 리프트를 향한다. 카트를 보고 우클릭을 누르고 있으면 몸 앞(`PushHoldDistance` 105cm)에 두고 밀며, 걷는 속도는 `PushMoveSpeed` 300으로 묶인다. 아이템 끌기에는 안내 문구를 띄우지 않고, 잡고 있는 동안만 화면 가운데 조준점 자리에 작은 손(`/Game/UI/SilentFog/T_Icon_grab_hand`, 원본 `SourceArt/UI/make_grab_hand.py`)이 뜬다. 시선을 빨리 돌려도 놓치지 않고, 사람과 `PushHoldDistance + PushBreakDistance`(215cm)보다 멀어질 때만 놓친다. 카트째 리프트 발판에 올리고 버튼을 누르면 카트도 같이 내려갔다 오고, 안의 물건만 팔린다. 메시 `/Game/Items/ShoppingCart/SM_ShoppingCart`(원본 `SourceArt/Items/ShoppingCart/build_cart.py` → `blender -b --python`), 충돌은 속이 빈 바구니 7조각.
+- **쇼핑 카트** (2026-12-19): 늘 나온다(2026-12-24~12-26에는 로비에서 "시체 끌기"를 고른 방에 수레와 우클릭 들기가 없었으나, 시체 끌기를 지우며 그 설정도 없앴다). 판이 진행되는 맵이면 시작 리프트(`AStartLiftActor`)가 BeginPlay에서 옆에 카트(`AShoppingCartActor`)를 한 대 세운다. 자리는 `CartOffset`(330, 150, 2), 방향 `CartYaw` 180이라 코가 리프트를 향한다. 카트를 보고 우클릭을 누르고 있으면 몸 앞(`PushHoldDistance` 105cm)에 두고 밀며, 걷는 속도는 `PushMoveSpeed` 300으로 묶인다. 아이템 끌기에는 안내 문구를 띄우지 않고, 잡고 있는 동안만 화면 가운데 조준점 자리에 작은 손(`/Game/UI/SilentFog/T_Icon_grab_hand`, 원본 `SourceArt/UI/make_grab_hand.py`)이 뜬다. 시선을 빨리 돌려도 놓치지 않고, 사람과 `PushHoldDistance + PushBreakDistance`(215cm)보다 멀어질 때만 놓친다. 카트째 리프트 발판에 올리고 버튼을 누르면 카트도 같이 내려갔다 오고, 안의 물건만 팔린다. 메시 `/Game/Items/ShoppingCart/SM_ShoppingCart`(원본 `SourceArt/Items/ShoppingCart/build_cart.py` → `blender -b --python`), 충돌은 속이 빈 바구니 7조각.
   - **몸으로 부딪힐 때와 안의 짐** (2026-12-25): 우클릭으로 잡지 않고 몸으로 닿으면 `BodyNudgeSpeed`(30cm/s)까지만 밀린다. 잡고 미는 동안 바구니 안의 물건은 카트에 고정돼(`AItemBase::SetRidingOn`) 급회전·급정지에도 쏟아지지 않고, 손을 놓거나 리프트가 옮기기 시작하면 다시 물리로 돌아온다. 미는 도중에도 E로 줍는 것은 된다. 카트를 겨누면 "우클릭 꾹: 카트 밀기"가 뜬다.
   - **손에 든 것** (2026-12-25): 카트 밀기와 아이템 우클릭 들기는 뭘 들고 있어도 된다. 든 것은 제자리 칸에 넣었다가 우클릭을 떼면 다시 꺼낸다. 두 팔로 안는 배터리·드럼통·재물을 들고 있을 때만 안 된다.
   - **발에 차이는 물건** (2026-12-25): 엔진이 몸 주변 물건을 밀어내는 힘은 아이템에는 쓰지 않고(`UPlayerMovementComponent`), `KickSpeedScale`(0.45)·`KickLift`(45)로만 밀린다. 시작 리프트 발판 위의 물건은 차이지 않고, 발판 밑으로 빠지면 다시 올려놓는다(`AStartLiftActor::WatchDeck`).
@@ -493,7 +493,7 @@
   - 판마다 `UShopSettings::SubMissions`에서 `SubMissionOffers`(5)개까지 무작위로 올라온다(목록이 짧으면 전부). 그 맵에서 할 수 없는 의뢰(`PrepareOffer`가 false, 예: 발전기가 없는 맵의 발전기 의뢰)는 빠진다.
   - **한 번에 하나**만 진행한다(`ARoundState::ActiveSubMission`). 진행 중인 의뢰만 일을 센다. 끝나면 보상이 바로 방 금고에 들어가고(할당량에도 쌓임) 다음 의뢰를 받을 수 있다. 포기는 두 번 눌러야 하고, 포기한 의뢰는 그 판에 다시 받을 수 없다.
   - 할당량 모니터는 할당량 10초, 진행 중인 의뢰 6초를 번갈아 보여 준다.
-- **발전기 돌리기 의뢰 `URepairGeneratorsMission`**: 맵의 발전기를 모두 켜기, 보상 300. 수주하면 지도에 발전기가 보이고(`ARoundState::bGeneratorsOnMap`, 그 전에는 지도에 없음) 배터리가 없는 발전기 수만큼 배터리가 시작 리프트로 올라온다(`BatteriesPerGenerator` 1, `SpareBatteries` 0). 이미 켜 둔 발전기도 센다. 맵 생성 때 배터리를 아이템 자리에 깔던 것은 `AMapGenDirector::bScatterBatteries`(기본 꺼짐)로 막았다.
+- **발전기 돌리기 의뢰 `URepairGeneratorsMission`**: 맵의 발전기를 모두 켜기, 보상 300. 수주하면 지도에 발전기와 수리 상태가 보이고(`ARoundState::bGeneratorsOnMap`, 그 전에는 다른 모듈처럼 "발전기" 자리만 표시) 배터리가 없는 발전기 수만큼 배터리가 시작 리프트로 올라온다(`BatteriesPerGenerator` 1, `SpareBatteries` 0). 이미 켜 둔 발전기도 센다. 맵 생성 때 배터리를 아이템 자리에 깔던 것은 `AMapGenDirector::bScatterBatteries`(기본 꺼짐)로 막았다.
 - 개발용 명령: `TestCommission 번호`(어디서든 수주, −1은 포기), `TestSubMission 이벤트 개수`.
 - 테스트: `Dimhallow.Match.Commission`(목록, 수주·포기, 발전기 의뢰, 발권기), `Dimhallow.Escape.Exit`(키카드만으로 열림).
 
@@ -1052,7 +1052,7 @@
 - 수주하면 재물 하나가 시작 리프트로 올라오고(제단에 이미 재물이 있으면 안 보냄), `ARoundState::bAltarOnMap`이 켜져 지도의 제단에 "의식 치르는 곳"이 그려진다. 끝나거나 포기하면 꺼진다
 - 재물을 안고 제단을 보며 E → 재물이 제단 위로 옮겨진다(손에서 사라짐, 12m 안 괴물이 들음). 그다음 제단 앞 2.8m(`ChantReach`) 안에서 **E를 꾹 누르면** 의식이 진행된다(`RitualSeconds` 20초). 여럿이 눌러도 빨라지지 않는다. 손을 떼거나 기절하거나 멀어지면 멈추고, 한 만큼은 남는다
 - 의식 중 위험: 촛불이 빛 미끼가 되고 소리가 60m까지 퍼져 주변 괴물을 부른다. 의식 전용 괴물은 나중에 만들 예정. 주문 소리 에셋(`ChantSound`)은 아직 없어 귀에는 들리지 않는다
-- 아이템 `AOfferingItem` 재물(묶인 짐승): 두 팔, 40kg, 들고 있으면 최고 160cm/s, 내려놓으면 15m 안 괴물이 들음. 메시 `/Game/Items/Meshes/Offering/SM_Item_Offering`(옆으로 누운 어린 사슴, 앞다리·뒷다리를 밧줄로 묶음, 약 94×57×31cm, 박스 충돌 2). 원본 `SourceArt/Items/Offering/build_offering.py`. 재질 `M_Hide`→`MI_Hunter_Hide`, `M_Dark`→`MI_Hunter_Smoked`, `M_Belly`→`MI_Ritual_Wax`, `M_Rope`→`MI_Lib_Rope`. 판매가 표에 `Offering` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
+- 아이템 `AOfferingItem` 재물(묶인 짐승): 두 팔, 40kg, 들고 있으면 걸을 때 최고 160cm/s(달리면 2.6배), 내려놓으면 15m 안 괴물이 들음. 메시 `/Game/Items/Meshes/Offering/SM_Item_Offering`(옆으로 누운 어린 사슴, 앞다리·뒷다리를 밧줄로 묶음, 약 94×57×31cm, 박스 충돌 2). 원본 `SourceArt/Items/Offering/build_offering.py`. 재질 `M_Hide`→`MI_Hunter_Hide`, `M_Dark`→`MI_Hunter_Smoked`, `M_Belly`→`MI_Ritual_Wax`, `M_Rope`→`MI_Lib_Rope`. 판매가 표에 `Offering` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
 - 드는 자세(2026-12-20): 처음에는 묶은 다리(+Y)가 플레이어 쪽을 향해 가슴에 박혀 보였다. 메시를 Y로 뒤집어 다리를 -Y(들면 앞쪽)로 돌리고, `HeldOffset` (55, 0, −32)로 등 쪽이 눈에서 40cm 앞에 오게 했다. 아래를 보면 화면에 고정된 물건이 몸 쪽으로 돌아 들어와서, `AItemBase::HeldViewMinPitch`(재물 −20°, 드럼통 −25°)보다 더 숙여도 따라 내려가지 않게 했다
 - 테스트 `Dimhallow.Match.Ritual`
 
@@ -1235,7 +1235,7 @@
   - 위에 얹힌 잡동사니와 깡통은 각 컴퓨터가 따로 물리로 떨어뜨리고 6초 뒤 멈춘다. 사람과 괴물을 막지 않는다
   - 쥐는 달리는 자세 6개(`SM_Rat_Run0~5`)를 자세별 인스턴스 묶음으로 돌려 그린다. 처음 그릴 때 늦게 나타나지 않게 시작할 때 미리 만들어 둔다
   - 모델은 `SourceArt/MapGen/Junkyard/Search/build_search.py`가 GLB에서 만든다. 재질은 공용 `M_GenProp`(BaseColor·ORM·Normal·Brightness)
-- **교회 제단 `AChurchAltarActor`**: `Lv_Church_L01`의 `ChurchAltar`. 완전히 죽은 사람은 교회가 없는 판에서도 죽은 자리에 유골함(`ARelicItem`, "(이름)의 유골함", 한 손, 모델 `SM_Item_Relic`)을 남긴다. 유골함을 들고 제단에서 E를 누르면 30초 뒤 제단 앞에 빈손으로 부활한다(`ReturnFromDeathOnServer`). 자리를 떠도 되고, 교회마다 한 번뿐이다
+- **교회 제단 `AChurchAltarActor`**: `Lv_Church_L01`의 `ChurchAltar`. 완전히 죽은 사람은 교회가 없는 판에서도 죽은 자리에 유골함(`ARelicItem`, "(이름)의 유골함", 한 손, 모델 `SM_Item_Relic`)을 남긴다. 유골함을 들고 제단에서 E를 누르면 30초 뒤 제단 앞에 빈손으로 부활한다(`ReturnFromDeathOnServer`). 자리를 떠도 되고, 횟수 제한 없이 부활이 끝나면 다음 유골함을 다시 받는다
   - 죽은 사람이 나가 버린 유골함은 올릴 수 없고, 기다리는 중에 나가면 30초를 다 채우지 않고 곧바로 제단이 다시 열린다(`IsLeaving`)
   - 제단 위에 있던 아이템 영역 01은 신자석 `Pew_02` 위로 옮겼다
 

@@ -2,6 +2,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "Match/RoundState.h"
 #include "UObject/ConstructorHelpers.h"
 
 const TCHAR* AKeycardItem::MeshPath = TEXT("/Game/Items/Meshes/Keycard/SM_Item_Keycard.SM_Item_Keycard");
@@ -29,4 +30,12 @@ AKeycardItem::AKeycardItem()
 	HandGripRotation = (FRotator(0.0f, 90.0f, 90.0f).Quaternion() * Portrait).Rotator();
 	HandFingerCurl = 45.0f;
 	HandThumbCurl = 15.0f;
+}
+
+void AKeycardItem::OnPickedUp(APawn* NewHolder)
+{
+	Super::OnPickedUp(NewHolder);
+	// 누구든 카드를 주우면 그때부터 팀 모두의 지도에 탈출구가 나옵니다
+	if (!HasAuthority() || !NewHolder) return;
+	if (ARoundState* Round = ARoundState::Find(GetWorld())) Round->RevealExitOnMap();
 }

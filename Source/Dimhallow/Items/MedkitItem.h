@@ -78,6 +78,9 @@ public:
 	/** Upgrades this kind of item can take at the station: levels 1 to 3 */
 	virtual int32 GetMaxUpgradeLevel() const override { return 3; }
 
+	/** A downed holder can use it on themselves */
+	virtual bool CanUseWhileDowned() const override { return true; }
+
 	/** Slows the healer while reviving */
 	virtual float GetUseMoveSpeed() const override { return ReviveTarget ? ReviveMoveSpeed : -1.0f; }
 
@@ -89,7 +92,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Item|Medkit")
 	float GetReviveProgress() const;
 
-	/** Returns the downed teammate the holder could start reviving right now, or null. Works on any machine */
+	/** Returns the downed teammate (or the holder, if downed) the holder could start reviving right now, or null. Works on any machine */
 	ADimhallowCharacter* FindReviveTarget() const;
 
 protected:

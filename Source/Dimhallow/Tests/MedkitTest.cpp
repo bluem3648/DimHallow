@@ -103,6 +103,27 @@ bool FMedkitTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Medkit used up"), !IsValid(Medkit));
     TestNull(TEXT("Slot emptied"), Inventory->GetEquippedItem());
 
+    // 구급상자를 가진 채 기절하면 스스로 일어날 수 있고, 다른 사람은 치료하지 못합니다.
+    TestFalse(TEXT("A standing player has nothing to revive on themselves"), Healer->CanReviveSelf());
+    UHealthComponent* HealerHealth = Healer->FindComponentByClass<UHealthComponent>();
+    auto DownHealer = [Healer, HealerHealth]()
+    {
+        HealerHealth->CurrentHealth = HealerHealth->MaxHealth;
+        HealerHealth->OnOwnerTakeAnyDamage(Healer, HealerHealth->MaxHealth, nullptr, nullptr, nullptr);
+    };
+    Medkit = World->SpawnActor<AMedkitItem>();
+    Inventory->TryAddItem(Medkit);
+    DownHealer();
+    TestTrue(TEXT("Downed holder can revive themselves"), Healer->CanReviveSelf());
+    TestEqual(TEXT("Downed holder treats themselves"), Medkit->FindReviveTarget(), static_cast<ADimhallowCharacter*>(Healer));
+    Use(Medkit);
+    TestNotNull(TEXT("Self revive starts while the inventory is locked"), Medkit->GetReviveTarget());
+    Elapse(Medkit, Medkit->ReviveDuration);
+    TestFalse(TEXT("Full duration gets the holder up"), Healer->IsDowned());
+    TestTrue(TEXT("Self revive uses up the medkit"), !IsValid(Medkit));
+    DownHealer();
+    TestFalse(TEXT("No medkit, no self revive"), Healer->CanReviveSelf());
+
     GEngine->DestroyWorldContext(World);
     World->DestroyWorld(false);
     return true;

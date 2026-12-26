@@ -124,9 +124,11 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 		RingProgress = bReviving ? Medkit->GetReviveProgress() : 0.0f;
 		RingColor = SilentFog::Ember;
 		RingTitleColor = SilentFog::Ivory;
-		RingTitle = Character->IsDowned() ? TEXT("치료받는 중") : bReviving ? TEXT("동료 치료 중") : TEXT("기절한 동료");
+		const bool bSelf = bReviving && Medkit->GetReviveTarget() == Medkit->GetHolder();
+		RingTitle = bSelf ? TEXT("스스로 치료 중") : Character->IsDowned() ? TEXT("치료받는 중") : bReviving ? TEXT("동료 치료 중") : TEXT("기절한 동료");
 		RingValue = bReviving ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt(RingProgress * 100)) : FString();
-		if (Character->IsDowned()) Keys.Add({ FString(), TEXT("동료가 구급상자를 쓰고 있습니다") });
+		if (bSelf) Keys.Add({ TEXT("좌클릭"), TEXT("떼면 중단") });
+		else if (Character->IsDowned()) Keys.Add({ FString(), TEXT("동료가 구급상자를 쓰고 있습니다") });
 		else if (bReviving) Keys.Add({ TEXT("좌클릭"), TEXT("떼거나 멀어지면 중단") });
 		else Keys.Add({ TEXT("좌클릭 유지"), TEXT("구급상자로 치료") });
 		return;
@@ -148,6 +150,13 @@ void UGeneratorRepairWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 			const int32 Seconds = FMath::CeilToInt(Remaining);
 			Line = FString::Printf(TEXT("동료가 구급상자로 살릴 수 있습니다 · %d:%02d 뒤 사망"), Seconds / 60, Seconds % 60);
 			PanelProgress = FMath::Clamp(Remaining / FMath::Max(Character->GetBleedOutTime(), 0.01f), 0.f, 0.999f);
+		}
+		// 구급상자를 가지고 있으면 스스로 일어날 수 있습니다. 손에 들고 있어야 씁니다
+		if (Character->CanReviveSelf())
+		{
+			Line = Line.Replace(TEXT("동료가 구급상자로 살릴 수 있습니다"), TEXT("구급상자로 스스로 일어날 수 있습니다"));
+			if (Cast<AMedkitItem>(Character->GetInventory()->GetEquippedItem())) Keys.Add({ TEXT("좌클릭 유지"), TEXT("나에게 구급상자 쓰기") });
+			else Keys.Add({ TEXT("숫자 키"), TEXT("구급상자 들기") });
 		}
 		if (!bWiped) Keys.Add({ TEXT("WASD"), TEXT("느리게 기어가기") });
 		// 스페이스바(또는 E)를 누르고 있는 동안 판 아래 막대가 포기 진행도로 바뀝니다
@@ -346,7 +355,10 @@ int32 UGeneratorRepairWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 	}
 	case EView::Panel:
 	{
-		const double W = 460, H = 104 + (PanelProgress >= 0 ? 14 : 0) + (Keys.Num() > 0 ? 30 : 0);
+		// 조작 안내가 길면 판도 그만큼 넓힙니다
+		double KeysWidth = 0;
+		for (const FKeyHint& K : Keys) KeysWidth += (K.Key.IsEmpty() ? 0 : Measure->Measure(K.Key, SilentFog::Font(13)).X + 20) + Measure->Measure(K.Text, SilentFog::Font(13)).X + 18;
+		const double W = FMath::Max(460.0, KeysWidth + 38), H = 104 + (PanelProgress >= 0 ? 14 : 0) + (Keys.Num() > 0 ? 30 : 0);
 		const FVector2D Pos(Centre.X - W / 2, Size.Y - 48 - H);
 		Panel(Pos, FVector2D(W, H), 13);
 		double Y = Pos.Y + 18;

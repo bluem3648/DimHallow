@@ -358,6 +358,9 @@ public:
 	/** Whether it is carried in both arms, blocking every other item while held (see bHeavyCarry) */
 	bool IsHeavyCarry() const { return bHeavyCarry; }
 
+	/** Whether a holder lying knocked out can still use it, such as a medkit on themselves */
+	virtual bool CanUseWhileDowned() const { return false; }
+
 	/** Fastest the holder can move while carrying it. 0 when it sets no limit */
 	float GetCarryMoveSpeed() const { return bHeavyCarry ? CarryMoveSpeed : 0.0f; }
 

@@ -5,7 +5,6 @@
 #include "Voice/VoiceMimicRecorder.h"
 #include "Match/SubMission.h"
 #include "Match/RoundState.h"
-#include "Interaction/CorpseLiftActor.h"
 #include "Multiplayer/LobbyMapMonitor.h"
 #include "Multiplayer/LobbyNameTagsWidget.h"
 #include "NavigationSystem.h"
@@ -603,9 +602,18 @@ void ADimhallowPlayerController::TestOpenSettings()
 	OpenSettings();
 #endif
 }
-void ADimhallowPlayerController::TestUseItem()
+void ADimhallowPlayerController::TestUseItem(float HoldSeconds)
 {
 #if !UE_BUILD_SHIPPING
+	// 시간을 주면 좌클릭을 그만큼 누르고 있는 것과 똑같이 합니다
+	if (HoldSeconds > 0.0f)
+	{
+		auto Press = [this](bool bPressed) { return FTimerDelegate::CreateWeakLambda(this, [this, bPressed]() { if (auto* User = Cast<ADimhallowCharacter>(GetPawn())) User->TestUseButton(bPressed); }); };
+		FTimerHandle ReleaseTimer;
+		GetWorldTimerManager().SetTimerForNextTick(Press(true));
+		GetWorldTimerManager().SetTimer(ReleaseTimer, Press(false), HoldSeconds, false);
+		return;
+	}
 	const auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
 	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
 	if (AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr) { Item->RequestStartUse(); Item->RequestStopUse(); }
@@ -643,20 +651,6 @@ void ADimhallowPlayerController::TestEscapeMenu()
 	HandleEscapePressed();
 #endif
 }
-void ADimhallowPlayerController::TestDragCorpse()
-{
-#if !UE_BUILD_SHIPPING
-	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
-	if (!PlayerPawn || !HasAuthority()) return;
-	AMonsterBase* Best = nullptr;
-	for (TActorIterator<AMonsterBase> It(GetWorld()); It; ++It)
-		if (It->CanBeSoldAsCorpse() && (!Best || FVector::Dist(It->GetCorpseLocation(), PlayerPawn->GetActorLocation()) < FVector::Dist(Best->GetCorpseLocation(), PlayerPawn->GetActorLocation())))
-			Best = *It;
-	const bool bDone = Best && Best->HandleDragRequest(PlayerPawn);
-	UE_LOG(LogDimhallow, Log, TEXT("[Test] Drag corpse %s: %s"), *GetNameSafe(Best), bDone ? TEXT("ok") : TEXT("refused"));
-#endif
-}
-
 void ADimhallowPlayerController::TestGripShift(float X, float Y, float Z)
 {
 #if !UE_BUILD_SHIPPING
@@ -671,22 +665,6 @@ void ADimhallowPlayerController::TestGroundCut(float X, float Y, float HalfSize)
 #endif
 }
 
-void ADimhallowPlayerController::TestCorpseLiftModules(int32 bOn)
-{
-#if !UE_BUILD_SHIPPING
-	if (!HasAuthority()) return;
-	if (ARoomBank* Bank = ARoomBank::Get(this)) Bank->SetCorpseLiftModules(bOn != 0);
-#endif
-}
-
-void ADimhallowPlayerController::TestMonsterDrops(int32 bOn)
-{
-#if !UE_BUILD_SHIPPING
-	if (!HasAuthority()) return;
-	if (ARoomBank* Bank = ARoomBank::Get(this)) Bank->SetMonsterDrops(bOn != 0);
-#endif
-}
-
 void ADimhallowPlayerController::TestMapMonitor()
 {
 #if !UE_BUILD_SHIPPING
@@ -694,21 +672,6 @@ void ADimhallowPlayerController::TestMapMonitor()
 	TActorIterator<ALobbyMapMonitor> It(GetWorld());
 	if (!PlayerPawn || !It) { UE_LOG(LogDimhallow, Log, TEXT("[Test] No lobby map monitor on this map")); return; }
 	It->BeginLocalUse(PlayerPawn);
-#endif
-}
-
-void ADimhallowPlayerController::TestCorpseLift()
-{
-#if !UE_BUILD_SHIPPING
-	ADimhallowCharacter* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
-	if (!PlayerPawn || !HasAuthority()) return;
-	// 숲 곳곳에 판매기 모듈이 있을 수 있어서 가장 가까운 리프트를 누릅니다
-	ACorpseLiftActor* Nearest = nullptr;
-	for (TActorIterator<ACorpseLiftActor> It(GetWorld()); It; ++It)
-		if (!Nearest || FVector::Dist(It->GetActorLocation(), PlayerPawn->GetActorLocation()) < FVector::Dist(Nearest->GetActorLocation(), PlayerPawn->GetActorLocation())) Nearest = *It;
-	if (!Nearest) { UE_LOG(LogDimhallow, Log, TEXT("[Test] No corpse lift on this map")); return; }
-	const bool bDone = Nearest->HandleInteractionRequest(PlayerPawn);
-	UE_LOG(LogDimhallow, Log, TEXT("[Test] Corpse lift %s: %s"), *Nearest->GetName(), bDone ? TEXT("ok") : TEXT("refused"));
 #endif
 }
 

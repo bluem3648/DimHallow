@@ -6,7 +6,6 @@
 namespace SubMissionEvents
 {
 	const FName ItemSold(TEXT("ItemSold"));
-	const FName CorpseSold(TEXT("CorpseSold"));
 	const FName MonsterKilled(TEXT("MonsterKilled"));
 	const FName GeneratorRepaired(TEXT("GeneratorRepaired"));
 	const FName WasteDumped(TEXT("WasteDumped"));
@@ -68,7 +67,7 @@ FSubMissionStatus USubMission::MakeStatus() const
 USellValuablesMission::USellValuablesMission()
 {
 	Title = TEXT("보물 3개 판매하기 (테스트)");
-	Description = TEXT("수주한 뒤 판매 리프트나 시작 리프트로 물건 3개를 판매하세요.");
+	Description = TEXT("수주한 뒤 시작 리프트로 물건 3개를 판매하세요.");
 	Target = 3;
 	Reward = 50;
 }

@@ -200,6 +200,14 @@ void ARoundState::SetKeycardState(EKeycardState State)
     ForceNetUpdate();
     UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Keycard: %s"), *UEnum::GetValueAsString(State));
 }
+void ARoundState::RevealExitOnMap()
+{
+    // 한 번 보이면 판이 끝날 때까지 팀 모두의 지도에 남습니다(카드를 떨어뜨리거나 꽂아도)
+    if (!HasAuthority() || bExitOnMap) return;
+    bExitOnMap = true;
+    ForceNetUpdate();
+    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Keycard picked up: the exit shows on the map"));
+}
 void ARoundState::DeliverKeycard()
 {
     if (KeycardState != EKeycardState::Waiting) return;
@@ -287,7 +295,8 @@ void ARoundState::Evaluate()
         if (!IsValid(Player) || Player->IsActorBeingDestroyed()) continue;
         ++PlayerCount;
         if (Player->HasEscaped()) ++EscapedCount;
-        else if (!Player->IsDowned()) ++Active;
+        // 구급상자를 가진 사람은 기절해도 스스로 일어날 수 있으므로 아직 끝난 것으로 치지 않습니다. 죽거나 포기하면 끝납니다
+        else if (!Player->IsDowned() || Player->MayGetUpAlone()) ++Active;
     }
     if (PlayerCount == 0) return;
     // 남은 사람이 모두 탈출하거나 쓰러졌을 때 결과를 냅니다. 한 명이라도 탈출했으면 승리입니다.
@@ -361,9 +370,10 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, bQuotaFilledBefore);
     DOREPLIFETIME(ARoundState, EarnedPaid);
     DOREPLIFETIME(ARoundState, KeycardState);
+    DOREPLIFETIME(ARoundState, bExitOnMap);
     DOREPLIFETIME(ARoundState, SubMissions);
     DOREPLIFETIME(ARoundState, ActiveSubMission);
-    DOREPLIFETIME(ARoundState, bGeneratorsOnMap);
+    DOREPLIFETIME(ARoundState, bGeneratorsOnMap);
     DOREPLIFETIME(ARoundState, bLandfillOnMap);
     DOREPLIFETIME(ARoundState, bAltarOnMap);
 }

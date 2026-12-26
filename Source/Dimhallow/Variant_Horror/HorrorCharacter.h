@@ -32,6 +32,8 @@ public:
 	/** True while stamina ran out and is filling back up; running is not possible until it is full */
 	bool IsRecoveringStamina() const { return bRecovering; }
 
+	virtual bool IsSprintingNow() const override { return bSprinting && !bRecovering; }
+
 private:
 
 	/** Lets monsters hear the player running */

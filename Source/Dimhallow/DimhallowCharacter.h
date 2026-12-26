@@ -44,7 +44,6 @@ class ADimhallowCharacter : public ACharacter
 	friend class FPlayerLifeTest;
 	friend class FVendingMachineTest;
 	friend class FStartLiftSellTest;
-	friend class FSellMachineTest;
 	friend class FFaceClingerPullTest;
 	friend class FPurchaseCarryOverTest;
 	friend class FItemOutlineTest;
@@ -132,8 +131,18 @@ public:
 	bool IsOutOfPlay() const;
 	/** Lying on the ground after a teammate's hit, until back on their feet: can't move, look round or use anything */
 	bool IsKnockedDown() const;
+	/** True in the lobby level, where held items can't be used */
+	bool IsInLobbyLevel() const;
+	/** Whether the player is running right now, not just holding the key while out of breath. The same on every machine */
+	virtual bool IsSprintingNow() const { return false; }
+	/** Knocked out but not dead, with a medkit in a pocket to get up by themselves. False while a monster holds them or a teammate carries them */
+	bool CanReviveSelf() const;
+	/** Whether the round must still wait for this knocked out player: they carry a medkit and the escape lift hasn't left. True even while something holds them for the moment */
+	bool MayGetUpAlone() const;
 	/** Development only: throws a bare-handed punch as a left click would */
 	void TestPunch() { ServerPunch(); }
+	/** Development only: presses or lets go of the left mouse button */
+	void TestUseButton(bool bPressed) { if (bPressed) UseItemPressed(); else UseItemReleased(); }
 	/** Development only: holds the punch pose this many seconds in, for frame by frame captures. Negative lets it play */
 	float PunchTestElapsed = -1.0f;
 
@@ -161,9 +170,6 @@ public:
 	/** Fastest this player may move while using the item in hand (bandage, medkit). Negative when not slowed */
 	float GetItemUseMoveSpeed() const;
 
-	/** Speed cap while dragging or helping drag a monster's body, or a negative value while not */
-	float GetCorpseDragMoveSpeed() const;
-
 	/** Speed cap while pushing a shopping cart, or a negative value while not */
 	float GetCartPushMoveSpeed() const;
 
@@ -176,11 +182,6 @@ public:
 	/** True while this player drags an item or pushes a cart by hand, as the server has it (on the server and the owning machine) */
 	bool IsGrabbing() const { return GrabbedItem != nullptr || PushingCart != nullptr; }
 
-	/** Server: remembers which body this player is dragging or helping drag. Set by the body itself */
-	void SetDraggingCorpse(class AMonsterBase* Corpse) { DraggingCorpse = Corpse; }
-
-	/** Returns the body this player is dragging or helping drag, if any */
-	class AMonsterBase* GetDraggingCorpse() const { return DraggingCorpse.Get(); }
 	/** Rejects jumping in movement simulation as well as at the input boundary. */
 	virtual bool CanJumpInternal_Implementation() const override;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
@@ -209,9 +210,6 @@ public:
 
 	/** Server: a monster grabs this player. Input is locked and the view turns to the monster's head until EndExecutionOnServer */
 	void BeginExecutionOnServer(AActor* Monster);
-
-	/** Server: holds the player still so something else (the corpse lift) can carry them */
-	void HoldForRideOnServer();
 
 	/** Server: the monster lets go. The caller then downs the player */
 	void EndExecutionOnServer();
@@ -359,11 +357,6 @@ public:
 
 	/** The face clinger on this player's face, on every machine, or nullptr */
 	AActor* GetClingingMask() const { return ClingingMask; }
-
-private:
-	/** Body this player is dragging or helping drag, on every machine so movement prediction uses the same speed */
-	UPROPERTY(Replicated)
-	TObjectPtr<class AMonsterBase> DraggingCorpse;
 
 public:
 
@@ -865,8 +858,6 @@ protected:
 	/** Seconds from the start of a punch to the fist landing: when the motion's fist is furthest out, the blow is checked and the thud plays */
 	float GetPunchHitDelay() const;
 
-	/** True in the lobby level, where held items can't be used */
-	bool IsInLobbyLevel() const;
 
 	/** How long "can't use it here" stays on screen after clicking with an item in the lobby */
 	UPROPERTY(EditAnywhere, Category="Player|Lobby", meta = (ClampMin = 0, Units = "s"))
@@ -1819,6 +1810,10 @@ public:
 protected:
 
 public:
+	/** Running with a heavy item in both arms, as a multiple of the item's own CarryMoveSpeed. The default keeps it above the footstep MinSpeed, so monsters hear it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Heavy", meta = (ClampMin = 1))
+	float CarrySprintScale = 2.6f;
+
 	/** How long G must be held over the shotgun or shells before the wheel picks how many shells to drop */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Drop", meta = (ClampMin = 0, Units = "s"))
 	float ShellDropHoldTime = 0.3f;

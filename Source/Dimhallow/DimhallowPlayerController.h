@@ -38,7 +38,7 @@ public:
 	/** Development only: reloads the item in the player's hands, like pressing R. */
 	UFUNCTION(Exec) void TestReload();
 	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
-	UFUNCTION(Exec) void TestUseItem();
+	UFUNCTION(Exec) void TestUseItem(float HoldSeconds = 0.0f);
 	/** Development only: presses the use button through the real input path, with all its checks (lobby, knocked down, ...) */
 	UFUNCTION(Exec) void TestClick();
 
@@ -58,12 +58,8 @@ public:
 	UFUNCTION(Exec) void TestGrab(int32 bHold = 1);
 	/** Development only: drops the item in hand, like tapping G */
 	UFUNCTION(Exec) void TestDrop();
-	/** Development only: grabs or lets go of the nearest monster body, like pressing E on it (host only) */
-	UFUNCTION(Exec) void TestDragCorpse();
 	/** Development only: moves the held item in the third-person hand by this much in item space, on top of its own setting */
 	UFUNCTION(Exec) void TestGripShift(float X, float Y, float Z);
-	/** Development only: walks the player to the corpse lift and presses it, like pressing E on it (host only) */
-	UFUNCTION(Exec) void TestCorpseLift();
 	/** Development only: fills the haunt gauge of the well nearest you, so its ghost wakes now. With no well left to wake, winds the nearest rope all the way up instead, to test saving a hanging player. Host only */
 	UFUNCTION(Exec) void TestWellGhost();
 	/** Development only: sets how far the rope of the well nearest you hangs. 0 winds it all the way up, so its treasure crate drops and opens. Host only */
@@ -110,7 +106,7 @@ public:
 	/** Development only: this player shows a fear symptom now. 0 voice mimic, 1 hallucination, 2 scream, 3 wrong way, 4 strange motion, 5 teammate as monster */
 	UFUNCTION(Exec) void TestSymptom(int32 Symptom);
 	UFUNCTION(Server, Reliable) void ServerTestSymptom(int32 Symptom);
-	/** Development only: reports a sub-mission event (ItemSold, CorpseSold, MonsterKilled, GeneratorRepaired) Amount times, and logs the missions */
+	/** Development only: reports a sub-mission event (ItemSold, MonsterKilled, GeneratorRepaired) Amount times, and logs the missions */
 	UFUNCTION(Exec) void TestSubMission(FName Event = NAME_None, int32 Amount = 1);
 	UFUNCTION(Server, Reliable) void ServerTestSubMission(FName Event, int32 Amount);
 	/** Development only: takes the commission at Index from anywhere, or gives up the one in progress with -1 */
@@ -179,10 +175,6 @@ public:
 	/** Development only: digs a square hole HalfSize wide each way in the terrain at X, Y on this machine, as a lift does, to check the terrain material's cut slots */
 	UFUNCTION(Exec) void TestGroundCut(float X, float Y, float HalfSize = 150.0f);
 
-	/** Development only, host: turns the room's corpse lift modules out in the woods on (1) or off (0), as the lobby map monitor does */
-	UFUNCTION(Exec) void TestCorpseLiftModules(int32 bOn);
-	/** Development only, host: turns the room's monster drops on (1) or off (0), as the lobby map monitor does */
-	UFUNCTION(Exec) void TestMonsterDrops(int32 bOn);
 	/** Development only: opens the lobby map monitor full size for this player, as pressing the interaction key on it does */
 	UFUNCTION(Exec) void TestMapMonitor();
 	/** Development only, host: after Delay seconds, Rounds times brings the kidnapper 15 m in front, shoots it as this player 0.5 s later,

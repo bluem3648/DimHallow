@@ -448,7 +448,7 @@ public:
 
 	/** How far away a deer hears a player's shout (voice chat louder than UVoiceChatComponent::ShoutDecibels) and runs */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Monster|Flee", meta = (ClampMin = 0, Units = "cm"))
-	float ShoutHearRadius = 3000.0f;
+	float ShoutHearRadius = 4000.0f;
 
 public:
 
