@@ -35,6 +35,9 @@ UCLASS(abstract)
 class DIMHALLOW_API AMonsterBase : public ACharacter, public IInteractable
 {
 	GENERATED_BODY()
+
+	/** Counts hunting and executing monsters for the playtest recording */
+	friend class UPlaytestRecorderSubsystem;
 	friend class FMonsterCombatSafetyTest;
 	friend class FMonsterSwingBackTest;
 	friend class FDeerExecutionTest;
@@ -1515,8 +1518,8 @@ public:
 	/** Returns how fast the people dragging this body may walk: slow alone, quicker with helpers */
 	float GetDragMoveSpeed() const;
 
-	/** Returns true if this body can be sold: dead, not sold yet, and worth something */
-	bool CanBeSoldAsCorpse() const { return bDead && !bCorpseSold && CorpseValue > 0; }
+	/** Returns true if this body can be dragged and sold: dead, not sold yet, worth something, and the room sells bodies rather than trophies */
+	bool CanBeSoldAsCorpse() const;
 
 	/** Returns what the body sells for */
 	int32 GetCorpseValue() const { return CorpseValue; }

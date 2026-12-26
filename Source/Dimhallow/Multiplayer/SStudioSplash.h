@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SLeafWidget.h"
-#include "Brushes/SlateImageBrush.h"
+#include "Brushes/SlateDynamicImageBrush.h"
 
 /** Full-screen studio logo shown once when the game starts: fades the logo in and out over black, then fades the black away. */
 class SStudioSplash : public SLeafWidget
@@ -49,7 +49,7 @@ private:
 	void Skip();
 
 	/** Logo image loaded from the file. */
-	TUniquePtr<FSlateImageBrush> LogoBrush;
+	TSharedPtr<FSlateDynamicImageBrush> LogoBrush;
 	/** Logo size on screen. */
 	FVector2D LogoSize;
 	/** Animation timings, in seconds. */

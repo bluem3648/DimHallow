@@ -93,7 +93,7 @@ const AStaticMeshActor* AExitGateActor::FindControlBox() const
 
 void AExitGateActor::SpawnKeySlot()
 {
-    // 제어함 앞면, 발전기 표시등 아래에 카드 슬롯을 붙입니다. 제어함이 없는 시험 맵의 출구는 키카드 없이 열립니다
+    // 제어함 앞면, 표시등 아래에 카드 슬롯을 붙입니다. 제어함이 없는 시험 맵의 출구는 키카드 없이 열립니다
     const AStaticMeshActor* Box = FindControlBox();
     if (!Box || KeySlot) return;
     FActorSpawnParameters Spawn;
@@ -161,7 +161,7 @@ void AExitGateActor::FindLift()
             }
     if (!LiftActor) return;
     // 리프트가 있는 탈출구는 리프트 위 버튼으로 떠납니다. 제어함 자리에 남은 보이지 않는 상자는 조준에 걸려
-    // "발전기를 모두 켜야 합니다" 안내가 뜨므로 충돌을 끕니다. 상호작용은 버튼(LiftButton)만 받습니다.
+    // "키카드를 꽂아야 합니다" 안내가 뜨므로 충돌을 끕니다. 상호작용은 버튼(LiftButton)만 받습니다.
     ExitMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     // 발전기 현황 표지판은 제어함 옆이 아니라 해치 위 공중에 띄웁니다. 방향은 보는 사람을 따라 돕니다(UpdateLift).
     Sign->SetUsingAbsoluteLocation(true);
@@ -518,7 +518,8 @@ void AExitGateActor::RefreshIndicatorLamps()
 {
     for (int32 Index = 0; Index < IndicatorMaterials.Num(); ++Index)
     {
-        const bool bLit = Index < PoweredCount;
+        // 표시등은 탈출구가 열리면(키카드를 꽂으면) 모두 켜집니다. 발전기는 2026-12-19부터 탈출 조건이 아니라 의뢰입니다
+        const bool bLit = bUnlocked;
         IndicatorMaterials[Index]->SetVectorParameterValue(TEXT("Color"), bLit ? IndicatorOnColor : IndicatorOffColor);
         IndicatorMaterials[Index]->SetScalarParameterValue(TEXT("Intensity"), bLit ? 25.0f : 0.6f);
         if (IndicatorLights.IsValidIndex(Index)) IndicatorLights[Index]->SetVisibility(bLit);
@@ -537,12 +538,11 @@ void AExitGateActor::RefreshObjectives()
     }
     PoweredCount = Powered;
     RequiredCount = Required;
-    // 발전기가 없는 맵이 실수로 즉시 클리어되는 것을 방지합니다.
     const bool bWasUnlocked = bUnlocked;
-    // 발전기를 모두 켜고, 키카드가 필요한 출구면 키카드까지 꽂아야 열립니다
-    bUnlocked = Required > 0 && Powered == Required && (!bRequiresKeycard || bKeycardIn);
+    // 키카드를 꽂으면 열립니다. 발전기는 탈출 조건이 아닙니다(발전기 돌리기 의뢰). 제어함이 없는 시험 맵의 출구는 처음부터 열려 있습니다
+    bUnlocked = !bRequiresKeycard || bKeycardIn;
     if (bUnlocked && !bWasUnlocked)
-        UE_LOG(LogDimhallow, Log, TEXT("[Escape][Server] Exit unlocked: %d/%d"), Powered, Required);
+        UE_LOG(LogDimhallow, Log, TEXT("[Escape][Server] Exit unlocked (generators %d/%d)"), Powered, Required);
     const bool bWasEveryoneEscaped = IsEveryoneEscaped();
     const bool bWasTeamWiped = IsTeamWiped();
     TotalPlayers = EscapedPlayers = DownedPlayers = 0;
@@ -619,29 +619,32 @@ void AExitGateActor::Tick(float DeltaSeconds)
     }
     UpdateLift();
 }
+FString AExitGateActor::GetWipeWarning(const UWorld* World)
+{
+    const ARoundState* Round = ARoundState::Find(World);
+    return Round && Round->WouldLeavingWipeRoom() ? FString(TEXT("할당량 부족: 지금 나가면 방이 초기화됩니다 · ")) : FString();
+}
 FText AExitGateActor::GetInteractionText_Implementation() const
 {
     if (LiftActor)
     {
         // 리프트 버튼의 안내: 아직 안 올라왔으면 기다리라고, 전원이 안 탔으면 몇 명 탔는지 알려 줍니다.
-        if (!bUnlocked && PoweredCount < RequiredCount) return FText::FromString(FString::Printf(TEXT("발전기를 모두 켜야 합니다 (%d/%d)"), PoweredCount, RequiredCount));
         if (!bUnlocked) return FText::FromString(TEXT("제어함에 탈출구 키카드를 꽂아야 합니다"));
         if (DepartTime >= 0.0) return FText::GetEmpty();
         if (GetLiftHeight(GetServerTime()) < LiftTravel - 1.0f) return FText::FromString(TEXT("리프트가 올라오는 중"));
         int32 Aboard = 0, Alive = 0;
         CountRiders(Aboard, Alive);
         return FText::FromString(Aboard < Alive ? FString::Printf(TEXT("모두 탑승해야 출발합니다 (%d/%d)"), Aboard, Alive)
-            : FString::Printf(TEXT("리프트 출발 (%d/%d 탑승)"), Aboard, Alive));
+            : FString::Printf(TEXT("%s리프트 출발 (%d/%d 탑승)"), *GetWipeWarning(GetWorld()), Aboard, Alive));
     }
-    return FText::FromString(bUnlocked ? TEXT("출구로 탈출") : FString::Printf(TEXT("출구 잠김 (발전기 %d/%d)"), PoweredCount, RequiredCount));
+    return FText::FromString(bUnlocked ? GetWipeWarning(GetWorld()) + TEXT("출구로 탈출") : TEXT("출구 잠김 (키카드 필요)"));
 }
 void AExitGateActor::OnRep_Objectives()
 {
     // 엔진 기본 폰트로도 보이도록 월드 표지판은 영문, HUD 안내는 한국어입니다.
     // 리프트가 있는 탈출구는 리프트 위 버튼으로 떠나므로 그렇게 안내합니다.
     const TCHAR* OpenText = LiftActor ? TEXT("EXIT - OPEN\nRIDE THE LIFT") : TEXT("EXIT - OPEN\n[E] ESCAPE");
-    FString LockedText = FString::Printf(TEXT("EXIT - LOCKED\nGENERATORS %d / %d"), PoweredCount, RequiredCount);
-    if (bRequiresKeycard) LockedText += bKeycardIn ? TEXT("\nKEYCARD OK") : TEXT("\nKEYCARD NEEDED");
+    const FString LockedText = TEXT("EXIT - LOCKED\nKEYCARD NEEDED");
     Sign->SetText(FText::FromString(bUnlocked ? FString(OpenText) : LockedText));
     Sign->SetTextRenderColor(bUnlocked ? FColor::Green : FColor::Red);
     RefreshIndicatorLamps();

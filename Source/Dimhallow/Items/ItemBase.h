@@ -34,6 +34,7 @@ class DIMHALLOW_API AItemBase : public AActor, public IInteractable
 	GENERATED_BODY()
 	friend class FItemUseTest;
 	friend class FMedkitTest;
+	friend class FItemPhysicsTest;
 
 protected:
 
@@ -63,6 +64,29 @@ protected:
 	/** Held with both hands, like the shotgun: the left hand supports the front of the item. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item")
 	bool bHeldWithBothHands = false;
+
+	/**
+	 *  Carried in both arms like the generator battery: picking it up puts it straight into the arms (not a pocket), and while it is held
+	 *  the holder cannot switch to or use another item or pick anything up until they put it down (G). It falls when they go down
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy")
+	bool bHeavyCarry = false;
+
+	/** Fastest the holder can move while carrying it in both arms. 0 sets no limit */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (ClampMin = 0, Units = "cm/s", EditCondition = "bHeavyCarry"))
+	float CarryMoveSpeed = 0.0f;
+
+	/** Carried over the left shoulder instead of in front, such as the drum or the bound carcass. The holder's upper body plays the shoulder carry motion */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (EditCondition = "bHeavyCarry"))
+	bool bShoulderCarry = false;
+
+	/** Where the item sits from the seat between the holder's left shoulder and neck, along the way the holder faces: X forward, Y right, Z up */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (Units = "cm", EditCondition = "bShoulderCarry"))
+	FVector ShoulderCarryOffset = FVector::ZeroVector;
+
+	/** Turn of the item on the shoulder from the way the holder faces */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (EditCondition = "bShoulderCarry"))
+	FRotator ShoulderCarryRotation = FRotator::ZeroRotator;
 
 	/** Point on the item, from its pivot, that sits in the holder's palm. Item axes: X points away from the holder, Z up */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
@@ -110,6 +134,11 @@ protected:
 	/** Where the item sits from the holder's eyes along the look direction while bFixedInView is set: X forward, Y right, Z up */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (EditCondition = "bFixedInView"))
 	FTransform HeldViewTransform;
+
+	/** Lowest look pitch the item follows while fixed in view. Looking further down leaves it where it was, so a big item held low
+	 *  does not swing back into the chest. -90 follows the view all the way */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (ClampMin = -90, ClampMax = 0, Units = "deg", EditCondition = "bFixedInView"))
+	float HeldViewMinPitch = -90.0f;
 
 	/** Animation whose hands hold this item, such as a gun stance. Only the hands' grip on the item is used: their angles, fingers and spacing along the line from the right hand to the left. None places the hands in code */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold")
@@ -163,6 +192,68 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 0, Units = "cm"))
 	float ItemSoundRadius = 1500.0f;
 
+	/** Weight of the item lying in the world. 0 works it out from the item's size. Heavier items are kicked less far and drag slower */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, Units = "kg"))
+	float ItemMassKg = 0.0f;
+
+	/** Heaviest weight a kick still sends at full speed. Heavier items take a smaller share of the kick */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0.01, Units = "kg"))
+	float KickFullSpeedMassKg = 0.5f;
+
+	/** How quickly the item slows down while sliding or flying */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0))
+	float FloorSlideDamping = 0.4f;
+
+	/** If true, the item falls, tumbles and can be kicked while it lies in the world. Needs simple collision on the mesh */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics")
+	bool bSimulateOnFloor = true;
+
+	/** How much the item bounces when it lands. 0 doesn't bounce at all */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, ClampMax = 1))
+	float FloorBounciness = 0.1f;
+
+	/** How hard the item grips the ground it slides on */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, ClampMax = 2))
+	float FloorFriction = 0.8f;
+
+	/** Played when the item lands or knocks into something. None picks a light or a heavy sound by its weight */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound")
+	TObjectPtr<class USoundBase> LandingSound;
+
+	/** Landing sounds for items without their own: lighter than LandingHeavyMassKg, and from there on */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound")
+	TObjectPtr<class USoundBase> LandingLightSound;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound")
+	TObjectPtr<class USoundBase> LandingHeavySound;
+
+	/** Weight from which an item lands with the heavy sound */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 0, Units = "kg"))
+	float LandingHeavyMassKg = 3.0f;
+
+	/** Hits softer than this make no sound, so sliding and settling stay quiet */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 1, Units = "cm/s"))
+	float LandingMinSpeed = 120.0f;
+
+	/** Hits this hard or harder play at full volume */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Sound", meta = (ClampMin = 1, Units = "cm/s"))
+	float LandingFullSpeed = 450.0f;
+
+	/** How quickly a rolling or spinning item slows down */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0))
+	float FloorRollDamping = 2.0f;
+
+	/** Share of a walker's speed the item takes when it's kicked */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, ClampMax = 2))
+	float KickSpeedScale = 0.45f;
+
+	/** Upward speed a kick adds, so the item hops instead of scraping along */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, Units = "cm/s"))
+	float KickLift = 45.0f;
+
+	/** Slowest a walker can move and still kick the item. Slower walkers step over it */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Physics", meta = (ClampMin = 0, Units = "cm/s"))
+	float KickMinWalkSpeed = 80.0f;
+
 	/** If true, the item is metal and the fallen pylon's stray current can short it out for a while */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Shock")
 	bool bMetal = false;
@@ -205,6 +296,9 @@ public:
 
 	/** Replicated properties */
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Clients: stops the item's own physics first, so it really follows the cart it was fixed to */
+	virtual void OnRep_AttachmentReplication() override;
 
 	/** Returns the pickup prompt */
 	virtual FText GetInteractionText_Implementation() const override;
@@ -261,6 +355,18 @@ public:
 	/** Whether the holder supports this item with the left hand too. */
 	bool IsHeldWithBothHands() const { return bHeldWithBothHands; }
 
+	/** Whether it is carried in both arms, blocking every other item while held (see bHeavyCarry) */
+	bool IsHeavyCarry() const { return bHeavyCarry; }
+
+	/** Fastest the holder can move while carrying it. 0 when it sets no limit */
+	float GetCarryMoveSpeed() const { return bHeavyCarry ? CarryMoveSpeed : 0.0f; }
+
+	/** Whether it is carried over the left shoulder (see bShoulderCarry) */
+	bool IsShoulderCarry() const { return bHeavyCarry && bShoulderCarry; }
+
+	/** Where it sits on the holder's shoulder, from the seat along the way the holder faces */
+	FTransform GetShoulderCarryTransform() const { return FTransform(ShoulderCarryRotation, ShoulderCarryOffset); }
+
 	/** Returns the point on the item that sits in the holder's palm */
 	FVector GetHandGripPoint() const { return HandGripPoint; }
 
@@ -289,6 +395,12 @@ public:
 
 	/** Returns where the item sits in the holder's view while fixed there */
 	const FTransform& GetHeldViewTransform() const { return HeldViewTransform; }
+
+	/** Returns where the item sits in the holder's view at this look pitch: below HeldViewMinPitch it is turned back up so it stays put */
+	FTransform GetHeldViewTransformAt(float ViewPitch) const
+	{
+		return ViewPitch < HeldViewMinPitch ? HeldViewTransform * FTransform(FRotator(HeldViewMinPitch - ViewPitch, 0.0f, 0.0f).Quaternion()) : HeldViewTransform;
+	}
 
 	/** Returns where the hand bone sits on the item while it's fixed in the holder's view, in item space */
 	FTransform GetHandInItem() const { return FTransform(HandGripRotation, HandGripPoint); }
@@ -335,8 +447,32 @@ public:
 	/** Server: hands the item to a pawn. The item stays alive and hidden */
 	virtual void OnPickedUp(APawn* NewHolder);
 
-	/** Server: puts the item back into the world at the given location, turned to the given rotation */
+	/** Server: puts the item back into the world at the given location, turned to the given rotation. It then falls into place */
 	virtual void OnDropped(const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator);
+
+	/** Server: stops the item's physics while something else carries it, such as the start lift, and lets it fall again when released */
+	void SetFloorPhysicsFrozen(bool bFrozen);
+
+	/** Server: fixes the item to a pushed cart's basket so no turn throws it out, or lets it settle on its own again (null) */
+	void SetRidingOn(USceneComponent* Basket);
+
+	/** Returns true while the item is fixed to a pushed cart */
+	bool IsRiding() const { return bRiding; }
+
+	/** Weight of the item, from ItemMassKg or worked out from its size */
+	float GetItemMassKg() const;
+
+	/** Returns true if the item lies in the world moving by physics, so a bare hand can grab and drag it */
+	bool CanBeGrabbed() const;
+
+	/** Server: marks who drags the item by hand, or null when let go. Walkers don't kick a dragged item */
+	virtual void SetGrabbedBy(APawn* Grabber) { GrabbedBy = Grabber; }
+
+	/** Returns the pawn dragging this item by hand, or null */
+	APawn* GetGrabbedBy() const { return GrabbedBy.Get(); }
+
+	/** Returns the floor mesh that physics moves */
+	UStaticMeshComponent* GetFloorBody() const { return ItemMesh; }
 
 	/** Server: puts the item in or out of the holder's hands */
 	void SetEquipped(bool bNewEquipped);
@@ -384,6 +520,20 @@ protected:
 
 	/** Server: plays a one-shot sound for this item on every machine, at the holder's head or where the item lies */
 	void PlayItemSound(class USoundBase* Sound);
+
+	/** Server: keeps landing silent for a while, for items that play their own sound when put down */
+	void MuteLanding(float Seconds);
+
+	/** Server: the lying item hit something. Plays the landing sound on every machine when it was hard enough */
+	UFUNCTION()
+	void OnFloorHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+
+	/** Every machine: plays the landing sound where the item is */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayLanding(float Volume);
+
+	/** Server time from which the next landing may be heard */
+	double NextLandingTime = 0.0;
 
 	/** Plays the item sound on every machine */
 	UFUNCTION(NetMulticast, Unreliable)
@@ -457,8 +607,29 @@ protected:
 
 private:
 
+	/** Server: lets the item lying in the world fall and tumble. Asleep, it stays put until something knocks it */
+	void StartFloorPhysics(bool bAwake);
+
+	/** Server: a walker running into the item kicks it along */
+	UFUNCTION()
+	void OnFloorOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+
+	/** Pawn dragging this item by hand */
+	TWeakObjectPtr<APawn> GrabbedBy;
+
+	/** Surface made from FloorBounciness and FloorFriction, shared by every time the item lies down */
+	UPROPERTY(Transient)
+	TObjectPtr<class UPhysicalMaterial> FloorSurface;
+
+	/** Server: the body woke up (kicked, knocked, grabbed), so the item must send its movement again until it lies still */
+	UFUNCTION()
+	void OnFloorWake(UPrimitiveComponent* WakingComponent, FName BoneName);
+
+
 	/** Server: stops checking the item for changes while it lies on the floor, or tries again later while it is busy */
 	void RestOnFloor();
+	/** True while the item is fixed to a pushed cart, on every machine */
+	bool bRiding = false;
 
 	/** Server: timer for resting on the floor */
 	FTimerHandle FloorRestTimer;

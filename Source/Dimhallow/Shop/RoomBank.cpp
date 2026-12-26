@@ -39,8 +39,10 @@ void URoomLedger::Reset(int32 StartingMoney, const FString& InSaveSlot)
 	SavedUnlockedMaps.Reset();
 	SelectedMap.Reset();
 	SavedSelectedMap.Reset();
-	ClearedRounds = SavedClearedRounds = 0;
-	FailStreak = SavedFailStreak = 0;
+	ClearedQuotas = SavedClearedQuotas = 0;
+	QuotaGrowth = SavedQuotaGrowth = 0;
+	QuotaBanked = SavedQuotaBanked = 0;
+	QuotaRoundsPlayed = SavedQuotaRoundsPlayed = 0;
 	Loadouts.Reset();
 	SavedLoadouts.Reset();
 	bCorpseLiftModules = bSavedCorpseLiftModules = false;
@@ -78,8 +80,10 @@ bool URoomLedger::Load(const FString& InSaveSlot)
 	Purchases = SavedPurchases = URoomSaveSubsystem::ReadPurchases(*Saved);
 	UnlockedMaps = SavedUnlockedMaps = Saved->UnlockedMaps;
 	SelectedMap = SavedSelectedMap = Saved->SelectedMap;
-	ClearedRounds = SavedClearedRounds = FMath::Max(0, Saved->ClearedRounds);
-	FailStreak = SavedFailStreak = FMath::Max(0, Saved->FailStreak);
+	ClearedQuotas = SavedClearedQuotas = FMath::Max(0, Saved->ClearedRounds);
+	QuotaGrowth = SavedQuotaGrowth = FMath::Max(0, Saved->QuotaGrowth);
+	QuotaBanked = SavedQuotaBanked = FMath::Max(0, Saved->QuotaBanked);
+	QuotaRoundsPlayed = SavedQuotaRoundsPlayed = FMath::Max(0, Saved->QuotaRoundsPlayed);
 	Loadouts = SavedLoadouts = Saved->Loadouts;
 	bCorpseLiftModules = bSavedCorpseLiftModules = Saved->bCorpseLiftModules;
 	bMonsterDrops = bSavedMonsterDrops = Saved->bMonsterDrops;
@@ -92,13 +96,15 @@ void URoomLedger::Commit()
 	SavedPurchases = Purchases;
 	SavedUnlockedMaps = UnlockedMaps;
 	SavedSelectedMap = SelectedMap;
-	SavedClearedRounds = ClearedRounds;
-	SavedFailStreak = FailStreak;
+	SavedClearedQuotas = ClearedQuotas;
+	SavedQuotaGrowth = QuotaGrowth;
+	SavedQuotaBanked = QuotaBanked;
+	SavedQuotaRoundsPlayed = QuotaRoundsPlayed;
 	SavedLoadouts = Loadouts;
 	bSavedCorpseLiftModules = bCorpseLiftModules;
 	bSavedMonsterDrops = bMonsterDrops;
 	if (SaveSlot.IsEmpty()) return;
-	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedRounds, Loadouts, FailStreak, bCorpseLiftModules, bMonsterDrops))
+	if (!URoomSaveSubsystem::WriteSave(SaveSlot, Money, Purchases, UnlockedMaps, SelectedMap, ClearedQuotas, Loadouts, bCorpseLiftModules, bMonsterDrops, QuotaBanked, QuotaRoundsPlayed, QuotaGrowth))
 	{
 		UE_LOG(LogDimhallow, Error, TEXT("[Money][Server] Could not save %s"), *SaveSlot);
 		return;
@@ -112,8 +118,10 @@ void URoomLedger::Revert()
 	Purchases = SavedPurchases;
 	UnlockedMaps = SavedUnlockedMaps;
 	SelectedMap = SavedSelectedMap;
-	ClearedRounds = SavedClearedRounds;
-	FailStreak = SavedFailStreak;
+	ClearedQuotas = SavedClearedQuotas;
+	QuotaGrowth = SavedQuotaGrowth;
+	QuotaBanked = SavedQuotaBanked;
+	QuotaRoundsPlayed = SavedQuotaRoundsPlayed;
 	Loadouts = SavedLoadouts;
 	bCorpseLiftModules = bSavedCorpseLiftModules;
 	bMonsterDrops = bSavedMonsterDrops;
@@ -176,15 +184,18 @@ bool URoomSaveSubsystem::ContinueRoom(int32 SlotIndex)
 }
 
 bool URoomSaveSubsystem::WriteSave(const FString& Slot, int32 Money, const TArray<FPurchasedItem>& Purchases,
-	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedRounds, const TArray<FPlayerLoadout>& Loadouts, int32 FailStreak, bool bCorpseLiftModules, bool bMonsterDrops)
+	const TArray<FString>& UnlockedMaps, const FString& SelectedMap, int32 ClearedQuotas, const TArray<FPlayerLoadout>& Loadouts, bool bCorpseLiftModules, bool bMonsterDrops,
+	int32 QuotaBanked, int32 QuotaRoundsPlayed, int32 QuotaGrowth)
 {
 	auto* Data = Cast<URoomSaveGame>(UGameplayStatics::CreateSaveGameObject(URoomSaveGame::StaticClass()));
 	Data->Money = Money;
 	Data->UnlockedMaps = UnlockedMaps;
 	Data->SelectedMap = SelectedMap;
-	Data->ClearedRounds = ClearedRounds;
+	Data->ClearedRounds = ClearedQuotas;
+	Data->QuotaGrowth = QuotaGrowth;
 	Data->Loadouts = Loadouts;
-	Data->FailStreak = FailStreak;
+	Data->QuotaBanked = QuotaBanked;
+	Data->QuotaRoundsPlayed = QuotaRoundsPlayed;
 	Data->bCorpseLiftModules = bCorpseLiftModules;
 	Data->bMonsterDrops = bMonsterDrops;
 	Data->SavedAt = FDateTime::UtcNow();
@@ -258,7 +269,10 @@ void ARoomBank::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(ARoomBank, UnlockedMaps);
 	DOREPLIFETIME(ARoomBank, SelectedMap);
 	DOREPLIFETIME(ARoomBank, bDebugMapMode);
-	DOREPLIFETIME(ARoomBank, ClearedRounds);
+	DOREPLIFETIME(ARoomBank, ClearedQuotas);
+	DOREPLIFETIME(ARoomBank, QuotaGrowth);
+	DOREPLIFETIME(ARoomBank, QuotaBanked);
+	DOREPLIFETIME(ARoomBank, QuotaRoundsPlayed);
 	DOREPLIFETIME(ARoomBank, bCorpseLiftModules);
 	DOREPLIFETIME(ARoomBank, bMonsterDrops);
 }
@@ -409,33 +423,48 @@ void ARoomBank::SetCorpseLiftModules(bool bOn)
 	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Corpse lift modules %s"), bOn ? TEXT("on") : TEXT("off"));
 }
 
+bool ARoomBank::IsHaulingOn(const UObject* WorldContext)
+{
+	const ARoomBank* Room = Find(WorldContext);
+	return !Room || Room->AreMonsterDropsOn();
+}
+
 void ARoomBank::SetMonsterDrops(bool bOn)
 {
 	if (!HasAuthority() || GetLedger()->bMonsterDrops == bOn) return;
 	GetLedger()->bMonsterDrops = bOn;
 	PullFromLedger();
 	CommitIfSafe();
-	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Monster drops %s"), bOn ? TEXT("on") : TEXT("off"));
+	UE_LOG(LogDimhallow, Log, TEXT("[Lobby][Server] Killed monsters pay by %s"), bOn ? TEXT("trophies") : TEXT("dragging bodies"));
 }
 
-void ARoomBank::AddClearedRound()
+int32 ARoomBank::GetQuota() const
 {
-	if (!HasAuthority()) return;
-	++GetLedger()->ClearedRounds;
-	GetLedger()->FailStreak = 0;
-	PullFromLedger();
-	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round cleared: %d cleared, next quota %d"), ClearedRounds, FShopRules::GetQuota(ClearedRounds));
+	return FShopRules::GetQuota(QuotaGrowth);
 }
 
-bool ARoomBank::AddFailedRound()
+EQuotaResult ARoomBank::FinishQuotaRound(int32 Total)
 {
-	if (!HasAuthority()) return false;
+	if (!HasAuthority()) return EQuotaResult::Ongoing;
 	URoomLedger* Room = GetLedger();
-	++Room->FailStreak;
-	const int32 Max = UShopSettings::Get()->MaxFailStreak;
-	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round lost: %d in a row of %d"), Room->FailStreak, Max);
-	if (Max <= 0 || Room->FailStreak < Max) { PullFromLedger(); return false; }
-	// 연속으로 할당량을 못 채우면 완전 패배입니다. 같은 슬롯에서 새 방처럼 처음부터 다시 시작합니다
+	const int32 Quota = FShopRules::GetQuota(Room->QuotaGrowth);
+	const int32 Rounds = FMath::Max(1, UShopSettings::Get()->QuotaRounds);
+	if (Total != INDEX_NONE) Room->QuotaBanked = FMath::Clamp(Total, Room->QuotaBanked, FMath::Max(Quota, Room->QuotaBanked));
+	++Room->QuotaRoundsPlayed;
+	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Round %d of %d %s: quota %d/%d"), Room->QuotaRoundsPlayed, Rounds,
+		Total != INDEX_NONE ? TEXT("won") : TEXT("lost"), Room->QuotaBanked, Quota);
+	// 일찍 다 채워도 주어진 판을 다 쓸 때까지 같은 할당량을 유지합니다. 남은 판은 마음껏 버는 시간입니다
+	if (Room->QuotaRoundsPlayed < Rounds) { PullFromLedger(); return EQuotaResult::Ongoing; }
+	if (Room->QuotaBanked >= Quota)
+	{
+		++Room->ClearedQuotas;
+		Room->QuotaGrowth += FShopRules::RollQuotaIncrease();
+		Room->QuotaBanked = Room->QuotaRoundsPlayed = 0;
+		PullFromLedger();
+		UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Quota filled: %d filled, next %d"), ClearedQuotas, GetQuota());
+		return EQuotaResult::Filled;
+	}
+	// 주어진 판 안에 할당량을 못 채우면 완전 패배입니다. 같은 슬롯에서 새 방처럼 처음부터 다시 시작합니다
 	// 시체 판매기·전리품 드랍 같은 방 설정은 테스트하던 방식이 그대로 이어지도록 남깁니다
 	const bool bKeepCorpseLifts = Room->bCorpseLiftModules;
 	const bool bKeepMonsterDrops = Room->bMonsterDrops;
@@ -443,13 +472,8 @@ bool ARoomBank::AddFailedRound()
 	Room->bCorpseLiftModules = bKeepCorpseLifts;
 	Room->bMonsterDrops = bKeepMonsterDrops;
 	PullFromLedger();
-	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] %d rounds lost in a row: the room starts over"), Max);
-	return true;
-}
-
-int32 ARoomBank::GetFailStreak() const
-{
-	return Ledger ? Ledger->FailStreak : 0;
+	UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Quota not filled in %d rounds: the room starts over"), Rounds);
+	return EQuotaResult::Failed;
 }
 
 void ARoomBank::Commit()
@@ -475,7 +499,10 @@ void ARoomBank::PullFromLedger()
 	UnlockedMaps = Room->UnlockedMaps;
 	SelectedMap = Room->SelectedMap;
 	bDebugMapMode = Room->bDebugMapMode;
-	ClearedRounds = Room->ClearedRounds;
+	ClearedQuotas = Room->ClearedQuotas;
+	QuotaGrowth = Room->QuotaGrowth;
+	QuotaBanked = Room->QuotaBanked;
+	QuotaRoundsPlayed = Room->QuotaRoundsPlayed;
 	bCorpseLiftModules = Room->bCorpseLiftModules;
 	bMonsterDrops = Room->bMonsterDrops;
 	ForceNetUpdate();

@@ -16,7 +16,7 @@
 ALightSeekerMonster::ALightSeekerMonster()
 {
 	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
-	CorpseValue = 200;
+	CorpseValue = 150;
 	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
 	DropItemClass = ALightSeekerEyeItem::StaticClass();
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> BodyMesh(TEXT("/Game/Monster/LightSeeker/SK_LightSeeker.SK_LightSeeker"));

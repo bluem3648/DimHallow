@@ -165,9 +165,8 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 		return Best;
 	};
 
-	// 1. required modules go first, into slots that allow them. The start goes after the exit so it can keep away from it
-	const TPair<EMapGenModuleRole, int32> RequiredRoles[] = { { EMapGenModuleRole::Exit, ExitCount }, { EMapGenModuleRole::Start, StartCount },
-		{ EMapGenModuleRole::Generator, GeneratorCount } };
+	// 1. required modules go first, into slots that allow them. The start is the first shelter now (1b), placed after these
+	const TPair<EMapGenModuleRole, int32> RequiredRoles[] = { { EMapGenModuleRole::Exit, ExitCount }, { EMapGenModuleRole::Generator, GeneratorCount } };
 	for (const TPair<EMapGenModuleRole, int32>& Required : RequiredRoles)
 	{
 		TArray<AMapGenAnchorSlot*> Candidates;
@@ -179,21 +178,6 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 			}
 		}
 		MapGen::Shuffle(Candidates, Rng);
-
-		if (Required.Key == EMapGenModuleRole::Start)
-		{
-			// keep the slots far enough from the exit; if there are none, take the farthest
-			TArray<AMapGenAnchorSlot*> Far = Candidates.FilterByPredicate([&](const AMapGenAnchorSlot* Slot) { return DistanceToRole(*Slot, EMapGenModuleRole::Exit) >= StartMinExitDistance; });
-			if (Far.Num() > 0)
-			{
-				Candidates = MoveTemp(Far);
-			}
-			else
-			{
-				Candidates.StableSort([&](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B)
-					{ return DistanceToRole(A, EMapGenModuleRole::Exit) > DistanceToRole(B, EMapGenModuleRole::Exit); });
-			}
-		}
 
 		const int32 Placed = FMath::Min(Required.Value, Candidates.Num());
 		for (int32 i = 0; i < Placed; ++i)
@@ -209,7 +193,8 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 
 	// 1b. shelters go in after the generators, one at a time. Standing apart is the rule: only the free slots far
 	// enough from the shelters already standing are considered, and of those a shelter takes the one nearest a
-	// generator. So the shop and the safe zone sit as close to the work as keeping the shelters apart allows
+	// generator. So the shop and the safe zone sit as close to the work as keeping the shelters apart allows.
+	// The round starts in the first shelter (its start lift), so that one also keeps StartMinExitDistance from the exit
 	{
 		TArray<AMapGenAnchorSlot*> Candidates;
 		for (AMapGenAnchorSlot* Slot : Slots)
@@ -242,6 +227,25 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 				Free.SetNum(1);
 				UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: no free slot %.0fm clear of the other shelters for shelter %d. Taking the farthest"),
 					ShelterMinSelfDistance / 100.0f, Placed + 1);
+			}
+
+			// 첫 쉘터에서 판이 시작되므로 탈출구 바로 옆은 피합니다. 그만큼 떨어진 자리가 없으면 탈출구에서 가장 먼 곳으로 물러섭니다.
+			if (Placed == 0)
+			{
+				TArray<AMapGenAnchorSlot*> Far = Free.FilterByPredicate([&](const AMapGenAnchorSlot* Slot)
+					{ return DistanceToRole(*Slot, EMapGenModuleRole::Exit) >= StartMinExitDistance; });
+				if (Far.Num() > 0)
+				{
+					Free = MoveTemp(Far);
+				}
+				else
+				{
+					Free.StableSort([&](const AMapGenAnchorSlot& A, const AMapGenAnchorSlot& B)
+						{ return DistanceToRole(A, EMapGenModuleRole::Exit) > DistanceToRole(B, EMapGenModuleRole::Exit); });
+					Free.SetNum(1);
+					UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: no free slot %.0fm from the exit for the start shelter. Taking the farthest"),
+						StartMinExitDistance / 100.0f);
+				}
 			}
 
 			// 그 자리들 가운데 발전기에 가장 가까운 곳입니다. 자리가 드문 배치에서는 이 거리가 멀어지므로 경고만 남깁니다.
@@ -695,8 +699,9 @@ void AMapGenDirector::SpawnItems()
 	}
 	SpawnStartingItems(StartAreas);
 
-	// 발전기마다 배터리 하나 + 여분을 먼저 아무 아이템 자리에 놓습니다. 그 자리는 아래 일반 뽑기에서 빠집니다
-	if (BatteryItemClass && Areas.Num() > 0)
+	// 발전기마다 배터리 하나 + 여분을 먼저 아무 아이템 자리에 놓습니다. 그 자리는 아래 일반 뽑기에서 빠집니다.
+	// 기본은 꺼져 있습니다. 발전기 의뢰를 받으면 배터리가 시작 리프트로 올라옵니다
+	if (bScatterBatteries && BatteryItemClass && Areas.Num() > 0)
 	{
 		Areas.Sort([](const AMapGenItemArea& A, const AMapGenItemArea& B) { return A.GetSeedKey() < B.GetSeedKey(); });
 		const FRandomStream BatteryRng(HashCombine(GetTypeHash(ActiveSeed), GetTypeHash(FString(TEXT("Battery")))));
@@ -920,11 +925,11 @@ void AMapGenDirector::SpawnMonsters()
 		break;
 	}
 
-	// 시작 모듈을 뺀 모듈을 섞어서, 모듈 근처 괴물은 서로 다른 모듈에 한 마리씩 둡니다
+	// 시작 자리(쉘터)를 뺀 모듈을 섞어서, 모듈 근처 괴물은 서로 다른 모듈에 한 마리씩 둡니다
 	TArray<const FMapGenSlotAssignment*> Modules;
 	for (const FMapGenSlotAssignment& Entry : Assignments)
 	{
-		if (Entry.Role != EMapGenModuleRole::Start)
+		if (Entry.Role != EMapGenModuleRole::Start && Entry.Role != EMapGenModuleRole::Shelter)
 		{
 			Modules.Add(&Entry);
 		}
@@ -939,6 +944,12 @@ void AMapGenDirector::SpawnMonsters()
 		Picks.Add(Index < Kinds.Num() * MonsterMinPerKind ? Kinds[Index % Kinds.Num()] : Kinds[Rng.RandRange(0, Kinds.Num() - 1)]);
 	}
 	MapGen::Shuffle(Picks, Rng);
+
+	auto EdgeDistance = [&](const FVector& Spot)
+	{
+		const FVector Local = Spot - GetActorLocation();
+		return FMath::Max(MonsterAreaHalfSize - FMath::Max(FMath::Abs(Local.X), FMath::Abs(Local.Y)), 0.0);
+	};
 
 	TArray<FVector> Placed;
 	TMap<FName, int32> KindCounts;
@@ -966,6 +977,10 @@ void AMapGenDirector::SpawnMonsters()
 			else
 			{
 				Candidate = GetActorLocation() * FVector(1, 1, 0) + FVector(Rng.FRandRange(-MonsterAreaHalfSize, MonsterAreaHalfSize), Rng.FRandRange(-MonsterAreaHalfSize, MonsterAreaHalfSize), 0.0f);
+
+				// 어느 모듈에서도 먼 빈 숲(특히 맵 가장자리)은 사람이 갈 일이 없어서 뺍니다
+				if (MonsterMaxModuleDistance > 0.0f && Assignments.Num() > 0 && !Assignments.ContainsByPredicate([&](const FMapGenSlotAssignment& Entry)
+					{ return FVector::Dist2D(Entry.Transform.GetLocation(), Candidate) <= MonsterMaxModuleDistance; })) continue;
 			}
 
 			if (bHasStart && FVector::Dist2D(Candidate, StartAt) < MonsterMinStartDistance) continue;
@@ -993,12 +1008,13 @@ void AMapGenDirector::SpawnMonsters()
 			Spots.Add(Location);
 		}
 
-		// 가장 가까운 괴물(또는 시작 지점)까지의 거리가 가장 먼 자리부터 놓아 봅니다
+		// 가장 가까운 괴물(또는 시작 지점)까지의 거리가 가장 먼 자리부터 놓아 봅니다.
+		// 맵 끝도 건너편에 괴물이 있는 것처럼 칩니다. 빼면 끝 쪽이 늘 비어 보여서 괴물이 가장자리로 몰립니다
 		auto Clearance = [&](const FVector& Spot)
 		{
 			double Nearest = bHasStart ? FVector::Dist2D(Spot, StartAt) : TNumericLimits<double>::Max();
 			for (const FVector& Other : Placed) Nearest = FMath::Min(Nearest, FVector::Dist2D(Spot, Other));
-			return Nearest;
+			return FMath::Min(Nearest, 2.0 * EdgeDistance(Spot));
 		};
 		Spots.Sort([&](const FVector& A, const FVector& B) { return Clearance(A) > Clearance(B); });
 		for (const FVector& Location : Spots)
@@ -1021,8 +1037,9 @@ void AMapGenDirector::SpawnMonsters()
 
 	FString Summary;
 	for (const TPair<FName, int32>& Pair : KindCounts) Summary += FString::Printf(TEXT(" %s x%d"), *Pair.Key.ToString(), Pair.Value);
-	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: placed %d of %d monsters (%d near modules):%s"), Placed.Num(), MonsterCount,
-		FMath::Min(ModuleMonsterCount, Modules.Num() > 0 ? MonsterCount : 0), *Summary);
+	UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: placed %d of %d monsters (%d near modules, %d within 60 m of the edge):%s"), Placed.Num(), MonsterCount,
+		FMath::Min(ModuleMonsterCount, Modules.Num() > 0 ? MonsterCount : 0),
+		Placed.FilterByPredicate([&](const FVector& Spot) { return EdgeDistance(Spot) < 6000.0; }).Num(), *Summary);
 }
 
 void AMapGenDirector::MovePlayersToStart()
@@ -1130,7 +1147,7 @@ void AMapGenDirector::BeginPlay()
 			FMath::RandInit(UseSeed);
 		}
 #endif
-		// 시체 판매기 모듈은 로비 모니터에서 방장이 켠 방에서만 놓습니다. 시드와 함께 복제되어 클라이언트도 같은 맵을 만듭니다
+		// 시체 판매기 모듈은 로비 모니터에서 방장이 시체 끌기를 고르고 켠 방에서만 놓습니다. 시드와 함께 복제되어 클라이언트도 같은 맵을 만듭니다
 		bCorpseLiftModules = ReadCorpseLiftSetting();
 		Generate(UseSeed != 0 ? UseSeed : FMath::RandRange(1, MAX_int32));
 	}
@@ -1143,7 +1160,7 @@ bool AMapGenDirector::ReadCorpseLiftSetting() const
 	int32 FromCommandLine = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("CorpseLiftModules="), FromCommandLine)) return FromCommandLine != 0;
 #endif
-	if (ARoomBank* Bank = ARoomBank::Get(this)) return Bank->AreCorpseLiftModulesOn();
+	if (ARoomBank* Bank = ARoomBank::Get(this)) return Bank->AreCorpseLiftModulesOn() && !Bank->AreMonsterDropsOn();
 	return bCorpseLiftModules;
 }
 

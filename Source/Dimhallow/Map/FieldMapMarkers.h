@@ -11,7 +11,7 @@ enum class EFieldMapMarkerKind : uint8
 {
 	/** Generator; Progress 0 to 1, powered at 1 */
 	Generator,
-	/** Escape exit; bOpen once every generator is on */
+	/** Escape exit; bOpen once the keycard is in */
 	Exit,
 	/** Where the team began the round */
 	Start,
@@ -24,7 +24,11 @@ enum class EFieldMapMarkerKind : uint8
 	/** Another player down, waiting for a medkit */
 	DownedTeammate,
 	/** Development only: a monster */
-	Monster
+	Monster,
+	/** Landfill pit to bury waste in, while a landfill commission is taken */
+	Landfill,
+	/** Ritual altar to make the offering at, while the ritual commission is taken */
+	Altar
 };
 
 /** One mark on the field map, in world space */

@@ -6,6 +6,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Inventory/InventoryComponent.h"
 #include "Interaction/SellMachineActor.h"
+#include "Items/KeycardItem.h"
+#include "Items/RelicItem.h"
 #include "Items/ValuableItem.h"
 #include "Match/RoundState.h"
 #include "Shop/ShopRules.h"
@@ -13,6 +15,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSellMachineTest, "Dimhallow.Interaction.SellMachine",
@@ -27,11 +30,9 @@ static void RunLift(ASellMachineActor* Shop)
 bool FSellMachineTest::RunTest(const FString& Parameters)
 {
 	UClass* CharacterClass = LoadClass<ADimhallowCharacter>(nullptr, TEXT("/Game/FirstPerson/Blueprints/BP_FirstPersonCharacter.BP_FirstPersonCharacter_C"));
-	UClass* FlareClass = LoadClass<AItemBase>(nullptr, TEXT("/Game/Items/BP_Item_Flare.BP_Item_Flare_C"));
 	UClass* CoinClass = LoadClass<AValuableItem>(nullptr, TEXT("/Game/Items/BP_Item_Valuable_Coin.BP_Item_Valuable_Coin_C"));
 	UClass* TotemClass = LoadClass<AValuableItem>(nullptr, TEXT("/Game/Items/BP_Item_Valuable_Totem.BP_Item_Valuable_Totem_C"));
-	if (!TestNotNull(TEXT("Character class"), CharacterClass) || !TestNotNull(TEXT("Flare class"), FlareClass)
-		|| !TestNotNull(TEXT("Coin class"), CoinClass) || !TestNotNull(TEXT("Totem class"), TotemClass)) return false;
+	if (!TestNotNull(TEXT("Character class"), CharacterClass) || !TestNotNull(TEXT("Coin class"), CoinClass) || !TestNotNull(TEXT("Totem class"), TotemClass)) return false;
 	const UWorld::InitializationValues Init = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
 		.RequiresHitProxies(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
@@ -60,25 +61,26 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Empty hands lay nothing down"), Shop->TryPlace(Character));
 	TestFalse(TEXT("Button does nothing with an empty plate outside a round"), Shop->TryPressButton(Character));
 
-	AItemBase* Flare = World->SpawnActor<AItemBase>(FlareClass, FVector(0, 3000, 0), FRotator::ZeroRotator, Spawn);
+	AItemBase* Card = World->SpawnActor<AItemBase>(AKeycardItem::StaticClass(), FVector(0, 3000, 0), FRotator::ZeroRotator, Spawn);
 	AValuableItem* Coin = World->SpawnActor<AValuableItem>(CoinClass, FVector(0, 3200, 0), FRotator::ZeroRotator, Spawn);
-	TestEqual(TEXT("Flare goes into the selected slot"), Inventory->TryAddItem(Flare), 0);
+	TestEqual(TEXT("Card goes into the selected slot"), Inventory->TryAddItem(Card), 0);
 	TestEqual(TEXT("Coin goes into the other slot"), Inventory->TryAddItem(Coin), 1);
 
 	// 팔 수 없는 물건도 승강판에는 올라갑니다. 같이 내려갔다가 그대로 다시 올라옵니다.
-	TestTrue(TEXT("Flare in hand is laid on the plate"), Shop->TryPlace(Character));
-	TestNull(TEXT("Flare's slot is empty"), Inventory->GetSlotItem(0));
-	TestNull(TEXT("Laid down item has no holder"), Flare->GetHolder());
+	TestTrue(TEXT("Card in hand is laid on the plate"), Shop->TryPlace(Character));
+	TestNull(TEXT("Card's slot is empty"), Inventory->GetSlotItem(0));
+	TestNull(TEXT("Laid down item has no holder"), Card->GetHolder());
 	Inventory->ServerSelectSlot_Implementation(1);
 	TestTrue(TEXT("Coin in hand is laid on the plate"), Shop->TryPlace(Character));
-	const FVector FlarePlaced = Flare->GetActorLocation();
+	const FVector CardPlaced = Card->GetActorLocation();
 
-	const int32 CoinPrice = Coin->GetPrice();
+	const int32 CoinPrice = FShopRules::GetSellPrice(Coin);
 	// 판매 대금은 이번 판 정산에 들어가므로, 판이 없으면 버튼이 듣지 않습니다.
 	TestFalse(TEXT("Button does nothing outside a round"), Shop->TryPressButton(Character));
 	TestTrue(TEXT("Coin stays on the plate outside a round"), IsValid(Coin));
 
 	ARoundState* Round = World->SpawnActor<ARoundState>();
+	Round->Quota = 1000;
 	TestTrue(TEXT("Button sends the plate down during a round"), Shop->TryPressButton(Character));
 	TestTrue(TEXT("Plate is away"), Shop->IsRunning());
 	TestFalse(TEXT("Nothing can be laid down while the plate is away"), Shop->TryPlace(Character));
@@ -87,11 +89,11 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("Sold coin is gone"), !IsValid(Coin) || Coin->IsActorBeingDestroyed());
 	TestEqual(TEXT("Coin's price goes to the round's takings"), Round->SoldValue, CoinPrice);
-	// 판 값은 먼저 할당량을 채웁니다. 할당량을 넘긴 만큼만 방 돈에 들어갑니다
-	TestEqual(TEXT("The price fills the quota first"), Round->QuotaProgress, FMath::Min(CoinPrice, Round->Quota));
-	TestEqual(TEXT("Only the part past the quota goes into the room money"), Bank->GetMoney(), StartMoney + FMath::Max(0, CoinPrice - Round->Quota));
-	TestTrue(TEXT("Flare is not bought, it rides back up"), IsValid(Flare) && !Flare->IsActorBeingDestroyed());
-	TestTrue(TEXT("Flare is back where it was laid down"), FVector::Dist(Flare->GetActorLocation(), FlarePlaced) < 1.0f);
+	// 판 값은 전부 바로 방 돈에 들어가고, 할당량에도 같이 쌓입니다
+	TestEqual(TEXT("The price counts towards the quota"), Round->QuotaProgress, CoinPrice);
+	TestEqual(TEXT("The whole price goes into the room money"), Bank->GetMoney(), StartMoney + CoinPrice);
+	TestTrue(TEXT("Card is not bought, it rides back up"), IsValid(Card) && !Card->IsActorBeingDestroyed());
+	TestTrue(TEXT("Card is back where it was laid down"), FVector::Dist(Card->GetActorLocation(), CardPlaced) < 1.0f);
 
 	// 중요 아이템으로 지정한 것은 값이 매겨져 있어도 사지 않고 도로 올려 보냅니다.
 	Shop->ImportantItemClasses.Add(TotemClass);
@@ -122,15 +124,16 @@ bool FSellMachineTest::RunTest(const FString& Parameters)
 	// 판이 안전한 깊이를 지나기 전에는 그 아래를 아무도 보지 않습니다.
 	RunLift(Shop);
 	TestTrue(TEXT("Past the safe depth nobody comes back"), Deep->IsDead());
+	int32 Urns = 0;
+	for (TActorIterator<ARelicItem> It(World); It; ++It) if (!It->IsActorBeingDestroyed()) ++Urns;
+	TestEqual(TEXT("The urn of whoever died in the shaft comes back up unsold"), Urns, 1);
 	TestFalse(TEXT("The top of the shaft is survivable"), Shallow->IsDead());
 	TestFalse(TEXT("Standing clear of the opening is never touched"), Character->IsDead());
 
-	// 클리어 정산: 판매 대금은 이미 들어갔고, 승리 보상만 더해집니다. 이 월드의 플레이어 컨트롤러 셋 중 탈출은 한 명입니다.
+	// 클리어 정산: 판매 대금은 이미 들어갔고, 탈출 보상은 없습니다.
 	Character->EscapeOnServer();
 	FShopRules::SettleRound(World, ERoundOutcome::Victory);
-	const UShopSettings* Settings = UShopSettings::Get();
-	TestEqual(TEXT("Room gets the victory reward on top of the takings"), Bank->GetMoney(),
-		StartMoney + CoinPrice + Settings->VictoryRewardBase + Settings->VictoryRewardPerEscaped);
+	TestEqual(TEXT("Room keeps the takings and nothing more"), Bank->GetMoney(), StartMoney + Round->SoldValue);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
 	return true;

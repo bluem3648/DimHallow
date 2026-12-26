@@ -54,6 +54,10 @@ public:
 	UFUNCTION(Exec) void TestLookAtPlayer();
 	/** Development only: interacts with whatever you are looking at, like pressing E. */
 	UFUNCTION(Exec) void TestInteract();
+	/** Development only: holds (1) or lets go of (0) the grab button on whatever you are looking at, like right click */
+	UFUNCTION(Exec) void TestGrab(int32 bHold = 1);
+	/** Development only: drops the item in hand, like tapping G */
+	UFUNCTION(Exec) void TestDrop();
 	/** Development only: grabs or lets go of the nearest monster body, like pressing E on it (host only) */
 	UFUNCTION(Exec) void TestDragCorpse();
 	/** Development only: moves the held item in the third-person hand by this much in item space, on top of its own setting */
@@ -109,6 +113,16 @@ public:
 	/** Development only: reports a sub-mission event (ItemSold, CorpseSold, MonsterKilled, GeneratorRepaired) Amount times, and logs the missions */
 	UFUNCTION(Exec) void TestSubMission(FName Event = NAME_None, int32 Amount = 1);
 	UFUNCTION(Server, Reliable) void ServerTestSubMission(FName Event, int32 Amount);
+	/** Development only: takes the commission at Index from anywhere, or gives up the one in progress with -1 */
+	UFUNCTION(Exec) void TestCommission(int32 Index = 0);
+	UFUNCTION(Server, Reliable) void ServerTestCommission(int32 Index);
+
+	/** Takes the commission at Index (ARoundState::SubMissions) for the team. The pawn must stand by a commission terminal */
+	UFUNCTION(Server, Reliable) void ServerAcceptSubMission(int32 Index);
+	/** Gives up the team's commission in progress. The pawn must stand by a commission terminal */
+	UFUNCTION(Server, Reliable) void ServerAbandonSubMission();
+	/** Server: returns true if this player's pawn can use a commission terminal now */
+	bool CanUseCommissionTerminal() const;
 	UFUNCTION(Server, Reliable) void ServerTestVoiceDecibels(float Decibels);
 
 	/** Development only: puts the escape keycard into the exit's control box */

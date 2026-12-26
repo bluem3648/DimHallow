@@ -1,4 +1,5 @@
 #include "Monster/MonsterBase.h"
+#include "Items/MonsterDropItem.h"
 #include "Dimhallow.h"
 #include "Match/SubMission.h"
 #include "NavigationInvokerComponent.h"
@@ -510,11 +511,12 @@ void AMonsterBase::SpawnDropItem()
 {
 	UWorld* World = GetWorld();
 	if (!HasAuthority() || !DropItemClass || !World) return;
-	// 방장이 로비 모니터에서 전리품 드랍을 끈 방에서는 떨구지 않습니다
+	// 방장이 로비 모니터에서 시체 끌기를 고른 방에서는 떨구지 않습니다
 	if (const ARoomBank* Room = ARoomBank::Get(this); Room && !Room->AreMonsterDropsOn()) return;
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AItemBase* Item = World->SpawnActor<AItemBase>(DropItemClass, GetActorTransform(), Params);
+	if (AMonsterDropItem* Drop = Cast<AMonsterDropItem>(Item)) Drop->StartGlow();
 	const UStaticMeshComponent* ItemMesh = Item ? Item->GetItemMesh() : nullptr;
 	if (!ItemMesh || !ItemMesh->GetStaticMesh())
 	{
@@ -3295,6 +3297,14 @@ float AMonsterBase::GetDistanceToCorpse(const FVector& Point) const
 	for (const FBodyInstance* Bone : Body->Bodies)
 		if (Bone) Best = FMath::Min(Best, FVector::Dist(Point, Bone->GetUnrealWorldTransform().GetLocation()));
 	return Best;
+}
+
+bool AMonsterBase::CanBeSoldAsCorpse() const
+{
+	if (!bDead || bCorpseSold || CorpseValue <= 0) return false;
+	// 방장이 로비 모니터에서 전리품을 고른 방에서는 시체를 끌거나 팔 수 없습니다
+	const ARoomBank* Room = ARoomBank::Find(this);
+	return !Room || !Room->AreMonsterDropsOn();
 }
 
 FText AMonsterBase::GetInteractionText_Implementation() const

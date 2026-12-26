@@ -33,19 +33,19 @@ struct FRoundSummary
 	/** Goods put into the sell hopper, and what they were worth together. */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 ItemsSold = 0;
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 SoldValue = 0;
-	/** Money the room got for winning: the base reward and a share for each player who escaped. Zero for a lost round. */
-	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 VictoryReward = 0;
-	/** Money the sell lift paid into the room during the round: only what was sold past the quota. It went in as each item was sold. */
+	/** Money sales and commissions paid into the room during the round. It went in as it was earned. */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 SaleReward = 0;
-	/** The round's quota and how much of it was filled */
+	/** The quota and how much of it is filled after this round. A lost round adds nothing */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 Quota = 0;
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 QuotaProgress = 0;
-	/** Quota of the next round: higher after a clear, the same after a loss */
+	/** Rounds used for that quota, this one included, and how many the team has */
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 QuotaRoundsPlayed = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 QuotaRounds = 0;
+	/** Whether this was the quota's last round and it was filled, so the next one starts */
+	UPROPERTY(BlueprintReadOnly, Category="Round|Results") bool bQuotaFilled = false;
+	/** Quota the next round plays for */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 NextQuota = 0;
-	/** Rounds lost in a row after this one, and how many end the room */
-	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 FailStreak = 0;
-	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 MaxFailStreak = 0;
-	/** Whether this loss ended the room, so it started over from the beginning */
+	/** Whether the quota's rounds ran out, so the room started over from the beginning */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") bool bRoomWiped = false;
 	/** Room money after the round was settled. */
 	UPROPERTY(BlueprintReadOnly, Category="Round|Results") int32 RoomMoney = 0;

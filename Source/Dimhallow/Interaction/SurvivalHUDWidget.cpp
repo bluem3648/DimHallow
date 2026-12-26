@@ -20,6 +20,7 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Engine/Texture2D.h"
 
 TSharedRef<SWidget> USurvivalHUDWidget::RebuildWidget()
 {
@@ -92,6 +93,16 @@ TSharedRef<SWidget> USurvivalHUDWidget::RebuildWidget()
 	CenterSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f)); CenterSlot->SetOffsets(FMargin(0.f));
 	auto* CrosshairSlot = Center->AddChildToOverlay(Crosshair);
 	CrosshairSlot->SetHorizontalAlignment(HAlign_Center); CrosshairSlot->SetVerticalAlignment(VAlign_Center);
+	CrosshairImage = Crosshair;
+
+	// 아이템을 끌거나 카트를 미는 동안은 조준점 대신 같은 자리에 작은 손을 띄웁니다
+	GrabHandImage = WidgetTree->ConstructWidget<UImage>();
+	if (UTexture2D* Hand = GrabHandIcon.LoadSynchronous()) GrabHandImage->SetBrushFromTexture(Hand);
+	GrabHandImage->SetDesiredSizeOverride(FVector2D(GrabHandSize));
+	GrabHandImage->SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, GrabHandOpacity));
+	GrabHandImage->SetVisibility(ESlateVisibility::Collapsed);
+	auto* HandSlot = Center->AddChildToOverlay(GrabHandImage);
+	HandSlot->SetHorizontalAlignment(HAlign_Center); HandSlot->SetVerticalAlignment(VAlign_Center);
 
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 	return Super::RebuildWidget();
@@ -123,6 +134,11 @@ void USurvivalHUDWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 	StaminaBar->SetFillColorAndOpacity(bExhausted ? FMath::Lerp(StaminaExhaustedColor, StaminaExhaustedColor * 0.7f + StaminaColor * 0.3f, Pulse) : StaminaColor);
 	StaminaOpacity = FMath::FInterpTo(StaminaOpacity, Stamina < 0.999f ? 1.f : 0.f, DeltaTime, StaminaFadeSpeed);
 	StaminaGroup->SetRenderOpacity(StaminaOpacity);
+
+	// 잡고 있는 동안은 조준점 대신 손이 보입니다
+	const bool bGrabbing = Character->IsGrabbing() && !Character->IsOutOfPlay();
+	GrabHandImage->SetVisibility(bGrabbing ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	CrosshairImage->SetVisibility(bGrabbing ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 
 	// 쉘터 안에 있는 동안만 방 돈이 보입니다.
 	const ARoomBank* Bank = ARoomBank::Find(this);

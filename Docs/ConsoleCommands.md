@@ -21,6 +21,18 @@
 | `MapDebug.Battery 0\|1` | 1: 모든 발전기에 배터리를 바로 넣고 계속 유지. 0: 배터리 없이 다시 불러옴 |
 | `MapDebug.Go 슬롯` | 그 슬롯 위로 순간이동 |
 
+## 플레이테스트 기록 (`Playtest.*`)
+
+2명 이상이 모이면 각자 PC의 `Saved/Playtest/<시작 시각>/stats.csv`에 1초마다 한 줄씩 저절로 기록합니다 (프레임, 게임·렌더·GPU 시간, 핑, 괴물 수, 발전기·조명탄·처형 같은 사건). 에디터 안 플레이(PIE)에서는 기록하지 않습니다.
+
+| 명령·키 | 설명 |
+|---|---|
+| `F10` 또는 `Playtest.Mark` | "방금 렉" 표시. 화면에 `LAG MARK 번호`가 뜸 |
+| `Playtest.Trace [분]` | Unreal Insights 기록을 이 길이마다 새 파일(`trace_01.utrace`…)로 나눠 저장 (생략하면 5분, 0은 중지). 디스크가 10GB 미만이면 멈춤 |
+
+실행 인자: `-PlaytestTrace[=분]` 켤 때부터 Insights 기록 (방장만 쓰면 충분), `-PlaytestRecord` 혼자여도 표 기록, `-NoPlaytestRecord` 자동 표 기록 끄기.
+표의 `trace_file`과 `trace_seconds`가 그 순간이 담긴 Insights 파일 번호와 파일 안의 시각입니다.
+
 ## 이동
 
 | 명령 | 설명 |
@@ -41,7 +53,7 @@
 | `TestFailGenerator` | 수리 중인 발전기 스킬 체크 실패 (불꽃·움찔 확인) |
 | `TestInsertKeycard` | 출구 제어함에 탈출 카드 넣기 |
 | `TestEscape` | 바로 탈출 |
-| `TestQuota 금액` | 판매한 것처럼 할당량에 금액 더하기 (차면 카드가 올라옴) |
+| `TestQuota 금액` | 판매한 것처럼 할당량에 금액 더하기 (이번 판에 할당량의 5분의 1이 넘으면 발권기에서 키카드를 뽑을 수 있음) |
 | `TestSubMission [이벤트] [횟수]` | 서브 미션 이벤트 보고 (`ItemSold`, `CorpseSold`, `MonsterKilled`, `GeneratorRepaired`) |
 | `TestOvertimeMonster` | 시간 제한 괴물 하나를 지금 플레이어 근처에 |
 | `TestDepart` | 호스트: 로비에서 고른 맵으로 바로 출발 |
@@ -86,6 +98,8 @@
 | 명령 | 설명 |
 |---|---|
 | `TestGiveItem 이름` | 손에 아이템 쥐어 주기 (예: `Shotgun`) |
+| `TestDrop` | 손에 든 아이템을 발밑에 내려놓기 (G와 같음) |
+| `TestGrab 1` / `TestGrab 0` | 우클릭 누르기 / 떼기 (겨눈 카트 밀기, 아이템 잡기) |
 | `TestBuy 이름 [개수]` | 상점에서 산 것처럼 팀 구매 목록에 추가 (다음 판부터 등장) |
 | `TestGiveMoney 금액` | 방 금고에 돈 더하기 (음수는 빼기) |
 | `TestUpgradeHeld` | 손에 든 아이템 1단계 무료 강화 |

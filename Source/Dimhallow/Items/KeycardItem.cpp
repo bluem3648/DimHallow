@@ -8,6 +8,8 @@ const TCHAR* AKeycardItem::MeshPath = TEXT("/Game/Items/Meshes/Keycard/SM_Item_K
 
 AKeycardItem::AKeycardItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(키카드)
+	ItemMassKg = 0.3f;
 	InteractionText = NSLOCTEXT("Item", "PickupKeycard", "탈출구 키카드 줍기");
 	DisplayName = NSLOCTEXT("Item", "Keycard", "탈출구 키카드");
 

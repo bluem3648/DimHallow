@@ -9,8 +9,12 @@
 
 ARelicItem::ARelicItem()
 {
+	// 바닥에서 물리로 움직일 때의 무게(유골함)
+	ItemMassKg = 4.0f;
 	InteractionText = NSLOCTEXT("Item", "PickupRelic", "유골함 줍기");
 	DisplayName = NSLOCTEXT("Item", "Relic", "유골함");
+	// 쉘터 판매 리프트에서 다른 상품처럼 팔 수 있습니다. 쉘터의 보충 요청 단말기는 유골함 없이 돈만 받습니다
+	Price = 100;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Game/Items/Meshes/Relic/SM_Item_Relic.SM_Item_Relic"));
 	if (Mesh.Succeeded()) ItemMesh->SetStaticMesh(Mesh.Object);

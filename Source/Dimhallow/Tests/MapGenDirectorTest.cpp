@@ -69,9 +69,9 @@ bool FMapGenAssignmentTest::RunTest(const FString& Parameters)
         bAnyDifferent |= Describe(Director->ComputeAssignments(Seed)) != Describe(First);
     TestTrue(TEXT("Different seeds change the layout"), bAnyDifferent);
 
-    bool bHasStartModule = false;
+    bool bHasShelterModule = false;
     for (const FMapGenModuleEntry& Module : ModuleSet->Modules)
-        bHasStartModule |= Module.Role == EMapGenModuleRole::Start;
+        bHasShelterModule |= Module.Role == EMapGenModuleRole::Shelter;
 
     // 여러 시드에서 규칙 확인
     for (int32 Seed = 1; Seed <= 50; ++Seed)
@@ -91,7 +91,7 @@ bool FMapGenAssignmentTest::RunTest(const FString& Parameters)
             TestFalse(FString::Printf(TEXT("Seed %d slot %d used once"), Seed, Entry.SlotIndex), UsedSlots.Contains(Entry.SlotIndex));
             UsedSlots.Add(Entry.SlotIndex);
             if (Module.Role == EMapGenModuleRole::Exit) { ++Exits; ExitSlot = Slot; }
-            else if (Module.Role == EMapGenModuleRole::Start) { ++Starts; StartSlot = Slot; }
+            else if (Module.Role == EMapGenModuleRole::Shelter) { if (++Starts == 1) StartSlot = Slot; }
             else if (Module.Role == EMapGenModuleRole::Generator) ++Generators;
             else ++Counts.FindOrAdd(Module.Id);
             if (Module.Role != EMapGenModuleRole::Normal)
@@ -99,10 +99,10 @@ bool FMapGenAssignmentTest::RunTest(const FString& Parameters)
         }
         TestEqual(FString::Printf(TEXT("Seed %d one exit"), Seed), Exits, Director->ExitCount);
         TestEqual(FString::Printf(TEXT("Seed %d generators"), Seed), Generators, Director->GeneratorCount);
-        // 시작 모듈은 하나, 탈출구에서 StartMinExitDistance 이상 떨어진 곳 (메인 맵 슬롯 배치에서는 항상 그런 자리가 있음)
-        if (bHasStartModule)
+        // 판은 쉘터에서 시작하므로 쉘터가 탈출구에서 StartMinExitDistance 이상 떨어진 곳 (메인 맵 L 슬롯 셋은 서로 그만큼 떨어져 있음)
+        if (bHasShelterModule)
         {
-            TestEqual(FString::Printf(TEXT("Seed %d one start"), Seed), Starts, Director->StartCount);
+            TestEqual(FString::Printf(TEXT("Seed %d shelters"), Seed), Starts, Director->ShelterCount);
             if (ExitSlot && StartSlot)
             {
                 const float Distance = FVector2D::Distance(FVector2D(ExitSlot->X, ExitSlot->Y), FVector2D(StartSlot->X, StartSlot->Y)) * 100;
@@ -171,8 +171,8 @@ bool FMapGenShelterTest::RunTest(const FString& Parameters)
 
     AMapGenDirector* Director = World->SpawnActor<AMapGenDirector>();
     Director->ModuleSet = ModuleSet;
-    // 시작 모듈은 이 배치표에 없습니다. 0으로 두지 않으면 자리를 못 찾았다고 경고만 남습니다.
-    Director->StartCount = 0;
+    // 첫 쉘터는 판이 시작되는 곳이라 탈출구(400, 400)에서 떨어져야 합니다. 이 배치표는 쉘터 근접 규칙만 보므로 그 조건은 끕니다.
+    Director->StartMinExitDistance = 0.0f;
 
     for (int32 Seed = 1; Seed <= 50; ++Seed)
     {

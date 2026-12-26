@@ -11,8 +11,8 @@ void SStudioSplash::Construct(const FArguments& InArgs)
 	OnFinished = InArgs._OnFinished;
 	const FVector2D Pixels = InArgs._LogoPixelSize.X > 0 && InArgs._LogoPixelSize.Y > 0 ? InArgs._LogoPixelSize : FVector2D(1, 1);
 	LogoSize = FVector2D(InArgs._LogoHeight * Pixels.X / Pixels.Y, InArgs._LogoHeight);
-	// Slate는 브러시 이름이 파일 경로면 그 이미지를 직접 읽어 옵니다. 패키지에서는 pak 안의 파일을 읽습니다.
-	if (FPaths::FileExists(InArgs._LogoFile)) LogoBrush = MakeUnique<FSlateImageBrush>(FName(*InArgs._LogoFile), Pixels);
+	// 스타일에 등록되지 않은 파일이라 동적 브러시로 읽어야 합니다. FSlateImageBrush로 만들면 흰 네모로 보입니다. 패키지에서는 pak 안의 파일을 읽습니다.
+	if (FPaths::FileExists(InArgs._LogoFile)) LogoBrush = MakeShared<FSlateDynamicImageBrush>(FName(*InArgs._LogoFile), Pixels);
 	RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SStudioSplash::Advance));
 }
 

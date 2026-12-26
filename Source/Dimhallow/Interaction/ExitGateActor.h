@@ -6,7 +6,7 @@
 #include "Interaction/LiftCage.h"
 #include "ExitGateActor.generated.h"
 
-// 맵에 배치된 모든 발전기가 켜지면 탈출할 수 있는 출구입니다.
+// 제어함에 키카드를 꽂으면 탈출할 수 있는 출구입니다. 발전기는 2026-12-19부터 탈출 조건이 아니라 의뢰입니다(발전기 수는 결산용으로만 셉니다).
 UCLASS(Blueprintable)
 class DIMHALLOW_API AExitGateActor : public AActor, public IInteractable
 {
@@ -30,6 +30,8 @@ public:
     bool UsesLift() const { return LiftActor != nullptr; }
     /** Server time the lift of this world was sent down, or negative while it wasn't. From then on nobody can be revived. Same on every machine */
     static double GetDepartTime(const UWorld* World);
+    /** Words put before the exit's prompts while leaving would start the room over (last round, quota short), or empty */
+    static FString GetWipeWarning(const UWorld* World);
     /** Whether a character stands on the lift deck */
     bool IsOnLift(const class ADimhallowCharacter* Character) const;
     /** Development only: where a test command puts a player. On the lift facing its button once the lift is all the way up,
