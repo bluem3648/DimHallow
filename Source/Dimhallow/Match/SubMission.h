@@ -19,6 +19,8 @@ namespace SubMissionEvents
 	extern DIMHALLOW_API const FName WasteDumped;
 	/** A ritual was finished at an altar. Source: the altar (ARitualAltarActor) */
 	extern DIMHALLOW_API const FName RitualDone;
+	/** A phonograph went down a sell lift. Source: the phonograph (APhonographItem), just before it is destroyed */
+	extern DIMHALLOW_API const FName PhonographSent;
 }
 
 /** Where one commission of the round stands */

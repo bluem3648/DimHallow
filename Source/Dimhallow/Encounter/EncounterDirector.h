@@ -156,6 +156,9 @@ public:
 	/** How many monsters the map holds at once */
 	int32 GetCap() const;
 
+	/** How many monsters take up that room now. Those that belong to a place, such as a nest, do not */
+	int32 CountTowardCap() const;
+
 	/** Draw the groups, the rings and the numbers */
 	UFUNCTION(BlueprintCallable, Category="Encounter")
 	void SetShowDebug(bool bEnable) { bShowDebug = bEnable; }

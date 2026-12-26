@@ -35,6 +35,7 @@
 | 카트 구르기(반복) / 부딪힘 | `Cart_RollLoop` / `Cart_Bump` | `AShoppingCartActor` → `RollSound` / `BumpSound` |
 | 아이템 떨어짐(3kg 미만 / 이상) | `Item_LandLight` / `Item_LandHeavy` | `AItemBase` → `LandingLightSound` / `LandingHeavySound`, 아이템별 `LandingSound` |
 | 폐기물 자루 / 재물 내려놓기 | `Waste_SackDrop` / `Offering_Drop` | `ASmallWasteItem` → `LandingSound`, `AOfferingItem` → `DropSound` |
+| 축음기 음악(반복) / 바늘 긁힘 | `Phonograph_Loop` / `Phonograph_Needle` (2026-12-25 코드로 합성, 아직 듣고 고르지 않음) | `APhonographItem` → `SoundSource.Sound` / `NeedleSound` |
 | 무거운 물건 끌기(반복) | `Heavy_DragLoop` | `ADimhallowCharacter` → `HeavyDragSound` |
 | 폐기물 묻힘 | `Landfill_Bury` | `ALandfillPitActor` → `BurySound` |
 | 의뢰 수주·완료 | `Commission_Bell` | `ARoundState` → `CommissionSound` |

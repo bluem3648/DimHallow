@@ -94,6 +94,16 @@ int32 AEncounterDirector::GetCap() const
 	return CapOverride.Get(Tuning().MonsterCap);
 }
 
+int32 AEncounterDirector::CountTowardCap() const
+{
+	int32 Count = 0;
+	for (const FEncounterMonsterState& State : MonsterStates)
+	{
+		if (const AMonsterBase* Monster = State.Monster.Get(); !Monster || Monster->CountsTowardCap()) ++Count;
+	}
+	return Count;
+}
+
 void AEncounterDirector::StartDirecting()
 {
 	// held for the round so it is never collected halfway, and read live so edits show up at once
@@ -594,7 +604,7 @@ void AEncounterDirector::UpdateSpawning()
 		// can only be broken here — checking first means it never is, and no second pass is needed
 		int32 Doomed = INDEX_NONE;
 
-		if (MonsterStates.Num() >= GetCap())
+		if (CountTowardCap() >= GetCap())
 		{
 			Doomed = FindMonsterToRemove();
 
@@ -643,7 +653,7 @@ void AEncounterDirector::UpdateNavigationSleep()
 		}
 
 		// busy monsters are always near somebody, and their gimmick may need to walk
-		if (!Tuning().bSleepDistantNavigation || !Monster->CanRoam())
+		if (!Tuning().bSleepDistantNavigation || !Monster->CanSleepNavigation())
 		{
 			Monster->SetNavigationBuilding(true);
 			continue;

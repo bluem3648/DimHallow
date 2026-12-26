@@ -38,10 +38,12 @@ AOfferingItem::AOfferingItem()
 	HandFingerCurl = 35.0f;
 	HandThumbCurl = 30.0f;
 
-	// 들면 왼쪽 어깨에 걸쳐 멥니다. 몸통이 앞뒤로 눕고 묶은 다리가 바깥을 향합니다(블렌더 어깨 메기 미리보기에서 잰 자리)
+	// 들면 왼쪽 어깨에 걸쳐 멥니다. 몸통이 앞뒤로 눕고 묶은 다리가 바깥을 향합니다(블렌더 어깨 메기 미리보기에서 잰 자리). View가 붙은 값은 드는 사람 화면에서만 쓰는 자리
 	bShoulderCarry = true;
 	ShoulderCarryOffset = FVector(-4.0f, -8.0f, 3.0f);
 	ShoulderCarryRotation = FRotator(12.0f, 180.0f, 0.0f);
+	ShoulderCarryViewOffset = FVector(28.0f, -56.0f, -6.0f);
+	ShoulderCarryViewRotation = FRotator(5.0f, 184.0f, 0.0f);
 }
 
 void AOfferingItem::OnDropped(const FVector& Location, const FRotator& Rotation)

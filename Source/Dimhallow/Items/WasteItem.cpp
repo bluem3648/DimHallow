@@ -66,10 +66,12 @@ AHeavyWasteItem::AHeavyWasteItem()
 	HandFingerCurl = 25.0f;
 	HandThumbCurl = 25.0f;
 
-	// 들면 왼쪽 어깨에 눕혀 멥니다. 통의 축(Z)이 앞을 향하고, 반지름(19.5cm)만큼 어깨 위로 올라갑니다
+	// 들면 왼쪽 어깨에 눕혀 멥니다. 통의 축(Z)이 앞을 향하고, 반지름(19.5cm)만큼 어깨 위로 올라갑니다. View가 붙은 값은 드는 사람 화면에서만 쓰는 자리
 	bShoulderCarry = true;
 	ShoulderCarryOffset = FVector(0.0f, -8.0f, 20.0f);
 	ShoulderCarryRotation = FRotator(90.0f, 0.0f, 0.0f);
+	ShoulderCarryViewOffset = FVector(31.0f, -43.0f, -4.0f);
+	ShoulderCarryViewRotation = FRotator(90.0f, 0.0f, 0.0f);
 }
 
 void AHeavyWasteItem::OnDropped(const FVector& Location, const FRotator& Rotation)

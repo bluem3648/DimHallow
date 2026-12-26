@@ -5,6 +5,7 @@
 #include "Interactable.h"
 #include "RitualAltarActor.generated.h"
 
+class AAltarDiggerMonster;
 class ADimhallowCharacter;
 class UBoxComponent;
 class ULightSourceComponent;
@@ -15,7 +16,8 @@ class UStaticMeshComponent;
 /**
  *  Stone altar of the altar module (Lv_Altar_S01), for the ritual commission. A player carrying the offering (AOfferingItem) presses E
  *  to lay it on the altar; then players hold E in front of it to perform the ritual. While anyone performs it the altar's candles burn
- *  and the chant carries far, so monsters nearby come to it. Letting go keeps what was done so far. When it is finished the candles
+ *  and the chant carries far, so monsters nearby come to it, and small diggers (AAltarDiggerMonster) keep climbing out of the ground
+ *  around it; they dig themselves back in once the ritual is finished. Letting go keeps what was done so far. When it is finished the candles
  *  flare up and go out and the ritual commission counts it (SubMissionEvents::RitualDone).
  *  Place it at the foot of the altar mesh (the altar slab's centre on the ground), facing the way in
  */
@@ -23,6 +25,7 @@ UCLASS()
 class DIMHALLOW_API ARitualAltarActor : public AActor, public IInteractable
 {
 	GENERATED_BODY()
+	friend class FAltarDiggerTest;
 
 	/** What the player looks at. Covers the altar slab */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -115,6 +118,34 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ritual", meta = (ClampMin = 0, Units = "s"))
 	float FlareTime = 3.0f;
 
+	/** Monster that keeps climbing out of the ground around the altar while the ritual is performed. None sends nothing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ritual|Diggers")
+	TSubclassOf<AAltarDiggerMonster> DiggerClass;
+
+	/** Time from the start of the ritual to the first digger */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ritual|Diggers", meta = (ClampMin = 0, Units = "s"))
+	float FirstDiggerDelay = 1.0f;
+
+	/** Time between one digger and the next. Only runs while the ritual is performed and fewer than MaxDiggers are alive */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ritual|Diggers", meta = (ClampMin = 0.1, Units = "s"))
+	float DiggerInterval = 3.0f;
+
+	/** Most diggers alive around the altar at once */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ritual|Diggers", meta = (ClampMin = 0))
+	int32 MaxDiggers = 4;
+
+	/** Closest to the altar a digger comes out */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ritual|Diggers", meta = (ClampMin = 0, Units = "cm"))
+	float DiggerMinDistance = 250.0f;
+
+	/** Farthest from the altar a digger comes out */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ritual|Diggers", meta = (ClampMin = 0, Units = "cm"))
+	float DiggerMaxDistance = 600.0f;
+
+	/** How far above or below the foot of the altar the ground may be where a digger comes out. Keeps them off boulders and roots */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ritual|Diggers", meta = (ClampMin = 0, Units = "cm"))
+	float DiggerMaxHeightDifference = 40.0f;
+
 	/** Looping chant played at the altar while the ritual is performed. None plays nothing */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ritual")
 	TObjectPtr<class USoundBase> ChantSound;
@@ -175,6 +206,21 @@ protected:
 
 	/** Server: the ritual is finished */
 	void Finish();
+
+	/** Server: sends the next digger once it is due */
+	void TickDiggers(float DeltaSeconds);
+
+	/** Server: returns how many of the diggers sent are still alive */
+	int32 CountDiggers();
+
+	/** Server: picks open ground around the altar, not right under a player. False if none was found */
+	bool FindDiggerSpot(FVector& OutGround) const;
+
+	/** Server: diggers sent that are still there */
+	TArray<TWeakObjectPtr<AAltarDiggerMonster>> Diggers;
+
+	/** Server: time left until the next digger, or negative before the ritual was first performed */
+	float DiggerCountdown = -1.0f;
 
 	/** World time the ritual finished on this machine, or negative */
 	double FinishedTime = -1.0;

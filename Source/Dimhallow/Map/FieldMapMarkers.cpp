@@ -10,6 +10,7 @@
 #include "Monster/LightSeekerMonster.h"
 #include "Monster/LightFearMonster.h"
 #include "Monster/SoundSeekerMonster.h"
+#include "Monster/SoundSeekerNestActor.h"
 #include "Monster/ShotFearMonster.h"
 #include "DimhallowCharacter.h"
 #include "DimhallowPlayerState.h"
@@ -88,6 +89,14 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 	{
 		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
 		Marker.Kind = EFieldMapMarkerKind::Altar;
+		Marker.Location = It->GetActorLocation();
+	}
+	// 축음기 의뢰를 받은 동안은 축음기가 있는 굴을 표시합니다
+	const bool bShowNest = Round && Round->bSoundNestOnMap;
+	for (TActorIterator<ASoundSeekerNestActor> It(World); It && bShowNest; ++It)
+	{
+		FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
+		Marker.Kind = EFieldMapMarkerKind::SoundNest;
 		Marker.Location = It->GetActorLocation();
 	}
 	// 탈출구는 이번 판에 팀의 누군가가 키카드를 주운 뒤에만 보입니다. 판 상태가 없는 시험 맵에서는 늘 보입니다

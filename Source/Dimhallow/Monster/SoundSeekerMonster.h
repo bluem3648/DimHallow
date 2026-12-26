@@ -54,11 +54,29 @@ class DIMHALLOW_API ASoundSeekerMonster : public AMonsterBase
 {
 	GENERATED_BODY()
 	friend class FSpiderExecutionTest;
+	friend class FSoundNestTest;
 
 public:
 
 	/** The spider body: a lump of flesh studded with ears on eight human arms, with its walk, idle and lunge */
 	ASoundSeekerMonster();
+
+	/** Server: makes this spider live in a nest (ASoundSeekerNestActor): it wanders within Radius of Centre, and the encounter director leaves it alone */
+	void SettleInNest(const FVector& Centre, float Radius);
+
+	/** Server: hangs a spider that lives in a nest on a wall at once. It stays there until it hears something and climbs back when it is quiet.
+	 *  Point: on the surface. Normal: out of it. Call it with the spider standing at the foot of the wall */
+	void HangInNest(const FVector& Point, const FVector& Normal);
+
+	/** Whether it is up on a trunk, wall or roof, or on its way up or down */
+	bool IsOffGround() const { return Perch != ESoundSeekerPerch::None; }
+
+	/** Dresses a bare mesh component as this spider at rest on a surface. For show only: no collision, no behaviour.
+	 *  Point: on the surface. Normal: out of it. Head: the way its head points, flattened onto the surface */
+	void DressAsDecoration(USkeletalMeshComponent* Body, const FVector& Point, const FVector& Normal, const FVector& Head) const;
+
+	/** Server: the calm lingers for Seconds after the music has stopped. 0 ends it at once */
+	void DazeFor(float Seconds);
 
 protected:
 
@@ -494,6 +512,18 @@ protected:
 	/** Server only: world time at which perching is next considered */
 	float NextPerchCheckTime = 0.0f;
 
+	/** Server only: whether it lives in a nest */
+	bool bLivesInNest = false;
+
+	/** Server only: world time until which the calm of the stopped music lingers */
+	double DazedUntil = 0.0;
+
+	/** Server only: whether it has its own place on the nest's wall, where on the surface that is, which way it faces, and where to stand to climb up to it */
+	bool bHasNestPerch = false;
+	FVector NestPerchPoint = FVector::ZeroVector;
+	FVector NestPerchNormal = FVector::ForwardVector;
+	FVector NestPerchBase = FVector::ZeroVector;
+
 	/** 0 on the ground, 1 clinging to the surface. Eased towards the phase on every machine */
 	float PerchAlpha = 0.0f;
 
@@ -667,7 +697,13 @@ protected:
 	virtual bool IgnoresDoors() const override { return Perch != ESoundSeekerPerch::None; }
 
 	/** Hanging from a tree owns the spider's position, so the encounter director leaves it alone until it comes down */
-	virtual bool CanRoam() const override { return Perch == ESoundSeekerPerch::None && Super::CanRoam(); }
+	virtual bool CanRoam() const override { return Perch == ESoundSeekerPerch::None && !bLivesInNest && Super::CanRoam(); }
+
+	/** A nest far from everyone needs no fresh navigation while it is quiet */
+	virtual bool CanSleepNavigation() const override { return bLivesInNest ? !bHasGoal && !IsAttacking() : Super::CanSleepNavigation(); }
+
+	/** The nest is extra to the monsters wandering the map */
+	virtual bool CountsTowardCap() const override { return !bLivesInNest; }
 
 	/** Wraps the arms round the caught player one by one, pulls them against the flesh, then a hand covers their eyes */
 	virtual void ApplyExecutionPose(TArray<FTransform>& Pose) override;
@@ -701,6 +737,6 @@ protected:
 	/** Called on the server for every noise in the world. Makes it our goal if we can hear it and aren't after someone else */
 	void HearSound(const FMonsterSound& Sound);
 
-	/** Returns true if a calming sound is playing within range of us */
+	/** Returns true if a calming sound is playing within range of us, or its calm still lingers */
 	bool IsCalmed() const;
 };

@@ -653,6 +653,7 @@ bool AMonsterBase::StartRagdoll()
 		Body->SetVisibility(false, false);
 	}
 	Body->WakeAllRigidBodies();
+	OnWentLimp();
 	return true;
 }
 

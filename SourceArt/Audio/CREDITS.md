@@ -41,6 +41,10 @@ freesound.org 미리듣기(128kbps mp3)를 받아 앞 정적을 자르고 크기
 | `Player_PunchHit` | hits_and_punches hit21 | [OpenGameArt "37 hitspunches"](https://opengameart.org/content/37-hitspunches) (independent.nu ljudbank) | CC0 | 원본 그대로(1.2초) |
 | `Player_PunchSwing` | swishes swish-1 | [OpenGameArt "Swishes Sound Pack"](https://opengameart.org/content/swishes-sound-pack) (artisticdude) | CC0 | 원본 그대로(0.13초) |
 
+## 축음기 (2026-12-25)
+
+`Phonograph_Loop`, `Phonograph_Needle`: 외부 음원 없이 `SourceArt/Items/Phonograph/make_phonograph_sounds.py`로 합성했습니다. 곡도 새로 쓴 것입니다.
+
 ## 의뢰·카트·아이템 물리 (2026-12-24)
 
 모두 Joseph SARDIN - BigSoundBank.com의 CC0 음원입니다. 필요한 부분만 자르고 크기를 맞춰 16bit 48kHz wav로 만들었습니다.

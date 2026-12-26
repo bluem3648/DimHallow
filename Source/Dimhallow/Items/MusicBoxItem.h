@@ -20,6 +20,8 @@ class DIMHALLOW_API AMusicBoxItem : public AItemBase
 	GENERATED_BODY()
 	friend class FItemUseTest;
 
+protected:
+
 	/** Plays the music and lets monsters hear it */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USoundSourceComponent> SoundSource;
@@ -119,7 +121,7 @@ protected:
 	/** Hides the floor crank and drum while held */
 	virtual void ApplyHeldState() override;
 
-private:
+protected:
 
 	/** Server time shared by every machine */
 	double GetServerTime() const;

@@ -508,6 +508,7 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 			}
 			case EFieldMapMarkerKind::Landfill:
 			case EFieldMapMarkerKind::Altar:
+			case EFieldMapMarkerKind::SoundNest:
 			{
 				// 폐기물 의뢰의 목적지: 손으로 두 번 그린 붉은 동그라미와 위쪽 글씨. 모듈 그림과 이름 위에 겹쳐 그립니다
 				const double R = IconExtent * 0.95;
@@ -520,7 +521,7 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 				}
 				Lines(Ring, Alpha(Red, 0.9f), float(2.2 * U));
 				Lines(Ring2, Alpha(Red, 0.55f), float(1.3 * U));
-				Text(M.Kind == EFieldMapMarkerKind::Altar ? TEXT("의식 치르는 곳") : TEXT("폐기물 버리는 곳"), P - FVector2D(0, R + FontPx * 0.6), Label, Red);
+				Text(M.Kind == EFieldMapMarkerKind::Altar ? TEXT("의식 치르는 곳") : M.Kind == EFieldMapMarkerKind::SoundNest ? TEXT("축음기가 있는 곳") : TEXT("폐기물 버리는 곳"), P - FVector2D(0, R + FontPx * 0.6), Label, Red);
 				break;
 			}
 			case EFieldMapMarkerKind::Self:

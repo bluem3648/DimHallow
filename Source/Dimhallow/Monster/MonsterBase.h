@@ -1311,6 +1311,12 @@ public:
 	 *  Monsters with a gimmick that owns their position (hanging, carrying someone, clinging to a face) override this */
 	virtual bool CanRoam() const { return State == EMonsterState::Wander || State == EMonsterState::Linger; }
 
+	/** True while its navigation tiles may stop being built when every player is far away */
+	virtual bool CanSleepNavigation() const { return CanRoam(); }
+
+	/** False for monsters that belong to a place, such as a nest: they don't use up the encounter director's room for wandering monsters */
+	virtual bool CountsTowardCap() const { return true; }
+
 	/** Server: builds the navmesh around the monster, or stops. Without it the monster cannot walk, so
 	 *  the encounter director only turns it off for monsters nobody is near enough to see */
 	void SetNavigationBuilding(bool bBuild);
@@ -1499,6 +1505,9 @@ public:
 	/** Returns true if gunshots do something to this monster: every living monster loses health to them */
 	virtual bool ReactsToShots() const { return !bDead; }
 
+	/** Returns true if a player's bare fist hurts this monster. The big ones don't even notice it */
+	virtual bool IsHurtByPunch() const { return false; }
+
 	/** Returns true once the monster has died. It lies where it fell for CorpseLifetime, then the server removes it */
 	UFUNCTION(BlueprintPure, Category="Monster|Health")
 	bool IsDead() const { return bDead; }
@@ -1583,6 +1592,9 @@ protected:
 
 	/** Lets the body go limp under physics, if it has a physics asset and isn't limp already. Returns true if it is limp now */
 	bool StartRagdoll();
+
+	/** Called on every machine right after the body goes limp under physics, so a monster can throw it around */
+	virtual void OnWentLimp() {}
 
 	/** Server time a stun from a hit wears off */
 	float StunEndTime = -1.0f;

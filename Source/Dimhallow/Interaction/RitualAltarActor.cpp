@@ -4,6 +4,7 @@
 #include "Inventory/InventoryComponent.h"
 #include "Items/OfferingItem.h"
 #include "Match/SubMission.h"
+#include "Monster/AltarDiggerMonster.h"
 #include "Monster/LightSourceComponent.h"
 #include "Monster/SoundSourceComponent.h"
 #include "Monster/SoundSourceSubsystem.h"
@@ -13,7 +14,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
@@ -70,6 +74,7 @@ ARitualAltarActor::ARitualAltarActor()
 	CandleLure->bIgnoreAfterAttack = false;
 
 	ChantNoise = CreateDefaultSubobject<USoundSourceComponent>(TEXT("ChantNoise"));
+	DiggerClass = AAltarDiggerMonster::StaticClass();
 
 	static ConstructorHelpers::FObjectFinder<USoundBase> Finish(TEXT("/Game/Audio/Interaction/Ritual_FinishBell.Ritual_FinishBell"));
 	if (Finish.Succeeded()) FinishSound = Finish.Object;
@@ -196,6 +201,73 @@ void ARitualAltarActor::Finish()
 	USubMission::Notify(GetWorld(), SubMissionEvents::RitualDone, this, 1);
 }
 
+void ARitualAltarActor::TickDiggers(float DeltaSeconds)
+{
+	if (!DiggerClass) return;
+	if (DiggerCountdown < 0.0f) DiggerCountdown = FirstDiggerDelay;
+	// 자리가 다 찼으면 시간도 멈춥니다. 하나를 잡아도 바로 다음이 나오지 않아 숨 돌릴 틈이 생깁니다
+	if (CountDiggers() >= MaxDiggers) return;
+	DiggerCountdown = FMath::Max(0.0f, DiggerCountdown - DeltaSeconds);
+	if (DiggerCountdown > 0.0f) return;
+	DiggerCountdown = DiggerInterval;
+	FVector Ground;
+	if (!FindDiggerSpot(Ground)) return;
+	const float HalfHeight = DiggerClass->GetDefaultObject<AAltarDiggerMonster>()->GetSimpleCollisionHalfHeight();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FRotator Facing(0.0f, (GetActorLocation() - Ground).Rotation().Yaw, 0.0f);
+	AAltarDiggerMonster* Digger = GetWorld()->SpawnActor<AAltarDiggerMonster>(DiggerClass, Ground + FVector(0.0f, 0.0f, HalfHeight), Facing, Params);
+	if (!Digger) return;
+	Diggers.Add(Digger);
+	Digger->Emerge();
+}
+
+int32 ARitualAltarActor::CountDiggers()
+{
+	Diggers.RemoveAll([](const TWeakObjectPtr<AAltarDiggerMonster>& Digger) { return !Digger.IsValid() || Digger->IsDead(); });
+	return Diggers.Num();
+}
+
+bool ARitualAltarActor::FindDiggerSpot(FVector& OutGround) const
+{
+	// 박스 중심이 땅 위 44에 있습니다
+	const FVector Foot = GetActorLocation() - FVector(0.0f, 0.0f, 44.0f);
+	const UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	const bool bHasNav = Nav && Nav->GetDefaultNavDataInstance();
+	for (int32 Try = 0; Try < 16; ++Try)
+	{
+		const float Distance = FMath::FRandRange(DiggerMinDistance, FMath::Max(DiggerMinDistance, DiggerMaxDistance));
+		FVector Spot = Foot + FRotator(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f).Vector() * Distance;
+		// 걸어 다닐 수 있는 곳에서만 나와야 돌이나 나무 속에 갇히지 않습니다
+		FNavLocation OnNav;
+		if (bHasNav && !Nav->ProjectPointToNavigation(Spot, OnNav, FVector(60.0f, 60.0f, 150.0f))) continue;
+		if (bHasNav) Spot = OnNav.Location;
+		// 길 데이터는 실제 바닥에서 조금 떠 있으므로 바닥을 다시 찾습니다
+		FHitResult Floor;
+		if (GetWorld()->LineTraceSingleByObjectType(Floor, Spot + FVector(0.0f, 0.0f, 60.0f), Spot - FVector(0.0f, 0.0f, 150.0f), FCollisionObjectQueryParams(ECC_WorldStatic)))
+			Spot = Floor.ImpactPoint;
+		// 큰 돌이나 나무뿌리 위는 길로 잡혀 있어도 땅이 아닙니다
+		if (FMath::Abs(Spot.Z - Foot.Z) > DiggerMaxHeightDifference) continue;
+		// 속이 빈 나무 기둥 안에도 길이 잡혀 있습니다. 거기서 나오면 갇히거나 땅 밑으로 밀려나므로, 몸이 들어갈 빈자리인지와
+		// 의식을 치르는 사람에게 걸어갈 수 있는지를 함께 봅니다
+		const AAltarDiggerMonster* Body = DiggerClass->GetDefaultObject<AAltarDiggerMonster>();
+		const FCollisionShape Shape = FCollisionShape::MakeCapsule(Body->GetSimpleCollisionRadius(), Body->GetSimpleCollisionHalfHeight());
+		if (GetWorld()->OverlapBlockingTestByChannel(Spot + FVector(0.0f, 0.0f, Shape.GetCapsuleHalfHeight() + 5.0f), FQuat::Identity, ECC_Pawn, Shape)) continue;
+		if (bHasNav && Chanters.Num() > 0 && Chanters[0])
+		{
+			const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), OnNav.Location, Chanters[0]->GetActorLocation());
+			if (!Path || !Path->IsValid() || Path->IsPartial()) continue;
+		}
+		bool bUnderPlayer = false;
+		for (TActorIterator<ADimhallowCharacter> It(GetWorld()); It && !bUnderPlayer; ++It)
+			bUnderPlayer = FVector::Dist2D(It->GetActorLocation(), Spot) < 100.0f;
+		if (bUnderPlayer) continue;
+		OutGround = Spot;
+		return true;
+	}
+	return false;
+}
+
 void ARitualAltarActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -209,6 +281,7 @@ void ARitualAltarActor::Tick(float DeltaSeconds)
 		RefreshChanting();
 		if (bChanting)
 		{
+			TickDiggers(DeltaSeconds);
 			Progress = FMath::Min(1.0f, Progress + DeltaSeconds / RitualSeconds);
 			if (Progress >= 1.0f) Finish();
 		}

@@ -89,6 +89,8 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") bool bLandfillOnMap = false;
     /** True while the ritual commission is taken: the field map marks the ritual altars */
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") bool bAltarOnMap = false;
+    /** True while the phonograph commission is taken: the field map marks the sound seekers' nest */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Round|Sub Missions") bool bSoundNestOnMap = false;
     /** Server: passes Event to the commission in progress. Use USubMission::Notify */
     void NotifySubMissions(FName Event, AActor* Source, int32 Amount);
     /** Server: a commission moved along, was taken or was given up */
@@ -105,6 +107,8 @@ public:
     void SetLandfillOnMap(bool bShow);
     /** Server: shows or hides the ritual altars on the field map */
     void SetAltarOnMap(bool bShow);
+    /** Server: shows or hides the sound seekers' nest on the field map */
+    void SetSoundNestOnMap(bool bShow);
     /**
      *  Server: sends Count items of Class to the team: up the shelter's start lift, or laid in front of the first player standing
      *  on maps without one. Returns the items laid at once (none when the lift brings them)

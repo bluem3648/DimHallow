@@ -88,6 +88,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (EditCondition = "bShoulderCarry"))
 	FRotator ShoulderCarryRotation = FRotator::ZeroRotator;
 
+	/** Only on the holder's own screen: where the item sits from the eyes, along the view: X forward, Y right, Z up. On the real shoulder it would be out of sight */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (Units = "cm", EditCondition = "bShoulderCarry"))
+	FVector ShoulderCarryViewOffset = FVector(30.0f, -40.0f, -5.0f);
+
+	/** Only on the holder's own screen: turn of the item from the view */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Heavy", meta = (EditCondition = "bShoulderCarry"))
+	FRotator ShoulderCarryViewRotation = FRotator::ZeroRotator;
+
 	/** Point on the item, from its pivot, that sits in the holder's palm. Item axes: X points away from the holder, Z up */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Hold", meta = (Units = "cm"))
 	FVector HandGripPoint = FVector::ZeroVector;
@@ -369,6 +377,9 @@ public:
 
 	/** Where it sits on the holder's shoulder, from the seat along the way the holder faces */
 	FTransform GetShoulderCarryTransform() const { return FTransform(ShoulderCarryRotation, ShoulderCarryOffset); }
+
+	/** Where it sits on the holder's own screen, from the eyes along the view */
+	FTransform GetShoulderCarryViewTransform() const { return FTransform(ShoulderCarryViewRotation, ShoulderCarryViewOffset); }
 
 	/** Returns the point on the item that sits in the holder's palm */
 	FVector GetHandGripPoint() const { return HandGripPoint; }
