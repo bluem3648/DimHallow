@@ -99,32 +99,38 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 		if (bHidePlaces) Marker.IconKey = UnknownIcon;
 	}
 
-	// 출발 지점과 이름 있는 구역은 생성된 배치에서 읽습니다. 시드가 같으면 모두 같은 배치입니다.
+	// 모듈은 생성된 배치에서 읽습니다. 시드가 같으면 모두 같은 배치입니다.
+	// 숲 모듈(숲 자체)과 탈출구(위에서 탈출구 액터로 그림) 말고는 놓인 모듈을 모두 그립니다
 	if (const AMapGenDirector* Director = AMapGenDirector::Find(World))
 	{
 		for (const FMapGenSlotAssignment& Slot : Director->GetAssignments())
 		{
-			// 쉘터도 지도에서는 찾아가는 장소라 일반 모듈과 똑같이 그립니다.
-			const bool bPlace = Slot.Role == EMapGenModuleRole::Normal || Slot.Role == EMapGenModuleRole::Shelter;
-			if (Slot.Role == EMapGenModuleRole::Start || bPlace)
+			if (Slot.Role == EMapGenModuleRole::Exit) continue;
+			// 발전기 의뢰를 받은 뒤에는 실제 발전기가 수리 상태와 함께 그려지므로 자리 표시는 뺍니다
+			if (Slot.Role == EMapGenModuleRole::Generator && bShowGenerators) continue;
+			FFieldMapMarker Marker;
+			Marker.Location = Slot.Transform.GetLocation();
+			Marker.Size = AMapGenAnchorSlot::GetHalfExtentCm(Slot.Size) * 2.0f;
+			if (Slot.Role == EMapGenModuleRole::Start)
 			{
-				const FText Label = Slot.Role == EMapGenModuleRole::Start ? FText::GetEmpty() : Director->GetModuleMapLabel(Slot);
-				const FName ModuleKind = Director->GetModuleKind(Slot);
-				// 공터는 이름 없이 모닥불 그림만 그립니다. 숲 모듈은 숲 자체라 표시하지 않습니다.
-				const bool bClearing = ModuleKind == TEXT("Clearing");
-				if (bPlace && Label.IsEmpty() && !bClearing) continue;
-				FFieldMapMarker& Marker = OutMarkers.AddDefaulted_GetRef();
-				Marker.Kind = Slot.Role == EMapGenModuleRole::Start ? EFieldMapMarkerKind::Start : EFieldMapMarkerKind::Area;
-				Marker.Location = Slot.Transform.GetLocation();
-				Marker.Label = Label;
-				Marker.Size = AMapGenAnchorSlot::GetHalfExtentCm(Slot.Size) * 2.0f;
-				Marker.IconKey = Slot.Role == EMapGenModuleRole::Start ? FName(TEXT("Start")) : ModuleKind;
-				if (bPlace && bHidePlaces)
-				{
-					Marker.Label = FText::GetEmpty();
-					Marker.IconKey = UnknownIcon;
-				}
+				Marker.Kind = EFieldMapMarkerKind::Start;
+				Marker.IconKey = TEXT("Start");
+				OutMarkers.Add(Marker);
+				continue;
 			}
+			// 나머지(일반 모듈, 쉘터, 의뢰 전의 발전기 자리, 숲 속 시체 판매기)는 종류별 그림과 이름으로 그립니다
+			const FName ModuleKind = Director->GetModuleKind(Slot);
+			Marker.Kind = EFieldMapMarkerKind::Area;
+			Marker.Label = Director->GetModuleMapLabel(Slot);
+			Marker.IconKey = ModuleKind;
+			// 공터는 이름 없이 모닥불 그림만 그립니다. 숲 모듈처럼 이름을 모르는 모듈은 표시하지 않습니다.
+			if (Marker.Label.IsEmpty() && ModuleKind != TEXT("Clearing")) continue;
+			if (bHidePlaces)
+			{
+				Marker.Label = FText::GetEmpty();
+				Marker.IconKey = UnknownIcon;
+			}
+			OutMarkers.Add(Marker);
 		}
 	}
 

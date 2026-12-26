@@ -493,7 +493,7 @@
   - 판마다 `UShopSettings::SubMissions`에서 `SubMissionOffers`(5)개까지 무작위로 올라온다(목록이 짧으면 전부). 그 맵에서 할 수 없는 의뢰(`PrepareOffer`가 false, 예: 발전기가 없는 맵의 발전기 의뢰)는 빠진다.
   - **한 번에 하나**만 진행한다(`ARoundState::ActiveSubMission`). 진행 중인 의뢰만 일을 센다. 끝나면 보상이 바로 방 금고에 들어가고(할당량에도 쌓임) 다음 의뢰를 받을 수 있다. 포기는 두 번 눌러야 하고, 포기한 의뢰는 그 판에 다시 받을 수 없다.
   - 할당량 모니터는 할당량 10초, 진행 중인 의뢰 6초를 번갈아 보여 준다.
-- **발전기 돌리기 의뢰 `URepairGeneratorsMission`**: 맵의 발전기를 모두 켜기, 보상 300. 수주하면 지도에 발전기가 보이고(`ARoundState::bGeneratorsOnMap`, 그 전에는 지도에 없음) 배터리가 없는 발전기 수만큼 배터리가 시작 리프트로 올라온다(`BatteriesPerGenerator` 1, `SpareBatteries` 0). 이미 켜 둔 발전기도 센다. 맵 생성 때 배터리를 아이템 자리에 깔던 것은 `AMapGenDirector::bScatterBatteries`(기본 꺼짐)로 막았다.
+- **발전기 돌리기 의뢰 `URepairGeneratorsMission`**: 맵의 발전기를 모두 켜기, 보상 300. 수주하면 지도에 발전기와 수리 상태가 보이고(`ARoundState::bGeneratorsOnMap`, 그 전에는 다른 모듈처럼 "발전기" 자리만 표시) 배터리가 없는 발전기 수만큼 배터리가 시작 리프트로 올라온다(`BatteriesPerGenerator` 1, `SpareBatteries` 0). 이미 켜 둔 발전기도 센다. 맵 생성 때 배터리를 아이템 자리에 깔던 것은 `AMapGenDirector::bScatterBatteries`(기본 꺼짐)로 막았다.
 - 개발용 명령: `TestCommission 번호`(어디서든 수주, −1은 포기), `TestSubMission 이벤트 개수`.
 - 테스트: `Dimhallow.Match.Commission`(목록, 수주·포기, 발전기 의뢰, 발권기), `Dimhallow.Escape.Exit`(키카드만으로 열림).
 
