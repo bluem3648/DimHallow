@@ -11,8 +11,6 @@ namespace SubMissionEvents
 {
 	/** A valuable went down the sell lift. Amount: 1 */
 	extern DIMHALLOW_API const FName ItemSold;
-	/** Monster remains went down the sell lift. Amount: 1 */
-	extern DIMHALLOW_API const FName CorpseSold;
 	/** A monster was killed. Source: the monster */
 	extern DIMHALLOW_API const FName MonsterKilled;
 	/** A generator was repaired. Source: the generator */

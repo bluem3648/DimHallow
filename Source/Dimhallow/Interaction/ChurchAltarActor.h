@@ -17,15 +17,14 @@ enum class EAltarState : uint8
 {
 	/** Waiting for a keepsake */
 	Idle,
-	/** A keepsake lies on it and its owner is on the way back */
-	Reviving,
-	/** It brought somebody back and works no more */
-	Spent
+	/** A keepsake lies on it and its owner is on the way back. Afterwards it waits for the next keepsake again */
+	Reviving
 };
 
 /**
  *  Altar of the ruined church. A teammate puts a dead player's keepsake (ARelicItem) on it, and after a while that player
- *  stands in front of it again with empty hands. Nobody has to stay, nothing interrupts it, and it works once per church.
+ *  stands in front of it again with empty hands. Nobody has to stay and nothing interrupts it.
+ *  It works any number of times: once a player is back it waits for the next keepsake.
  *  Place it on the floor at the foot of the altar mesh, facing the pews
  */
 UCLASS()
@@ -123,6 +122,9 @@ private:
 	UPROPERTY(Replicated)
 	double ReturnAt = 0.0;
 
+	/** Every machine: the player came back. Flashes the glow, and plays the return sound where its early start was missed */
+	UFUNCTION(NetMulticast, Unreliable) void MulticastReturned();
+
 	UFUNCTION() void OnRep_State();
 
 	/** Server: brings the player back */
@@ -133,9 +135,6 @@ private:
 
 	/** Each machine: plays a sound at the altar */
 	void PlayAt(USoundBase* Sound, float Volume, float Pitch) const;
-
-	/** State this machine last showed */
-	EAltarState ShownState = EAltarState::Idle;
 
 	/** Time until the next beat */
 	float NextBeat = 0.0f;

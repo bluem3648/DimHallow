@@ -2,7 +2,6 @@
 #include "Misc/AutomationTest.h"
 #include "DimhallowCharacter.h"
 #include "Interaction/ShoppingCartActor.h"
-#include "Shop/RoomBank.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ItemBase.h"
 #include "MapGen/StartLiftActor.h"
@@ -126,17 +125,6 @@ bool FShoppingCartTest::RunTest(const FString& Parameters)
 	Platform->GetStaticMeshComponent()->SetStaticMesh(LiftMesh);
 	AStartLiftActor* Lift = World->SpawnActor<AStartLiftActor>(AStartLiftActor::StaticClass(), FVector(1400, 0, 0), FRotator::ZeroRotator, Spawn);
 	AShoppingCartActor* LiftCart = nullptr;
-	// 로비에서 시체 끌기를 고른 방에서는 카트가 나오지 않습니다
-	Lift->Destroy();
-	for (TActorIterator<AShoppingCartActor> It(World); It; ++It) It->Destroy();
-	ARoomBank::Get(World)->SetMonsterDrops(false);
-	Lift = World->SpawnActor<AStartLiftActor>(AStartLiftActor::StaticClass(), FVector(1400, 0, 0), FRotator::ZeroRotator, Spawn);
-	int32 CorpseModeCarts = 0;
-	for (TActorIterator<AShoppingCartActor> It(World); It; ++It) if (!It->IsActorBeingDestroyed()) ++CorpseModeCarts;
-	TestEqual(TEXT("No cart in a room that drags bodies"), CorpseModeCarts, 0);
-	Lift->Destroy();
-	ARoomBank::Get(World)->SetMonsterDrops(true);
-	Lift = World->SpawnActor<AStartLiftActor>(AStartLiftActor::StaticClass(), FVector(1400, 0, 0), FRotator::ZeroRotator, Spawn);
 	int32 Carts = 0;
 	for (TActorIterator<AShoppingCartActor> It(World); It; ++It)
 		if (!It->IsActorBeingDestroyed()) { LiftCart = *It; ++Carts; }

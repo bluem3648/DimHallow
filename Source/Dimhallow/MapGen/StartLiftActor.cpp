@@ -140,8 +140,7 @@ void AStartLiftActor::BeginPlay()
 	}
 
 	// 판이 진행되는 맵에서는 리프트 옆에 카트를 한 대 세워 둡니다. 서버가 세우고 복제합니다
-	// 로비에서 시체 끌기를 고른 방에는 카트가 없습니다. 전리품을 고른 방에서만 물건을 실어 나릅니다
-	if (HasAuthority() && ARoomBank::Get(this) && CartClass && ARoundState::Find(GetWorld()) && ARoomBank::IsHaulingOn(this))
+	if (HasAuthority() && ARoomBank::Get(this) && CartClass && ARoundState::Find(GetWorld()))
 	{
 		FActorSpawnParameters Spawn;
 		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;

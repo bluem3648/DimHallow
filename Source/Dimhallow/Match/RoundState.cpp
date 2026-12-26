@@ -200,6 +200,14 @@ void ARoundState::SetKeycardState(EKeycardState State)
     ForceNetUpdate();
     UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Keycard: %s"), *UEnum::GetValueAsString(State));
 }
+void ARoundState::RevealExitOnMap()
+{
+    // 한 번 보이면 판이 끝날 때까지 팀 모두의 지도에 남습니다(카드를 떨어뜨리거나 꽂아도)
+    if (!HasAuthority() || bExitOnMap) return;
+    bExitOnMap = true;
+    ForceNetUpdate();
+    UE_LOG(LogDimhallow, Log, TEXT("[Quota][Server] Keycard picked up: the exit shows on the map"));
+}
 void ARoundState::DeliverKeycard()
 {
     if (KeycardState != EKeycardState::Waiting) return;
@@ -361,9 +369,10 @@ void ARoundState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
     DOREPLIFETIME(ARoundState, bQuotaFilledBefore);
     DOREPLIFETIME(ARoundState, EarnedPaid);
     DOREPLIFETIME(ARoundState, KeycardState);
+    DOREPLIFETIME(ARoundState, bExitOnMap);
     DOREPLIFETIME(ARoundState, SubMissions);
     DOREPLIFETIME(ARoundState, ActiveSubMission);
-    DOREPLIFETIME(ARoundState, bGeneratorsOnMap);
+    DOREPLIFETIME(ARoundState, bGeneratorsOnMap);
     DOREPLIFETIME(ARoundState, bLandfillOnMap);
     DOREPLIFETIME(ARoundState, bAltarOnMap);
 }

@@ -44,7 +44,6 @@ class ADimhallowCharacter : public ACharacter
 	friend class FPlayerLifeTest;
 	friend class FVendingMachineTest;
 	friend class FStartLiftSellTest;
-	friend class FSellMachineTest;
 	friend class FFaceClingerPullTest;
 	friend class FPurchaseCarryOverTest;
 	friend class FItemOutlineTest;
@@ -161,9 +160,6 @@ public:
 	/** Fastest this player may move while using the item in hand (bandage, medkit). Negative when not slowed */
 	float GetItemUseMoveSpeed() const;
 
-	/** Speed cap while dragging or helping drag a monster's body, or a negative value while not */
-	float GetCorpseDragMoveSpeed() const;
-
 	/** Speed cap while pushing a shopping cart, or a negative value while not */
 	float GetCartPushMoveSpeed() const;
 
@@ -176,11 +172,6 @@ public:
 	/** True while this player drags an item or pushes a cart by hand, as the server has it (on the server and the owning machine) */
 	bool IsGrabbing() const { return GrabbedItem != nullptr || PushingCart != nullptr; }
 
-	/** Server: remembers which body this player is dragging or helping drag. Set by the body itself */
-	void SetDraggingCorpse(class AMonsterBase* Corpse) { DraggingCorpse = Corpse; }
-
-	/** Returns the body this player is dragging or helping drag, if any */
-	class AMonsterBase* GetDraggingCorpse() const { return DraggingCorpse.Get(); }
 	/** Rejects jumping in movement simulation as well as at the input boundary. */
 	virtual bool CanJumpInternal_Implementation() const override;
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Downed") bool DownPlayer();
@@ -209,9 +200,6 @@ public:
 
 	/** Server: a monster grabs this player. Input is locked and the view turns to the monster's head until EndExecutionOnServer */
 	void BeginExecutionOnServer(AActor* Monster);
-
-	/** Server: holds the player still so something else (the corpse lift) can carry them */
-	void HoldForRideOnServer();
 
 	/** Server: the monster lets go. The caller then downs the player */
 	void EndExecutionOnServer();
@@ -359,11 +347,6 @@ public:
 
 	/** The face clinger on this player's face, on every machine, or nullptr */
 	AActor* GetClingingMask() const { return ClingingMask; }
-
-private:
-	/** Body this player is dragging or helping drag, on every machine so movement prediction uses the same speed */
-	UPROPERTY(Replicated)
-	TObjectPtr<class AMonsterBase> DraggingCorpse;
 
 public:
 

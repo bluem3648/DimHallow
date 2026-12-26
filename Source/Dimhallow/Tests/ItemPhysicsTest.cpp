@@ -1,6 +1,5 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
-#include "Shop/RoomBank.h"
 #include "DimhallowCharacter.h"
 #include "Items/ItemBase.h"
 #include "Components/CapsuleComponent.h"
@@ -89,12 +88,6 @@ bool FItemPhysicsTest::RunTest(const FString& Parameters)
 		Walker->GetActorEyesViewPoint(Eyes, View);
 		Walker->SetActorRotation((Totem->ItemMesh->Bounds.Origin - Eyes).Rotation());
 	}
-	// 로비에서 시체 끌기를 고른 방에서는 우클릭으로 잡지 못합니다. 아이템 물리는 그대로입니다
-	ARoomBank::Get(World)->SetMonsterDrops(false);
-	Walker->ServerStartGrab_Implementation(Totem);
-	TestTrue(TEXT("Rooms that drag bodies can't grab items"), Walker->GrabbedItem == nullptr && Totem->GetGrabbedBy() == nullptr);
-	TestTrue(TEXT("Items keep their physics there"), Totem->ItemMesh->IsSimulatingPhysics());
-	ARoomBank::Get(World)->SetMonsterDrops(true);
 	Walker->ServerStartGrab_Implementation(Totem);
 	TestTrue(TEXT("A bare hand grabs a floor item in reach"), Walker->GrabbedItem == Totem && Totem->GetGrabbedBy() == Walker);
 	TestTrue(TEXT("The grab handle holds the item's body"), Walker->GrabHandle->GetGrabbedComponent() == Totem->ItemMesh);
