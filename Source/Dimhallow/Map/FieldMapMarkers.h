@@ -13,7 +13,7 @@ enum class EFieldMapMarkerKind : uint8
 	Generator,
 	/** Escape exit; bOpen once the keycard is in */
 	Exit,
-	/** Where the team began the round */
+	/** Shelter, where the team begins the round (drawn like the old starting point). Label holds its name, empty writes "출발" */
 	Start,
 	/** A named module such as a cabin; Label holds its name */
 	Area,

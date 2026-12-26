@@ -111,14 +111,16 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 			FFieldMapMarker Marker;
 			Marker.Location = Slot.Transform.GetLocation();
 			Marker.Size = AMapGenAnchorSlot::GetHalfExtentCm(Slot.Size) * 2.0f;
-			if (Slot.Role == EMapGenModuleRole::Start)
+			// 쉘터(판을 시작하는 곳)는 예전 출발 지점과 같은 표시로 그리고, 괴물 표시 설정과 상관없이 늘 무엇인지 보여 줍니다
+			if (Slot.Role == EMapGenModuleRole::Start || Slot.Role == EMapGenModuleRole::Shelter)
 			{
 				Marker.Kind = EFieldMapMarkerKind::Start;
 				Marker.IconKey = TEXT("Start");
+				if (Slot.Role == EMapGenModuleRole::Shelter) Marker.Label = Director->GetModuleMapLabel(Slot);
 				OutMarkers.Add(Marker);
 				continue;
 			}
-			// 나머지(일반 모듈, 쉘터, 의뢰 전의 발전기 자리, 숲 속 시체 판매기)는 종류별 그림과 이름으로 그립니다
+			// 나머지(일반 모듈, 의뢰 전의 발전기 자리, 숲 속 시체 판매기)는 종류별 그림과 이름으로 그립니다
 			const FName ModuleKind = Director->GetModuleKind(Slot);
 			Marker.Kind = EFieldMapMarkerKind::Area;
 			Marker.Label = Director->GetModuleMapLabel(Slot);
