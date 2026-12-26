@@ -7,7 +7,6 @@
 #include "Monster/LightSeekerMonster.h"
 #include "Monster/ShotFearMonster.h"
 #include "Monster/SoundSeekerMonster.h"
-#include "Shop/RoomBank.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -15,6 +14,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "TimerManager.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMonsterDropTest, "Dimhallow.Monster.Drop",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -108,27 +108,33 @@ bool FMonsterDropTest::RunTest(const FString& Parameters)
 		TestEqual(*FString::Printf(TEXT("%s drops only once"), *Name), After, 1);
 	}
 
-	// 방장이 로비 모니터에서 전리품 드랍을 끄면 죽어도 아무것도 떨어지지 않습니다
-	ARoomBank* Room = ARoomBank::Get(World);
-	if (TestNotNull(TEXT("Room bank made"), Room))
+	// 시체는 CorpseLifetime(10초) 동안 죽은 자리에 남았다가 서버에서 사라집니다. 떨군 전리품은 그대로 남습니다
 	{
-		TestTrue(TEXT("Monster drops are on by default"), Room->AreMonsterDropsOn());
-		Room->SetMonsterDrops(false);
-		TestFalse(TEXT("Monster drops turned off"), Room->AreMonsterDropsOn());
 		const FVector Where(-3000.0f, 0.0f, 120.0f);
-		if (AMonsterBase* Monster = World->SpawnActor<AMonsterBase>(ALightSeekerMonster::StaticClass(), Where, FRotator::ZeroRotator, Spawn))
+		AMonsterBase* Monster = World->SpawnActor<AMonsterBase>(ALightSeekerMonster::StaticClass(), Where, FRotator::ZeroRotator, Spawn);
+		if (TestNotNull(TEXT("Corpse test monster spawned"), Monster))
 		{
+			const float Lifetime = Monster->GetCorpseLifetime();
+			TestEqual(TEXT("Bodies stay 10 s by default"), Lifetime, 10.0f);
+			TestTrue(TEXT("A living monster isn't on a timer"), Monster->GetLifeSpan() <= 0.0f);
 			Monster->Die();
-			int32 Count = 0;
+			const TWeakObjectPtr<AMonsterBase> Body = Monster;
+			TestTrue(TEXT("The body lies there right after death"), Body.IsValid() && !Body->IsActorBeingDestroyed());
+			TestTrue(*FString::Printf(TEXT("The body is set to go after its lifetime (%.2f s left)"), Monster->GetLifeSpan()),
+				FMath::IsNearlyEqual(Monster->GetLifeSpan(), Lifetime, 0.1f));
+			AMonsterDropItem* Trophy = nullptr;
 			for (TActorIterator<AMonsterDropItem> It(World); It; ++It)
-				if (FVector::Dist2D(It->GetActorLocation(), Where) <= 600.0f) ++Count;
-			TestEqual(TEXT("Nothing drops with monster drops off"), Count, 0);
-			// 둘 중 하나만: 시체 끌기를 고르면 시체를 팔 수 있고, 전리품을 고르면 시체는 못 팝니다
-			TestTrue(TEXT("The body sells when dragging is picked"), Monster->CanBeSoldAsCorpse());
-			Room->SetMonsterDrops(true);
-			TestFalse(TEXT("The body doesn't sell when trophies are picked"), Monster->CanBeSoldAsCorpse());
+				if (FVector::Dist2D(It->GetActorLocation(), Where) <= 600.0f) Trophy = *It;
+			TestNotNull(TEXT("The body still drops its trophy"), Trophy);
+			// 타이머만 앞으로 돌립니다(배우 틱은 돌리지 않습니다). 타이머는 한 프레임에 한 번만 돌므로 프레임 번호를 넘깁니다
+			FTimerManager& Timers = World->GetTimerManager();
+			const auto Advance = [&Timers](float Seconds) { ++GFrameCounter; Timers.Tick(Seconds); };
+			for (float Passed = 0.0f; Passed < Lifetime - 0.5f; Passed += 0.25f) Advance(0.25f);
+			TestTrue(TEXT("The body is still there just before its lifetime ends"), Body.IsValid() && !Body->IsActorBeingDestroyed());
+			for (int32 Step = 0; Step < 8; ++Step) Advance(0.25f);
+			TestTrue(TEXT("The body is gone once its lifetime is over"), !Body.IsValid() || Body->IsActorBeingDestroyed());
+			TestTrue(TEXT("The trophy stays after the body is gone"), IsValid(Trophy) && !Trophy->IsActorBeingDestroyed());
 		}
-		Room->SetMonsterDrops(true);
 	}
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

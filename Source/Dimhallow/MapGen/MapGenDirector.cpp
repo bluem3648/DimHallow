@@ -21,7 +21,6 @@
 #include "LevelInstance/LevelInstanceActor.h"
 #include "Net/UnrealNetwork.h"
 #include "Dimhallow.h"
-#include "Shop/RoomBank.h"
 #include "DimhallowGameMode.h"
 #include "Monster/MonsterBase.h"
 #include "Monster/LightSeekerMonster.h"
@@ -275,70 +274,6 @@ TArray<FMapGenSlotAssignment> AMapGenDirector::ComputeAssignments(int32 InSeed) 
 		{
 			UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: placed %d of %d shelters. Not enough required slots of the shelter's grade"),
 				Placed, ShelterCount);
-		}
-	}
-
-	// 1c. 시체 판매기: 방에서 켰을 때만 쉘터 다음에 들어갑니다. 꺼져 있으면 무작위 흐름을 건드리지 않아 예전과 같은 시드는 같은 맵이 됩니다.
-	// 자리 묶음마다 "쉘터까지 거리와 판매기끼리 거리 중 가장 짧은 것"을 점수로 매기고, 가장 좋은 점수의 CorpseLiftScoreShare 이상인 묶음 중 하나를 시드로 고릅니다
-	if (bCorpseLiftModules && CorpseLiftCount > 0)
-	{
-		TArray<AMapGenAnchorSlot*> Candidates;
-		for (AMapGenAnchorSlot* Slot : Slots)
-		{
-			if (!Used.Contains(Slot) && ModulesFor(EMapGenModuleRole::CorpseLift, Slot->SizeGrade, false).Num() > 0) Candidates.Add(Slot);
-		}
-		const int32 Want = FMath::Min(CorpseLiftCount, Candidates.Num());
-		if (Want < CorpseLiftCount)
-		{
-			UE_LOG(LogDimhallow, Warning, TEXT("MapGenDirector: only %d free slots fit a corpse lift module, %d wanted"), Candidates.Num(), CorpseLiftCount);
-		}
-
-		// 자리 수가 적어서(메인 맵 S 6칸, 2곳이면 15묶음) 모든 묶음을 다 따져 봅니다
-		TArray<TArray<int32>> Sets;
-		TArray<float> Scores;
-		TArray<int32> Picked;
-		TFunction<void(int32)> Walk = [&](int32 From)
-		{
-			if (Picked.Num() == Want)
-			{
-				float Score = TNumericLimits<float>::Max();
-				for (int32 i = 0; i < Picked.Num(); ++i)
-				{
-					Score = FMath::Min(Score, DistanceToRole(*Candidates[Picked[i]], EMapGenModuleRole::Shelter));
-					for (int32 j = i + 1; j < Picked.Num(); ++j)
-					{
-						Score = FMath::Min(Score, FVector::Dist2D(Candidates[Picked[i]]->GetActorLocation(), Candidates[Picked[j]]->GetActorLocation()));
-					}
-				}
-				Sets.Add(Picked);
-				Scores.Add(Score);
-				return;
-			}
-			for (int32 i = From; i < Candidates.Num(); ++i)
-			{
-				Picked.Add(i);
-				Walk(i + 1);
-				Picked.Pop();
-			}
-		};
-		if (Want > 0) Walk(0);
-
-		if (Sets.Num() > 0)
-		{
-			const float Best = FMath::Max(Scores);
-			TArray<int32> Good;
-			for (int32 i = 0; i < Sets.Num(); ++i)
-			{
-				if (Scores[i] >= Best * CorpseLiftScoreShare) Good.Add(i);
-			}
-			const int32 Chosen = Good[Rng.RandRange(0, Good.Num() - 1)];
-			for (int32 Index : Sets[Chosen])
-			{
-				AMapGenAnchorSlot* Slot = Candidates[Index];
-				Assign(Slot, MapGen::PickWeighted(ModulesFor(EMapGenModuleRole::CorpseLift, Slot->SizeGrade, false), Modules, Rng));
-			}
-			UE_LOG(LogDimhallow, Log, TEXT("MapGenDirector: %d corpse lift modules placed, %.0fm apart from the shelters and each other at least (best %.0fm, %d of %d sets drawn from)"),
-				Sets[Chosen].Num(), Scores[Chosen] / 100.0f, Best / 100.0f, Good.Num(), Sets.Num());
 		}
 	}
 
@@ -1147,21 +1082,8 @@ void AMapGenDirector::BeginPlay()
 			FMath::RandInit(UseSeed);
 		}
 #endif
-		// 시체 판매기 모듈은 로비 모니터에서 방장이 시체 끌기를 고르고 켠 방에서만 놓습니다. 시드와 함께 복제되어 클라이언트도 같은 맵을 만듭니다
-		bCorpseLiftModules = ReadCorpseLiftSetting();
 		Generate(UseSeed != 0 ? UseSeed : FMath::RandRange(1, MAX_int32));
 	}
-}
-
-bool AMapGenDirector::ReadCorpseLiftSetting() const
-{
-#if !UE_BUILD_SHIPPING
-	// 개발용: -CorpseLiftModules=1 / 0 으로 로비를 거치지 않고 켜고 끕니다
-	int32 FromCommandLine = 0;
-	if (FParse::Value(FCommandLine::Get(), TEXT("CorpseLiftModules="), FromCommandLine)) return FromCommandLine != 0;
-#endif
-	if (ARoomBank* Bank = ARoomBank::Get(this)) return Bank->AreCorpseLiftModulesOn() && !Bank->AreMonsterDropsOn();
-	return bCorpseLiftModules;
 }
 
 void AMapGenDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -1178,7 +1100,6 @@ void AMapGenDirector::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AMapGenDirector, ActiveSeed);
 	DOREPLIFETIME(AMapGenDirector, SlotOverrides);
 	DOREPLIFETIME(AMapGenDirector, bShowSlotLabels);
-	DOREPLIFETIME(AMapGenDirector, bCorpseLiftModules);
 }
 
 void AMapGenDirector::OnRep_ActiveSeed()
@@ -1206,7 +1127,6 @@ FText AMapGenDirector::GetModuleMapLabel(const FMapGenSlotAssignment& Assignment
 		{ TEXT("Well"), NSLOCTEXT("FieldMap", "Well", "우물") },
 		{ TEXT("Generator"), NSLOCTEXT("FieldMap", "Generator", "발전기") },
 		{ TEXT("Shelter"), NSLOCTEXT("FieldMap", "Shelter", "쉘터") },
-		{ TEXT("CorpseLift"), NSLOCTEXT("FieldMap", "CorpseLift", "시체 판매기") },
 	};
 	if (const FText* Name = Names.Find(Folder)) return *Name;
 	return FText::GetEmpty();

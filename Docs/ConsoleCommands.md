@@ -54,7 +54,7 @@
 | `TestInsertKeycard` | 출구 제어함에 탈출 카드 넣기 |
 | `TestEscape` | 바로 탈출 |
 | `TestQuota 금액` | 판매한 것처럼 할당량에 금액 더하기 (이번 판에 할당량의 5분의 1이 넘으면 발권기에서 키카드를 뽑을 수 있음) |
-| `TestSubMission [이벤트] [횟수]` | 서브 미션 이벤트 보고 (`ItemSold`, `CorpseSold`, `MonsterKilled`, `GeneratorRepaired`) |
+| `TestSubMission [이벤트] [횟수]` | 서브 미션 이벤트 보고 (`ItemSold`, `MonsterKilled`, `GeneratorRepaired`) |
 | `TestOvertimeMonster` | 시간 제한 괴물 하나를 지금 플레이어 근처에 |
 | `TestDepart` | 호스트: 로비에서 고른 맵으로 바로 출발 |
 | `TestGiveUp` | 호스트: 판 포기, 모두 로비로 |
@@ -72,9 +72,6 @@
 | `TestClingMask [0\|1]` | 얼굴에 페이스 클링어 붙이기 (1은 가장 가까운 동료에게) |
 | `TestPullMask [0\|1\|2]` | 동료의 클링어 떼기 시작(1)/멈춤(0). 2는 호스트 얼굴의 것을 동료가 떼게 함 |
 | `TestGrabbed [초]` | 가장 가까운 괴물이 처형 자세로 잡았다 놓음 |
-| `TestDragCorpse` | 호스트: 가장 가까운 괴물 시체 잡기/놓기 |
-| `TestCorpseLift` | 호스트: 가장 가까운 시체 리프트로 걸어가 누르기 |
-| `TestCorpseLiftModules 0\|1` | 호스트: 로비 "판 설정"의 숲 곳곳 시체 판매기 2곳 끄기/켜기 (방 세이브에 저장, 다음 판부터). 실행 인자 `-CorpseLiftModules=1`로도 강제 가능 |
 | `TestGroundCut X Y [반폭]` | 이 PC에서만 그 위치 지형에 네모 구멍 하나 더 파기 (지형 구멍 칸 확인용, 최대 10칸) |
 | `TestWellGhost` | 호스트: 가장 가까운 우물 귀신 깨우기 (없으면 밧줄 끝까지 감기) |
 | `TestWellCrate [길이]` | 호스트: 우물 밧줄 길이 설정 (0이면 끝까지 감아 상자가 떨어짐) |

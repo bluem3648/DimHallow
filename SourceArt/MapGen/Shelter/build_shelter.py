@@ -52,12 +52,6 @@ SHOP_HOLES = [(-52.0, 52.0, 108.0, 182.0),        # the serving window
                (-214.5, -88.5, 100.0, 236.0)]
 SHOP_PLUG = 6.0                 # the outside of each opening is plugged, or the mound's open skin lets daylight in
 
-# Hole in the floor slab for the sell lift (Shop_SellLift, ASellMachineActor) at (-1290, 390), in the corner between the shop
-# booth and the cots. It was taken out on 2026-12-19 and put back on 2026-12-24, on the other side of the booth because the
-# keycard dispenser took its old spot. The shaft goes 12 m down, so the slab has to be open over the whole 140 x 140 opening:
-# 2 cm clear all round, and the lift's own kerb (168 x 168) covers the join: (x0, x1, y0, y1)
-LIFT_HOLE = (-1362.0, -1218.0, 318.0, 462.0)
-
 # Start lift (SM_Shelter_StartLift from run_start_lift.py, driven by AStartLiftActor): a 4.2 m opening, the same as the exit's shaft, with
 # the deck waiting START_TRAVEL below the floor while the round loads. The deck's frame hangs 41 cm under its top,
 # so the pit floor is 4 cm below that. Open side (+X) faces the door.
@@ -251,8 +245,8 @@ def build_shell(rnd):
 
     # --- floors: one slab under the body, one under the stub, a thin apron down the trench.
     # The body's slab is laid in pieces round the start lift's hole, because its shaft goes under the floor
-    # and a solid slab would fill the opening with concrete. The sell lift has its own hole
-    floor_holes(s, X0, X1, Y0, Y1, -F, 0, [START_HOLE, LIFT_HOLE])
+    # and a solid slab would fill the opening with concrete. The separate sell lift and its hole went on 2026-12-26: the start lift sells
+    floor_holes(s, X0, X1, Y0, Y1, -F, 0, [START_HOLE])
     build_start_shaft(s)
     s.box(X1, SX1, -SY, SY, -F, 0, "M_Floor")
     s.box(SX1, REVET[-1][1], -TRENCH_Y, TRENCH_Y, -12, 4, "M_Floor")

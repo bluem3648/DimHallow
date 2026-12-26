@@ -7,7 +7,7 @@
 class UPointLightComponent;
 
 /**
- *  Trophy a monster leaves where it dies (AMonsterBase::DropItemClass). It sells at the shelter's sell lift like any other valuable.
+ *  Trophy a monster leaves where it dies (AMonsterBase::DropItemClass). It sells at the shelter's start lift like any other valuable.
  *  One subclass per monster so each kind keeps its own class for saving and carrying over. Art is in SourceArt/Items/MonsterDrops
  */
 UCLASS(Abstract)
