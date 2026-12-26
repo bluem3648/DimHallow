@@ -38,7 +38,7 @@ public:
 	/** Development only: reloads the item in the player's hands, like pressing R. */
 	UFUNCTION(Exec) void TestReload();
 	/** Development only: uses the item in the player's hands once, like clicking, such as holding up or folding the map. */
-	UFUNCTION(Exec) void TestUseItem();
+	UFUNCTION(Exec) void TestUseItem(float HoldSeconds = 0.0f);
 	/** Development only: presses the use button through the real input path, with all its checks (lobby, knocked down, ...) */
 	UFUNCTION(Exec) void TestClick();
 

@@ -11,7 +11,7 @@ AMonsterDropItem::AMonsterDropItem()
 {
 	// 잡기 쉬운 괴물의 값. 자꾸 도망가서 잡기 어려운 괴물의 전리품은 각 생성자에서 더 비싸게 정합니다
 	Price = 150;
-	// 토템(BP_Item_Valuable_Totem)과 같은 손모양으로 오른손에 쥡니다. 쥐는 자리는 종류마다 메시 아래쪽으로 정합니다
+	// 오른손에 쥡니다. 손모양과 쥐는 자리는 종류마다 정합니다
 	static ConstructorHelpers::FObjectFinder<USoundBase> Pickup(TEXT("/Game/Audio/Interaction/Item_Pickup.Item_Pickup"));
 	if (Pickup.Succeeded()) PickupSound = Pickup.Object;
 	HeldOffset = FTransform(FVector(30.0f, 17.5f, -5.0f));
@@ -84,12 +84,37 @@ void AMonsterDropItem::SetDropSize(float Scale, float MassKg)
 	ItemMassKg = MassKg;
 }
 
+void AMonsterDropItem::HoldOnPalm()
+{
+	// 손바닥을 위로 펴고 손가락으로 살짝 감쌉니다
+	HandTurn = FRotator(0.0f, 0.0f, 90.0f);
+	HandFingerCurl = 22.0f;
+	HandFingerSpread = 8.0f;
+	HandShift = FVector(0.0f, 0.0f, -4.0f);
+}
+
+void AMonsterDropItem::HoldInFist(const FRotator& Turn, float Lean)
+{
+	HandTurn = FRotator(-Lean, 0.0f, 0.0f);
+	HandGripRotation = (HandTurn.Quaternion() * Turn.Quaternion()).Rotator();
+	HandFingerCurl = 70.0f;
+	HandFingerJointCurls = { FVector(44.0f, 78.0f, 54.0f), FVector(46.0f, 80.0f, 56.0f), FVector(49.0f, 82.0f, 58.0f), FVector(52.0f, 84.0f, 60.0f) };
+	HandThumbCurl = 35.0f;
+}
+
+namespace
+{
+	/** Stands a flat drop up in the hand: its lower edge (+Y) down, and the side that faces up on the floor toward the holder */
+	const FRotator StandUp(0.0f, 90.0f, 90.0f);
+}
+
 ALightSeekerEyeItem::ALightSeekerEyeItem()
 {
 	GlowColor = FLinearColor(1.0f, 0.25f, 0.15f);
 	SetUpDrop(TEXT("LightSeekerEye"), NSLOCTEXT("Item", "LightSeekerEye", "붉은 눈알"));
-	// 눈동자가 앞(+X)을 보고 시신경이 뒤로 늘어집니다. 지름 9 cm 눈알 아래를 쥡니다
-	HandGripPoint = FVector(0.0f, -1.0f, -4.0f);
+	// 눈동자가 앞(+X)을 보고 시신경이 뒤로 늘어집니다. 지름 9 cm 눈알을 손바닥에 올려놓습니다
+	HoldOnPalm();
+	HandGripPoint = FVector(0.0f, 0.0f, -4.3f);
 	SetDropSize(2.2f, 1.5f);
 }
 
@@ -97,7 +122,8 @@ ALightFearEyeItem::ALightFearEyeItem()
 {
 	Price = 250;
 	SetUpDrop(TEXT("LightFearEye"), NSLOCTEXT("Item", "LightFearEye", "흐린 눈알"));
-	HandGripPoint = FVector(0.0f, -1.0f, -3.5f);
+	HoldOnPalm();
+	HandGripPoint = FVector(0.0f, 0.0f, -4.3f);
 	SetDropSize(2.2f, 1.5f);
 }
 
@@ -105,9 +131,12 @@ ASpiderEarItem::ASpiderEarItem()
 {
 	Price = 200;
 	SetUpDrop(TEXT("SpiderEar"), NSLOCTEXT("Item", "SpiderEar", "찢긴 귀"));
-	// 바닥에 눕도록 귓바퀴가 위(+Z)를 봅니다. 손에서는 세워서 귓바퀴가 앞을 보게 쥡니다
-	HeldOffset = FTransform(FRotator(90.0f, 0.0f, 0.0f), FVector(30.0f, 17.5f, -5.0f));
-	HandGripPoint = FVector(0.0f, -4.5f, -1.5f);
+	// 바닥에 눕도록 귓바퀴가 위(+Z)를 봅니다. 손에서는 세워서 귓불을 쥐고, 귓바퀴가 든 사람을 봅니다
+	HandGripRotation = StandUp;
+	HandGripPoint = FVector(-0.9f, 4.3f, 0.0f);
+	HandShift = FVector(0.0f, 0.0f, -4.0f);
+	HandFingerCurl = 55.0f;
+	HandThumbCurl = 25.0f;
 	SetDropSize(2.8f, 1.0f);
 }
 
@@ -116,18 +145,22 @@ AShotFearAntlerItem::AShotFearAntlerItem()
 	Price = 350;
 	GlowColor = FLinearColor(0.35f, 1.0f, 0.45f);
 	SetUpDrop(TEXT("ShotFearAntler"), NSLOCTEXT("Item", "ShotFearAntler", "썩은 뿔"));
-	// 61 cm로 길어서 밑동을 쥐고 끝이 앞으로 뻗게 듭니다. 바닥에서는 넓은 면으로 눕습니다
-	HeldOffset = FTransform(FRotator(0.0f, -90.0f, 0.0f), FVector(52.0f, 20.0f, -14.0f));
-	HandGripPoint = FVector(-14.0f, -24.0f, -3.0f);
+	// 61 cm로 길어서 밑동을 몽둥이처럼 쥐고 끝이 위로 뻗게 듭니다. 바닥에서는 넓은 면으로 눕습니다
+	HoldInFist(StandUp, 20.0f);
+	HandGripPoint = FVector(-8.3f, 23.3f, 0.0f);
+	HandShift = FVector(0.0f, 0.0f, -6.0f);
 	SetDropSize(1.2f, 6.0f);
 }
 
 AFaceClingerShardItem::AFaceClingerShardItem()
 {
 	SetUpDrop(TEXT("FaceClingerShard"), NSLOCTEXT("Item", "FaceClingerShard", "가면 조각"));
-	// 바닥에서는 웃는 앞면이 위로 보입니다. 손에서는 세워서 앞면이 든 사람을 봅니다
-	HeldOffset = FTransform(FRotator(-90.0f, 0.0f, 0.0f), FVector(32.0f, 17.5f, -5.0f));
-	HandGripPoint = FVector(0.0f, -6.0f, 0.0f);
+	// 바닥에서는 웃는 앞면이 위로 보입니다. 손에서는 세워서 턱 쪽을 쥐고, 앞면이 든 사람을 봅니다
+	HandGripRotation = StandUp;
+	HandGripPoint = FVector(2.5f, 6.0f, 0.0f);
+	HandShift = FVector(0.0f, 0.0f, -4.0f);
+	HandFingerCurl = 55.0f;
+	HandThumbCurl = 25.0f;
 	SetDropSize(2.0f, 1.0f);
 }
 
@@ -135,8 +168,9 @@ AKidnapperHatItem::AKidnapperHatItem()
 {
 	Price = 300;
 	SetUpDrop(TEXT("KidnapperHat"), NSLOCTEXT("Item", "KidnapperHat", "낡은 산타 모자"));
-	// 37 cm라 조금 멀리, 털 테두리를 쥡니다
-	HeldOffset = FTransform(FVector(45.0f, 20.0f, -14.0f));
-	HandGripPoint = FVector(0.0f, -9.0f, -13.0f);
+	// 37 cm로 커서 화면을 가리지 않게, 꼭대기를 움켜쥐고 아래로 늘어뜨립니다
+	HoldInFist(FRotator::ZeroRotator);
+	HandGripPoint = FVector(0.0f, -2.7f, 11.5f);
+	HandShift = FVector(0.0f, 0.0f, 3.0f);
 	SetDropSize(1.5f, 2.0f);
 }

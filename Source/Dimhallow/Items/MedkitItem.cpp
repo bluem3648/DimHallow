@@ -86,10 +86,13 @@ double AMedkitItem::GetServerTime() const
 
 ADimhallowCharacter* AMedkitItem::FindReviveTarget() const
 {
-	const ADimhallowCharacter* Healer = Cast<ADimhallowCharacter>(Holder);
-	if (!Healer || Healer->IsOutOfPlay()) return nullptr;
+	ADimhallowCharacter* Healer = Cast<ADimhallowCharacter>(Holder);
+	if (!Healer) return nullptr;
 	// 탈출 리프트가 출발하면 더는 살릴 수 없습니다
 	if (AExitGateActor::GetDepartTime(GetWorld()) >= 0.0) return nullptr;
+	// 기절한 사람은 자기 자신에게만 씁니다
+	if (Healer->CanReviveSelf()) return Healer;
+	if (Healer->IsOutOfPlay()) return nullptr;
 
 	// 클라이언트가 보낸 방향을 쓰지 않고 그 컴퓨터가 아는 소유자의 시점과 조준 방향을 씁니다.
 	const FVector Eye = Healer->GetPawnViewLocation();
@@ -117,6 +120,7 @@ ADimhallowCharacter* AMedkitItem::FindReviveTarget() const
 bool AMedkitItem::IsInReach(const ADimhallowCharacter* Target) const
 {
 	if (!Holder || !IsValid(Target)) return false;
+	if (Target == Holder) return true;
 	if (FVector::Dist(Holder->GetActorLocation(), Target->GetActorLocation()) > ReviveDistance) return false;
 
 	// 벽 너머의 동료는 치료할 수 없습니다. 두 플레이어와 구급상자 자신은 검사에서 뺍니다.

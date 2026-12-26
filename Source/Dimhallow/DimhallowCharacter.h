@@ -131,8 +131,18 @@ public:
 	bool IsOutOfPlay() const;
 	/** Lying on the ground after a teammate's hit, until back on their feet: can't move, look round or use anything */
 	bool IsKnockedDown() const;
+	/** True in the lobby level, where held items can't be used */
+	bool IsInLobbyLevel() const;
+	/** Whether the player is running right now, not just holding the key while out of breath. The same on every machine */
+	virtual bool IsSprintingNow() const { return false; }
+	/** Knocked out but not dead, with a medkit in a pocket to get up by themselves. False while a monster holds them or a teammate carries them */
+	bool CanReviveSelf() const;
+	/** Whether the round must still wait for this knocked out player: they carry a medkit and the escape lift hasn't left. True even while something holds them for the moment */
+	bool MayGetUpAlone() const;
 	/** Development only: throws a bare-handed punch as a left click would */
 	void TestPunch() { ServerPunch(); }
+	/** Development only: presses or lets go of the left mouse button */
+	void TestUseButton(bool bPressed) { if (bPressed) UseItemPressed(); else UseItemReleased(); }
 	/** Development only: holds the punch pose this many seconds in, for frame by frame captures. Negative lets it play */
 	float PunchTestElapsed = -1.0f;
 
@@ -848,8 +858,6 @@ protected:
 	/** Seconds from the start of a punch to the fist landing: when the motion's fist is furthest out, the blow is checked and the thud plays */
 	float GetPunchHitDelay() const;
 
-	/** True in the lobby level, where held items can't be used */
-	bool IsInLobbyLevel() const;
 
 	/** How long "can't use it here" stays on screen after clicking with an item in the lobby */
 	UPROPERTY(EditAnywhere, Category="Player|Lobby", meta = (ClampMin = 0, Units = "s"))
@@ -1802,6 +1810,10 @@ public:
 protected:
 
 public:
+	/** Running with a heavy item in both arms, as a multiple of the item's own CarryMoveSpeed. The default keeps it above the footstep MinSpeed, so monsters hear it */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Heavy", meta = (ClampMin = 1))
+	float CarrySprintScale = 2.6f;
+
 	/** How long G must be held over the shotgun or shells before the wheel picks how many shells to drop */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Drop", meta = (ClampMin = 0, Units = "s"))
 	float ShellDropHoldTime = 0.3f;

@@ -92,6 +92,8 @@ void UFearComponent::Check()
 	const ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(GetOwner());
 	// 쓰러졌거나 탈출했거나 판이 아닐 때는 그대로 둡니다
 	if (!Player || !Player->CanPlay()) return;
+	// 로비에서는 공포심이 변하지 않고 이상 증상도 나오지 않습니다
+	if (Player->IsInLobbyLevel()) return;
 	const double Now = GetWorld()->GetTimeSeconds();
 
 	// 괴물을 보면 공포심이 한 번 차오릅니다. 같은 괴물은 SeeMonsterCooldown이 지나야 다시 오릅니다
@@ -182,7 +184,7 @@ bool UFearComponent::StartSymptom(EFearSymptom Symptom)
 	if (!GetOwner()->HasAuthority() || !IsSymptomAvailable(Symptom)) return false;
 	const ADimhallowCharacter* Player = Cast<ADimhallowCharacter>(GetOwner());
 	// 괴물에게 잡혀 있는 동안은 처형 연출을 가리지 않게 아무것도 하지 않습니다
-	if (!Player || !Player->CanPlay() || Player->IsBeingExecuted()) return false;
+	if (!Player || !Player->CanPlay() || Player->IsBeingExecuted() || Player->IsInLobbyLevel()) return false;
 	LastSymptom = Symptom;
 	UE_LOG(LogDimhallow, Log, TEXT("[Fear][Server] %s symptom %s at fear %.0f"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(Symptom), GetFear());
 	switch (Symptom)

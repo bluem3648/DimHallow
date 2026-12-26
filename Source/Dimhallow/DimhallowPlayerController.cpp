@@ -602,9 +602,18 @@ void ADimhallowPlayerController::TestOpenSettings()
 	OpenSettings();
 #endif
 }
-void ADimhallowPlayerController::TestUseItem()
+void ADimhallowPlayerController::TestUseItem(float HoldSeconds)
 {
 #if !UE_BUILD_SHIPPING
+	// 시간을 주면 좌클릭을 그만큼 누르고 있는 것과 똑같이 합니다
+	if (HoldSeconds > 0.0f)
+	{
+		auto Press = [this](bool bPressed) { return FTimerDelegate::CreateWeakLambda(this, [this, bPressed]() { if (auto* User = Cast<ADimhallowCharacter>(GetPawn())) User->TestUseButton(bPressed); }); };
+		FTimerHandle ReleaseTimer;
+		GetWorldTimerManager().SetTimerForNextTick(Press(true));
+		GetWorldTimerManager().SetTimer(ReleaseTimer, Press(false), HoldSeconds, false);
+		return;
+	}
 	const auto* PlayerPawn = Cast<ADimhallowCharacter>(GetPawn());
 	const UInventoryComponent* Inventory = PlayerPawn ? PlayerPawn->GetInventory() : nullptr;
 	if (AItemBase* Item = Inventory ? Inventory->GetEquippedItem() : nullptr) { Item->RequestStartUse(); Item->RequestStopUse(); }

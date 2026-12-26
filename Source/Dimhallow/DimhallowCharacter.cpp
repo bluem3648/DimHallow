@@ -50,6 +50,7 @@
 #include "Items/ItemBase.h"
 #include "Items/ShotgunItem.h"
 #include "Items/FlashlightItem.h"
+#include "Items/MedkitItem.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimTypes.h"
 #include "Interaction/GeneratorActor.h"
@@ -1694,6 +1695,12 @@ void ADimhallowCharacter::UseItemPressed()
 
 	// 발전기 수리 중에는 손이 묶여 있으므로 아이템을 사용하지 않습니다.
 	AItemBase* Item = Inventory->GetEquippedItem();
+	// 기절해 있으면 손에 든 구급상자를 자신에게만 쓸 수 있습니다
+	if (bDowned)
+	{
+		if (Item && Item->CanUseWhileDowned() && CanReviveSelf()) Item->RequestStartUse();
+		return;
+	}
 	// 로비에서는 아이템을 쓰지 않습니다(들고 다니기만 합니다). 맨손 주먹질은 됩니다
 	if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown() && IsInLobbyLevel()) LobbyUseRefusedTime = GetWorld()->GetTimeSeconds();
 	else if (Item && CanUseItemInput() && !RepairGenerator && !IsKnockedDown()) Item->RequestStartUse();
@@ -3767,7 +3774,9 @@ float ADimhallowCharacter::GetCarryMoveSpeed() const
 {
 	// 배터리·무거운 폐기물을 안고 있을 때 속도 상한(0이면 제한 없이 평소처럼 걷고 뜁니다). 장착 상태는 모든 컴퓨터에 복제되어 이동 예측도 같습니다.
 	const AItemBase* Held = Inventory ? Inventory->GetEquippedItem() : nullptr;
-	return Held && !bDowned && Held->GetCarryMoveSpeed() > 0.0f ? Held->GetCarryMoveSpeed() : -1.0f;
+	if (!Held || bDowned || Held->GetCarryMoveSpeed() <= 0.0f) return -1.0f;
+	// 달리면 걷는 속도의 CarrySprintScale배가 됩니다. 달리는 상태도 모든 컴퓨터에 복제됩니다
+	return Held->GetCarryMoveSpeed() * (IsSprintingNow() ? CarrySprintScale : 1.0f);
 }
 
 float ADimhallowCharacter::GetTeammateCarryMoveSpeed() const
@@ -4132,6 +4141,21 @@ bool ADimhallowCharacter::IsOutOfPlay() const
 {
     return bEscaped || bDowned || !ARoundState::IsPlaying(GetWorld());
 }
+bool ADimhallowCharacter::CanReviveSelf() const
+{
+	return !Executor && !ShoulderCarrier && MayGetUpAlone();
+}
+
+bool ADimhallowCharacter::MayGetUpAlone() const
+{
+	if (!bDowned || bDead || bEscaped || !Inventory) return false;
+	// 탈출 리프트가 출발하면 아무도 되살아나지 못합니다. 이때도 참이면 남은 사람이 죽을 때까지 판이 끝나지 않습니다
+	if (AExitGateActor::GetDepartTime(GetWorld()) >= 0.0) return false;
+	for (int32 Slot = 0; Slot < Inventory->MaxSlots; ++Slot)
+		if (Cast<AMedkitItem>(Inventory->GetSlotItem(Slot))) return true;
+	return false;
+}
+
 bool ADimhallowCharacter::CanPlay() const
 {
     return !IsOutOfPlay() && !bDisconnectDropPending && !IsActorBeingDestroyed();

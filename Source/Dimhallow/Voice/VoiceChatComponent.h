@@ -70,7 +70,7 @@ public:
 	 *  counts as shouting: deer within their ShoutHearRadius run away. Normal speech sits around -20 dB
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMax = 0))
-	float ShoutDecibels = -9.0f;
+	float ShoutDecibels = -15.0f;
 
 	/** Time interval between noises reported to monsters while the player keeps talking */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Voice Chat|Monster", meta = (ClampMin = 0.05, Units = "s"))

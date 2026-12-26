@@ -518,7 +518,9 @@ bool AItemBase::CanHolderUse() const
 
 	// 탈출했거나 나가는 중인 플레이어는 인벤토리가 잠겨 있습니다.
 	const UInventoryComponent* Inventory = Holder->FindComponentByClass<UInventoryComponent>();
-	if (!Inventory || Inventory->IsLocked()) return false;
+	// 기절하면 잠기지만, 스스로에게 쓰는 구급상자는 쓸 수 있습니다
+	const ADimhallowCharacter* Down = CanUseWhileDowned() ? Cast<ADimhallowCharacter>(Holder) : nullptr;
+	if (!Inventory || (Inventory->IsLocked() && !(Down && Down->CanReviveSelf()))) return false;
 
 	// 메뉴가 열려 시점 입력이 차단된 동안은 사용하지 않습니다.
 	const APlayerController* PC = Cast<APlayerController>(Holder->GetController());

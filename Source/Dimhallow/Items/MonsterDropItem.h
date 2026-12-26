@@ -43,6 +43,12 @@ protected:
 	/** Constructor helper: makes the trophy Scale times its real size so it stands out on the ground, and sets its weight. Call after HandGripPoint is set */
 	void SetDropSize(float Scale, float MassKg);
 
+	/** Lets it rest on the open palm, for round things */
+	void HoldOnPalm();
+
+	/** Closes the fist around it, leaning the hand and the item forward together. Turn is the item's turn before leaning */
+	void HoldInFist(const FRotator& Turn, float Lean = 0.0f);
+
 	/** Soft glow that shows where the trophy fell. Only for the eye: monsters don't notice it */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Item|Glow")
 	TObjectPtr<UPointLightComponent> GlowLight;

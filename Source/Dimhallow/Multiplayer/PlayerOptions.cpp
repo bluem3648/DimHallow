@@ -23,6 +23,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Interfaces/VoiceCapture.h"
+#include "Voice/SafeVoiceCapture.h"
 #include "Net/VoiceConfig.h"
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemUtils.h"
@@ -53,7 +54,7 @@ namespace
 
 	struct FVoiceEngineAccess : FVoiceEngineImpl
 	{
-		static TSharedPtr<IVoiceCapture> GetCapture(FVoiceEngineImpl& Engine)
+		static TSharedPtr<IVoiceCapture>& GetCapture(FVoiceEngineImpl& Engine)
 		{
 			TSharedPtr<IVoiceCapture>& (FVoiceEngineImpl::*Getter)() = &FVoiceEngineAccess::GetVoiceCapture;
 			return (Engine.*Getter)();
@@ -73,7 +74,12 @@ namespace
 
 		IOnlineVoicePtr Voice = Online->GetVoiceInterface();
 		IVoiceEnginePtr Engine = Voice.IsValid() ? FOnlineVoiceAccess::GetEngine(static_cast<FOnlineVoiceImpl&>(*Voice)) : nullptr;
-		return Engine.IsValid() ? FVoiceEngineAccess::GetCapture(static_cast<FVoiceEngineImpl&>(*Engine)) : nullptr;
+		if (!Engine.IsValid()) return nullptr;
+
+		// 말이 한꺼번에 많이 쌓이면 엔진 마이크가 튕기므로, 처음 찾았을 때 안전한 것으로 감싸 엔진에도 그것을 쓰게 합니다
+		TSharedPtr<IVoiceCapture>& Capture = FVoiceEngineAccess::GetCapture(static_cast<FVoiceEngineImpl&>(*Engine));
+		FSafeVoiceCapture::Wrap(Capture);
+		return Capture;
 	}
 
 #if PLATFORM_WINDOWS

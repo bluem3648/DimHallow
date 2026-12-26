@@ -295,7 +295,8 @@ void ARoundState::Evaluate()
         if (!IsValid(Player) || Player->IsActorBeingDestroyed()) continue;
         ++PlayerCount;
         if (Player->HasEscaped()) ++EscapedCount;
-        else if (!Player->IsDowned()) ++Active;
+        // 구급상자를 가진 사람은 기절해도 스스로 일어날 수 있으므로 아직 끝난 것으로 치지 않습니다. 죽거나 포기하면 끝납니다
+        else if (!Player->IsDowned() || Player->MayGetUpAlone()) ++Active;
     }
     if (PlayerCount == 0) return;
     // 남은 사람이 모두 탈출하거나 쓰러졌을 때 결과를 냅니다. 한 명이라도 탈출했으면 승리입니다.

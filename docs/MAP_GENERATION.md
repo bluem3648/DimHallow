@@ -1052,7 +1052,7 @@
 - 수주하면 재물 하나가 시작 리프트로 올라오고(제단에 이미 재물이 있으면 안 보냄), `ARoundState::bAltarOnMap`이 켜져 지도의 제단에 "의식 치르는 곳"이 그려진다. 끝나거나 포기하면 꺼진다
 - 재물을 안고 제단을 보며 E → 재물이 제단 위로 옮겨진다(손에서 사라짐, 12m 안 괴물이 들음). 그다음 제단 앞 2.8m(`ChantReach`) 안에서 **E를 꾹 누르면** 의식이 진행된다(`RitualSeconds` 20초). 여럿이 눌러도 빨라지지 않는다. 손을 떼거나 기절하거나 멀어지면 멈추고, 한 만큼은 남는다
 - 의식 중 위험: 촛불이 빛 미끼가 되고 소리가 60m까지 퍼져 주변 괴물을 부른다. 의식 전용 괴물은 나중에 만들 예정. 주문 소리 에셋(`ChantSound`)은 아직 없어 귀에는 들리지 않는다
-- 아이템 `AOfferingItem` 재물(묶인 짐승): 두 팔, 40kg, 들고 있으면 최고 160cm/s, 내려놓으면 15m 안 괴물이 들음. 메시 `/Game/Items/Meshes/Offering/SM_Item_Offering`(옆으로 누운 어린 사슴, 앞다리·뒷다리를 밧줄로 묶음, 약 94×57×31cm, 박스 충돌 2). 원본 `SourceArt/Items/Offering/build_offering.py`. 재질 `M_Hide`→`MI_Hunter_Hide`, `M_Dark`→`MI_Hunter_Smoked`, `M_Belly`→`MI_Ritual_Wax`, `M_Rope`→`MI_Lib_Rope`. 판매가 표에 `Offering` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
+- 아이템 `AOfferingItem` 재물(묶인 짐승): 두 팔, 40kg, 들고 있으면 걸을 때 최고 160cm/s(달리면 2.6배), 내려놓으면 15m 안 괴물이 들음. 메시 `/Game/Items/Meshes/Offering/SM_Item_Offering`(옆으로 누운 어린 사슴, 앞다리·뒷다리를 밧줄로 묶음, 약 94×57×31cm, 박스 충돌 2). 원본 `SourceArt/Items/Offering/build_offering.py`. 재질 `M_Hide`→`MI_Hunter_Hide`, `M_Dark`→`MI_Hunter_Smoked`, `M_Belly`→`MI_Ritual_Wax`, `M_Rope`→`MI_Lib_Rope`. 판매가 표에 `Offering` 0으로 올라 있어 팔리지 않고, 판이 끝나면 남지 않는다
 - 드는 자세(2026-12-20): 처음에는 묶은 다리(+Y)가 플레이어 쪽을 향해 가슴에 박혀 보였다. 메시를 Y로 뒤집어 다리를 -Y(들면 앞쪽)로 돌리고, `HeldOffset` (55, 0, −32)로 등 쪽이 눈에서 40cm 앞에 오게 했다. 아래를 보면 화면에 고정된 물건이 몸 쪽으로 돌아 들어와서, `AItemBase::HeldViewMinPitch`(재물 −20°, 드럼통 −25°)보다 더 숙여도 따라 내려가지 않게 했다
 - 테스트 `Dimhallow.Match.Ritual`
 

@@ -553,7 +553,7 @@ void AExitGateActor::RefreshObjectives()
         if (!IsValid(Player) || Player->IsActorBeingDestroyed()) continue;
         ++TotalPlayers;
         if (Player->HasEscaped()) ++EscapedPlayers;
-        if (Player->IsDowned()) ++DownedPlayers;
+        if (Player->IsDowned() && !Player->MayGetUpAlone()) ++DownedPlayers;
     }
     if (IsEveryoneEscaped() && !bWasEveryoneEscaped)
         UE_LOG(LogDimhallow, Log, TEXT("[Escape][Server] All remaining players escaped: %d"), EscapedPlayers);

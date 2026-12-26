@@ -103,7 +103,7 @@
 | `TestLogItems` | 내 아이템·강화 단계, 방 돈, 연패 수 로그 |
 | `TestLoadoutRoundTrip` | 맵 이동처럼 아이템 기록 → 비우기 → 돌려받기 |
 | `TestSelectSlot 번호` | 인벤토리 칸 선택 (0부터) |
-| `TestUseItem` | 손에 든 아이템 한 번 사용 |
+| `TestUseItem [초]` | 손에 든 아이템 한 번 사용. 초를 주면 좌클릭을 그만큼 누르고 있기 |
 | `TestHoldUse 초` | 사용 버튼을 그 시간 동안 누르고 있기 |
 | `TestReload` | 재장전 (R) |
 | `TestGripShift X Y Z` | 3인칭 손의 아이템 위치 미세 조정 |
