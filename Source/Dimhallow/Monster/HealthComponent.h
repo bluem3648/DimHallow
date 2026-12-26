@@ -21,6 +21,7 @@ class DIMHALLOW_API UHealthComponent : public UActorComponent
 	friend class FDownedTest;
 	friend class FMedkitTest;
 	friend class FPurchaseCarryOverTest;
+	friend class FChurchAltarTest;
 
 public:
 

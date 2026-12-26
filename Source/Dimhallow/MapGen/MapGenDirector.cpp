@@ -1194,7 +1194,7 @@ FText AMapGenDirector::GetModuleMapLabel(const FMapGenSlotAssignment& Assignment
 	if (!ModuleSet || !ModuleSet->Modules.IsValidIndex(Assignment.ModuleIndex)) return FText::GetEmpty();
 	const FMapGenModuleEntry& Entry = ModuleSet->Modules[Assignment.ModuleIndex];
 	if (!Entry.MapLabel.IsEmpty()) return Entry.MapLabel;
-	// 이름을 따로 적지 않은 모듈은 레벨 폴더 이름(/Game/MapGen/Modules/Cabin/...)으로 정합니다. 숲·공터는 지도에 그리지 않습니다.
+	// 이름을 따로 적지 않은 모듈은 레벨 폴더 이름(/Game/MapGen/Modules/Cabin/...)으로 정합니다. 숲·공터는 이름이 없습니다(공터는 그림만 그립니다).
 	const FString Path = Entry.Level.ToSoftObjectPath().GetLongPackageName();
 	FString Folder = FPaths::GetPathLeaf(FPaths::GetPath(Path));
 	static const TMap<FString, FText> Names = {
@@ -1204,6 +1204,7 @@ FText AMapGenDirector::GetModuleMapLabel(const FMapGenSlotAssignment& Assignment
 		{ TEXT("Junkyard"), NSLOCTEXT("FieldMap", "Junkyard", "쓰레기장") },
 		{ TEXT("Logging"), NSLOCTEXT("FieldMap", "Logging", "벌목장") },
 		{ TEXT("Well"), NSLOCTEXT("FieldMap", "Well", "우물") },
+		{ TEXT("Generator"), NSLOCTEXT("FieldMap", "Generator", "발전기") },
 		{ TEXT("Shelter"), NSLOCTEXT("FieldMap", "Shelter", "쉘터") },
 		{ TEXT("CorpseLift"), NSLOCTEXT("FieldMap", "CorpseLift", "시체 판매기") },
 	};

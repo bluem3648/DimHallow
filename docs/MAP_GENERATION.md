@@ -493,7 +493,7 @@
   - 판마다 `UShopSettings::SubMissions`에서 `SubMissionOffers`(5)개까지 무작위로 올라온다(목록이 짧으면 전부). 그 맵에서 할 수 없는 의뢰(`PrepareOffer`가 false, 예: 발전기가 없는 맵의 발전기 의뢰)는 빠진다.
   - **한 번에 하나**만 진행한다(`ARoundState::ActiveSubMission`). 진행 중인 의뢰만 일을 센다. 끝나면 보상이 바로 방 금고에 들어가고(할당량에도 쌓임) 다음 의뢰를 받을 수 있다. 포기는 두 번 눌러야 하고, 포기한 의뢰는 그 판에 다시 받을 수 없다.
   - 할당량 모니터는 할당량 10초, 진행 중인 의뢰 6초를 번갈아 보여 준다.
-- **발전기 돌리기 의뢰 `URepairGeneratorsMission`**: 맵의 발전기를 모두 켜기, 보상 300. 수주하면 지도에 발전기가 보이고(`ARoundState::bGeneratorsOnMap`, 그 전에는 지도에 없음) 배터리가 없는 발전기 수만큼 배터리가 시작 리프트로 올라온다(`BatteriesPerGenerator` 1, `SpareBatteries` 0). 이미 켜 둔 발전기도 센다. 맵 생성 때 배터리를 아이템 자리에 깔던 것은 `AMapGenDirector::bScatterBatteries`(기본 꺼짐)로 막았다.
+- **발전기 돌리기 의뢰 `URepairGeneratorsMission`**: 맵의 발전기를 모두 켜기, 보상 300. 수주하면 지도에 발전기와 수리 상태가 보이고(`ARoundState::bGeneratorsOnMap`, 그 전에는 다른 모듈처럼 "발전기" 자리만 표시) 배터리가 없는 발전기 수만큼 배터리가 시작 리프트로 올라온다(`BatteriesPerGenerator` 1, `SpareBatteries` 0). 이미 켜 둔 발전기도 센다. 맵 생성 때 배터리를 아이템 자리에 깔던 것은 `AMapGenDirector::bScatterBatteries`(기본 꺼짐)로 막았다.
 - 개발용 명령: `TestCommission 번호`(어디서든 수주, −1은 포기), `TestSubMission 이벤트 개수`.
 - 테스트: `Dimhallow.Match.Commission`(목록, 수주·포기, 발전기 의뢰, 발권기), `Dimhallow.Escape.Exit`(키카드만으로 열림).
 
@@ -1235,7 +1235,7 @@
   - 위에 얹힌 잡동사니와 깡통은 각 컴퓨터가 따로 물리로 떨어뜨리고 6초 뒤 멈춘다. 사람과 괴물을 막지 않는다
   - 쥐는 달리는 자세 6개(`SM_Rat_Run0~5`)를 자세별 인스턴스 묶음으로 돌려 그린다. 처음 그릴 때 늦게 나타나지 않게 시작할 때 미리 만들어 둔다
   - 모델은 `SourceArt/MapGen/Junkyard/Search/build_search.py`가 GLB에서 만든다. 재질은 공용 `M_GenProp`(BaseColor·ORM·Normal·Brightness)
-- **교회 제단 `AChurchAltarActor`**: `Lv_Church_L01`의 `ChurchAltar`. 완전히 죽은 사람은 교회가 없는 판에서도 죽은 자리에 유골함(`ARelicItem`, "(이름)의 유골함", 한 손, 모델 `SM_Item_Relic`)을 남긴다. 유골함을 들고 제단에서 E를 누르면 30초 뒤 제단 앞에 빈손으로 부활한다(`ReturnFromDeathOnServer`). 자리를 떠도 되고, 교회마다 한 번뿐이다
+- **교회 제단 `AChurchAltarActor`**: `Lv_Church_L01`의 `ChurchAltar`. 완전히 죽은 사람은 교회가 없는 판에서도 죽은 자리에 유골함(`ARelicItem`, "(이름)의 유골함", 한 손, 모델 `SM_Item_Relic`)을 남긴다. 유골함을 들고 제단에서 E를 누르면 30초 뒤 제단 앞에 빈손으로 부활한다(`ReturnFromDeathOnServer`). 자리를 떠도 되고, 횟수 제한 없이 부활이 끝나면 다음 유골함을 다시 받는다
   - 죽은 사람이 나가 버린 유골함은 올릴 수 없고, 기다리는 중에 나가면 30초를 다 채우지 않고 곧바로 제단이 다시 열린다(`IsLeaving`)
   - 제단 위에 있던 아이템 영역 01은 신자석 `Pew_02` 위로 옮겼다
 

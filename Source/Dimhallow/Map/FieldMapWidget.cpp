@@ -453,7 +453,7 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 			case EFieldMapMarkerKind::Area:
 			case EFieldMapMarkerKind::Start:
 			{
-				// 모듈: 종류별 그림과 이름. 공터는 작게, 이름 없이 그립니다.
+				// 모듈: 종류별 그림과 이름. 공터는 작게, 이름 없이 그립니다. 쉘터는 예전 출발 지점 그림에 쉘터 이름을 붙입니다.
 				const bool bClearing = M.IconKey == TEXT("Clearing");
 				const double Extent = IconExtent * (bClearing ? 0.7 : 1.0);
 				if (M.IconKey == UnknownIcon)
@@ -465,7 +465,7 @@ int32 UFieldMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allo
 					const double W = Extent * 0.8;
 					Lines({ P + FVector2D(-W / 2, -W / 3), P + FVector2D(W / 2, -W / 3), P + FVector2D(W / 2, W / 3), P + FVector2D(-W / 2, W / 3), P + FVector2D(-W / 2, -W / 3) }, Alpha(Ink, 0.7f), float(U));
 				}
-				const FString Name = M.Kind == EFieldMapMarkerKind::Start ? TEXT("출발") : M.Label.ToString();
+				const FString Name = M.Kind == EFieldMapMarkerKind::Start && M.Label.IsEmpty() ? TEXT("출발") : M.Label.ToString();
 				if (!Name.IsEmpty()) Text(Name, P + FVector2D(0, Extent * 0.5 + FontPx * 0.55), Label, Alpha(Ink, 0.9f));
 				break;
 			}

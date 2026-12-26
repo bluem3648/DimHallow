@@ -76,6 +76,7 @@ UCLASS()
 class DIMHALLOW_API AMapGenDirector : public AActor
 {
 	GENERATED_BODY()
+	friend class FFieldMapMarkersTest;
 
 public:
 
