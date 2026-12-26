@@ -122,7 +122,7 @@ void UFieldMapSubsystem::GatherMarkers(const APlayerController* Viewer, TArray<F
 				OutMarkers.Add(Marker);
 				continue;
 			}
-			// 나머지(일반 모듈, 의뢰 전의 발전기 자리, 숲 속 시체 판매기)는 종류별 그림과 이름으로 그립니다
+			// 나머지(일반 모듈, 의뢰 전의 발전기 자리)는 종류별 그림과 이름으로 그립니다
 			const FName ModuleKind = Director->GetModuleKind(Slot);
 			Marker.Kind = EFieldMapMarkerKind::Area;
 			Marker.Label = Director->GetModuleMapLabel(Slot);
