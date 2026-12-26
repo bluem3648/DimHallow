@@ -4,7 +4,6 @@
 #include "GameFramework/Character.h"
 #include "Engine/NetSerialization.h"
 #include "PlayerBodyPose.h"
-#include "Interaction/Interactable.h"
 #include "MonsterBase.generated.h"
 
 class AAIController;
@@ -32,7 +31,7 @@ enum class EMonsterState : uint8
  *  Monsters have no hearing
  */
 UCLASS(abstract)
-class DIMHALLOW_API AMonsterBase : public ACharacter, public IInteractable
+class DIMHALLOW_API AMonsterBase : public ACharacter
 {
 	GENERATED_BODY()
 
@@ -1500,41 +1499,18 @@ public:
 	/** Returns true if gunshots do something to this monster: every living monster loses health to them */
 	virtual bool ReactsToShots() const { return !bDead; }
 
-	/** Returns true once the monster has died. It lies where it fell */
+	/** Returns true once the monster has died. It lies where it fell for CorpseLifetime, then the server removes it */
 	UFUNCTION(BlueprintPure, Category="Monster|Health")
 	bool IsDead() const { return bDead; }
 
-	// ---- 시체: 끌고 가서 쉘터의 큰 리프트에 팔 수 있습니다 ----
-
-	/** What pressing E on the body does for the local player: drag it, let go, or help drag it. Empty while alive or for bodies that can't be sold */
-	virtual FText GetInteractionText_Implementation() const override;
-
-	/** Server: the player starts dragging the body, lets go, or starts or stops helping. Returns false if nothing happened */
-	bool HandleDragRequest(class ADimhallowCharacter* Player);
-
-	/** Server: lets go of the body for everyone dragging or helping */
-	void ReleaseDrag();
-
-	/** Returns how fast the people dragging this body may walk: slow alone, quicker with helpers */
-	float GetDragMoveSpeed() const;
-
-	/** Returns true if this body can be dragged and sold: dead, not sold yet, worth something, and the room sells bodies rather than trophies */
-	bool CanBeSoldAsCorpse() const;
-
-	/** Returns what the body sells for */
-	int32 GetCorpseValue() const { return CorpseValue; }
+	/** Returns how long the body stays where the monster died before it is removed. 0 keeps it */
+	float GetCorpseLifetime() const { return CorpseLifetime; }
 
 	/** Returns the trophy left next to the body when it dies, or null if it drops nothing */
 	TSubclassOf<class AValuableItem> GetDropItemClass() const { return DropItemClass; }
 
-	/** Returns a point on the body: the dragged bone, or the body's first bone. The actor itself stays where the monster died */
+	/** Returns a point on the body: its first physics bone while limp, else the actor. The actor itself stays where the monster died */
 	FVector GetCorpseLocation() const;
-
-	/** Returns how far Point is from the nearest part of the body (any physics bone, or the actor while it isn't limp) */
-	float GetDistanceToCorpse(const FVector& Point) const;
-
-	/** Server: the body has been sold. Lets go of it and removes it */
-	void MarkCorpseSold();
 
 	/** Returns the health left */
 	UFUNCTION(BlueprintPure, Category="Monster|Health")
@@ -1556,9 +1532,9 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Dead)
 	bool bDead = false;
 
-	/** What the body sells for at the shelter's big lift. 0 means it can't be sold or dragged */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0))
-	int32 CorpseValue = 100;
+	/** How long the body lies where the monster died before the server removes it, on every machine. The trophy it dropped stays. 0 keeps the body */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "s"))
+	float CorpseLifetime = 10.0f;
 
 	/** Trophy left on the floor next to the body when the monster dies. None drops nothing */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Drop")
@@ -1570,74 +1546,6 @@ protected:
 
 	/** Server: puts the DropItemClass trophy on the floor next to the body */
 	void SpawnDropItem();
-
-	/** How close a player has to be to the body to grab it */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm"))
-	float DragGrabDistance = 260.0f;
-
-	/** How far behind the dragging player the grabbed part trails */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm"))
-	float DragTrailDistance = 110.0f;
-
-	/** The grabbed part slips out of the hands when it ends up this far from the dragging player, and a helper this far away stops helping */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm"))
-	float DragBreakDistance = 450.0f;
-
-	/** Walking speed of someone dragging the body alone */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
-	float DragMoveSpeed = 160.0f;
-
-	/** Extra walking speed for each player helping */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
-	float DragHelperSpeedBonus = 60.0f;
-
-	/** Fastest the body can be dragged, however many help */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
-	float DragMaxMoveSpeed = 260.0f;
-
-	/** Most people who can help the one dragging */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0))
-	int32 MaxDragHelpers = 3;
-
-	/** How hard the grabbed part is pulled toward the hands: the gap closes at this many times its length a second */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0))
-	float DragPullStrength = 6.0f;
-
-	/** How quickly the rest of the body takes on the grabbed part's speed, per second. Higher drags heavy bodies along more stiffly */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0))
-	float DragBodyFollow = 3.0f;
-
-	/** Upward speed given to the grabbed part when it is stuck against a step, so it is lifted over the edge */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
-	float DragClimbSpeed = 160.0f;
-
-	/** Fastest the grabbed part is pulled */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm/s"))
-	float DragMaxPullSpeed = 450.0f;
-
-	/** On other machines, how far the body may drift from where the server has it before it is pulled back */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Corpse", meta = (ClampMin = 0, Units = "cm"))
-	float CorpseDriftTolerance = 60.0f;
-
-	/** Player dragging the body, on every machine */
-	UPROPERTY(Replicated)
-	TObjectPtr<class ADimhallowCharacter> DragPuller;
-
-	/** Players helping drag it: they only make it quicker, on every machine */
-	UPROPERTY(Replicated)
-	TArray<TObjectPtr<class ADimhallowCharacter>> DragHelpers;
-
-	/** Bone being pulled, on every machine */
-	UPROPERTY(Replicated)
-	FName DragBone;
-
-	/** Where the server has that bone (or the body's first bone), so other machines keep their body near it */
-	UPROPERTY(Replicated)
-	FVector_NetQuantize10 CorpseAnchor = FVector::ZeroVector;
-
-	/** Whether the body has been sold */
-	UPROPERTY(Replicated)
-	bool bCorpseSold = false;
 
 	/** Bodies whose bones carry a scale above this fall through terrain when limp, so they get an invisible floor under them */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster|Health", meta = (ClampMin = 1))
@@ -1654,12 +1562,6 @@ protected:
 	/** Moves the invisible floor to the ground under the body */
 	void UpdateCorpseFloor();
 
-public:
-	/** Takes away the invisible floor so the body can ride something down, like the corpse lift */
-	void RemoveCorpseFloor();
-
-protected:
-
 	/** Visible stand-in for a limp body whose bones carry a big scale: the engine maps physics back onto those bones wrongly, so this copy is posed from the physics parts instead */
 	UPROPERTY(Transient)
 	TObjectPtr<class UPoseableMeshComponent> CorpsePose;
@@ -1673,10 +1575,10 @@ protected:
 	/** Returns where a part of the body is: its physics part while limp, else the bone */
 	FVector GetPartLocation(FName Bone) const;
 
-	/** Pulls the body along behind its dragger, or back to where the server has it. Runs on every machine */
+	/** Keeps the invisible floor under the body and poses its stand-in. Runs on every machine */
 	void TickCorpse(float DeltaTime);
 
-	/** Returns the bone used to pull and place the body */
+	/** Returns the bone used to place the body: its first physics bone */
 	FName GetCorpseBone() const;
 
 	/** Lets the body go limp under physics, if it has a physics asset and isn't limp already. Returns true if it is limp now */

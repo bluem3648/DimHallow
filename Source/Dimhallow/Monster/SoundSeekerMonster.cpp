@@ -21,9 +21,7 @@
 
 ASoundSeekerMonster::ASoundSeekerMonster()
 {
-	// 쉘터의 큰 리프트에서 시체가 팔리는 값. 잡기 어려운 괴물일수록 비쌉니다
-	CorpseValue = 250;
-	// 죽은 자리 옆에 떨어지는 전리품. 판매 리프트에서 팔 수 있습니다
+	// 죽은 자리 옆에 떨어지는 전리품. 쉘터의 시작 리프트에서 팔 수 있습니다
 	DropItemClass = ASpiderEarItem::StaticClass();
 	// the body hangs off a pivot, so it can be lifted onto a trunk or wall while the capsule waits on the ground below
 	PerchPivot = CreateDefaultSubobject<USceneComponent>(TEXT("PerchPivot"));

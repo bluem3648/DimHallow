@@ -109,7 +109,7 @@ bool FQuotaTest::RunTest(const FString& Parameters)
 
 	// 이어하기: 모은 돈, 쓴 판 수, 오른 할당량이 세이브에 남습니다
 	const FString Slot = TEXT("AutomationTest_Quota");
-	TestTrue(TEXT("Save written"), URoomSaveSubsystem::WriteSave(Slot, 10, {}, {}, FString(), 1, {}, false, true, 420, 2, 330));
+	TestTrue(TEXT("Save written"), URoomSaveSubsystem::WriteSave(Slot, 10, {}, {}, FString(), 1, {}, 420, 2, 330));
 	URoomLedger* Loaded = NewObject<URoomLedger>();
 	TestTrue(TEXT("Save read back"), Loaded->Load(Slot));
 	TestTrue(TEXT("The quota goes on where it was left"), Loaded->QuotaBanked == 420 && Loaded->QuotaRoundsPlayed == 2 && Loaded->QuotaGrowth == 330);

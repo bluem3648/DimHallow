@@ -16,7 +16,7 @@ class UBoxComponent;
 class UStaticMeshComponent;
 
 /**
- *  The shelter's lift, which opens the round and sells as well. The shelter's smaller sell lift (ASellMachineActor) sells by the same rules.
+ *  The shelter's lift, which opens the round and is the only place that sells.
  *  Opening: players begin on the lowered lift in the dark, the screen fades in once loading ends and the lift carries them up its
  *  shaft into the shelter room. After that it is a call lift: every call sends it down the shaft and back up. Players lay
  *  what they want to sell on the deck with E and press the red button on the post standing in front of the lift (2026-12-20: the
