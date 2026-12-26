@@ -89,7 +89,6 @@ FText AChurchAltarActor::GetInteractionText_Implementation() const
 FText AChurchAltarActor::GetPromptFor(const ADimhallowCharacter* Character, bool& bOutActionable) const
 {
 	bOutActionable = false;
-	if (State == EAltarState::Spent) return NSLOCTEXT("Altar", "Spent", "제단은 더 이상 응답하지 않습니다");
 	if (State == EAltarState::Reviving)
 		return FText::Format(NSLOCTEXT("Altar", "Returning", "{0} 부활까지 {1}초"), FText::FromString(ReturningName), FText::AsNumber(FMath::CeilToInt(GetRemaining())));
 	const UInventoryComponent* Inventory = Character ? Character->GetInventory() : nullptr;
@@ -132,12 +131,21 @@ void AChurchAltarActor::FinishOnServer()
 		Floor = Hit.ImpactPoint;
 	// 제단을 등지고 신자석 쪽을 보고 섭니다
 	const bool bBack = IsValid(Returning) && Returning->ReturnFromDeathOnServer(Floor, GetActorRotation().Yaw);
-	// 그 사이에 나가 버렸으면 제단은 다른 유골함을 기다립니다
-	State = bBack ? EAltarState::Spent : EAltarState::Idle;
+	// 돌아왔든 그 사이에 나가 버렸든 제단은 다음 유골함을 기다립니다. 횟수 제한은 없습니다
+	State = EAltarState::Idle;
 	UE_LOG(LogDimhallow, Log, TEXT("[Altar][Server] %s %s"), *ReturningName, bBack ? TEXT("came back") : TEXT("could not come back"));
 	Returning = nullptr;
 	OnRep_State();
 	ForceNetUpdate();
+	if (bBack) MulticastReturned();
+}
+
+void AChurchAltarActor::MulticastReturned_Implementation()
+{
+	// 돌아오기 직전에 틀던 소리를 놓친 기계(늦게 들어온 사람 등)에서도 돌아오는 소리가 나게 합니다
+	if (!bReturnHeard) PlayAt(ReturnSound, 1.0f, 1.0f);
+	bReturnHeard = true;
+	Flash = 1.0f;
 }
 
 void AChurchAltarActor::PlayAt(USoundBase* Sound, float Volume, float Pitch) const
@@ -157,12 +165,6 @@ void AChurchAltarActor::OnRep_State()
 		bReturnHeard = false;
 		NextBeat = 0.8f;
 	}
-	else if (State == EAltarState::Spent && ShownState == EAltarState::Reviving)
-	{
-		if (!bReturnHeard) PlayAt(ReturnSound, 1.0f, 1.0f);
-		Flash = 1.0f;
-	}
-	ShownState = State;
 }
 
 void AChurchAltarActor::Tick(float DeltaSeconds)

@@ -1235,7 +1235,7 @@
   - 위에 얹힌 잡동사니와 깡통은 각 컴퓨터가 따로 물리로 떨어뜨리고 6초 뒤 멈춘다. 사람과 괴물을 막지 않는다
   - 쥐는 달리는 자세 6개(`SM_Rat_Run0~5`)를 자세별 인스턴스 묶음으로 돌려 그린다. 처음 그릴 때 늦게 나타나지 않게 시작할 때 미리 만들어 둔다
   - 모델은 `SourceArt/MapGen/Junkyard/Search/build_search.py`가 GLB에서 만든다. 재질은 공용 `M_GenProp`(BaseColor·ORM·Normal·Brightness)
-- **교회 제단 `AChurchAltarActor`**: `Lv_Church_L01`의 `ChurchAltar`. 완전히 죽은 사람은 교회가 없는 판에서도 죽은 자리에 유골함(`ARelicItem`, "(이름)의 유골함", 한 손, 모델 `SM_Item_Relic`)을 남긴다. 유골함을 들고 제단에서 E를 누르면 30초 뒤 제단 앞에 빈손으로 부활한다(`ReturnFromDeathOnServer`). 자리를 떠도 되고, 교회마다 한 번뿐이다
+- **교회 제단 `AChurchAltarActor`**: `Lv_Church_L01`의 `ChurchAltar`. 완전히 죽은 사람은 교회가 없는 판에서도 죽은 자리에 유골함(`ARelicItem`, "(이름)의 유골함", 한 손, 모델 `SM_Item_Relic`)을 남긴다. 유골함을 들고 제단에서 E를 누르면 30초 뒤 제단 앞에 빈손으로 부활한다(`ReturnFromDeathOnServer`). 자리를 떠도 되고, 횟수 제한 없이 부활이 끝나면 다음 유골함을 다시 받는다
   - 죽은 사람이 나가 버린 유골함은 올릴 수 없고, 기다리는 중에 나가면 30초를 다 채우지 않고 곧바로 제단이 다시 열린다(`IsLeaving`)
   - 제단 위에 있던 아이템 영역 01은 신자석 `Pew_02` 위로 옮겼다
 
